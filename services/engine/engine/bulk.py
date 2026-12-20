@@ -191,8 +191,8 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         sh = r["in_sample"]["sharpe"]
         if sh is not None and math.isfinite(sh):
             by_ppy.setdefault(ppy, []).append(sh)
-    sr_star = {ppy: expected_max_sharpe(n_trials, float(np.std(v, ddof=1)) / math.sqrt(ppy)) if len(v) >= 2 else None
-               for ppy, v in by_ppy.items()}
+    sd_annual = {ppy: float(np.std(v, ddof=1)) for ppy, v in by_ppy.items() if len(v) >= 2}
+    sr_star = {ppy: expected_max_sharpe(n_trials, sd / math.sqrt(ppy)) for ppy, sd in sd_annual.items()}
     survivors: dict[int, list[dict]] = {}
     for r in rows:
         st = r.pop("_stats")
@@ -232,7 +232,9 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
                                       walk_forward=v_spec.get("walk_forward"), extra_costs=v_spec.get("extra_costs") or [],
                                       monte_carlo_runs=int(v_spec.get("monte_carlo_runs") or 0),
                                       regime_lookback=v_spec.get("regime_lookback"),
-                                      prior_trials=n_trials - len(surv))
+                                      prior_trials=n_trials - len(surv),
+                                      # survivors are a selected subset: use the spread of every tested combination
+                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year))
         except (BacktestError, ValueError) as e:
             validation.append(head | {"skipped": str(e)})
             continue

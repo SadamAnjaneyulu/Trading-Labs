@@ -388,8 +388,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const a = parse(name, args);
       const combos = a.ideas.reduce((n, i) => n + gridSize(i.params), 0);
       if (combos > 50_000) throw new ToolInputError(`${combos.toLocaleString("en-US")} combinations; the limit per bulk run is 50,000.`);
-      // Every earlier bulk combination counts toward this run's deflated Sharpe.
-      const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: "Bulk: " } }, _sum: { combinations: true } });
+      // Every earlier bulk combination that ran counts toward this run's deflated Sharpe (runs GitHub refused are left out).
+      const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: "Bulk: " }, NOT: { summary: { path: ["status"], equals: "failed_to_start" } } }, _sum: { combinations: true } });
       const priorTrials = prior._sum.combinations ?? 0;
       const row = await db.searchRun.create({
         data: {
