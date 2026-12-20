@@ -4,6 +4,8 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  // On Neon use the pooled connection string here. Migrations run with DIRECT_URL (the unpooled one)
+  // when it is set: see the vercel-build script in package.json.
   url      = env("DATABASE_URL")
 }
 
@@ -218,4 +220,22 @@ model Instrument {
   updatedAt      DateTime @updatedAt
 
   @@unique([userId, market, symbol])
+}
+
+// ---------- Coordination across serverless instances ----------
+
+/// One row per engine call in flight. Limits each user to two at a time across every server instance.
+model EngineSlot {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// At most one ingest per market data series at a time, so a read, merge and write never loses rows.
+model IngestLock {
+  key       String   @id
+  userId    String
+  createdAt DateTime @default(now())
 }

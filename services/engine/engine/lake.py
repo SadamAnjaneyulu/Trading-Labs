@@ -3,7 +3,8 @@
 Why Parquet + DuckDB: market data is append mostly, read by column and by time range, and runs to
 many GB. Parquet stores it columnar and compressed (zstd), DuckDB scans it in place with filter and
 partition pruning, and both are free with no server to run. The root can be a local folder or an
-S3 compatible bucket (for example Cloudflare R2 or Backblaze B2) by setting LAKE_ROOT to s3://...
+S3 compatible bucket (for example Backblaze B2 or Cloudflare R2) by setting LAKE_ROOT to s3://...;
+files are read into memory and queried with DuckDB, so no DuckDB extension is needed.
 
 Layout (one dataset per folder; partition keys are folder names):
 
@@ -12,16 +13,19 @@ Layout (one dataset per folder; partition keys are folder names):
   ticks/market=<m>/symbol=<s>/date=<yyyy-mm-dd>/data.parquet
 
 Writes are idempotent: rows are merged into the existing partition, deduplicated on the key (the
-newest write wins), sorted, validated, and the partition file is replaced atomically.
+newest write wins), sorted, validated, and the partition object is replaced in one write.
 """
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from .store import Store, store_for
 
 import warnings
 
@@ -76,6 +80,12 @@ MAX_RESAMPLE_SOURCE_ROWS = 3_000_000
 _OFFSET_RE = r"\d{2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}(:?\d{2})?)$"
 
 
+def _duck() -> duckdb.DuckDBPyConnection:
+    """In memory DuckDB with its home and spill folder in the temp folder: serverless hosts are read only elsewhere."""
+    tmp = tempfile.gettempdir()
+    return duckdb.connect(config={"home_directory": tmp, "temp_directory": os.path.join(tmp, "duckdb")})
+
+
 class LakeError(ValueError):
     pass
 
@@ -90,44 +100,48 @@ def _check_key(name: str, value: str) -> str:
 class Lake:
     root: str
 
+    def __post_init__(self):
+        self.store: Store = store_for(self.root)
+
     @classmethod
     def from_env(cls) -> "Lake":
         return cls(os.environ.get("LAKE_ROOT", str(Path.home() / "trading-lab-data")))
 
     @property
     def is_remote(self) -> bool:
-        return self.root.startswith("s3://")
+        return self.store.remote
 
-    def _con(self) -> duckdb.DuckDBPyConnection:
-        con = duckdb.connect()
-        if self.is_remote:
-            con.execute("INSTALL httpfs; LOAD httpfs;")
-            for k, env in (("s3_endpoint", "S3_ENDPOINT"), ("s3_access_key_id", "S3_ACCESS_KEY_ID"),
-                           ("s3_secret_access_key", "S3_SECRET_ACCESS_KEY"), ("s3_region", "S3_REGION")):
-                if os.environ.get(env):
-                    con.execute(f"SET {k} = ?", [os.environ[env]])
-            con.execute("SET s3_url_style = 'path'")
+    @staticmethod
+    def _con() -> duckdb.DuckDBPyConnection:
+        con = _duck()
+        con.execute("SET TimeZone = 'UTC'")
         return con
 
     # ------------------------------------------------------------ bars
-    def bars_partition(self, market: str, symbol: str, timeframe: str, year: int) -> str:
+    @staticmethod
+    def series_prefix(market: str, symbol: str, timeframe: str) -> str:
         if timeframe not in TIMEFRAMES:
             raise LakeError(f"timeframe must be one of {', '.join(TIMEFRAMES)}")
-        return (f"{self.root}/bars/market={_check_key('market', market)}/symbol={_check_key('symbol', symbol)}"
-                f"/timeframe={timeframe}/year={int(year)}/data.parquet")
+        return f"bars/market={_check_key('market', market)}/symbol={_check_key('symbol', symbol)}/timeframe={timeframe}/"
+
+    def bars_partition(self, market: str, symbol: str, timeframe: str, year: int) -> str:
+        return f"{self.series_prefix(market, symbol, timeframe)}year={int(year)}/data.parquet"
 
     def write_bars(self, table: pa.Table, market: str, symbol: str, timeframe: str) -> dict:
-        """Merge bars into the lake. Returns rows written per year and validation counts."""
-        if self.is_remote:
-            raise LakeError("writes go to a local root; sync the folder to your bucket (for example with rclone)")
+        """Merge bars into the lake. Returns rows per year partition after the merge.
+
+        On a local root writes take a file lock. On a bucket there is no lock: the web app lets one
+        ingest per series run at a time, which is what keeps a read, merge and write from losing rows.
+        """
         t = validate_bars(conform(table, BARS_SCHEMA))
         years = pc.year(t["session_date"])
-        written = {}
-        lock_dir = Path(self.root) / "bars"
-        lock_dir.mkdir(parents=True, exist_ok=True)
-        # One writer at a time per lake, so two ingests into the same partition cannot lose each other's rows.
-        with open(lock_dir / ".write.lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
+        if not self.is_remote:
+            lock_dir = Path(self.root) / "bars"
+            lock_dir.mkdir(parents=True, exist_ok=True)
+            with open(lock_dir / ".write.lock", "w") as lk:
+                fcntl.flock(lk, fcntl.LOCK_EX)
+                written = self._write_years(t, years, market, symbol, timeframe)
+        else:
             written = self._write_years(t, years, market, symbol, timeframe)
         return {"rows_by_year": written, "rows_in": table.num_rows}
 
@@ -135,33 +149,63 @@ class Lake:
         written = {}
         for y in sorted(set(years.to_pylist())):
             part = t.filter(pc.equal(years, y))
-            path = Path(self.bars_partition(market, symbol, timeframe, y))
-            if path.exists():
-                part = pa.concat_tables([pq.read_table(path, schema=BARS_SCHEMA), part])
+            key = self.bars_partition(market, symbol, timeframe, y)
+            old = self.store.get(key)
+            if old is not None:
+                part = pa.concat_tables([pq.read_table(pa.BufferReader(old), schema=BARS_SCHEMA), part])
             part = _dedupe_sort(part, ["ts"])
             validate_bars(part)
-            _atomic_write(part, path)
+            self.store.put(key, _parquet_bytes(part))
+            self.store.put(key.replace("data.parquet", "stats.json"), _stats_json(part))
             written[int(y)] = part.num_rows
         return written
 
+    def _year_keys(self, market: str, symbol: str, timeframe: str) -> list[tuple[int, str]]:
+        out = []
+        for key, _ in self.store.list(self.series_prefix(market, symbol, timeframe)):
+            m = _YEAR_KEY.search(key)
+            if m:
+                out.append((int(m[1]), key))
+        return sorted(out)
+
     def read_bars(self, market: str, symbol: str, timeframe: str, start: str | None = None,
                   end: str | None = None, limit: int | None = None) -> pa.Table:
-        glob = f"{self.root}/bars/market={_check_key('market', market)}/symbol={_check_key('symbol', symbol)}/timeframe={timeframe}/*/data.parquet"
+        s, e = (_utc_bound(start) if start else None), (_utc_bound(end) if end else None)
+        lo = int(s[:4]) - 1 if s else None      # a session year can differ from the UTC year by one
+        hi = int(e[:4]) + 1 if e else None
+        tables, have, full_at = [], 0, None
+        for y, key in self._year_keys(market, symbol, timeframe):    # ascending years
+            if (lo is not None and y < lo) or (hi is not None and y > hi):
+                continue
+            # With a row limit, stop reading once later years cannot reach the first `limit` rows.
+            # One extra year is read because a session year can hold bars from the previous UTC year.
+            if limit and full_at is not None and y > full_at + 1:
+                break
+            data = self.store.get(key)
+            if data is not None:
+                t = pq.read_table(pa.BufferReader(data), schema=BARS_SCHEMA)
+                tables.append(t)
+                have += t.num_rows
+                # Only without bounds is every row read also a row returned, so the count is exact.
+                if limit and not (s or e) and full_at is None and have >= limit:
+                    full_at = y         # years are ascending, so the first `limit` rows are in hand
+
+        if not tables:
+            return BARS_SCHEMA.empty_table()
+        con = self._con()
+        con.register("b", pa.concat_tables(tables))
         where, params = [], []
-        if start:
+        if s:
             where.append("ts >= CAST(? AS TIMESTAMPTZ)")
-            params.append(_utc_bound(start))
-        if end:
+            params.append(s)
+        if e:
             where.append("ts < CAST(? AS TIMESTAMPTZ)")
-            params.append(_utc_bound(end))
-        sql = (f"SELECT ts, session_date, open, high, low, close, volume, open_interest FROM read_parquet(?, hive_partitioning=false)"
+            params.append(e)
+        sql = (f"SELECT ts, session_date, open, high, low, close, volume, open_interest FROM b"
                f"{' WHERE ' + ' AND '.join(where) if where else ''} ORDER BY ts")
         if limit:
             sql += f" LIMIT {int(limit)}"
-        try:
-            return self._con().execute(sql, [glob, *params]).to_arrow_table()
-        except duckdb.IOException:
-            return BARS_SCHEMA.empty_table()
+        return con.execute(sql, params).to_arrow_table().cast(BARS_SCHEMA)
 
     def resample_bars(self, market: str, symbol: str, source_tf: str, minutes: int,
                       start: str | None = None, end: str | None = None) -> pa.Table:
@@ -189,18 +233,85 @@ class Lake:
 
     # ------------------------------------------------------------ catalog
     def coverage(self) -> list[dict]:
-        """Every bars series in the lake: rows, first and last bar, sessions, and gaps in sessions."""
-        glob = f"{self.root}/bars/*/*/*/*/data.parquet"
+        """Every bars series in the lake: rows, first and last bar, sessions, and bytes stored.
+
+        Reads the small stats.json written next to each partition, so the cost does not grow with the
+        size of the data. A partition without stats (written by an older version) is read once in full.
+        """
+        series: dict[tuple[str, str, str], dict] = {}
+        listing = self.store.list("bars/")
+        stats_keys = {k for k, _ in listing if k.endswith("/stats.json")}
+        for key, size in listing:
+            m = _PART_KEY.match(key)
+            if not m:
+                continue
+            skey = key.replace("data.parquet", "stats.json")
+            st = None
+            if skey in stats_keys:
+                raw = self.store.get(skey)
+                st = json.loads(raw) if raw else None
+            if st is None:
+                data = self.store.get(key)
+                if data is None:
+                    continue
+                st = json.loads(_stats_json(pq.read_table(pa.BufferReader(data), columns=["ts", "session_date"])))
+            if not st["rows"]:
+                continue
+            k = (m["market"], m["symbol"], m["timeframe"])
+            d = series.setdefault(k, {"rows": 0, "first": None, "last": None, "sessions": 0, "bytes": 0})
+            d["rows"] += st["rows"]
+            d["bytes"] += size
+            d["sessions"] += st["sessions"]   # a session lives in one year partition, so sums do not double count
+            d["first"] = st["first"] if d["first"] is None else min(d["first"], st["first"])
+            d["last"] = st["last"] if d["last"] is None else max(d["last"], st["last"])
+        return [{"market": mk, "symbol": sy, "timeframe": tf, "rows": d["rows"], "first": _fmt_ts(d["first"]),
+                 "last": _fmt_ts(d["last"]), "sessions": d["sessions"], "bytes": d["bytes"]}
+                for (mk, sy, tf), d in sorted(series.items())]
+
+    # ------------------------------------------------------------ uploads
+    def ingest_object(self, key: str, market: str, symbol: str, timeframe: str, tz: str,
+                      session_cutover: str | None = None) -> dict:
+        """Ingest a CSV that was uploaded to inbox/ (for example straight from the browser), then delete it."""
+        if not _INBOX_KEY.match(key):
+            raise LakeError("upload key must look like inbox/<owner>/<name>.csv")
+        size = self.store.size(key)
+        if size is None:
+            raise LakeError("the uploaded file was not found; upload it again")
+        if size > MAX_UPLOAD_BYTES:
+            self.store.delete(key)
+            raise LakeError(f"file is larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
+        data = self.store.get(key)
         try:
-            rows = self._con().execute(f"""
-                SELECT market, symbol, timeframe, count(*) AS rows, min(ts) AS first, max(ts) AS last,
-                       count(DISTINCT session_date) AS sessions
-                FROM read_parquet(?, hive_partitioning=true)
-                GROUP BY market, symbol, timeframe ORDER BY market, symbol, timeframe""", [glob]).fetchall()
-        except duckdb.IOException:
-            return []
-        return [{"market": m, "symbol": s, "timeframe": tf, "rows": n, "first": str(a), "last": str(b), "sessions": k}
-                for m, s, tf, n, a, b, k in rows]
+            t = read_bars_csv(data, tz, session_cutover)
+            out = self.write_bars(t, market, symbol, timeframe)
+        finally:
+            self.store.delete(key)
+        return out
+
+
+_YEAR_KEY = re.compile(r"/year=(\d{4})/data\.parquet$")
+_PART_KEY = re.compile(r"^bars/market=(?P<market>[^/]+)/symbol=(?P<symbol>[^/]+)/timeframe=(?P<timeframe>[^/]+)/year=\d{4}/data\.parquet$")
+_INBOX_KEY = re.compile(r"^inbox/[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}\.csv$")
+MAX_UPLOAD_BYTES = 100_000_000   # the CSV, its parsed table and the merged year must fit in 2 GB
+
+
+def _stats_json(t: pa.Table) -> bytes:
+    """Rows, first and last bar (UTC ISO) and session count of one partition."""
+    if t.num_rows == 0:
+        return json.dumps({"rows": 0, "first": None, "last": None, "sessions": 0}).encode()
+    return json.dumps({"rows": t.num_rows, "first": pc.min(t["ts"]).as_py().isoformat(),
+                       "last": pc.max(t["ts"]).as_py().isoformat(),
+                       "sessions": len(pc.unique(t["session_date"]))}).encode()
+
+
+def _fmt_ts(iso: str | None) -> str:
+    return iso.replace("T", " ") if iso else ""
+
+
+def _parquet_bytes(t: pa.Table) -> bytes:
+    sink = pa.BufferOutputStream()
+    pq.write_table(t, sink, compression="zstd", row_group_size=250_000)
+    return sink.getvalue().to_pybytes()
 
 
 # ---------------------------------------------------------------- helpers
@@ -239,23 +350,11 @@ def validate_bars(t: pa.Table) -> pa.Table:
 def _dedupe_sort(t: pa.Table, keys: list[str]) -> pa.Table:
     """Keep the last occurrence of each key (newest write wins), sorted by key."""
     t = t.append_column("__i", pa.array(range(t.num_rows), pa.int64()))
-    con = duckdb.connect()
+    con = _duck()
     con.register("t", t)
     k = ", ".join(keys)
     out = con.execute(f"SELECT * EXCLUDE (__i) FROM t QUALIFY row_number() OVER (PARTITION BY {k} ORDER BY __i DESC) = 1 ORDER BY {k}").to_arrow_table()
     return out.cast(t.schema.remove(t.schema.get_field_index("__i")))
-
-
-def _atomic_write(t: pa.Table, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
-    os.close(fd)
-    try:
-        pq.write_table(t, tmp, compression="zstd", row_group_size=250_000)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
 
 
 ALIASES = {"datetime": "dt", "date_time": "dt", "timestamp": "dt", "time": "dt", "date": "dt",
@@ -273,7 +372,7 @@ def read_bars_csv(path_or_buf, tz: str, session_cutover: str | None = None) -> p
     """
     tmp = None if isinstance(path_or_buf, str) else _tmp_csv(path_or_buf)
     src = path_or_buf if tmp is None else tmp
-    con = duckdb.connect()
+    con = _duck()
     con.execute("SET TimeZone = 'UTC'")
     try:
         raw = con.execute("SELECT * FROM read_csv(?, header=true, auto_detect=true, all_varchar=true)", [src]).to_arrow_table()

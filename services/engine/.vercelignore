@@ -1,0 +1,6 @@
+tests/
+**/__pycache__/
+Dockerfile
+requirements-dev.txt
+requirements-server.txt
+.pytest_cache/

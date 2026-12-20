@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "vercel-build": "if [ \"$VERCEL_ENV\" = production ]; then DATABASE_URL=${DIRECT_URL:-$DATABASE_URL} prisma migrate deploy; fi && next build",
     "start": "next start",
     "lint": "tsc --noEmit",
     "db:push": "prisma db push",
@@ -15,6 +16,7 @@
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
     "@prisma/client": "^6.19.3",
+    "aws4fetch": "^1.0.20",
     "next": "^16.5.3",
     "next-auth": "^5.0.0-beta.32",
     "react": "^19.3.1",

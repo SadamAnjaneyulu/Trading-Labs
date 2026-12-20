@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { engine, EngineError, type LakeSeries } from "@/lib/engine";
 import { MarketDataClient } from "@/components/MarketDataClient";
 import { PageHeader } from "@/components/ui";
+import { directUploads } from "@/lib/storage";
 
 export const metadata = { title: "Market data" };
 
@@ -24,7 +25,7 @@ export default async function MarketData() {
       <PageHeader section="Data" title="Market data">
         Bars for every market are stored as compressed Parquet files and read with DuckDB, so many GB stay fast and cost nothing to keep.
       </PageHeader>
-      <MarketDataClient coverage={coverage} coverageError={coverageError} instruments={instruments} isAdmin={!!email && admins.includes(email)} />
+      <MarketDataClient coverage={coverage} coverageError={coverageError} instruments={instruments} isAdmin={!!email && admins.includes(email)} directUpload={directUploads()} />
     </>
   );
 }

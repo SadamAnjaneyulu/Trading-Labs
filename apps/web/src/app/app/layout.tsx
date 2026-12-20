@@ -3,6 +3,9 @@ import { auth } from "@/auth";
 import { Sidebar } from "@/components/Sidebar";
 import { OutputProvider } from "@/components/Output";
 
+// Engine runs can take a while: allow up to the 300 s limit of a Vercel Hobby function.
+export const maxDuration = 300;
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");

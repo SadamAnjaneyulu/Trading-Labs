@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteInstrument, marketBars, marketIngest, saveInstrument, type InstrumentInput } from "@/app/actions";
+import { deleteInstrument, marketBars, marketIngest, marketIngestUpload, marketUploadUrl, saveInstrument, type InstrumentInput } from "@/app/actions";
 import type { BarsResult, LakeSeries } from "@/lib/engine";
 import { useOutput } from "./Output";
 import { ErrorNote } from "./ui";
@@ -12,7 +12,7 @@ const ASSET = ["Index future", "Commodity future", "Equity", "Index option", "St
 
 type Instrument = { id: string; market: string; symbol: string; name: string; assetClass: string; exchange: string; currency: string; timezone: string; sessionCutover: string | null; tickSize: number | null; pointValue: number | null; lotSize: number | null; notes: string };
 
-export function MarketDataClient({ coverage, coverageError, instruments, isAdmin }: { coverage: LakeSeries[]; coverageError: string | null; instruments: Instrument[]; isAdmin: boolean }) {
+export function MarketDataClient({ coverage, coverageError, instruments, isAdmin, directUpload }: { coverage: LakeSeries[]; coverageError: string | null; instruments: Instrument[]; isAdmin: boolean; directUpload: boolean }) {
   const router = useRouter();
   const { log } = useOutput();
   const [pending, start] = useTransition();
@@ -21,7 +21,9 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
   const [bars, setBars] = useState<BarsResult | null>(null);
   const [qErr, setQErr] = useState<string | null>(null);
 
-  const [ing, setIng] = useState({ market: "", symbol: "", timeframe: "1m", tz: "Asia/Kolkata", cutover: "", csv: "" });
+  const [ing, setIng] = useState({ market: "", symbol: "", timeframe: "1m", tz: "Asia/Kolkata", cutover: "" });
+  const [file, setFile] = useState<File | null>(null);
+  const [step, setStep] = useState<string | null>(null);
   const [iErr, setIErr] = useState<string | null>(null);
   const [iMsg, setIMsg] = useState<string | null>(null);
 
@@ -36,7 +38,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
         {coverageError ? (
           <ErrorNote>{coverageError}</ErrorNote>
         ) : coverage.length === 0 ? (
-          <p className="text-dim">No market data yet. {isAdmin ? "Add a CSV below, or use the command line for large files." : "An admin adds market data for everyone."}</p>
+          <p className="text-dim">No market data yet. {isAdmin ? "Add a CSV file below." : "An admin adds market data for everyone."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="table">
@@ -49,6 +51,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
                   <th className="text-right">Sessions</th>
                   <th>First bar (UTC)</th>
                   <th>Last bar (UTC)</th>
+                  <th className="text-right">Stored</th>
                 </tr>
               </thead>
               <tbody>
@@ -61,10 +64,17 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
                     <td className="num">{c.sessions.toLocaleString("en-US")}</td>
                     <td className="text-dim">{c.first.slice(0, 16)}</td>
                     <td className="text-dim">{c.last.slice(0, 16)}</td>
+                    <td className="num">{c.bytes != null ? `${(c.bytes / 1_000_000).toFixed(1)} MB` : ""}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {coverage.some((c) => c.bytes != null) && (
+              <p className="hint mt-2">
+                {(coverage.reduce((a, c) => a + (c.bytes ?? 0), 0) / 1_000_000_000).toFixed(2)} GB stored in total. Free bucket plans
+                include 10 GB.
+              </p>
+            )}
           </div>
         )}
       </section>
@@ -132,8 +142,9 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
         <section className="panel space-y-4">
           <h2 className="panel-title mb-0">Add bars from a CSV</h2>
           <p className="text-[14px] text-dim">
-            Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time. Rows are merged into
-            the lake; a bar sent again replaces the old one. Up to 20 MB here; use the command line for bigger files.
+            Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time, or with a UTC
+            offset such as 2025-01-02 09:15:00+05:30. Rows are merged into the lake; a bar sent again replaces the old one.
+            {directUpload ? " Files up to 200 MB go straight to storage, so this works from a phone too." : " Up to 20 MB here; use the command line for bigger files."}
           </p>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <label className="field">Market<input className="input" placeholder="nse, cme, binance" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
@@ -147,16 +158,39 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
             <label className="field">Time zone of the CSV<input className="input" value={ing.tz} onChange={(e) => setIng({ ...ing, tz: e.target.value })} /></label>
             <label className="field">Session starts the evening before at<input className="input" placeholder="17:00 for CME, empty for NSE" value={ing.cutover} onChange={(e) => setIng({ ...ing, cutover: e.target.value })} /></label>
           </div>
-          <textarea className="input num h-40 text-[12px]" value={ing.csv} onChange={(e) => setIng({ ...ing, csv: e.target.value })} placeholder={"datetime,open,high,low,close,volume\n2025-01-02 09:15:00,23650,23672,23641,23660,15400"} />
+          <label className="field">
+            CSV file
+            <input className="input" type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
           <button
             className="btn-primary"
             type="button"
-            disabled={pending || !ing.csv.trim()}
+            disabled={pending || !file || !ing.market || !ing.symbol}
             onClick={() =>
               start(async () => {
+                if (!file) return;
                 setIErr(null);
                 setIMsg(null);
-                const r = await marketIngest({ market: ing.market, symbol: ing.symbol, timeframe: ing.timeframe, tz: ing.tz, session_cutover: ing.cutover || undefined, csv: ing.csv });
+                const meta = { market: ing.market, symbol: ing.symbol, timeframe: ing.timeframe, tz: ing.tz, session_cutover: ing.cutover || undefined };
+                let r;
+                if (directUpload) {
+                  setStep("Getting an upload link");
+                  const u = await marketUploadUrl({ bytes: file.size });
+                  if (!u.ok) { setStep(null); return setIErr(u.error); }
+                  setStep(`Uploading ${(file.size / 1_000_000).toFixed(1)} MB`);
+                  const put = await fetch(u.data.url, { method: "PUT", body: file, headers: { "content-type": u.data.contentType } }).catch(() => null);
+                  if (!put || !put.ok) {
+                    setStep(null);
+                    return setIErr(put ? `Upload to storage failed (${put.status}). Check the bucket's CORS rule for this site.` : "Upload to storage failed. Check your connection and the bucket's CORS rule.");
+                  }
+                  setStep("Checking and merging the bars");
+                  r = await marketIngestUpload({ key: u.data.key, ...meta });
+                } else {
+                  if (file.size > 20_000_000) return setIErr("Files over 20 MB need bucket storage or the command line.");
+                  setStep("Checking and merging the bars");
+                  r = await marketIngest({ ...meta, csv: await file.text() });
+                }
+                setStep(null);
                 if (!r.ok) return setIErr(r.error);
                 const years = Object.entries(r.data.rows_by_year).map(([y, n]) => `${y}: ${n}`).join(", ");
                 setIMsg(`Merged ${r.data.rows_in} rows. Rows now stored by year: ${years}`);
@@ -165,13 +199,15 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
               })
             }
           >
-            Add to the lake
+            {step ?? "Add to the lake"}
           </button>
           {iMsg && <p className="text-[13px] text-gain">{iMsg}</p>}
           {iErr && <ErrorNote>{iErr}</ErrorNote>}
-          <pre className="hint overflow-x-auto whitespace-pre rounded-lg bg-raise p-3 font-mono">{`cd services/engine
+          {!directUpload && (
+            <pre className="hint overflow-x-auto whitespace-pre rounded-lg bg-raise p-3 font-mono">{`cd services/engine
 LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
   --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00`}</pre>
+          )}
         </section>
       )}
 
