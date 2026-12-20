@@ -6,8 +6,9 @@ export const metadata = { title: "New strategy" };
 export default function NewStrategy() {
   return (
     <>
-      <PageHeader section="Research" title="New idea">
-        Write the hypothesis and the result that would kill it before you look at any backtest.
+      <PageHeader section="Research / Strategies" title="New strategy">
+        Write the hypothesis and the result that would prove it wrong before you look at any backtest. Everything else can be
+        filled in later.
       </PageHeader>
       <StrategyForm
         init={{

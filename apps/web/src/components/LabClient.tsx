@@ -6,7 +6,7 @@ import { computeMetrics, saveLabResult } from "@/app/actions";
 import type { EngineMetrics } from "@/lib/engine";
 import { isNum, money, num, pct, pf } from "@/lib/format";
 import { useOutput } from "./Output";
-import { ErrorNote, Kpi } from "./ui";
+import { ErrorNote, Kpi, Saved } from "./ui";
 
 export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id: string; name: string }[]; dsrGate: number | null; top5Gate: number | null }) {
   const router = useRouter();
@@ -53,6 +53,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const save = () =>
     start(async () => {
       if (!m) return;
+      setErr(null);
+      setSaved(null);
       const r = await saveLabResult({
         strategyId: saveTo,
         as: saveAs,
@@ -73,7 +75,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         daysPerYear: usedDpy,
       });
       if (!r.ok) return setErr(r.error);
-      setSaved(`Saved to ${r.data.name}`);
+      setSaved(`Saved to ${r.data.name} as ${saveAs}`);
       log(`Saved ${saveAs} metrics to ${r.data.name}`);
       router.refresh();
     });
@@ -175,7 +177,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
           </div>
           <div className="border-t border-line pt-4">
             {strategies.length === 0 ? (
-              <p className="hint">Create a strategy first, then save these results onto it.</p>
+              <p className="hint">Create a strategy first, then come back to save these results to it.</p>
             ) : (
               <div className="flex flex-wrap items-end gap-3">
                 <label className="field">
@@ -195,10 +197,10 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
                     <option value="forward">Forward, paper or live</option>
                   </select>
                 </label>
-                <button className="btn-primary" type="button" onClick={save} disabled={pending}>
-                  Save results
+                <button className="btn-primary" type="button" onClick={save} disabled={pending || !saveTo}>
+                  {pending ? "Saving" : "Save to strategy"}
                 </button>
-                {saved && <span className="text-[13px] text-gain">{saved}</span>}
+                {saved && <Saved>{saved}</Saved>}
               </div>
             )}
           </div>

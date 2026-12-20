@@ -6,7 +6,7 @@ import { deleteRuleSet, runFundedLab, saveRuleSet, type PayoutInput, type RulesI
 import type { FundedRun } from "@/lib/engine";
 import { money, num, pct01 } from "@/lib/format";
 import { useOutput } from "./Output";
-import { ErrorNote } from "./ui";
+import { ErrorNote, Saved } from "./ui";
 
 type Row = { key: string; name: string; contracts: string; strategyId?: string; csv: string };
 type RuleSet = { id: string; name: string; rules: unknown };
@@ -152,6 +152,9 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   );
   const [meta, setMeta] = useState<{ n: number; maxDays: number | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [rsErr, setRsErr] = useState<string | null>(null);
+  const [rsMsg, setRsMsg] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
   const [pending, start] = useTransition();
 
   const setR = (k: keyof RuleForm, v: string) => setRf((p) => ({ ...p, [k]: v }));
@@ -181,7 +184,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
         if (p.error || !p.payout) return setErr(p.error ?? "Check the payout rules");
         payout = p.payout;
       }
-      log(`Funded lab: ${lists.length} list(s), ${n.toLocaleString("en-US")} evaluations each, seed ${seed}${oos ? `, days from ${oos}` : ""}`);
+      log(`Evaluation simulator: ${lists.length} list(s), ${n.toLocaleString("en-US")} evaluations each, seed ${seed}${oos ? `, days from ${oos}` : ""}`);
       const t0 = performance.now();
       const r = await runFundedLab({
         lists, rules, n_sims: n, seed: Math.max(0, Math.floor(Number(seed) || 0)), block: Number(block),
@@ -215,11 +218,11 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
               const s = sources.find((x) => x.id === e.target.value);
               if (s) {
                 setRows((r) => [...r, { key: key(), name: s.name, contracts: "1", strategyId: s.id, csv: "" }]);
-                log(`Funded lab: loaded ${s.name}`);
+                log(`Evaluation simulator: added ${s.name}`);
               }
             }}
           >
-            <option value="">{sources.length ? "Load a saved strategy" : "No saved strategy has a trade list yet"}</option>
+            <option value="">{sources.length ? "Add a saved strategy" : "No saved strategy has a trade list yet"}</option>
             {sources.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -227,14 +230,18 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             ))}
           </select>
           <button className="btn" type="button" onClick={() => setRows((r) => [...r, { key: key(), name: `List ${r.length + 1}`, contracts: "1", csv: "" }])}>
-            Paste a list
+            Paste a trade list
           </button>
-          <button className="btn" type="button" onClick={() => { setRows([]); setRuns(null); }}>
-            Clear
-          </button>
+          {rows.length > 0 && (
+            <button className="btn-ghost" type="button" onClick={() => { setRows([]); setRuns(null); setMeta(null); }}>
+              Remove all
+            </button>
+          )}
         </div>
         {rows.length === 0 ? (
-          <p className="text-dim">No trade lists yet. Load a saved strategy or paste date,pnl lines at one contract, after your commission and slippage.</p>
+          <p className="leading-relaxed text-dim">
+            No trade lists added. Add a saved strategy, or paste date,pnl lines for one contract after commission and slippage.
+          </p>
         ) : (
           <div className="space-y-3">
             {rows.map((r, i) => (
@@ -246,7 +253,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
                 ) : (
                   <textarea className="input num h-20 text-[12px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, csv: e.target.value } : x)))} />
                 )}
-                <button className="btn-danger btn-sm" type="button" onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
+                <button className="btn-ghost btn-sm md:mt-1" type="button" aria-label={`Remove ${r.name || "this list"}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
                   Remove
                 </button>
               </div>
@@ -269,6 +276,9 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
                 if (p) {
                   setRf(toForm(p.rules as RulesInput));
                   setPresetName(p.name);
+                  setConfirmDel(false);
+                  setRsErr(null);
+                  setRsMsg(`Loaded ${p.name}`);
                   log(`Loaded rule set: ${p.name}`);
                 }
               }}
@@ -283,18 +293,30 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           </label>
           <label className="field">
             Save these rules as
-            <input className="input" value={presetName} onChange={(e) => setPresetName(e.target.value)} placeholder="Firm, account and size" />
+            <input
+              className="input"
+              value={presetName}
+              onChange={(e) => {
+                setPresetName(e.target.value);
+                setConfirmDel(false);
+                setRsMsg(null);
+              }}
+              placeholder="Firm, account and size"
+            />
           </label>
           <button
             className="btn"
             type="button"
-            disabled={pending}
+            disabled={pending || !presetName.trim()}
             onClick={() =>
               start(async () => {
+                setRsErr(null);
+                setRsMsg(null);
                 const { rules, error } = toRules(rf);
-                if (error || !rules) return setErr(error ?? "Check the rules");
+                if (error || !rules) return setRsErr(error ?? "Check the rules");
                 const r = await saveRuleSet(presetName, rules);
-                if (!r.ok) return setErr(r.error);
+                if (!r.ok) return setRsErr(r.error);
+                setRsMsg(`Saved ${presetName.trim()}`);
                 log(`Saved rule set: ${presetName}`);
                 router.refresh();
               })
@@ -302,24 +324,41 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           >
             Save rule set
           </button>
-          {ruleSets.some((p) => p.name === presetName) && (
-            <button
-              className="btn-danger"
-              type="button"
-              onClick={() => {
-                const p = ruleSets.find((x) => x.name === presetName);
-                if (!p || !confirm(`Delete rule set "${p.name}"?`)) return;
-                start(async () => {
-                  await deleteRuleSet(p.id);
-                  log(`Deleted rule set: ${p.name}`);
-                  router.refresh();
-                });
-              }}
-            >
-              Delete rule set
-            </button>
-          )}
+          {ruleSets.some((p) => p.name === presetName) &&
+            (confirmDel ? (
+              <span className="flex items-center gap-2">
+                <button
+                  className="btn-danger"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    const p = ruleSets.find((x) => x.name === presetName);
+                    if (!p) return;
+                    start(async () => {
+                      setRsErr(null);
+                      const r = await deleteRuleSet(p.id);
+                      setConfirmDel(false);
+                      if (!r.ok) return setRsErr(r.error);
+                      setRsMsg(`Deleted ${p.name}`);
+                      log(`Deleted rule set: ${p.name}`);
+                      router.refresh();
+                    });
+                  }}
+                >
+                  Delete for good
+                </button>
+                <button className="btn-ghost" type="button" onClick={() => setConfirmDel(false)}>
+                  Keep it
+                </button>
+              </span>
+            ) : (
+              <button className="btn-ghost" type="button" onClick={() => setConfirmDel(true)}>
+                Delete rule set
+              </button>
+            ))}
+          {rsMsg && <Saved>{rsMsg}</Saved>}
         </div>
+        {rsErr && <div className="mb-4"><ErrorNote>{rsErr}</ErrorNote></div>}
         <p className="hint mb-3">Enter the numbers from your firm&apos;s current rule page. Nothing is filled in for you, because firm rules change.</p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {field("size", "Account size ($)")}
@@ -444,9 +483,9 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
         </button>
         <p className="hint mt-3">
           Each simulated evaluation draws days from your history with replacement until it reaches the target after the minimum days with
-          trades, breaches the drawdown or the daily limit, or runs out of days. Days without trades count as flat days. Blocks keep runs of
-          good and bad days together. Drawdown is checked at the end of each day, so intraday trailing rules and consistency rules are not
-          modelled yet.
+          trades, breaches the drawdown or the daily limit, or runs out of days. Days without trades count as flat days, and blocks keep
+          runs of good and bad days together. End of day drawdown is checked at each close. Intraday trailing drawdown and open P&amp;L
+          checks replay each trade&apos;s worst and best open P&amp;L, so they need MAE and MFE on every trade.
         </p>
       </section>
 
@@ -455,7 +494,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
       {runs && meta && (
         <section aria-label="Results" className="space-y-5">
           <div>
-            <h2 className="text-lg font-semibold text-flame">Part 1: the evaluation</h2>
+            <h2 className="text-[17px] font-semibold">Part 1: the evaluation</h2>
             <p className="hint">
               {meta.n.toLocaleString("en-US")} simulated evaluations per setup{meta.maxDays ? `, each to be passed within ${meta.maxDays} days` : ", no day limit (capped at 1000)"}.
             </p>
@@ -464,7 +503,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             <div className="panel grid gap-6 md:grid-cols-3">
               <div>
                 <div className="text-[13px] text-mute">Pass rate</div>
-                <div className="figure text-5xl font-semibold text-flame">{pct01(main.pass_rate)}</div>
+                <div className="figure text-[44px] font-medium leading-none text-accent">{pct01(main.pass_rate)}</div>
                 <div className="hint mt-1">
                   {main.name}, {main.contracts?.join(" + ")} contracts. Simulation range {pct01(main.pass_ci_low)} to {pct01(main.pass_ci_high)}.
                 </div>
@@ -481,7 +520,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
               </div>
             </div>
           )}
-          <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+          <div className="table-wrap">
             <table className="table">
               <thead>
                 <tr>
@@ -536,8 +575,8 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           </div>
           {runs.some((r) => r.funded) && (
             <>
-              <h2 className="pt-2 text-lg font-semibold text-flame">Part 2: the funded account</h2>
-              <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+              <h2 className="pt-2 text-[17px] font-semibold">Part 2: the funded account</h2>
+              <div className="table-wrap">
                 <table className="table">
                   <thead>
                     <tr>

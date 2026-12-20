@@ -7,6 +7,7 @@ import { BacktestRunTable } from "./BacktestRunTable";
 import { CodeRunCard } from "./CodeRunCard";
 import type { CodeRunResult } from "@/lib/agentTools";
 import { ErrorNote } from "./ui";
+import { Icon } from "./Icon";
 
 type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
 
@@ -23,6 +24,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
 
   const send = async (q: string) => {
     const question = q.trim();
@@ -49,24 +51,37 @@ export function AssistantClient({ ready }: { ready: boolean }) {
   };
 
   if (!ready)
-    return <ErrorNote>The assistant has no model key yet. Add GROQ_API_KEY in the web project's settings on Vercel, then redeploy.</ErrorNote>;
+    return (
+      <ErrorNote>
+        The research agent has no model key yet. Add GROQ_API_KEY to the web project&apos;s environment variables on Vercel, then redeploy.
+      </ErrorNote>
+    );
 
   return (
     <div className="max-w-3xl">
       {msgs.length === 0 && (
-        <div className="mb-5 flex flex-col gap-2">
-          {STARTERS.map((s) => (
-            <button key={s} onClick={() => send(s)} className="rounded-lg border border-line bg-panel px-3 py-2 text-left text-[14px] text-dim hover:text-text">
-              {s}
-            </button>
-          ))}
+        <div className="mb-6">
+          <p className="mb-2.5 text-[13px] text-mute">Try one of these, or write your own below</p>
+          <div className="flex flex-col gap-2">
+            {STARTERS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => send(s)}
+                disabled={busy}
+                className="cursor-pointer rounded-[8px] border border-line bg-panel px-4 py-3 text-left text-[14px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       <div className="flex flex-col gap-3">
         {msgs.map((m, i) => (
-          <div key={i} className={`rounded-xl border px-4 py-3 ${m.role === "user" ? "border-flame/40 bg-panel" : "border-line"}`}>
-            <div className="mb-1 text-[12px] font-semibold text-mute">
-              {m.role === "user" ? "You" : `Assistant${m.provider ? ` (${m.provider === "groq" ? "Groq" : "Cloudflare"})` : ""}`}
+          <div key={i} className={`rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
+            <div className="mb-1.5 text-[12px] font-medium text-mute">
+              {m.role === "user" ? "You" : `Research agent${m.provider ? `, answered by ${m.provider === "groq" ? "Groq" : "Cloudflare"}` : ""}`}
             </div>
             {m.steps?.map((st, k) => (
               <div key={k} className="mb-2">
@@ -80,13 +95,31 @@ export function AssistantClient({ ready }: { ready: boolean }) {
             ))}
             <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
             {m.role === "assistant" && (
-              <button onClick={() => navigator.clipboard?.writeText(m.content)} className="mt-2 text-[12px] text-mute hover:text-text">
-                Copy
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(m.content);
+                    setCopied(i);
+                    setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
+                  } catch {
+                    setErr("Your browser blocked copying. Select the text and copy it instead.");
+                  }
+                }}
+                className="btn-ghost btn-sm -ml-2.5 mt-2"
+              >
+                <Icon name={copied === i ? "check" : "copy"} size={14} />
+                {copied === i ? "Copied" : "Copy answer"}
               </button>
             )}
           </div>
         ))}
-        {busy && <p className="text-[13px] text-mute">Working on it. A backtest can take a minute.</p>}
+        {busy && (
+          <p role="status" className="flex items-center gap-2 text-[13px] text-mute">
+            <span aria-hidden className="size-2 animate-pulse rounded-full bg-accent" />
+            Working on it. A backtest can take a minute.
+          </p>
+        )}
         {err && <ErrorNote>{err}</ErrorNote>}
       </div>
       <form
@@ -103,19 +136,20 @@ export function AssistantClient({ ready }: { ready: boolean }) {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(text);
           }}
           rows={4}
+          aria-label="Message to the research agent"
           placeholder="Ask for a backtest, a data check or a research idea"
           className="input"
         />
         <div className="flex items-center gap-3">
           <button type="submit" disabled={busy || !text.trim()} className="btn-primary">
-            Ask
+            {busy ? "Working" : "Send"}
           </button>
           {msgs.length > 0 && (
             <button type="button" onClick={() => { setMsgs([]); setErr(null); }} className="btn btn-sm">
               New chat
             </button>
           )}
-          <span className="hint">Chats are not saved, but every backtest run is recorded. One question can use up to 5 of the free daily requests.</span>
+          <span className="hint">Ctrl or Cmd and Enter sends. Chats are not saved, but every backtest run is recorded. One question can use up to 5 of the free daily requests.</span>
         </div>
       </form>
     </div>

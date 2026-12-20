@@ -12,7 +12,7 @@ export function CodeRunCard({ r }: { r: CodeRunResult }) {
         {r.market}/{r.symbol} {r.timeframe}, {r.bars.toLocaleString("en-US")} bars, {r.first.slice(0, 10)} to {r.last.slice(0, 10)}. Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
       </p>
       {m ? (
-        <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+        <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>

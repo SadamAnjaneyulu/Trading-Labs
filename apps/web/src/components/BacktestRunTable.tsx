@@ -44,7 +44,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
         {" "}Fixed: {[...fixed.map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`), ...(stopVaries ? [] : [`Stop ${stop(p0)}`]), ...(targetVaries ? [] : [`Target ${target(p0)}`])].join(", ")}.
         {" "}Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
       </p>
-      <div className="max-h-96 overflow-auto rounded-xl border border-line bg-panel">
+      <div className="table-scroll max-h-96 overflow-auto rounded-[10px] border border-line bg-panel">
         <table className="table">
           <thead>
             <tr>
@@ -86,7 +86,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
       {r.trades && r.trades.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[13px] text-dim">Trades ({r.trades.length})</summary>
-          <div className="mt-2 max-h-72 overflow-auto rounded-xl border border-line bg-panel">
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel">
             <table className="table">
               <thead>
                 <tr><th>Entry (UTC)</th><th>Exit (UTC)</th><th>Side</th><th className="text-right">Entry</th><th className="text-right">Exit</th><th>Reason</th><th className="text-right">P&amp;L</th></tr>

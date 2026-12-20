@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { saveGates } from "@/app/actions";
 import { GATES, type GateThresholds } from "@/lib/constants";
 import { useOutput } from "./Output";
-import { ErrorNote } from "./ui";
+import { ErrorNote, Saved } from "./ui";
 
 export function GatesClient({ init }: { init: GateThresholds }) {
   const router = useRouter();
@@ -25,26 +25,35 @@ export function GatesClient({ init }: { init: GateThresholds }) {
           if (Object.values(body).some((v) => v !== null && !Number.isFinite(v))) return setErr("Every threshold must be a number or empty.");
           const r = await saveGates(body);
           if (!r.ok) return setErr(r.error);
-          setMsg("Thresholds saved");
-          log("Gate thresholds saved");
+          setMsg("Gates saved");
+          log(`Gates saved: ${GATES.map((g) => `${g.label} ${body[g.key] ?? "off"}`).join(", ")}`);
           router.refresh();
         });
       }}
     >
-      <h2 className="panel-title">Your thresholds</h2>
+      <h2 className="panel-title">Your pass marks</h2>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {GATES.map((g) => (
           <label key={g.key} className="field">
             {g.label}
-            <input className="input num" inputMode="decimal" value={vals[g.key]} onChange={(e) => setVals({ ...vals, [g.key]: e.target.value })} />
+            <input
+              className="input num"
+              inputMode="decimal"
+              placeholder="Off"
+              value={vals[g.key]}
+              onChange={(e) => {
+                setMsg(null);
+                setVals({ ...vals, [g.key]: e.target.value });
+              }}
+            />
           </label>
         ))}
       </div>
       <div className="mt-4 flex items-center gap-3">
         <button className="btn-primary" type="submit" disabled={pending}>
-          Save thresholds
+          {pending ? "Saving" : "Save gates"}
         </button>
-        {msg && <span className="text-[13px] text-gain">{msg}</span>}
+        {msg && <Saved>{msg}</Saved>}
       </div>
       {err && <div className="mt-3"><ErrorNote>{err}</ErrorNote></div>}
     </form>

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { auth, signOut } from "@/auth";
 import { Sidebar } from "@/components/Sidebar";
 import { OutputProvider } from "@/components/Output";
 
@@ -9,12 +9,16 @@ export const maxDuration = 300;
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  async function doSignOut() {
+    "use server";
+    await signOut({ redirectTo: "/" });
+  }
   return (
     <div className="min-h-screen md:flex">
-      <Sidebar user={session.user.email ?? session.user.name ?? "Signed in"} />
+      <Sidebar user={{ name: session.user.name ?? "", email: session.user.email ?? "" }} signOutAction={doSignOut} />
       <OutputProvider>
-        <main className="min-w-0 flex-1 px-5 pb-64 pt-8 md:px-10">
-          <div className="mx-auto max-w-6xl">{children}</div>
+        <main id="main" className="min-w-0 flex-1 px-4 pb-28 pt-6 sm:px-6 md:px-10 md:pt-10">
+          <div className="mx-auto max-w-[1180px]">{children}</div>
         </main>
       </OutputProvider>
     </div>
