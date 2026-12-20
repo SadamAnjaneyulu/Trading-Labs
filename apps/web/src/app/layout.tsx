@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   applicationName: "Trading Labs",
 };
 
-export const viewport: Viewport = { themeColor: "#0c111b", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#0a0a0a", colorScheme: "dark" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

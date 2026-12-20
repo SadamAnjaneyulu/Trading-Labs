@@ -37,7 +37,7 @@ Vercel: engine (services/engine) ── Backblaze B2 bucket: lake/ (Parquet bars
 GitHub Actions: weekly encrypted database backup into a second bucket
 ```
 
-Request bodies on Vercel are capped at 4.5 MB, so market data files never pass through the web app: the browser uploads them straight to the bucket, and the engine merges them into the lake. Trade lists pasted into the Metrics lab must stay under about 4 MB (roughly 80,000 trades).
+Request bodies on Vercel are capped at 4.5 MB, so market data files never pass through the web app: the browser uploads them straight to the bucket, and the engine merges them into the lake. Trade lists pasted into the Performance must stay under about 4 MB (roughly 80,000 trades).
 
 ## Setup, in order
 
@@ -116,7 +116,7 @@ To restore a backup: download it from the backups bucket, then `gpg -d file.sql.
 
 1. Open `https://<web>.vercel.app` on your phone and sign in with GitHub.
 2. **Market data**: pick a CSV, fill market, symbol, timeframe and time zone, **Add to the lake**. The coverage table shows the bars and how much of the 10 GB is used.
-3. **Metrics lab**: paste a trade list and save it to a strategy.
+3. **Performance**: paste a trade list and save it to a strategy.
 
 ### 8. AI assistant (optional)
 

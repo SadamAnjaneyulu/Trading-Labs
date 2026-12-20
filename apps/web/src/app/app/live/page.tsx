@@ -4,13 +4,13 @@ import { stageName } from "@/lib/constants";
 import { isNum, num, pct, pf } from "@/lib/format";
 import { Empty, PageHeader } from "@/components/ui";
 
-export const metadata = { title: "Paper and live" };
+export const metadata = { title: "Live" };
 
 export default async function Live() {
   const rows = (await listStrategies()).filter((r) => r.stage === "live" || r.stage === "paper");
   return (
     <>
-      <PageHeader section="Desk" title="Paper and live">
+      <PageHeader section="Trade" title="Live">
         Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
         drop is usually the first sign that the backtest edge was selection noise or curve fitting.
       </PageHeader>

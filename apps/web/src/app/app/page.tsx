@@ -5,7 +5,7 @@ import { Kpi, PageHeader } from "@/components/ui";
 import { StrategyTable } from "@/components/StrategyTable";
 import { Icon } from "@/components/Icon";
 
-export const metadata = { title: "Overview" };
+export const metadata = { title: "Desk" };
 
 function Bars({ items }: { items: { label: string; n: number }[] }) {
   const max = Math.max(1, ...items.map((i) => i.n));
@@ -36,8 +36,8 @@ export default async function Overview() {
   return (
     <>
       <PageHeader
-        section="Desk"
-        title="Overview"
+        section="Trade"
+        title="Desk"
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
             <Icon name="plus" size={16} />
