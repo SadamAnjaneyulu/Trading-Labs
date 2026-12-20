@@ -102,9 +102,10 @@ describe("summaries of checks and reruns", () => {
 });
 
 describe("check tool wiring", () => {
-  it("requires the code, the series and the execution settings", () => {
-    const j = toolJsonSchema("check_strategy_code") as { required: string[] };
-    expect(j.required).toEqual(expect.arrayContaining(["market", "symbol", "timeframe", "code", "execution"]));
+  it("requires the series and the execution settings, with code or a saved code name", () => {
+    const j = toolJsonSchema("check_strategy_code") as { required: string[]; properties: object };
+    expect(j.required).toEqual(expect.arrayContaining(["market", "symbol", "timeframe", "execution"]));
+    expect(Object.keys(j.properties)).toEqual(expect.arrayContaining(["code", "code_name"]));
     expect(TOOL_SPECS.rerun_research_run.input.safeParse({}).success).toBe(false);
   });
 
