@@ -148,7 +148,7 @@ export type BacktestMetrics = {
   sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null;
   net_pnl?: number | null; dsr?: number | null;
 };
-export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number };
+export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
 export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number };
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
@@ -178,7 +178,7 @@ export type MonteCarlo = {
 export type RegimeCell = { total_trades: number; win_rate: number; profit_factor: number | null; profit_factor_infinite: boolean; avg_trade: number; net_pnl: number };
 export type ValidateRow = {
   params: Record<string, string | number | boolean>; in_sample: Seven; out_of_sample: Seven; dsr: number | null; psr: number | null;
-  ambiguous_bars: number;
+  ambiguous_bars: number | null;
   cost_stress?: { extra_cost_per_trade: number; in_sample: Seven; out_of_sample: Seven }[];
   monte_carlo?: MonteCarlo;
   regimes?: { in_sample: Record<string, RegimeCell>; out_of_sample: Record<string, RegimeCell> };
@@ -218,6 +218,7 @@ export const engine = {
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
   codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
+  codeGrid: (b: unknown) => post<BacktestResult | ValidateResult>("/research/code-grid", b),
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),

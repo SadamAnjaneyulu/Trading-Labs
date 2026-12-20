@@ -112,3 +112,22 @@ describe("check tool wiring", () => {
     expect(RESEARCH_RULES).toContain("check_strategy_code");
   });
 });
+
+describe("code parameter grids", () => {
+  it("expands every combination in grid order", async () => {
+    const { expandCodeGrid } = await import("../research/grid");
+    expect(expandCodeGrid({ window: [10, 20], k: 1.5 }, ["window", "k"])).toEqual([{ window: 10, k: 1.5 }, { window: 20, k: 1.5 }]);
+  });
+
+  it("needs exactly the declared PARAMS and caps the size", async () => {
+    const { expandCodeGrid } = await import("../research/grid");
+    expect(() => expandCodeGrid({ window: 10 }, ["window", "k"])).toThrow(/missing k/);
+    expect(() => expandCodeGrid({ window: 10, x: 1 }, ["window"])).toThrow(/does not declare/);
+    expect(() => expandCodeGrid({ a: Array.from({ length: 15 }, (_, i) => i), b: Array.from({ length: 15 }, (_, i) => i) }, ["a", "b"])).toThrow(/limit/);
+  });
+
+  it("documents grids on run_python_strategy", () => {
+    expect(TOOL_SPECS.run_python_strategy.description).toContain("PARAMS");
+    expect(TOOL_SPECS.run_python_strategy.input.safeParse({}).success).toBe(false);
+  });
+});

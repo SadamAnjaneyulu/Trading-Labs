@@ -17,7 +17,7 @@ Discovery, validation and locked out of sample are kept apart:
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 
@@ -152,6 +152,21 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
     n = len(combos)
     if n * b.n > MAX_WORK:
         raise BacktestError(f"{n} combinations x {b.n:,} bars is too much for one run. Narrow the dates or the grid.")
+    is_s, oos_s = _split_sessions(b, is_end)
+
+    first, last = b.session_bounds()
+    cache: dict = {}
+    per_combo, ambiguous = [], []
+    for p in combos:
+        tr, _, amb = simulate(template, p, b, ex, first, last, cache)
+        per_combo.append([t for t, _ in tr])
+        ambiguous.append(amb)
+    return _validate_sets(template, combos, per_combo, ambiguous, b, ex, is_end, is_s, oos_s,
+                          walk_forward=walk_forward, extra_costs=extra_costs, monte_carlo_runs=monte_carlo_runs,
+                          regime_lookback=regime_lookback, pbo_blocks=pbo_blocks, seed=seed)
+
+
+def _split_sessions(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
     sessions = list(b.session_date)
     is_s = [d for d in sessions if d <= is_end]
     oos_s = [d for d in sessions if d > is_end]
@@ -159,17 +174,16 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         raise BacktestError(f"The in sample window has {len(is_s)} sessions; move is_end later.")
     if len(oos_s) < MIN_SESSIONS:
         raise BacktestError(f"The out of sample window has {len(oos_s)} sessions; move is_end earlier.")
+    return is_s, oos_s
 
-    first, last = b.session_bounds()
-    cache: dict = {}
-    is_tr, oos_tr, ambiguous = [], [], []
-    for p in combos:
-        tr, _, amb = simulate(template, p, b, ex, first, last, cache)
-        trades = [t for t, _ in tr]
-        is_tr.append([t for t in trades if t.day <= is_end])
-        oos_tr.append([t for t in trades if t.day > is_end])
-        ambiguous.append(amb)
 
+def _validate_sets(template: str, combos: list[dict], per_combo: list[list[Trade]], ambiguous: list, b: Bars,
+                   ex: Execution, is_end: date, is_s: list[date], oos_s: list[date], *, walk_forward, extra_costs,
+                   monte_carlo_runs, regime_lookback, pbo_blocks, seed) -> dict:
+    """The validation checks on one trade list per combination, whoever produced the trades."""
+    n = len(combos)
+    is_tr = [[t for t in trades if t.day <= is_end] for trades in per_combo]
+    oos_tr = [[t for t in trades if t.day > is_end] for trades in per_combo]
     is_w, oos_w = _window(is_s), _window(oos_s)
     is_m = [_metrics(t, ex, is_w) for t in is_tr]
     oos_m = [_metrics(t, ex, oos_w) for t in oos_tr]
@@ -240,6 +254,73 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         else:
             out["regimes"] = {"skipped": "not enough in sample sessions with a full lookback"}
     return out
+
+
+MAX_CODE_COMBOS = 200
+
+
+def code_trades(text: str, b: Bars) -> list[Trade]:
+    """AI code trades, one `exit_time,pnl` per line. Each trade's day is the session of the last bar that opened
+    at or before its exit time, the same session rule the templates use."""
+    out = []
+    for i, line in enumerate(x for x in text.splitlines() if x.strip()):
+        ts_text, _, pnl_text = line.rpartition(",")
+        try:
+            t = datetime.fromisoformat(ts_text.strip().replace("Z", "+00:00"))
+            pnl = float(pnl_text)
+        except ValueError:
+            raise BacktestError(f"Trade line {i + 1} is not exit_time,pnl: {line[:80]}")
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        if not math.isfinite(pnl):
+            raise BacktestError(f"Trade line {i + 1} has a pnl that is not a finite number")
+        us = int(t.timestamp() * 1_000_000)
+        j = int(np.searchsorted(b.ts, us, side="right")) - 1
+        if j < 0:
+            raise BacktestError(f"Trade line {i + 1} exits before the first bar")
+        out.append(Trade(b.session_date[int(b.session[j])], t.isoformat(), pnl, idx=i))
+    out.sort(key=lambda x: (x.day, x.ts, x.idx))
+    return out
+
+
+def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Execution) -> dict:
+    """run_backtest for AI written code: the seven desk metrics per combination, DSR trials = combinations."""
+    if not combos or len(combos) != len(trades_csv):
+        raise BacktestError("Give one trade list per combination.")
+    if len(combos) > MAX_CODE_COMBOS:
+        raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
+    rows = []
+    for p, text in zip(combos, trades_csv):
+        tr = code_trades(text, b)
+        m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos)) if tr else None
+        md = m.to_dict() if m else None
+        rows.append({
+            "params": p,
+            "metrics": {k: (md[k] if md else (0 if k == "total_trades" else None)) for k in SEVEN} | (
+                {"profit_factor_infinite": md["profit_factor_infinite"], "net_pnl": md["net_pnl"], "dsr": md["dsr"]}
+                if md else {"net_pnl": 0.0}),
+            "exit_reasons": {},
+            "ambiguous_bars": None,
+        })
+    return {"template": "ai_code", "combinations": len(combos), "bars": b.n, "sessions": len(b.session_date),
+            "first_session": b.session_date[0].isoformat(), "last_session": b.session_date[-1].isoformat(),
+            "execution": ex.__dict__, "rows": rows, "trades": None}
+
+
+def validate_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Execution, is_end: date, *,
+                       walk_forward: dict | None = None, extra_costs: list[float] | None = None,
+                       monte_carlo_runs: int = 0, regime_lookback: int | None = None,
+                       pbo_blocks: int = 16, seed: int = 0) -> dict:
+    """validate_grid for AI written code: the sandbox ran the code once per combination and these are its trades."""
+    if not combos or len(combos) != len(trades_csv):
+        raise BacktestError("Give one trade list per combination.")
+    if len(combos) > MAX_CODE_COMBOS:
+        raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
+    is_s, oos_s = _split_sessions(b, is_end)
+    per_combo = [code_trades(t, b) for t in trades_csv]
+    return _validate_sets("ai_code", combos, per_combo, [None] * len(combos), b, ex, is_end, is_s, oos_s,
+                          walk_forward=walk_forward, extra_costs=extra_costs, monte_carlo_runs=monte_carlo_runs,
+                          regime_lookback=regime_lookback, pbo_blocks=pbo_blocks, seed=seed)
 
 
 def _walk_forward(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date], ex: Execution, wf: dict) -> dict:

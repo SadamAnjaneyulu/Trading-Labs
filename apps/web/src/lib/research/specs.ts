@@ -43,6 +43,14 @@ const extraCosts = z
   .describe("Extra cost per trade in account currency, each level reported separately (cost stress)");
 const mcRuns = z.number().int().min(0).max(5000).describe("Monte Carlo runs: trade order reshuffle and bootstrap of the in sample trades. 0 skips it");
 
+const walkForward = z
+  .object({
+    folds: z.number().int().min(2).max(20),
+    mode: z.enum(["rolling", "anchored"]),
+    select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]).describe("Rule that picks the combination on each training chunk"),
+  })
+  .describe("Walk forward inside the in sample window. Leave out to skip.");
+
 export const backtestSchema = z.object({ ...series, template, params, execution: executionSchema });
 
 export const validateSchema = z.object({
@@ -51,14 +59,7 @@ export const validateSchema = z.object({
   params,
   execution: executionSchema,
   is_end: isEnd,
-  walk_forward: z
-    .object({
-      folds: z.number().int().min(2).max(20),
-      mode: z.enum(["rolling", "anchored"]),
-      select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]).describe("Rule that picks the combination on each training chunk"),
-    })
-    .optional()
-    .describe("Walk forward inside the in sample window. Leave out to skip."),
+  walk_forward: walkForward.optional(),
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
   regime_lookback: z.number().int().min(5).max(250).optional().describe("Sessions of history for volatility and trend regime labels. Leave out to skip."),
@@ -78,12 +79,18 @@ export const timeProfileSchema = z.object({
 
 export const pythonSchema = z.object({
   ...series,
-  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}"),
+  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}. Declare tunable values as PARAMS = {...} and read them from ex['params']"),
   execution: executionSchema,
-  n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe."),
+  n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe of a run without PARAMS; a grid uses its own combination count."),
+  params: z
+    .record(z.string(), z.union([scalar, z.array(scalar).max(200)]))
+    .optional()
+    .describe("Required when the code declares PARAMS, and must name exactly those keys. A list makes a grid (up to 200 combinations); every combination is run and reported."),
   is_end: isEnd.optional(),
+  walk_forward: walkForward.optional().describe("Grids with is_end only: walk forward inside the in sample window."),
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
+  regime_lookback: z.number().int().min(5).max(250).optional().describe("Grids with is_end only: sessions of history for volatility and trend regimes."),
 });
 
 export const codeCheckSchema = z.object({
@@ -169,7 +176,8 @@ export const TOOL_SPECS = {
       "Required before run_python_strategy. Three checks on the exact code: (1) static: syntax, strategy(bars, ex) defined, only numpy, pandas " +
       "and standard maths imports, no file, eval or interpreter access, and warnings for look ahead patterns such as shift(-1), centred windows, " +
       "backward fills and whole column statistics; (2) a smoke run in the sandbox on the given window; (3) a look ahead truncation test: the code " +
-      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Errors or any " +
+      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Code with PARAMS " +
+      "is checked with its PARAMS values in ex['params']. Errors or any " +
       "truncation mismatch fail the check, and run_python_strategy refuses code without a passed check. Warnings do not block; mention them to the user. " +
       "Reports no performance numbers, so it does not count as an out of sample look.",
     input: codeCheckSchema,
@@ -182,6 +190,9 @@ export const TOOL_SPECS = {
       "on lake bars. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume; ex holds the execution " +
       "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex and " +
       "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
+      "Code that declares PARAMS runs once per combination of the params grid, with ex['params'] set to it: without is_end every combination gets the " +
+      "seven desk metrics (like run_backtest); with is_end it gets the full validation (in and out of sample, deflated Sharpe with trials = combinations, " +
+      "PBO, optional walk forward, cost stress, Monte Carlo, regimes). " +
       "The exact code must have passed check_strategy_code first. Results are marked AI written: the checks catch common look ahead, not every bug.",
     input: pythonSchema,
     readOnly: false,

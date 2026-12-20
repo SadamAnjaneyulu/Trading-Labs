@@ -28,7 +28,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .research import score_trades, time_of_day_profile, validate_grid
+from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
 from .fingerprint import ENGINE_COMMIT, run_fingerprint
 
@@ -518,6 +518,49 @@ def research_validate(body: ValidateIn):
     try:
         r = validate_grid(
             body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
+            walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
+            extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+Scalar = float | int | str | bool
+
+
+class CodeValidateIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    combos: list[dict[str, Scalar]] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
+    trades_csv: list[str] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
+    execution: ExecutionIn
+    is_end: date | None = None
+    walk_forward: WalkForwardIn | None = None
+    extra_costs: list[float] = Field(default_factory=list, max_length=10)
+    monte_carlo_runs: int = Field(0, ge=0, le=5000)
+    regime_lookback: int | None = Field(None, ge=5, le=250)
+    pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
+    seed: int = Field(0, ge=0, le=2**32 - 1)
+
+
+@app.post("/research/code-grid")
+def research_code_grid(body: CodeValidateIn):
+    """AI written code over a parameter grid, one trade list per combination from the sandbox.
+    Without is_end: desk metrics per combination, like run_backtest. With is_end: the full validation."""
+    t = _load_bars(body)
+    b, ex = Bars.from_table(t), Execution(**body.execution.model_dump())
+    try:
+        if body.is_end is None:
+            if body.walk_forward or body.extra_costs or body.monte_carlo_runs or body.regime_lookback:
+                raise ValueError("Walk forward, cost stress, Monte Carlo and regimes need is_end.")
+            return {**score_code_sets(body.combos, body.trades_csv, b, ex), "fingerprint": run_fingerprint(t)}
+        r = validate_code_sets(
+            body.combos, body.trades_csv, b, ex, body.is_end,
             walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
             extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
             regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)

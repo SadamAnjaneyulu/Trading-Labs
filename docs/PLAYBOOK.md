@@ -32,7 +32,7 @@ Rules that keep the stages honest:
 | Does it only work in one kind of market? | `validate_strategy` with `regime_lookback` | Trades and profit factor by volatility tercile and by trend |
 | Does it hold out of sample? | `validate_strategy` out of sample columns | Out of sample metrics of the frozen candidates, read once |
 | Can I pass a prop firm evaluation with it? | Evaluation simulator page | Pass rate, failure reasons, cost per funded account, payouts |
-| My idea does not fit a template | `run_python_strategy` | Same metrics; read the code, since AI written code can look ahead |
+| My idea does not fit a template | `check_strategy_code`, then `run_python_strategy` (with `PARAMS` and a `params` grid to search and validate it like a template) | Same metrics and, with `is_end`, the same validation; read the code, since the checks catch common look ahead, not every bug |
 | I have trades from another platform | `score_trades`, or the Metrics lab page | Same metrics with the split |
 
 ## 3. Biases and how the desk handles them

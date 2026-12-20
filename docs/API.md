@@ -67,7 +67,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `validate_strategy` | Validation | The grid split at `is_end`: in sample and out of sample metrics per combination, deflated Sharpe, PBO, optional walk forward, cost stress, Monte Carlo and regimes, and the out of sample contamination count |
 | `time_of_day_profile` | Discovery | Mean return per time slot (for example every 5 minutes) or per weekday, with t stats, Benjamini Hochberg q values and an out of sample sign check |
 | `check_strategy_code` | Before any code run | Static checks, a smoke run and a look ahead truncation test on the exact code. `run_python_strategy` refuses code without a passed check |
-| `run_python_strategy` | Discovery or validation | AI written `strategy(bars, ex)` run in an isolated sandbox, then scored and split at `is_end` |
+| `run_python_strategy` | Discovery or validation | AI written `strategy(bars, ex)` run in an isolated sandbox, then scored and split at `is_end`. Code that declares `PARAMS` runs over a `params` grid (up to 200 combinations): seven metrics per combination, or with `is_end` the full validation (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) |
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |

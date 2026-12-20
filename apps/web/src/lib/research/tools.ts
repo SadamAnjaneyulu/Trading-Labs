@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { engine, EngineError, type BacktestResult, type BarsResult, type EngineFingerprint, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
-import { runPythonCheck, runPythonStrategy } from "@/lib/codeRunner";
+import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
@@ -11,6 +11,7 @@ import {
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
+import { expandCodeGrid } from "./grid";
 
 /**
  * Handlers for the research tool set. One code path for the in app agent, the REST API and MCP,
@@ -118,6 +119,30 @@ async function pythonRun(slot: Slot, a: PythonArgs) {
   return { bars, run, meta, score, result: { trades_csv: run.tradesCsv, score } };
 }
 
+/** AI code with PARAMS: one sandbox run per combination, then the engine scores or validates the grid. */
+async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[]) {
+  if (!a.params) throw new ToolInputError(`The code declares PARAMS (${declared.join(", ")}); give params with a value or a list for each.`);
+  let combos;
+  try {
+    combos = expandCodeGrid(a.params, declared);
+  } catch (e) {
+    throw new ToolInputError(e instanceof Error ? e.message : String(e));
+  }
+  if (!a.is_end && (a.walk_forward || a.extra_costs?.length || a.monte_carlo_runs || a.regime_lookback))
+    throw new ToolInputError("Walk forward, cost stress, Monte Carlo and regimes need is_end.");
+  const bars = await codeBars(slot, a);
+  const run = await runPythonGrid(a.code, barsToCsv(bars), a.execution, combos);
+  if (!run.ok) throw new EngineError(`The code failed: ${run.error}${run.trace ? `\n${run.trace}` : ""}`);
+  const r = await slot(() =>
+    engine.codeGrid({
+      market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: a.start, end: a.end, resample_minutes: a.resample_minutes,
+      combos, trades_csv: run.tradesCsv, execution: a.execution, is_end: a.is_end, walk_forward: a.walk_forward,
+      extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0, regime_lookback: a.regime_lookback,
+    }),
+  );
+  return { r, combos, bars };
+}
+
 /** The three checks of check_strategy_code. Reports no P&L, only trade identity. */
 async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSummary & { kind: "code_check" }; engineFp?: EngineFingerprint }> {
   const stat = await engine.codeCheck({ code: a.code });
@@ -129,7 +154,7 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
     check.run_error = "The window has too few sessions for the look ahead test. Widen the dates.";
     return { check, engineFp: bars.fingerprint };
   }
-  const run = await runPythonCheck(a.code, barsToCsv(bars), a.execution, cuts);
+  const run = await runPythonCheck(a.code, barsToCsv(bars), a.execution, cuts, stat.params ?? {});
   if (!run.ok) {
     check.run_error = `The code failed: ${run.error}${run.trace ? `\n${run.trace}` : ""}`;
     return { check, engineFp: bars.fingerprint };
@@ -230,6 +255,24 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       });
       if (!passedCheck)
         throw new ToolInputError("This exact code has no passed check. Call check_strategy_code with it first, fix every error, then run the same code unchanged.");
+      const declared = Object.keys((await engine.codeCheck({ code: a.code })).params ?? {});
+      if (declared.length) {
+        const { r, combos } = await pythonGrid(slot, a, declared);
+        const isValidation = Boolean(a.is_end);
+        const label = `AI code grid: ${a.symbol} ${a.timeframe}`;
+        const fingerprint = makeFingerprint({ engine: r.fingerprint, code: a.code, request: a, result: r });
+        const ds = dataset(a, { execution: a.execution, request: a, fingerprint, check_id: passedCheck.id, code: a.code });
+        if (isValidation) {
+          const v = r as ValidateResult;
+          const oos = await oosLook(ctx.userId, seriesKey(a), v.out_of_sample.first, v.out_of_sample.last, label);
+          const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", ...v, oos_looks_before: oos.looksBefore } });
+          return { summary: `AI written code, ${combos.length} combinations.\n${summariseValidation(v, oos, { offset: 0, limit: PAGE }, runId)}`, data: { ...v, oos_looks_before: oos.looksBefore, code: a.code }, runId };
+        }
+        const b = r as BacktestResult;
+        const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", rows: b.rows } });
+        return { summary: `AI written code, ${combos.length} combinations.\n${summariseBacktest(b, { offset: 0, limit: PAGE }, runId)}`, data: { ...b, code: a.code }, runId };
+      }
+      if (a.params) throw new ToolInputError("params was given but the code declares no PARAMS. Declare PARAMS = {...} in the code and read ex['params'].");
       const { bars, run, meta, score, result } = await pythonRun(slot, a);
       const label = `AI code: ${a.symbol} ${a.timeframe}`;
       const fingerprint = makeFingerprint({ engine: bars.fingerprint, code: a.code, request: a, result });
@@ -280,6 +323,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
           fresh = { engine: x.bars.fingerprint, result: x.result, code: req.code, compare: [stored.score, x.score] };
           break;
         }
+        case "code_grid": {
+          const req = parse("run_python_strategy", ds.request);
+          const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
+          const x = await pythonGrid(slot, req, declared);
+          fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
+          break;
+        }
         case "code_check": {
           const req = parse("check_strategy_code", ds.request);
           const x = await codeCheck(slot, req);
@@ -287,7 +337,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
           break;
         }
         default:
-          throw new ToolInputError("Reruns cover backtests, validations, time profiles, code checks and code runs.");
+          throw new ToolInputError("Reruns cover backtests, validations, time profiles, code checks, code runs and code grids.");
       }
       const now = makeFingerprint({ engine: fresh.engine, code: fresh.code, request: ds.request, result: fresh.result });
       const same = {

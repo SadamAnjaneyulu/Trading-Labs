@@ -37,7 +37,7 @@ export function summariseBacktest(r: BacktestResult, page: Page = { offset: 0, l
   const g = gridKeys(r.rows);
   const lines = r.rows.slice(page.offset, page.offset + page.limit).map((x, i) => {
     const m = x.metrics as Seven;
-    return `${page.offset + i + 1}. ${label(x.params, g)} | ${seven(m)} | ambiguous bars ${x.ambiguous_bars}`;
+    return `${page.offset + i + 1}. ${label(x.params, g)} | ${seven(m)} | ambiguous bars ${x.ambiguous_bars ?? "n/a"}`;
   });
   return `Ran ${r.template}: ${r.combinations} combination${r.combinations === 1 ? "" : "s"} on ${r.bars} bars, ${r.sessions} sessions, ${r.first_session} to ${r.last_session}.${runId ? ` Run id ${runId}.` : ""}
 Fixed parameters: ${fixedParams(r.rows)}

@@ -400,6 +400,21 @@ export function ToolResultView({ tool, result }: { tool: string; result: unknown
   if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
   if (tool === "check_strategy_code") return <CodeCheckCard r={result as CodeCheckData} />;
+  if (tool === "run_python_strategy" && "rows" in result) {
+    const g = result as (BacktestResult | ValidateResult) & { code?: string };
+    return (
+      <div>
+        <p className="mt-3 text-[12px] font-semibold text-caution">AI written code over a parameter grid. It passed the code check, which catches common look ahead, not every bug.</p>
+        {"in_sample" in g && typeof g.in_sample === "object" ? <ValidationCard r={g as ValidateResult} /> : <BacktestRunTable r={g as BacktestResult} />}
+        {g.code && (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[13px] text-dim">Show the code</summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[12px]">{g.code}</pre>
+          </details>
+        )}
+      </div>
+    );
+  }
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;

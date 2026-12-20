@@ -41,6 +41,10 @@ When no template fits, the agent writes Python `strategy(bars, ex)` that returns
 
 The agent refuses to run without point value, contracts, cost, slippage, the both hit rule and capital, and asks you for any that are missing.
 
+### Parameter grids for AI written code
+
+Code may declare `PARAMS = {...}` as a literal dict. It then reads its values from `ex["params"]`, and `run_python_strategy` needs a `params` grid naming exactly those keys (nothing defaulted, nothing extra). The sandbox runs the code once per combination, up to 200, within the 2 minute limit. Each trade's day is the session of the last bar that opened at or before its exit time, the same session rule the templates use. Without `is_end` every combination gets the seven desk metrics with DSR trials = combinations, like `run_backtest`. With `is_end` the trades go through exactly the same validation as a template grid (`validate_code_sets` and `validate_grid` share one code path). Intrabar ambiguity is not known for code and is reported as empty. The code check runs code with PARAMS using the PARAMS values.
+
 ### Code check (check_strategy_code)
 
 Required before `run_python_strategy`: the run is refused unless a check of the byte for byte same code (same SHA-256) passed. Three parts:
