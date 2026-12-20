@@ -552,12 +552,12 @@ class CodeValidateIn(Strict):
 def research_code_grid(body: CodeValidateIn):
     """AI written code over a parameter grid, one trade list per combination from the sandbox.
     Without is_end: desk metrics per combination, like run_backtest. With is_end: the full validation."""
+    if body.is_end is None and (body.walk_forward or body.extra_costs or body.monte_carlo_runs or body.regime_lookback):
+        raise HTTPException(422, "Walk forward, cost stress, Monte Carlo and regimes need is_end.")
     t = _load_bars(body)
-    b, ex = Bars.from_table(t), Execution(**body.execution.model_dump())
     try:
+        b, ex = Bars.from_table(t), Execution(**body.execution.model_dump())
         if body.is_end is None:
-            if body.walk_forward or body.extra_costs or body.monte_carlo_runs or body.regime_lookback:
-                raise ValueError("Walk forward, cost stress, Monte Carlo and regimes need is_end.")
             return {**score_code_sets(body.combos, body.trades_csv, b, ex), "fingerprint": run_fingerprint(t)}
         r = validate_code_sets(
             body.combos, body.trades_csv, b, ex, body.is_end,

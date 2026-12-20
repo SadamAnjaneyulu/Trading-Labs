@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+vi.mock("../../components/AgentChat", () => ({ useAgentChat: () => ({}) }));
 import { diffPaths, makeFingerprint, resultHash, sha256Hex, stableStringify } from "../research/fingerprint";
 import { compareCut, lookaheadPassed, pickCuts, type TradePair } from "../research/lookahead";
 import { summariseCodeCheck, summariseRerun } from "../research/format";
@@ -134,7 +135,6 @@ describe("code parameter grids", () => {
 
 describe("backtest these rules", () => {
   it("sends only the strategy's own words and asks for what is missing", async () => {
-    vi.mock("../../components/AgentChat", () => ({ useAgentChat: () => ({}) }));
     const { rulesPrompt } = await import("../../components/BacktestRulesButton");
     const p = rulesPrompt({ name: "Gap fade", market: "US futures", instrument: "MNQ", timeframe: "5m", hypothesis: "", rules: "Fade gaps over 0.3%." });
     expect(p).toContain('"Gap fade"');
