@@ -10,9 +10,9 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | --- | --- | --- |
 | Desk | Status, Live and paper | Counts by stage and market; forward results against the backtest with Sharpe retention |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
-| Research | Research agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
+| Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
 | API | REST and MCP | The same research tools for Claude Code, Codex, Gemini or any program: [docs/API.md](docs/API.md) |
-| Backtest | Metrics lab | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
+| Backtest | Performance | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |
 | Backtest | Gates | Your own thresholds; missing evidence never counts as a pass |
 | Prop firm | Funded lab | Monte Carlo of an evaluation you define (end of day, intraday or static drawdown, daily loss limit, consistency) and of the funded account after it: pass rate, failure reasons, cost per funded account, payouts and net per funded account |

@@ -9,8 +9,8 @@ How the desk turns an idea into a strategy you can trust, which tool answers whi
 | Idea | Write the hypothesis, the mechanism and what would prove it wrong | None | Strategy registry (hypothesis, mechanism, falsification fields) | The rules are exact enough to code |
 | Discovery | Find out whether anything is there; search parameters freely | In sample only | `time_of_day_profile`, `run_backtest` with `end` at the in sample end, `run_python_strategy` | You freeze one or a few candidates on in sample evidence |
 | Validation | Try to break the frozen candidates | In sample, plus the locked out of sample once | `validate_strategy`: deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes; then the out of sample columns | Your gates pass on evidence, not on missing values |
-| Paper | Observe real future data with no changes | New data only | Paper and live page (Sharpe retention against the backtest) | Enough forward trades to judge |
-| Live | Trade small, keep measuring | New data | Paper and live page, evaluation simulator for prop accounts | Ongoing |
+| Paper | Observe real future data with no changes | New data only | Live page (Sharpe retention against the backtest) | Enough forward trades to judge |
+| Live | Trade small, keep measuring | New data | Live page, evaluation simulator for prop accounts | Ongoing |
 
 Rules that keep the stages honest:
 
@@ -31,16 +31,16 @@ Rules that keep the stages honest:
 | How bad could the drawdown be with the same trades in another order? | `monte_carlo_runs` on either tool | Reshuffled drawdown at the 95th and 99th percentile against the actual one; bootstrap chance of a loss |
 | Does it only work in one kind of market? | `validate_strategy` with `regime_lookback` | Trades and profit factor by volatility tercile and by trend |
 | Does it hold out of sample? | `validate_strategy` out of sample columns | Out of sample metrics of the frozen candidates, read once |
-| Can I pass a prop firm evaluation with it? | Evaluation simulator page | Pass rate, failure reasons, cost per funded account, payouts |
+| Can I pass a prop firm evaluation with it? | Prop sim page | Pass rate, failure reasons, cost per funded account, payouts |
 | My idea does not fit a template | `check_strategy_code`, then `run_python_strategy` (with `PARAMS` and a `params` grid to search and validate it like a template) | Same metrics and, with `is_end`, the same validation; read the code, since the checks catch common look ahead, not every bug |
-| I have trades from another platform | `score_trades`, or the Metrics lab page | Same metrics with the split |
+| I have trades from another platform | `score_trades`, or the Performance page | Same metrics with the split |
 
 ## 3. Biases and how the desk handles them
 
 | Bias or risk | What goes wrong | How it is handled | Status |
 | --- | --- | --- | --- |
 | Selection bias from mass search | The best of many tries looks good by chance | Deflated Sharpe with trials = combinations and the null spread taken from the grid's own Sharpes; PBO by combinatorial cross validation | Built |
-| Data snooping across ideas | Many ideas tested on the same history | Research ledger counts every run; out of sample contamination counter per series; White's Reality Check on the Overfitting tests page | Built (Reality Check not yet in the API) |
+| Data snooping across ideas | Many ideas tested on the same history | Research ledger counts every run; out of sample contamination counter per series; White's Reality Check on the Robustness page | Built (Reality Check not yet in the API) |
 | Curve fitting | Parameters tuned to noise | Walk forward inside in sample, PBO, cost stress, regime split; read neighbouring combinations for a plateau | Built (plateau view is manual) |
 | Multiple testing in pattern studies | 78 five minute slots will show a few "significant" ones by luck | Benjamini Hochberg false discovery rate across all buckets, out of sample sign check | Built |
 | Look ahead in templates | Using a bar's close to trade at its open | Entries fill at the next bar's open; signals use only earlier bars; regime labels use only earlier sessions (tested) | Built |
@@ -49,7 +49,7 @@ Rules that keep the stages honest:
 | Intrabar ambiguity | OHLC cannot say whether the stop or the target hit first | You choose stop first, target first or skip; ambiguous bars are counted per combination | Built |
 | Costs and slippage | Edge disappears after fees | Round trip cost and slippage per fill are required inputs; cost stress at your levels | Built |
 | Path luck | One lucky order of trades hides the real drawdown risk | Monte Carlo reshuffle and bootstrap | Built |
-| Trade concentration | A handful of trades makes the whole result | Top 1, 5 and 10 trade share in the Metrics lab and in `score_trades` | Built (not yet in `validate_strategy`) |
+| Trade concentration | A handful of trades makes the whole result | Top 1, 5 and 10 trade share in the Performance and in `score_trades` | Built (not yet in `validate_strategy`) |
 | Regime dependence | Works only in calm or trending markets | Volatility terciles and trend sign per session | Built (two regime types) |
 | Survivorship bias | Testing only today's surviving stocks | Not relevant to continuous futures; needs point in time universes for equities | Planned with equities (stage 3) |
 | Short history | Too few trades to judge | Trade counts on every row; PSR and DSR use the real number of days | Built |

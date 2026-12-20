@@ -43,13 +43,13 @@ the automated tests but not clicked. **Not clicked** says why.
 
 | Control | What it does | Result |
 | --- | --- | --- |
-| Sidebar links | Five groups: Desk, Research, Validation, Prop firms, Data. The current page has a brass bar. | Passed |
+| Sidebar links | Five groups: Trade, Research, Validate, Prop, Data. The current page has a white bar. | Passed |
 | Account block | Your name and email; links to Settings. | Passed |
 | Sign out | Server action `signOut` ends the database session and returns you to `/`. | Passed |
 | Menu (phones) | Opens the same navigation as a drawer. Escape, the dimmed area, Close or choosing a page closes it. | Passed at 500 px wide |
 | Activity log | Collapsed by default with the latest line and a count of unseen lines. Click to expand; Clear empties it. | Passed |
 
-## Overview `/app`
+## Desk `/app`
 
 | Control | What it does | Result |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ the automated tests but not clicked. **Not clicked** says why.
 | Stage counts and bars | Counts strategies per stage from the database. Read only. | Passed |
 | Recently updated | The latest strategies by last change, each linking to its page. | Passed |
 
-## Paper and live `/app/live`
+## Live `/app/live`
 
 Read only. Lists strategies in the Paper or Live stage with forward results beside the backtest.
 
@@ -104,7 +104,7 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | Log experiment | Server action `addLedgerEntry`: change (required), reason, dataset, combinations tested, result and decision (Continue, Modify, Freeze, Promote, Kill). Also marks the strategy as updated. The header counts experiments and total combinations, which is the search size that selection bias depends on. | Passed |
 | Remove, then Remove or Keep | Inline confirm. `deleteLedgerEntry` deletes only an entry on one of your strategies. | Passed (both Keep and Remove) |
 
-## Metrics lab `/app/lab`
+## Performance `/app/lab`
 
 | Control | What it does | Result |
 | --- | --- | --- |
@@ -114,14 +114,14 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | Save to strategy, As | Choose the strategy and Backtest or Forward. Changing either clears the old Saved message. | Passed |
 | Save to strategy (button) | `saveLabResult`. As Backtest: replaces the backtest metrics, stores the parsed trade list one row per trade, and replaces DSR and top 5 share in the validation evidence so gates never grade a new backtest on old numbers. As Forward: replaces the forward metrics and keeps the first forward date. | Passed (both) |
 
-## Overfitting tests `/app/validate`
+## Robustness `/app/validate`
 
 | Control | What it does | Result |
 | --- | --- | --- |
 | Compute PBO | Engine `/validate/pbo`. Combinatorially symmetric cross validation: the rows are cut into the chosen even number of blocks; for every way to pick half of them as in sample, the best column in sample is ranked out of sample. PBO is the share of splits where that winner lands in the bottom half. Shows PBO, median out of sample rank, how often the winner loses out of sample, and splits and combinations. | Passed (32 rows by 4 columns of noise, 8 blocks: 70 splits, PBO 0.543, which is what noise should give) |
 | Run Reality Check | Engine `/validate/reality-check`. White's Reality Check: each column is demeaned, whole rows are resampled in stationary bootstrap blocks, and the best Sharpe of each resample builds the null. Shows the p value, the best combination, its Sharpe, the null median and 95th percentile, and the percentile against noise. | Passed (p 0.748 on noise) |
 | Walk forward Compute | Engine `/validate/walk-forward`. Each fold's returns are annualised linearly by its own days (return / days x 252). WFE is the mean annualised out of sample return divided by the mean annualised in sample return; undefined when the in sample mean is not positive. | Passed (0.18/504 and 0.22/504 in, 0.05/126 and 0.09/126 out: 10.0%, 14.0%, WFE 1.40, matching a hand calculation) |
-| Run stress | Engine `/validate/cost-stress` on the trade list stored on the chosen strategy: the desk metrics are recomputed after charging each extra cost on every trade. | Passed (the +0 row matched Metrics lab exactly; PF 1.55, 1.52, 1.48, 1.42 for 0, 2, 5, 10) |
+| Run stress | Engine `/validate/cost-stress` on the trade list stored on the chosen strategy: the desk metrics are recomputed after charging each extra cost on every trade. | Passed (the +0 row matched Performance exactly; PF 1.55, 1.52, 1.48, 1.42 for 0, 2, 5, 10) |
 
 These results are not saved automatically. Enter the numbers you accept on the strategy page under Validation
 evidence, so you decide what counts.
@@ -138,7 +138,7 @@ untested, never a pass. Cost stress, the locked out of sample result and cross m
 failed one fails, a contaminated out of sample fails. The badge reads Fails N, N untested, Not tested, or Passes set
 gates.
 
-## Evaluation simulator `/app/funded`
+## Prop sim `/app/funded`
 
 | Control | What it does | Result |
 | --- | --- | --- |
@@ -153,14 +153,14 @@ gates.
 | Also simulate payouts | Shows the funded account and payout rules. Empty account fields copy the evaluation's. | Passed |
 | Run evaluation | Checks there is a list, then the rules, then sends everything to engine `/funded/simulate`. Each simulated evaluation draws days from your history with replacement (single days or blocks) until it hits the target after the minimum days, breaches a limit or runs out of days. Returns pass rate with its sampling range, failure reasons, cost per funded account and days to the next funded account; with payouts, chance of a payout, payouts per account, paid to you (mean, median, 90th percentile), breaches and net per funded account. Any edit clears an old error. | Passed (rules 50,000 / 3,000 / 2,000 trailing end of day / 1,000 daily / 5 days / fee 100: pass rate 79.6%, cost $126 = 1.26 evaluations x $100; payouts mean $1,514 minus $126 = net $1,389 shown) |
 
-## Research agent `/app/assistant`
+## Agent `/app/assistant`
 
 | Control | What it does | Result |
 | --- | --- | --- |
 | Starter questions, message box, Send, Ctrl or Cmd + Enter | Sends your request to the model (gpt-oss-120b through Groq). The agent can read market data coverage, run the backtest grid on the engine and show every combination's metrics. | Not clicked: the preview has no model key. The page shows the setup note instead |
 | Copy answer | Copies the answer text and shows Copied. | Not clicked, same reason |
 
-## Market data `/app/data`
+## Data `/app/data`
 
 | Control | What it does | Result |
 | --- | --- | --- |

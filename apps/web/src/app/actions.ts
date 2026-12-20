@@ -393,7 +393,7 @@ export async function runCostStress(input: { strategyId: string; capital: number
   return run(async () => {
     const userId = await requireUserId();
     const s = await storedTradesCsv(userId, input.strategyId);
-    if (!s.csv) throw new EngineError("That strategy has no stored trade list. Save one from Metrics lab first.");
+    if (!s.csv) throw new EngineError("That strategy has no stored trade list. Save one from Performance first.");
     const body = {
       trades_csv: s.csv,
       capital: finite.positive().parse(input.capital),
