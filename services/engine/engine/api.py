@@ -495,12 +495,16 @@ def backtest_run(body: BacktestIn):
     return {**r, "fingerprint": run_fingerprint(t)}
 
 
+class DeepStatsIn(BacktestIn):
+    is_end: date | None = None
+
+
 @app.post("/research/deep-stats")
-def research_deep_stats(body: BacktestIn):
+def research_deep_stats(body: DeepStatsIn):
     """One combination: the seven metrics, its trades and the deeper statistics (Sortino, tails, Kelly, beta)."""
     t = _load_bars(body)
     try:
-        r = deep_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
+        r = deep_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end)
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}

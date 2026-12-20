@@ -99,7 +99,9 @@ def strategy_stats(trades: list[Trade], b: Bars, capital: float, days_per_year: 
     }
 
 
-def deep_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
+def deep_backtest(template: str, params: dict, b: Bars, ex: Execution, is_end: date | None = None) -> dict:
+    """One combination with its deeper statistics. With is_end, only trades whose exit session is on or before it
+    count, the in sample split that validate_grid uses, so the out of sample window is not looked at again."""
     combos = expand_grid(template, params)
     if len(combos) != 1:
         raise BacktestError("Deeper statistics are for one combination: give a single value for every parameter.")
@@ -107,6 +109,11 @@ def deep_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
         raise BacktestError("Too many bars for one run. Narrow the dates.")
     first, last = b.session_bounds()
     tr, reasons, ambiguous = simulate(template, combos[0], b, ex, first, last, {})
+    if is_end is not None:
+        tr = [x for x in tr if x[0].day <= is_end]
+        reasons = {}
+        for _, d in tr:
+            reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
     trades = [t for t, _ in tr]
     m = compute_metrics(trades, ex.capital, ex.days_per_year, 1) if trades else None
     md = m.to_dict() if m else None

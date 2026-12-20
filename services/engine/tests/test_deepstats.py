@@ -86,6 +86,11 @@ def test_api_deep_stats_and_series_stats(tmp_path, monkeypatch):
     j = r.json()
     assert j["metrics"]["total_trades"] == j["total_trades"] == len(j["trades"]) > 0
     assert {"sortino", "daily_excess_kurtosis", "kelly_win_loss", "beta"} <= set(j["deep"]) and j["fingerprint"]["data"]["rows"] > 0
+    days = sorted({t["session"] for t in j["trades"]})
+    cut = days[len(days) // 2]
+    k = _post(c, "/research/deep-stats", {**base, "template": "opening_range_breakout", "params": one, "execution": EX.__dict__, "is_end": cut}).json()
+    assert 0 < k["total_trades"] < j["total_trades"] and all(t["session"] <= cut for t in k["trades"])
+    assert k["total_trades"] == sum(1 for t in j["trades"] if t["session"] <= cut) == sum(k["exit_reasons"].values())
     grid = {**one, "range_bars": [3, 6]}
     assert _post(c, "/research/deep-stats", {**base, "template": "opening_range_breakout", "params": grid, "execution": EX.__dict__}).status_code == 422
     s = _post(c, "/research/series-stats", {**base, "level": "sessions", "max_lag": 10, "vr_lags": [2, 4]})

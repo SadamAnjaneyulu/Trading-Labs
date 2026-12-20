@@ -149,7 +149,7 @@ export type BacktestMetrics = {
   net_pnl?: number | null; dsr?: number | null;
 };
 export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
-export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
+export type BacktestTrade = { entry_ts: string; exit_ts: string; session?: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
 export type DeepStats = {
   trades: number; days?: number; sortino?: number | null; daily_skew?: number | null; daily_excess_kurtosis?: number | null;
   trade_skew?: number | null; trade_excess_kurtosis?: number | null; worst_day_pct?: number | null; best_day_pct?: number | null;
@@ -242,7 +242,7 @@ export const engine = {
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
-  deepStats: (b: BacktestRequest) => post<DeepStatsResult>("/research/deep-stats", b),
+  deepStats: (b: BacktestRequest & { is_end?: string }) => post<DeepStatsResult>("/research/deep-stats", b),
   seriesStats: (b: unknown) => post<SeriesStatsResult>("/research/series-stats", b),
   codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
   codeGrid: (b: unknown) => post<BacktestResult | ValidateResult>("/research/code-grid", b),

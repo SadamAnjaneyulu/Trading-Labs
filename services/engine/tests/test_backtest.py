@@ -129,3 +129,4 @@ def test_trades_carry_mae_and_mfe():
     # long from 103: lowest low after entry 102.5 (-0.5 pt), highest high 107 (+4 pt), $2 a point
     t = run_backtest("opening_range_breakout", orb(), bars([S1]), EX)["trades"][0]
     assert t["mae"] == -1.0 and t["mfe"] == 8.0
+    assert t["session"] == "2025-01-06"       # the exit's session date, which validations split on
