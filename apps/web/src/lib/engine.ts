@@ -235,7 +235,37 @@ export type ScoreResult = {
   n_trials: number; trial_sharpe_sd_annual: number; rejected_lines: number;
 };
 
+export type BulkRow = {
+  i: number; idea: number; params: Record<string, string | number | boolean>; ambiguous_bars: number;
+  in_sample: Seven; dsr: number | null; survived: boolean;
+};
+export type BulkResult = {
+  run_id: string; is_end: string; combinations: number; prior_trials: number; n_trials: number; survivors: number;
+  gates: { metric: string; op: ">=" | "<="; value: number }[]; gate_rule: "all" | "any";
+  ideas: { name: string | null; market: string; symbol: string; timeframe: string; template: string; combinations: number }[];
+  validation: ({ idea: number; name: string; survivors: number; skipped?: string; series?: string } & Partial<ValidateResult>)[];
+  rows_total: number; offset: number; rows: BulkRow[];
+};
+
+/** A finished bulk run's result, or null while it is still running (the engine answers 404). */
+async function bulkResult(id: string, offset: number, limit: number, only: "all" | "survivors"): Promise<BulkResult | null> {
+  let res: Response;
+  try {
+    res = await fetch(`${ENGINE}/bulk/result/${encodeURIComponent(id)}?offset=${offset}&limit=${limit}&only=${only}`, {
+      headers: process.env.ENGINE_TOKEN ? { authorization: `Bearer ${process.env.ENGINE_TOKEN}` } : {},
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new EngineError("The quant engine is not reachable. Check ENGINE_URL.");
+  }
+  if (res.status === 404) return null;
+  if (!res.ok) throw new EngineError(`Engine error ${res.status}`);
+  return res.json() as Promise<BulkResult>;
+}
+
 export const engine = {
+  bulkResult,
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),

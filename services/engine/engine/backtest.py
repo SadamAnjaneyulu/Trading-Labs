@@ -108,7 +108,7 @@ class Bars:
 
 
 # ------------------------------------------------------------------ parameters
-def expand_grid(template: str, params: dict) -> list[dict]:
+def expand_grid(template: str, params: dict, max_combos: int = MAX_COMBOS) -> list[dict]:
     if template not in TEMPLATES:
         raise BacktestError(f"Unknown template {template}. Use one of: {', '.join(TEMPLATES)}")
     spec = {**TEMPLATES[template]["params"], **COMMON}
@@ -127,8 +127,8 @@ def expand_grid(template: str, params: dict) -> list[dict]:
             raise BacktestError(f"{k} has an empty list")
         values.append([_cast(k, spec[k], x) for x in vs])
     n = math.prod(len(v) for v in values)
-    if n > MAX_COMBOS:
-        raise BacktestError(f"{n} combinations; the limit per run is {MAX_COMBOS}. Split the grid.")
+    if n > max_combos:
+        raise BacktestError(f"{n} combinations; the limit per run is {max_combos}. Split the grid.")
     combos = [dict(zip(keys, vs)) for vs in itertools.product(*values)]
     for p in combos:
         _check(template, p)

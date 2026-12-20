@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { engine, EngineError, type BacktestResult, type BarsResult, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
+import { bulkRunState, dispatchBulk, gridSize } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
@@ -363,6 +364,76 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         summary: `${models}\n${head}\n${summariseValidation({ ...r, template: `ML ${a.model} (${a.mode})` }, oos, { offset: 0, limit: PAGE }, runId)}`,
         data: { ...r, prior_trials: priorTrials, oos_looks_before: oos.looksBefore },
         runId,
+      };
+    }
+    case "start_bulk_backtest": {
+      const a = parse(name, args);
+      const combos = a.ideas.reduce((n, i) => n + gridSize(i.params), 0);
+      if (combos > 50_000) throw new ToolInputError(`${combos.toLocaleString("en-US")} combinations; the limit per bulk run is 50,000.`);
+      // Every earlier bulk combination counts toward this run's deflated Sharpe.
+      const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: "Bulk: " } }, _sum: { combinations: true } });
+      const priorTrials = prior._sum.combinations ?? 0;
+      const row = await db.searchRun.create({
+        data: {
+          userId: ctx.userId, label: `Bulk: ${a.ideas.length} idea${a.ideas.length === 1 ? "" : "s"}, ${combos} combinations`, grid: a as object,
+          combinations: combos, dataset: { is_end: a.is_end, ideas: a.ideas.map((i) => seriesKey(i)) },
+          summary: { kind: "bulk", status: "starting", prior_trials: priorTrials, via: ctx.via },
+        },
+        select: { id: true },
+      });
+      try {
+        await dispatchBulk(row.id, { run_id: row.id, ...a, prior_trials: priorTrials });
+      } catch (e) {
+        await db.searchRun.update({ where: { id: row.id }, data: { summary: { kind: "bulk", status: "failed_to_start", error: String((e as Error).message) } } });
+        throw new ToolInputError((e as Error).message);
+      }
+      await db.searchRun.update({ where: { id: row.id }, data: { summary: { kind: "bulk", status: "queued", prior_trials: priorTrials, via: ctx.via } } });
+      return {
+        summary: `Bulk run ${row.id} started on GitHub Actions: ${combos} combinations across ${a.ideas.length} ideas, ${priorTrials} earlier bulk combinations counted as trials. Check it with get_bulk_backtest.`,
+        data: { id: row.id, combinations: combos, prior_trials: priorTrials, status: "queued" },
+        runId: row.id,
+      };
+    }
+    case "get_bulk_backtest": {
+      const a = parse(name, args);
+      const run = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId, label: { startsWith: "Bulk: " } } });
+      if (!run) throw new ToolInputError("No bulk run with that id.");
+      const r = await slot(() => engine.bulkResult(run.id, a.offset ?? 0, a.limit ?? 50, a.only ?? "all"));
+      if (!r) {
+        const st = await bulkRunState(run.id).catch(() => null);
+        const state = st ? `${st.status}${st.conclusion ? ` (${st.conclusion})` : ""}` : "not found on GitHub yet";
+        return { summary: `Bulk run ${run.id} is ${state}.${st?.url ? ` Logs: ${st.url}` : ""}`, data: { id: run.id, finished: false, github: st } };
+      }
+      const stored = (run.summary ?? {}) as Record<string, unknown>;
+      if (stored.status !== "done") {
+        const looks: Record<string, number> = {};
+        for (const v of r.validation) {
+          if (v.series && v.out_of_sample) looks[v.series] = (await oosLook(ctx.userId, v.series, v.out_of_sample.first, v.out_of_sample.last, run.label)).looksBefore;
+        }
+        const { rows: _rows, ...head } = r;
+        await db.searchRun.update({ where: { id: run.id }, data: { summary: storable({ kind: "bulk", status: "done", ...head, oos_looks_before: looks }) as object } });
+        stored.oos_looks_before = looks;
+      }
+      const looks = (stored.oos_looks_before ?? {}) as Record<string, number>;
+      const n = (v: number | null | undefined, d = 2) => (v == null ? "n/a" : v.toFixed(d));
+      const seven7 = (m: BulkRow["in_sample"]) =>
+        `trades ${m.total_trades}, win ${n(m.win_rate, 1)}%, PF ${m.profit_factor_infinite ? "inf" : n(m.profit_factor)}, Sharpe ${n(m.sharpe)}, return ${n(m.return_pct)}%, max DD ${n(m.max_drawdown_pct)}%, ${n(m.trades_per_day, 3)}/day`;
+      const lines = r.rows.map((x) => `${x.i + 1}. idea ${x.idea + 1} ${JSON.stringify(x.params)} | IS ${seven7(x.in_sample)} | DSR ${n(x.dsr, 3)}${x.survived ? " | survived" : ""}`);
+      const val = r.validation.map((v) =>
+        v.skipped
+          ? `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, validation skipped: ${v.skipped}`
+          : `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors validated, out of sample ${v.out_of_sample?.first} to ${v.out_of_sample?.last}${looks[v.series ?? ""] ? `. CONTAMINATED OOS: looked at ${looks[v.series ?? ""]} times before` : ""}.\n` +
+            (v.rows ?? []).slice(0, 25).map((x, i) => `  ${i + 1}. ${JSON.stringify(x.params)} | IS ${seven7(x.in_sample)} | OOS ${seven7(x.out_of_sample)} | DSR ${n(x.dsr, 3)}`).join("\n"),
+      );
+      return {
+        summary: [
+          `Bulk run ${run.id}: ${r.combinations} combinations, ${r.n_trials} trials in the deflated Sharpe (${r.prior_trials} from earlier runs), in sample to ${r.is_end}. Gates (${r.gate_rule}): ${r.gates.map((g) => `${g.metric} ${g.op} ${g.value}`).join(", ") || "none"}. ${r.survivors} survived.`,
+          `Discovery rows ${r.offset + 1} to ${r.offset + r.rows.length} of ${r.rows_total}${a.only === "survivors" ? " survivors" : ""}:`,
+          ...lines,
+          ...(val.length ? ["Validation of survivors:", ...val] : []),
+        ].join("\n"),
+        data: r,
+        runId: run.id,
       };
     }
     case "run_python_strategy": {
