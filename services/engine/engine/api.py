@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date
+from datetime import date, datetime
+
+import duckdb
 from typing import Literal
 
 import math
@@ -19,9 +21,10 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__
-from .funded import HARD_CAP_DAYS, EvalRules, simulate_evaluation
+from .funded import HARD_CAP_DAYS, EvalRules, PayoutRules, pool_from_days, pool_from_trade_days, simulate_evaluation, simulate_funded
 from .metrics import compute_metrics
-from .trades import daily_map, daily_series_with_mask, date_range, parse_trades_report
+from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
+from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 
 MAX_CSV_CHARS = 2_000_000
@@ -43,7 +46,8 @@ async def _guard(request: Request, call_next):
         if ENGINE_TOKEN and not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {ENGINE_TOKEN}"):
             return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
         size = request.headers.get("content-length")
-        if size is None or not size.isdigit() or int(size) > MAX_BODY_BYTES:
+        has_body = request.method in ("POST", "PUT", "PATCH")
+        if has_body and (size is None or not size.isdigit() or int(size) > MAX_BODY_BYTES):
             return JSONResponse(status_code=413, content={"detail": "Request body missing a length or larger than 25 MB"})
     return await call_next(request)
 
@@ -103,7 +107,10 @@ class RulesIn(Strict):
     size: float = Field(gt=0)
     target: float = Field(gt=0)
     max_drawdown: float = Field(gt=0)
-    drawdown_type: Literal["eod", "static"] = "eod"
+    drawdown_type: Literal["eod", "intraday", "static"] = "eod"
+    check_open_pnl: bool = False
+    excursion_order: Literal["worst", "best"] = "worst"
+    consistency_pct: float | None = Field(None, gt=0, le=100)
     trailing_lock: float | None = Field(None, gt=0)
     daily_loss_limit: float | None = Field(None, gt=0)
     daily_loss_mode: Literal["cap", "fail"] = "cap"
@@ -111,6 +118,26 @@ class RulesIn(Strict):
     max_days: int | None = Field(None, ge=1, le=HARD_CAP_DAYS)
     eval_fee: float = Field(0, ge=0)
     activation_fee: float = Field(0, ge=0)
+
+
+class PayoutIn(Strict):
+    """Funded account rules. Account fields left empty copy the evaluation's."""
+    size: float | None = Field(None, gt=0)
+    max_drawdown: float | None = Field(None, gt=0)
+    drawdown_type: Literal["eod", "intraday", "static"] | None = None
+    trailing_lock: float | None = Field(None, gt=0)
+    daily_loss_limit: float | None = Field(None, gt=0)
+    daily_loss_mode: Literal["cap", "fail"] | None = None
+    horizon_days: int = Field(60, ge=1, le=HARD_CAP_DAYS)
+    min_days_between: int = Field(0, ge=0, le=HARD_CAP_DAYS)
+    buffer: float = Field(0, ge=0)
+    min_payout: float = Field(0, ge=0)
+    max_payout: float | None = Field(None, gt=0)
+    profit_split: float = Field(1.0, gt=0, le=1)
+    max_payouts: int | None = Field(None, ge=1, le=1000)
+    close_after_max_payouts: bool = False
+    consistency_pct: float | None = Field(None, gt=0, le=100)
+    n_accounts: int = Field(20000, ge=100, le=100_000)
 
 
 class FundedIn(Strict):
@@ -121,15 +148,33 @@ class FundedIn(Strict):
     block: int = Field(1, ge=1, le=60)
     oos_start: date | None = None
     days_per_year: Literal[252, 365] = 252
+    payout: PayoutIn | None = None
+
+
+# Upper bound on account steps per request (sims x days x trades per day, summed over runs). About 4e7 steps
+# run per second, so this keeps one request well under a minute. Evaluation counts 3 passes: the main sims
+# plus the attempt chains used for cost and days to funded.
+FUNDED_WORK_BUDGET = 1.5e9
+FUNDED_EVAL_PASSES = 3
 
 
 @app.post("/funded/simulate")
 def funded(body: FundedIn):
     rules = EvalRules(**body.rules.model_dump())
+    payout_rules = None
     try:
         rules.validate()
+        if body.payout is not None:
+            p = body.payout.model_dump()
+            n_accounts = p.pop("n_accounts")
+            for k in ("size", "max_drawdown", "drawdown_type", "trailing_lock", "daily_loss_limit", "daily_loss_mode"):
+                if p[k] is None:
+                    p[k] = getattr(rules, k)
+            payout_rules = PayoutRules(**p, check_open_pnl=rules.check_open_pnl, excursion_order=rules.excursion_order)
+            payout_rules.validate()
     except ValueError as e:
         raise HTTPException(422, str(e))
+    needs_trades = rules.needs_trades or (payout_rules is not None and payout_rules.needs_trades)
 
     parsed, rejected = [], {}
     for lst in body.lists:
@@ -140,29 +185,57 @@ def funded(body: FundedIn):
     if not parsed:
         raise HTTPException(422, "No list has valid trades")
 
-    def run(name: str, group: list) -> dict:
+    def build(name: str, group: list):
         start = max(date_range(t)[0] for _, _, t in group)   # common period only
         end = min(date_range(t)[1] for _, _, t in group)
         if body.oos_start and body.oos_start > start:
             start = body.oos_start
         if start > end:
             return {"name": name, "error": "No shared days in range"}
+        weekdays = body.days_per_year == 252
         try:
-            days, traded = daily_series_with_mask([daily_map(t, c) for _, c, t in group], start, end,
-                                                  skip_weekends=body.days_per_year == 252)
+            if needs_trades:
+                if not all(has_excursions(t) for _, _, t in group):
+                    return {"name": name, "error": "Intraday drawdown and open P&L checks need MAE and MFE on every trade (columns named mae and mfe)"}
+                day_trades, traded = trade_days([(c, t) for _, c, t in group], start, end, weekdays)
+                pool = pool_from_trade_days(day_trades, traded)
+            else:
+                days, traded = daily_series_with_mask([daily_map(t, c) for _, c, t in group], start, end, weekdays)
+                pool = pool_from_days(days, traded)
         except ValueError as e:
             return {"name": name, "error": str(e)}
-        if len(days) < 20:
-            return {"name": name, "error": f"Only {len(days)} days to sample from (need 20)"}
-        res = simulate_evaluation(days, rules, body.n_sims, body.seed, body.block, traded).to_dict()
-        return {"name": name, "contracts": [c for _, c, _ in group], "from": start.isoformat(),
-                "to": end.isoformat(), **res}
+        if len(pool) < 20:
+            return {"name": name, "error": f"Only {len(pool)} days to sample from (need 20)"}
+        return name, group, start, end, pool
 
-    runs = []
+    def work(pool) -> float:
+        k = pool.t_pnl.shape[1] if pool.has_trades and needs_trades else 1
+        w = FUNDED_EVAL_PASSES * body.n_sims * (rules.max_days or HARD_CAP_DAYS) * k
+        if payout_rules is not None:
+            w += body.payout.n_accounts * payout_rules.horizon_days * k
+        return float(w)
+
+    def run(built) -> dict:
+        if isinstance(built, dict):
+            return built
+        name, group, start, end, pool = built
+        ev = simulate_evaluation(pool, rules, body.n_sims, body.seed, body.block)
+        out = {"name": name, "contracts": [c for _, c, _ in group], "from": start.isoformat(),
+               "to": end.isoformat(), **ev.to_dict()}
+        if payout_rules is not None:
+            out["funded"] = simulate_funded(pool, payout_rules, body.payout.n_accounts, body.seed + 1, body.block,
+                                            cost_per_funded=ev.cost_per_funded).to_dict()
+        return out
+
+    built = []
     if len(parsed) > 1:
-        runs.append(run("All lists on one account", parsed))
+        built.append(build("All lists on one account", parsed))
     for p in parsed:
-        runs.append(run(p[0] + (" alone" if len(parsed) > 1 else ""), [p]))
+        built.append(build(p[0] + (" alone" if len(parsed) > 1 else ""), [p]))
+    total = sum(work(b[4]) for b in built if not isinstance(b, dict))
+    if total > FUNDED_WORK_BUDGET:
+        raise HTTPException(413, "Too much work for one request: lower simulations, max days, payout accounts or horizon, or run fewer lists")
+    runs = [run(b) for b in built]
     return {"runs": runs, "rejected_lines": rejected}
 
 
@@ -240,3 +313,84 @@ def validate_cost(body: CostIn):
         return {"rows": cost_stress(rep.trades, body.capital, body.extra_costs, body.days_per_year)}
     except ValueError as e:
         raise HTTPException(422, str(e))
+
+
+# ---------------------------------------------------------------- market data lake
+MAX_BAR_ROWS = 200_000
+
+
+class BarsQuery(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    limit: int = Field(10_000, ge=1, le=MAX_BAR_ROWS)
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+
+
+def _columns(t) -> dict:
+    d = t.to_pydict()
+    for k in ("ts",):
+        if k in d:
+            d[k] = [x.isoformat() for x in d[k]]
+    if "session_date" in d:
+        d["session_date"] = [x.isoformat() for x in d["session_date"]]
+    return {"rows": t.num_rows, "columns": d}
+
+
+@app.get("/lake/coverage")
+def lake_coverage():
+    return {"series": Lake.from_env().coverage()}
+
+
+@app.post("/lake/bars")
+def lake_bars(q: BarsQuery):
+    if q.timeframe not in TIMEFRAMES:
+        raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    lake = Lake.from_env()
+    s = q.start.isoformat() if q.start else None
+    e = q.end.isoformat() if q.end else None
+    try:
+        t = lake.resample_bars(q.market, q.symbol, q.timeframe, q.resample_minutes, s, e) if q.resample_minutes \
+            else lake.read_bars(q.market, q.symbol, q.timeframe, s, e, q.limit + 1)
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    truncated = t.num_rows > q.limit
+    return {**_columns(t.slice(0, q.limit)), "truncated": truncated}
+
+
+class IngestIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    tz: str = Field(min_length=1, max_length=64)
+    session_cutover: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+    csv: str = Field(min_length=1, max_length=20_000_000)
+
+
+@app.post("/lake/ingest")
+def lake_ingest(body: IngestIn):
+    if body.timeframe not in TIMEFRAMES:
+        raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    try:
+        t = read_bars_csv(body.csv.encode(), body.tz, body.session_cutover)
+        return Lake.from_env().write_bars(t, body.market, body.symbol, body.timeframe)
+    except (LakeError, duckdb.Error) as err:
+        raise HTTPException(422, str(err))
+
+
+# ---------------------------------------------------------------- trade lists
+class ParseIn(Strict):
+    trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+
+
+@app.post("/trades/parse")
+def trades_parse(body: ParseIn):
+    """Normalised trades for storage: one row per trade, sorted, with optional MAE and MFE."""
+    rep = _parse(body.trades_csv)
+    return {
+        "trades": [{"ts": t.ts, "day": t.day.isoformat(), "secs": t.secs, "pnl": t.pnl, "mae": t.mae, "mfe": t.mfe}
+                   for t in rep.trades],
+        "rejected_lines": rep.rejected_lines, "rejected_examples": rep.rejected_examples,
+    }

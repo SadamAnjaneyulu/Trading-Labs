@@ -13,9 +13,10 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Backtest | Metrics lab | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |
 | Backtest | Gates | Your own thresholds; missing evidence never counts as a pass |
-| Prop firm | Funded lab | Monte Carlo of an evaluation you define: pass rate, failure reasons, cost per funded account, days to the next one |
+| Prop firm | Funded lab | Monte Carlo of an evaluation you define (end of day, intraday or static drawdown, daily loss limit, consistency) and of the funded account after it: pass rate, failure reasons, cost per funded account, payouts and net per funded account |
+| Data | Market data | Parquet market data lake: coverage, bar viewer with resampling, CSV ingest, contract specs |
 
-Every formula is written down in [docs/METHODOLOGY.md](docs/METHODOLOGY.md) with its source.
+Every formula is written down in [docs/METHODOLOGY.md](docs/METHODOLOGY.md) with its source. Where each kind of data is stored, with its column types, is in [docs/DATA_ARCHITECTURE.md](docs/DATA_ARCHITECTURE.md).
 
 ## Layout
 
@@ -35,12 +36,12 @@ Requirements: Node 22, Python 3.12+, Postgres 16 (or Docker).
 # 1. engine
 cd services/engine
 pip install -r requirements-dev.txt
-python -m pytest -q                      # 34 tests
-ENGINE_TOKEN=change-me uvicorn engine.api:app --port 8000
+python -m pytest -q                      # 61 tests
+ENGINE_TOKEN=change-me LAKE_ROOT=./lake uvicorn engine.api:app --port 8000
 
 # 2. web
 cd apps/web
-cp .env.example .env                     # DATABASE_URL, AUTH_SECRET, ENGINE_TOKEN, one OAuth provider
+cp .env.example .env                     # DATABASE_URL, AUTH_SECRET, ENGINE_TOKEN, ADMIN_EMAILS, one OAuth provider
 npm install
 npx prisma migrate deploy
 npm run dev                              # http://localhost:3000
@@ -68,7 +69,8 @@ Every table that holds research has a `userId`, and every read and write in `src
 
 ## Known limits
 
-- Funded lab checks drawdown at the end of each day. Intraday trailing drawdown and consistency rules are not modelled.
+- Intraday drawdown replays trades one at a time; open losses of trades held at the same time are not added together, because a trade list does not say which trades overlapped.
+- Market data ingest from the web is limited to 20 MB a file and to emails in ADMIN_EMAILS; use the command line for larger files.
 - Funded lab resamples days from your history. It cannot know about regimes your history does not contain.
 - The engine does not run backtests of strategy code yet; it analyses the trade lists and return matrices you bring from MultiCharts, MATLAB, Python or any other platform.
 

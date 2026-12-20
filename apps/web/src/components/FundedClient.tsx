@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteRuleSet, runFundedLab, saveRuleSet, type RulesInput } from "@/app/actions";
+import { deleteRuleSet, runFundedLab, saveRuleSet, type PayoutInput, type RulesInput } from "@/app/actions";
 import type { FundedRun } from "@/lib/engine";
 import { money, num, pct01 } from "@/lib/format";
 import { useOutput } from "./Output";
@@ -15,7 +15,62 @@ type RuleForm = Record<keyof RulesInput, string>;
 const EMPTY: RuleForm = {
   size: "", target: "", max_drawdown: "", drawdown_type: "eod", trailing_lock: "", daily_loss_limit: "",
   daily_loss_mode: "cap", min_days: "", max_days: "", eval_fee: "", activation_fee: "",
+  check_open_pnl: "false", excursion_order: "worst", consistency_pct: "",
 };
+
+type PayoutForm = Record<Exclude<keyof PayoutInput, "close_after_max_payouts" | "n_accounts">, string> & { close_after_max_payouts: boolean };
+const PAYOUT_EMPTY: PayoutForm = {
+  size: "", max_drawdown: "", drawdown_type: "", trailing_lock: "", daily_loss_limit: "", horizon_days: "60",
+  min_days_between: "", buffer: "", min_payout: "", max_payout: "", profit_split: "", max_payouts: "",
+  close_after_max_payouts: false, consistency_pct: "",
+};
+
+function toPayout(f: PayoutForm, n: number): { payout?: PayoutInput; error?: string } {
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+  try {
+    const pos = (label: string, v: string) => {
+      const x = num(v);
+      if (x != null && (!Number.isFinite(x) || x <= 0)) throw new Error(`${label} must be above zero or empty`);
+      return x;
+    };
+    const nonneg = (label: string, v: string) => {
+      const x = num(v) ?? 0;
+      if (!Number.isFinite(x) || x < 0) throw new Error(`${label} must be zero or more`);
+      return x;
+    };
+    const int = (label: string, v: string, min: number, dflt: number | null) => {
+      const x = num(v);
+      if (x == null) return dflt;
+      if (!Number.isInteger(x) || x < min) throw new Error(`${label} must be a whole number of at least ${min}`);
+      return x;
+    };
+    const split = num(f.profit_split) ?? 100;
+    if (!(split > 0 && split <= 100)) throw new Error("Profit split must be above 0% and at most 100%");
+    const cons = pos("Payout consistency", f.consistency_pct);
+    if (cons != null && cons > 100) throw new Error("Payout consistency must be at most 100%");
+    return {
+      payout: {
+        size: pos("Funded account size", f.size),
+        max_drawdown: pos("Funded max drawdown", f.max_drawdown),
+        drawdown_type: f.drawdown_type === "" ? null : (f.drawdown_type as "eod" | "intraday" | "static"),
+        trailing_lock: pos("Funded trailing stop balance", f.trailing_lock),
+        daily_loss_limit: pos("Funded daily loss limit", f.daily_loss_limit),
+        horizon_days: int("Days to simulate", f.horizon_days, 1, 60) as number,
+        min_days_between: int("Days with trades between payouts", f.min_days_between, 0, 0) as number,
+        buffer: nonneg("Buffer", f.buffer),
+        min_payout: nonneg("Minimum payout", f.min_payout),
+        max_payout: pos("Maximum payout", f.max_payout),
+        profit_split: split / 100,
+        max_payouts: int("Maximum payouts", f.max_payouts, 1, null),
+        close_after_max_payouts: f.close_after_max_payouts,
+        consistency_pct: cons,
+        n_accounts: n,
+      },
+    };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
 
 const toForm = (r: RulesInput): RuleForm =>
   Object.fromEntries(Object.entries({ ...EMPTY, ...r }).map(([k, v]) => [k, v == null ? "" : String(v)])) as RuleForm;
@@ -49,7 +104,14 @@ function toRules(f: RuleForm): { rules?: RulesInput; error?: string } {
         size: req("Account size", f.size),
         target: req("Profit target", f.target),
         max_drawdown: req("Max drawdown", f.max_drawdown),
-        drawdown_type: f.drawdown_type === "static" ? "static" : "eod",
+        drawdown_type: f.drawdown_type === "static" ? "static" : f.drawdown_type === "intraday" ? "intraday" : "eod",
+        check_open_pnl: f.check_open_pnl === "true",
+        excursion_order: f.excursion_order === "best" ? "best" : "worst",
+        consistency_pct: (() => {
+          const x = n(f.consistency_pct);
+          if (x != null && !(x > 0 && x <= 100)) throw new Error("Consistency must be above 0% and at most 100%");
+          return x;
+        })(),
         trailing_lock: opt("Trailing stop balance", f.trailing_lock),
         daily_loss_limit: opt("Daily loss limit", f.daily_loss_limit),
         daily_loss_mode: f.daily_loss_mode === "fail" ? "fail" : "cap",
@@ -79,6 +141,15 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const [seed, setSeed] = useState("1");
   const [dpy, setDpy] = useState<252 | 365>(252);
   const [runs, setRuns] = useState<FundedRun[] | null>(null);
+  const [payOn, setPayOn] = useState(false);
+  const [pf, setPf] = useState<PayoutForm>(PAYOUT_EMPTY);
+  const setP = (k: keyof PayoutForm, v: string | boolean) => setPf((p) => ({ ...p, [k]: v }));
+  const pfield = (k: Exclude<keyof PayoutForm, "close_after_max_payouts">, label: string) => (
+    <label className="field">
+      {label}
+      <input className="input num" inputMode="decimal" value={pf[k]} onChange={(e) => setP(k, e.target.value)} />
+    </label>
+  );
   const [meta, setMeta] = useState<{ n: number; maxDays: number | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -104,11 +175,17 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
       }));
       if (lists.some((l) => !(l.contracts > 0))) return setErr("Contracts must be above zero on every list.");
       const n = Math.min(100000, Math.max(100, Math.floor(Number(nSims) || 20000)));
+      let payout: PayoutInput | null = null;
+      if (payOn) {
+        const p = toPayout(pf, n);
+        if (p.error || !p.payout) return setErr(p.error ?? "Check the payout rules");
+        payout = p.payout;
+      }
       log(`Funded lab: ${lists.length} list(s), ${n.toLocaleString("en-US")} evaluations each, seed ${seed}${oos ? `, days from ${oos}` : ""}`);
       const t0 = performance.now();
       const r = await runFundedLab({
         lists, rules, n_sims: n, seed: Math.max(0, Math.floor(Number(seed) || 0)), block: Number(block),
-        oos_start: oos || null, days_per_year: dpy, label: presetName || undefined,
+        oos_start: oos || null, days_per_year: dpy, label: presetName || undefined, payout,
       });
       if (!r.ok) {
         log(`  failed: ${r.error}`);
@@ -118,6 +195,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
       setMeta({ n, maxDays: rules.max_days ?? null });
       for (const x of r.data.runs) {
         log(x.error ? `  ${x.name}: ${x.error}` : `  ${x.name}: pass ${pct01(x.pass_rate)}, cost per funded ${money(x.cost_per_funded)}, days to next funded ${num(x.days_to_funded, 1)}, drawdown fails ${pct01(x.fail_drawdown)}`);
+        if (x.funded) log(`    funded: payout chance ${pct01(x.funded.prob_any_payout)}, mean paid to you ${money(x.funded.mean_trader_total)}, net per funded ${money(x.funded.net_per_funded)}`);
       }
       for (const [name, k] of Object.entries(r.data.rejected_lines)) if (k > 0) log(`  ${name}: ${k} line(s) skipped as not date,pnl`);
       log(`Done in ${Math.round(performance.now() - t0)} ms.`);
@@ -251,6 +329,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             Drawdown type
             <select className="input" value={rf.drawdown_type} onChange={(e) => setR("drawdown_type", e.target.value)}>
               <option value="eod">Trailing, end of day</option>
+              <option value="intraday">Trailing, intraday (needs MAE and MFE)</option>
               <option value="static">Static</option>
             </select>
           </label>
@@ -267,7 +346,68 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           {field("max_days", "Max days (empty = none, up to 1000)")}
           {field("eval_fee", "Evaluation fee ($)")}
           {field("activation_fee", "Activation fee ($)")}
+          {field("consistency_pct", "Consistency: best day at most (% of profit, optional)")}
+          <label className="field">
+            Check drawdown on open losses
+            <select className="input" value={rf.check_open_pnl} onChange={(e) => setR("check_open_pnl", e.target.value)}>
+              <option value="false">No, closed trades only</option>
+              <option value="true">Yes, each trade&apos;s MAE (needs MAE and MFE)</option>
+            </select>
+          </label>
+          <label className="field">
+            Inside a trade, when the order of high and low is unknown
+            <select className="input" value={rf.excursion_order} onChange={(e) => setR("excursion_order", e.target.value)}>
+              <option value="worst">Assume the worst order (high first)</option>
+              <option value="best">Assume the best order (low first)</option>
+            </select>
+          </label>
         </div>
+        <p className="hint mt-2">
+          Intraday drawdown and open loss checks need MAE and MFE on every trade: columns named mae and mfe in a header (date,pnl,mae,mfe), or a four column file with no header. MAE is the worst open
+          P&amp;L (zero or below) and MFE is the best (zero or above). Trades are replayed in time order; overlap between trades is not known
+          from a trade list, so open losses of trades held at the same time are not added together.
+        </p>
+        <h3 className="mb-2 mt-6 text-[14px] font-semibold">Part 2: the funded account</h3>
+        <label className="flex items-center gap-2 text-[14px] text-dim">
+          <input type="checkbox" checked={payOn} onChange={(e) => setPayOn(e.target.checked)} /> Also simulate payouts from the funded account
+        </label>
+        {payOn && (
+          <>
+            <p className="hint mb-3 mt-2">Empty account fields copy the evaluation&apos;s. Payout rules differ by firm; enter them from its current rule page.</p>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              {pfield("size", "Funded account size ($)")}
+              {pfield("max_drawdown", "Funded max drawdown ($)")}
+              <label className="field">
+                Funded drawdown type
+                <select className="input" value={pf.drawdown_type} onChange={(e) => setP("drawdown_type", e.target.value)}>
+                  <option value="">Same as evaluation</option>
+                  <option value="eod">Trailing, end of day</option>
+                  <option value="intraday">Trailing, intraday</option>
+                  <option value="static">Static</option>
+                </select>
+              </label>
+              {pfield("trailing_lock", "Funded trailing stops at ($)")}
+              {pfield("daily_loss_limit", "Funded daily loss limit ($)")}
+              {pfield("horizon_days", "Days to simulate after funding")}
+              {pfield("min_days_between", "Days with trades between payouts")}
+              {pfield("buffer", "Balance kept above size after payout ($)")}
+              {pfield("min_payout", "Minimum payout ($)")}
+              {pfield("max_payout", "Maximum single payout ($, optional)")}
+              {pfield("profit_split", "Your profit split (%, default 100)")}
+              {pfield("max_payouts", "Maximum number of payouts (optional)")}
+              {pfield("consistency_pct", "Payout consistency: best day at most (%)")}
+              <label className="flex items-center gap-2 pt-6 text-[13px] text-dim">
+                <input type="checkbox" checked={pf.close_after_max_payouts} onChange={(e) => setP("close_after_max_payouts", e.target.checked)} />
+                Firm closes the account after the last payout
+              </label>
+            </div>
+            <p className="hint mt-2">
+              After each day, a payout is taken when the days with trades since the last one, the buffer, the minimum and the consistency rule all
+              allow it: the amount is everything above size plus buffer, capped at the maximum. The drawdown threshold does not move down after a
+              payout.
+            </p>
+          </>
+        )}
         <h3 className="mb-3 mt-6 text-[14px] font-semibold">Simulation</h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <label className="field">
@@ -394,6 +534,51 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
               </tbody>
             </table>
           </div>
+          {runs.some((r) => r.funded) && (
+            <>
+              <h2 className="pt-2 text-lg font-semibold text-flame">Part 2: the funded account</h2>
+              <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Setup</th>
+                      <th className="text-right">Chance of a payout</th>
+                      <th className="text-right">Payouts per account</th>
+                      <th className="text-right">Paid to you, mean</th>
+                      <th className="text-right">Median</th>
+                      <th className="text-right">90th percentile</th>
+                      <th className="text-right">Days to first payout</th>
+                      <th className="text-right">Breached</th>
+                      <th className="text-right">Net per funded account</th>
+                      <th className="text-right">Paid per $1 of evaluations</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {runs.map((r, i) =>
+                      r.funded ? (
+                        <tr key={`f${i}-${r.name}`}>
+                          <td className="font-medium">{r.name}</td>
+                          <td className="num">{pct01(r.funded.prob_any_payout)}</td>
+                          <td className="num">{num(r.funded.mean_payouts, 2)}</td>
+                          <td className="num">{money(r.funded.mean_trader_total)}</td>
+                          <td className="num">{money(r.funded.median_trader_total)}</td>
+                          <td className="num">{money(r.funded.p90_trader_total)}</td>
+                          <td className="num">{num(r.funded.mean_days_to_first_payout, 1)} (median {num(r.funded.median_days_to_first_payout, 0)})</td>
+                          <td className="num">{pct01(r.funded.breached)}</td>
+                          <td className={`num ${(r.funded.net_per_funded ?? 0) >= 0 ? "text-gain" : "text-loss"}`}>{money(r.funded.net_per_funded)}</td>
+                          <td className="num">{num(r.funded.net_per_eval_dollar, 2)}</td>
+                        </tr>
+                      ) : null,
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="hint">
+                Net per funded account is the mean paid to you minus the evaluation cost per funded account from Part 1. Every simulated account is
+                counted, including the ones that never paid.
+              </p>
+            </>
+          )}
           <p className="hint">
             The simulation range is sampling error only: how precisely this many draws pin down the pass rate on this history, not how far the
             future can differ from it. If the trade lists come from the data you optimised on, these pass rates are in sample and will be

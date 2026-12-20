@@ -56,7 +56,29 @@ Reported: pass rate with a Wilson 95% interval (simulation error only), share fa
 
 Evaluations per funded account = 1 / pass rate (geometric number of attempts). Cost per funded account = evaluations x evaluation fee + activation fee. Expected trading days to the next funded account = average days per attempt / pass rate, by Wald's identity. Its median is taken from simulated chains of attempts and shown only when at least 200 chains complete.
 
-Not modelled: intraday trailing drawdown, consistency rules, monthly recurring fees, payout rules.
+### Intraday drawdown and open loss checks
+
+When the drawdown type is intraday, or the open loss check is on, every trade list needs MAE and MFE per trade (worst and best open P&L, in money, MAE at or below 0 and MFE at or above 0). Days are then drawn with all their trades, and each trade is replayed in time order:
+
+1. With the excursion order set to worst (the default), the open high (balance + MFE) raises the intraday trailing threshold first, then the open low (balance + MAE) is tested against it. With best, the low is tested first. Worst is the conservative choice when the order inside a trade is unknown.
+2. The daily loss limit is tested on the open low against the balance at the start of the day. In cap mode the day stops at start minus the limit; in fail mode the account fails.
+3. The trade closes; the closing balance is tested again.
+
+Overlap between trades is not known from a trade list, so open losses of trades held at the same time are not added together. With MAE = min(0, pnl), MFE = max(0, pnl) and one trade a day, results match the day level path exactly (checked seed for seed in the audit).
+
+### Consistency rule
+
+A pass (or a payout) needs the best single day to be at most the chosen percent of the total profit since the window started (the start of the evaluation, or the last payout), and that profit must be above zero.
+
+### Funded phase (payouts)
+
+Each funded account starts at the account size with the funded rules (any rule left empty copies the evaluation) and runs for the horizon. On each day after the day's trading, a payout is made when all of these hold: enough days with trades since funding or the last payout, the consistency rule holds, the payout count is below the maximum, and the withdrawable amount is at least the minimum payout.
+
+Withdrawable = balance - max(size + buffer, drawdown threshold + 0.01), capped at the maximum payout. The threshold is not lowered after a payout, so a payout never leaves the balance at or below it. The trader receives the payout times the profit split.
+
+Reported: chance of at least one payout (Wilson 95% interval), mean payouts, mean, median and 90th percentile of the trader's total, days to the first payout, share breached, share closed after the last payout, share still alive at the horizon, and net per funded account = mean trader total - cost per funded account.
+
+Not modelled: monthly recurring fees, firm specific threshold resets after a payout, scaling plans.
 
 ## Gates
 

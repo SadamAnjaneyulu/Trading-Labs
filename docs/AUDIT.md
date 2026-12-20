@@ -40,3 +40,22 @@ A second pair of reviewer agents checked the web app and the deployment files. T
 - Matrix parsing skips a header with a date column and never reads a blank cell as zero
 - Cost stress uses the strategy's calendar (252 or 365); repeated query parameters no longer crash the Strategies page; repeated list names stay separate in Funded lab
 - A page level error screen; non root containers; `.dockerignore` files; read only CI token
+
+## Second audit: funded payouts, intraday rules, data lake
+
+A fresh reviewer agent checked `funded.py`, the new parts of `trades.py`, `lake.py` and the new API endpoints, with repro scripts for each claim. `services/engine/tests/test_audit_v2.py` holds the regression tests.
+
+Verified correct: the day level and trade level paths agree seed for seed when excursions are trivial; excursion order; daily loss limit in cap and fail modes; consistency window reset after payouts; Wilson interval; cost per funded account and Wald's identity; block bootstrap; time zone conversion outside daylight saving changes; session cutover; dedupe; atomic writes; resampling within sessions; path checks.
+
+| Severity | Finding | Fix |
+| --- | --- | --- |
+| High | A payout could leave the balance under the trailing threshold, so the account breached on the next flat day | Withdrawable is now measured above the higher of size + buffer and the threshold |
+| Medium | Any third column (symbol, notes) was read as MAE, so every row was rejected | MAE and MFE are read from columns named mae and mfe, or from a four column file with no header; other columns are ignored |
+| Medium | Bars in the repeated daylight saving hour were merged into one, and missing local times were accepted | Such bars are rejected with examples |
+| Medium | Timestamps with a UTC offset had the offset dropped (found while fixing the item above) | Timestamps with Z or an offset are taken as exact instants |
+| Medium | Separate caps still allowed a request to run for a long time | One work budget over sims x days x trades per day across all runs |
+| Medium | Resampling loaded the whole series | At most 3 million source bars; narrow the date range for more |
+| Low | Uploaded CSVs stayed in the temp folder | Deleted after reading |
+| Low | Invalid session cutover, trailing lock below the start threshold, max payout below min payout accepted | Rejected with a clear message |
+| Low | Two ingests into one partition could lose rows | Writes take a lock |
+| Low | A session could split across two year files; naive date bounds depended on the host zone | Year partition follows the session date; naive bounds are UTC |

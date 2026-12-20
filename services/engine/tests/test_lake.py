@@ -1,0 +1,76 @@
+import pyarrow as pa
+import pytest
+from fastapi.testclient import TestClient
+
+from engine.lake import Lake, LakeError, read_bars_csv
+
+CSV = b"""datetime,open,high,low,close,volume
+2025-01-02 16:59:00,21000,21005,20995,21002,10
+2025-01-02 17:00:00,21002,21010,21000,21008,5
+2025-01-02 17:01:00,21008,21012,21001,21003,7
+2025-01-03 09:30:00,21100,21120,21090,21110,100
+2025-01-03 09:31:00,21110,21130,21105,21125,80
+"""
+
+
+@pytest.fixture
+def lake(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path))
+    return Lake(str(tmp_path))
+
+
+def test_timezone_and_session_cutover():
+    t = read_bars_csv(CSV, "America/Chicago", "17:00")
+    ts = [x.isoformat() for x in t["ts"].to_pylist()]
+    assert ts[0] == "2025-01-02T22:59:00+00:00"            # 16:59 Chicago (UTC-6) in UTC
+    assert [str(d) for d in t["session_date"].to_pylist()] == ["2025-01-02", "2025-01-03", "2025-01-03", "2025-01-03", "2025-01-03"]
+
+
+def test_write_is_idempotent_and_newest_wins(lake):
+    t = read_bars_csv(CSV, "America/Chicago", "17:00")
+    lake.write_bars(t, "cme", "MNQ", "1m")
+    lake.write_bars(t, "cme", "MNQ", "1m")
+    assert lake.read_bars("cme", "MNQ", "1m").num_rows == 5
+    fix = read_bars_csv(b"datetime,open,high,low,close,volume\n2025-01-03 09:31:00,21110,21130,21105,21120,90\n", "America/Chicago")
+    lake.write_bars(fix, "cme", "MNQ", "1m")
+    rows = lake.read_bars("cme", "MNQ", "1m").to_pylist()
+    assert len(rows) == 5 and rows[-1]["close"] == 21120 and rows[-1]["volume"] == 90
+
+
+def test_range_query_and_coverage(lake):
+    lake.write_bars(read_bars_csv(CSV, "America/Chicago", "17:00"), "cme", "MNQ", "1m")
+    part = lake.read_bars("cme", "MNQ", "1m", start="2025-01-03T00:00:00Z")
+    assert part.num_rows == 2
+    cov = lake.coverage()
+    assert cov[0]["symbol"] == "MNQ" and cov[0]["rows"] == 5 and cov[0]["sessions"] == 2
+    assert lake.read_bars("cme", "MES", "1m").num_rows == 0
+
+
+def test_resample_never_crosses_sessions(lake):
+    lake.write_bars(read_bars_csv(CSV, "America/Chicago", "17:00"), "cme", "MNQ", "1m")
+    r = lake.resample_bars("cme", "MNQ", "1m", 60).to_pylist()
+    # three groups: the 16:59 bar alone (old session), 17:00-17:01, and 09:30-09:31 (16.5 h later)
+    assert [(x["open"], x["high"], x["low"], x["close"], x["volume"]) for x in r] == [
+        (21000, 21005, 20995, 21002, 10), (21002, 21012, 21000, 21003, 12), (21100, 21130, 21090, 21125, 180)]
+
+
+def test_bad_bars_rejected(lake):
+    bad = read_bars_csv(b"datetime,open,high,low,close,volume\n2025-01-02 10:00,100,99,98,99.5,1\n", "UTC")
+    with pytest.raises(LakeError, match="high below"):
+        lake.write_bars(bad, "cme", "MNQ", "1m")
+    with pytest.raises(LakeError, match="letters"):
+        lake.bars_partition("cme", "../etc", "1m", 2025)
+    with pytest.raises(LakeError, match="missing columns"):
+        read_bars_csv(b"datetime,open,close\n2025-01-02,1,2\n", "UTC")
+
+
+def test_lake_api(lake):
+    from engine.api import app
+    c = TestClient(app)
+    r = c.post("/lake/ingest", json={"market": "cme", "symbol": "MNQ", "timeframe": "1m", "tz": "America/Chicago",
+                                     "session_cutover": "17:00", "csv": CSV.decode()})
+    assert r.status_code == 200 and r.json()["rows_by_year"] == {"2025": 5}
+    b = c.post("/lake/bars", json={"market": "cme", "symbol": "MNQ", "timeframe": "1m", "limit": 3}).json()
+    assert b["rows"] == 3 and b["truncated"] is True and b["columns"]["close"] == [21002, 21008, 21003]
+    assert c.get("/lake/coverage").json()["series"][0]["rows"] == 5
+    assert c.post("/lake/bars", json={"market": "cme", "symbol": "MNQ", "timeframe": "2m"}).status_code == 422

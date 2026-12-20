@@ -24,6 +24,8 @@ class Trade:
     pnl: float
     secs: int = 0   # seconds after midnight, 0 when the timestamp has no time
     idx: int = 0    # line order in the source, keeps file order for ties
+    mae: float | None = None  # maximum adverse excursion: worst open P&L during the trade, <= min(0, pnl)
+    mfe: float | None = None  # maximum favourable excursion: best open P&L during the trade, >= max(0, pnl)
 
 
 @dataclass
@@ -40,6 +42,10 @@ def _detect_delimiter(text: str) -> str:
         if sum(d in l for l in sample) >= max(1, len(sample) // 2):
             return d
     return ","
+
+
+_MAE_NAMES = {"mae", "max_adverse", "max_adverse_excursion", "maxadverse"}
+_MFE_NAMES = {"mfe", "max_favorable", "max_favourable", "max_favorable_excursion", "maxfavorable"}
 
 
 def _to_float(raw: str, delimiter: str) -> float:
@@ -63,7 +69,18 @@ def parse_trades_report(text: str) -> ParseReport:
     text = text or ""
     delim = _detect_delimiter(text)
     rep = ParseReport(trades=[], delimiter=delim)
-    for i, row in enumerate(csv.reader(io.StringIO(text), delimiter=delim)):
+    rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+    # MAE and MFE come from columns named mae and mfe in a header, or, with no header, from columns 3 and 4
+    # only when the file has exactly four columns. Any other extra columns (symbol, notes, fees) are ignored.
+    first = next((r for r in rows if r and any(c.strip() for c in r)), None)
+    mae_col = mfe_col = None
+    if first is not None and not _DATE.match(first[0].strip().strip('"')):
+        names = [c.strip().strip('"').lower() for c in first]
+        mae_col = next((j for j, n in enumerate(names) if n in _MAE_NAMES), None)
+        mfe_col = next((j for j, n in enumerate(names) if n in _MFE_NAMES), None)
+    elif first is not None and len(first) == 4:
+        mae_col, mfe_col = 2, 3
+    for i, row in enumerate(rows):
         if not row or not any(c.strip() for c in row):
             continue
         if len(row) < 2:
@@ -78,6 +95,13 @@ def parse_trades_report(text: str) -> ParseReport:
             if not (MIN_YEAR <= d.year <= MAX_YEAR):
                 raise ValueError("year out of range")
             pnl = _to_float(row[1], delim)
+            mae = _to_float(row[mae_col], delim) if mae_col is not None and len(row) > mae_col and row[mae_col].strip() else None
+            mfe = _to_float(row[mfe_col], delim) if mfe_col is not None and len(row) > mfe_col and row[mfe_col].strip() else None
+            # An excursion that contradicts the trade's own P&L is a data error, never silently fixed.
+            if mae is not None and mae > min(0.0, pnl) + 1e-9:
+                raise ValueError("MAE above min(0, pnl)")
+            if mfe is not None and mfe < max(0.0, pnl) - 1e-9:
+                raise ValueError("MFE below max(0, pnl)")
         except ValueError:
             rep.rejected_lines += 1
             if len(rep.rejected_examples) < 3:
@@ -85,13 +109,18 @@ def parse_trades_report(text: str) -> ParseReport:
             continue
         tm = _TIME.search(ts)
         secs = int(tm[1]) * 3600 + int(tm[2]) * 60 + int(tm[3] or 0) if tm else 0
-        rep.trades.append(Trade(d, ts, pnl, secs, i))
+        rep.trades.append(Trade(d, ts, pnl, secs, i, mae, mfe))
     rep.trades.sort(key=lambda t: (t.day, t.secs, t.idx))
     return rep
 
 
 def parse_trades(text: str) -> list[Trade]:
     return parse_trades_report(text).trades
+
+
+def has_excursions(trades: list[Trade]) -> bool:
+    """True when every trade carries both MAE and MFE (needed for intraday drawdown checks)."""
+    return bool(trades) and all(t.mae is not None and t.mfe is not None for t in trades)
 
 
 def daily_map(trades: Iterable[Trade], mult: float = 1.0) -> dict[date, float]:
@@ -137,3 +166,33 @@ def daily_series(maps: list[dict[date, float]], start: date, end: date, skip_wee
 
 def date_range(trades: list[Trade]) -> tuple[date, date]:
     return min(t.day for t in trades), max(t.day for t in trades)
+
+
+def trade_days(groups: list[tuple[float, list[Trade]]], start: date, end: date,
+               skip_weekends: bool = True) -> tuple[list[list[tuple[float, float, float]]], np.ndarray]:
+    """Per day of the same calendar as daily_series_with_mask, the trades of all lists in time order.
+
+    groups = [(contracts, trades)]. Each trade becomes (pnl, mae, mfe) multiplied by its list's contracts.
+    Ties in time keep list order, then file order. Every trade must have MAE and MFE.
+    """
+    by_day: dict[date, list[tuple[int, int, int, float, float, float]]] = {}
+    for li, (mult, trades) in enumerate(groups):
+        for t in trades:
+            if t.mae is None or t.mfe is None:
+                raise ValueError("every trade needs MAE and MFE for trade level simulation")
+            if start <= t.day <= end:
+                by_day.setdefault(t.day, []).append((t.secs, li, t.idx, t.pnl * mult, t.mae * mult, t.mfe * mult))
+    out: list[list[tuple[float, float, float]]] = []
+    traded: list[bool] = []
+    n = (end - start).days + 1
+    if n > MAX_SPAN_DAYS:
+        raise ValueError("date range is longer than 60 years")
+    for i in range(n):
+        d = date.fromordinal(start.toordinal() + i)
+        rows = by_day.get(d)
+        if skip_weekends and d.weekday() >= 5 and not rows:
+            continue
+        rows = sorted(rows or [])
+        out.append([(p, a, f) for _, _, _, p, a, f in rows])
+        traded.append(bool(rows))
+    return out, np.asarray(traded, dtype=bool)
