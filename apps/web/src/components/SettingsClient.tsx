@@ -50,7 +50,7 @@ export function SettingsClient({ signOutAction, user }: { signOutAction: () => P
                 a.click();
                 URL.revokeObjectURL(url);
                 setDone(`Downloaded ${name}`);
-                log(`Backup downloaded: ${r.data.strategies.length} strategies in ${name}`);
+                log(`Backup downloaded: ${r.data.strategies.length} ${r.data.strategies.length === 1 ? "strategy" : "strategies"} in ${name}`);
               })
             }
           >

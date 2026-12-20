@@ -74,3 +74,17 @@ def test_lake_api(lake):
     assert b["rows"] == 3 and b["truncated"] is True and b["columns"]["close"] == [21002, 21008, 21003]
     assert c.get("/lake/coverage").json()["series"][0]["rows"] == 5
     assert c.post("/lake/bars", json={"market": "cme", "symbol": "MNQ", "timeframe": "2m"}).status_code == 422
+
+
+def test_unconfigured_lake_on_serverless_says_what_is_missing(monkeypatch):
+    # On Vercel the default local folder is read only and empty, so reads looked like "no data" and writes failed
+    # with a bare 500. The engine now names the missing settings instead.
+    from engine.api import app
+    monkeypatch.delenv("LAKE_ROOT", raising=False)
+    monkeypatch.setenv("VERCEL", "1")
+    c = TestClient(app)
+    r = c.get("/lake/coverage")
+    assert r.status_code == 502 and "LAKE_ROOT" in r.json()["detail"]
+    r = c.post("/lake/ingest", json={"market": "cme", "symbol": "MNQ", "timeframe": "1m", "tz": "America/Chicago",
+                                     "csv": CSV.decode()})
+    assert r.status_code == 502 and "not set up" in r.json()["detail"]

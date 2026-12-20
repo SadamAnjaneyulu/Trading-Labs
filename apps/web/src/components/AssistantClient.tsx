@@ -6,7 +6,7 @@ import type { BacktestResult } from "@/lib/engine";
 import { BacktestRunTable } from "./BacktestRunTable";
 import { CodeRunCard } from "./CodeRunCard";
 import type { CodeRunResult } from "@/lib/agentTools";
-import { ErrorNote } from "./ui";
+import { Empty, ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
 type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
@@ -52,9 +52,11 @@ export function AssistantClient({ ready }: { ready: boolean }) {
 
   if (!ready)
     return (
-      <ErrorNote>
-        The research agent has no model key yet. Add GROQ_API_KEY to the web project&apos;s environment variables on Vercel, then redeploy.
-      </ErrorNote>
+      <div className="panel max-w-3xl">
+      <Empty title="The research agent needs a model key">
+        Add GROQ_API_KEY to the web project&apos;s environment variables on Vercel, then redeploy. Every other tool works without it.
+      </Empty>
+      </div>
     );
 
   return (

@@ -11,8 +11,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: s?.name ?? "Strategy" };
 }
 
-export default async function StrategyPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StrategyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string }>;
+}) {
   const { id } = await params;
+  const created = (await searchParams).created === "1";
   const [s, gates] = await Promise.all([getStrategy(id), getGates()]);
   if (!s) notFound();
   return (
@@ -29,6 +36,7 @@ export default async function StrategyPage({ params }: { params: Promise<{ id: s
       </PageHeader>
       <div className="space-y-5">
         <StrategyForm
+          created={created}
           init={{
             id: s.id,
             name: s.name,

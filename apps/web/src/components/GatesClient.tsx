@@ -22,7 +22,8 @@ export function GatesClient({ init }: { init: GateThresholds }) {
         start(async () => {
           setErr(null);
           const body = Object.fromEntries(GATES.map((g) => [g.key, vals[g.key].trim() === "" ? null : Number(vals[g.key])]));
-          if (Object.values(body).some((v) => v !== null && !Number.isFinite(v))) return setErr("Every threshold must be a number or empty.");
+          const bad = GATES.filter((g) => body[g.key] !== null && !Number.isFinite(body[g.key]));
+          if (bad.length) return setErr(`${bad.map((g) => g.label).join(", ")}: enter a number, or leave it empty to switch that gate off.`);
           const r = await saveGates(body);
           if (!r.ok) return setErr(r.error);
           setMsg("Gates saved");
@@ -41,8 +42,10 @@ export function GatesClient({ init }: { init: GateThresholds }) {
               inputMode="decimal"
               placeholder="Off"
               value={vals[g.key]}
+              aria-invalid={vals[g.key].trim() !== "" && !Number.isFinite(Number(vals[g.key]))}
               onChange={(e) => {
                 setMsg(null);
+                setErr(null);
                 setVals({ ...vals, [g.key]: e.target.value });
               }}
             />
