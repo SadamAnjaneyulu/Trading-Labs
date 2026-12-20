@@ -143,7 +143,7 @@ export function ChatThread({ compact = false }: { compact?: boolean }) {
           {msgs.map((m, i) => (
             <div key={i} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-[12px] font-medium text-mute">
-                {m.role === "user" ? "You" : `Research agent${m.provider ? `, answered by ${m.provider === "groq" ? "Groq" : "Cloudflare"}` : ""}`}
+                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${m.provider === "groq" ? "Groq" : "Cloudflare"}` : ""}`}
               </div>
               {m.steps?.map((st, k) => (
                 <div key={k} className="mb-2 min-w-0">

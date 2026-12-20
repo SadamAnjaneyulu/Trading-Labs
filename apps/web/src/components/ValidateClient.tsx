@@ -187,7 +187,7 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
         intro="Recomputes the desk metrics after charging an extra cost on every trade of a stored trade list. An edge that disappears after a small extra cost is a different thing from one that holds."
       >
         {strategies.length === 0 ? (
-          <p className="text-dim">No strategy has a stored trade list yet. Save one from Metrics lab.</p>
+          <p className="text-dim">No strategy has a stored trade list yet. Save one from Performance.</p>
         ) : (
           <>
             <div className="flex flex-wrap items-end gap-3">

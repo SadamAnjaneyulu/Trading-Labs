@@ -38,16 +38,16 @@ const STEPS = [
   ["Idea and research", "Write the hypothesis and the result that would kill it, then search widely on development data and log every grid."],
   ["Develop", "Diagnose failures by cause: entry, exit, costs or regime. Change rules only for a structural reason, then freeze them."],
   ["Validate and lock", "Run the overfitting tests on the frozen rules, then look once at untouched data. Any change after that marks it contaminated."],
-  ["Paper and live", "Record forward results with no edits after the fact. Compare forward Sharpe with the backtest before you size up."],
+  ["Live", "Record forward results with no edits after the fact. Compare forward Sharpe with the backtest before you size up."],
 ];
 
 const TOOLS = [
   { name: "Strategy registry", body: "Each strategy with its hypothesis, mechanism, exact rules and falsification test, and the same seven desk metrics on every row." },
   { name: "Research ledger", body: "Every change, the reason for it, the data it touched and the combinations it added. Reusing the same data shows up in the count." },
-  { name: "Metrics lab", body: "Paste a trade list and get the desk metrics, selection bias checks and fragility checks in one pass, then save them to a strategy." },
+  { name: "Performance", body: "Paste a trade list and get the desk metrics, selection bias checks and fragility checks in one pass, then save them to a strategy." },
   { name: "Gates", body: "Set your own pass marks. A strategy reads as passing only when every gate you set has evidence that clears it. Missing evidence is never a pass." },
-  { name: "Evaluation simulator", body: "Run your trade lists through the prop firm rules you enter: pass rate, failures by drawdown and daily limit, cost per funded account and expected payouts." },
-  { name: "Research agent", body: "Describe a test in plain words. The agent reads your market data, runs the backtest grid on the engine and returns every combination's metrics." },
+  { name: "Prop sim", body: "Run your trade lists through the prop firm rules you enter: pass rate, failures by drawdown and daily limit, cost per funded account and expected payouts." },
+  { name: "Agent", body: "Describe a test in plain words. The agent reads your market data, runs the backtest grid on the engine and returns every combination's metrics." },
 ];
 
 const PRINCIPLES = [
@@ -137,7 +137,7 @@ export default async function Landing() {
                   <li key={f.stage} className="grid grid-cols-[7.5rem_1fr_2rem] items-center gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr_2rem]">
                     <span className={`text-[13px] ${last ? "font-semibold text-accent" : "text-dim"}`}>{f.stage}</span>
                     <span className="h-2 rounded-full bg-raise">
-                      <span className={`block h-2 rounded-full ${last ? "bg-accent" : "bg-[#3a4a6a]"}`} style={{ width: `${Math.max(4, (f.n / max) * 100)}%` }} />
+                      <span className={`block h-2 rounded-full ${last ? "bg-accent" : "bg-[#3d3d3d]"}`} style={{ width: `${Math.max(4, (f.n / max) * 100)}%` }} />
                     </span>
                     <span className="num text-right text-[13px]">{f.n}</span>
                     <span className="col-span-3 text-[12px] leading-snug text-mute sm:col-span-2 sm:col-start-2">{f.stop}</span>

@@ -158,7 +158,7 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
       <section className="panel">
         <h2 className="panel-title">Backtest metrics</h2>
         <MetricInputs prefix="bt" value={s.backtest} onChange={(m) => set("backtest", m)} />
-        <p className="hint mt-3">Metrics lab fills these for you from a trade list, which keeps the definitions the same across strategies.</p>
+        <p className="hint mt-3">Performance fills these for you from a trade list, which keeps the definitions the same across strategies.</p>
       </section>
 
       <section className="panel">
