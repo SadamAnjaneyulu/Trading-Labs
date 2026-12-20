@@ -509,6 +509,7 @@ class ValidateIn(BacktestIn):
     regime_lookback: int | None = Field(None, ge=5, le=250)
     pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
     seed: int = Field(0, ge=0, le=2**32 - 1)
+    prior_trials: int = Field(0, ge=0, le=10**7)
 
 
 @app.post("/research/validate")
@@ -520,7 +521,8 @@ def research_validate(body: ValidateIn):
             body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
             walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
             extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
-            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed,
+            prior_trials=body.prior_trials)
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
@@ -546,6 +548,7 @@ class CodeValidateIn(Strict):
     regime_lookback: int | None = Field(None, ge=5, le=250)
     pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
     seed: int = Field(0, ge=0, le=2**32 - 1)
+    prior_trials: int = Field(0, ge=0, le=10**7)
 
 
 @app.post("/research/code-grid")
@@ -563,7 +566,8 @@ def research_code_grid(body: CodeValidateIn):
             body.combos, body.trades_csv, b, ex, body.is_end,
             walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
             extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
-            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed,
+            prior_trials=body.prior_trials)
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}

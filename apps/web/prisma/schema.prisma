@@ -27,6 +27,7 @@ model User {
   settings      Settings?
   apiKeys       ApiKey[]
   oosLooks      OosLook[]
+  oosLocks      OosLock[]
 }
 
 model Account {
@@ -284,4 +285,21 @@ model OosLook {
   createdAt DateTime @default(now())
 
   @@index([userId, series])
+}
+
+/// The out of sample window of a series, locked by the user. Discovery may not read it; validation reads it.
+model OosLock {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// market/symbol/timeframe
+  series    String
+  oosStart  DateTime @db.Date
+  reason    String   @default("")
+  /// Earlier lock dates with the reason each was moved: [{oos_start, moved_at, reason}]
+  history   Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, series])
 }

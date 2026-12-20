@@ -159,3 +159,24 @@ describe("published base costs", () => {
     expect(baseCostFor("ES")).toBeNull();
   });
 });
+
+describe("out of sample lock", () => {
+  it("keeps discovery before the lock and the in sample of a validation before it", async () => {
+    const { checkLock } = await import("../research/oosLock");
+    const s = "cme/MNQ/5m";
+    expect(checkLock(null, {}, s).ok).toBe(true);
+    expect(checkLock("2025-01-01", { end: "2024-12-31" }, s).ok).toBe(true);
+    const open = checkLock("2025-01-01", {}, s);
+    expect(open.ok).toBe(false);
+    if (!open.ok) expect(open.message).toContain("on or before 2024-12-31");
+    expect(checkLock("2025-01-01", { end: "2025-01-01T00:00:00Z" }, s).ok).toBe(false);
+    expect(checkLock("2025-01-01", { is_end: "2024-12-31" }, s).ok).toBe(true);
+    expect(checkLock("2025-01-01", { is_end: "2025-01-01" }, s).ok).toBe(false);
+  });
+
+  it("is a tool only the user's date sets, and validation can count prior trials", () => {
+    expect(TOOL_SPECS.set_oos_lock.description).toContain("never call this unless the user gave the date");
+    expect(TOOL_SPECS.validate_strategy.input.safeParse({}).success).toBe(false);
+    expect(Object.keys((toolJsonSchema("validate_strategy") as { properties: object }).properties)).toContain("count_prior_trials");
+  });
+});

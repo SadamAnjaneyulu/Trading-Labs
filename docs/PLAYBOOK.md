@@ -40,7 +40,7 @@ Rules that keep the stages honest:
 | Bias or risk | What goes wrong | How it is handled | Status |
 | --- | --- | --- | --- |
 | Selection bias from mass search | The best of many tries looks good by chance | Deflated Sharpe with trials = combinations and the null spread taken from the grid's own Sharpes; PBO by combinatorial cross validation | Built |
-| Data snooping across ideas | Many ideas tested on the same history | Research ledger counts every run; out of sample contamination counter per series; White's Reality Check on the Overfitting tests page | Built (Reality Check not yet in the API) |
+| Data snooping across ideas | Many ideas tested on the same history | Research ledger counts every run and every result reports the search size on its series (optionally deflating the Sharpe for all of it); a server enforced out of sample lock per series; out of sample contamination counter per series; White's Reality Check on the Overfitting tests page | Built (Reality Check not yet in the API) |
 | Curve fitting | Parameters tuned to noise | Walk forward inside in sample, PBO, cost stress, regime split; read neighbouring combinations for a plateau | Built (plateau view is manual) |
 | Multiple testing in pattern studies | 78 five minute slots will show a few "significant" ones by luck | Benjamini Hochberg false discovery rate across all buckets, out of sample sign check | Built |
 | Look ahead in templates | Using a bar's close to trade at its open | Entries fill at the next bar's open; signals use only earlier bars; regime labels use only earlier sessions (tested) | Built |
