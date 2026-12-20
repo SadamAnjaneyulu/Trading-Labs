@@ -446,11 +446,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const q = ds.request as Record<string, unknown>;
       const isEnd = stored.kind === "validation" && typeof q.is_end === "string" ? q.is_end : null;
       // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
-      const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: isEnd ?? q.end, resample_minutes: q.resample_minutes, template: q.template, params: row.params, execution: q.execution });
-      await enforceLock(ctx.userId, req);
+      // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
+      // session is on or before is_end, the same split the validation used.
+      const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: q.end, resample_minutes: q.resample_minutes, template: q.template, params: row.params, execution: q.execution });
+      await enforceLock(ctx.userId, isEnd ? { ...req, is_end: isEnd } : req);
       const x = await slot(() => engine.backtest(req));
       let trades: ListedTrade[] = x.trades ?? [];
-      if (isEnd) trades = trades.filter((t) => t.exit_ts.slice(0, 10) <= isEnd);
+      if (isEnd) trades = trades.filter((t) => (t.session ?? t.exit_ts.slice(0, 10)) <= isEnd);
       const page = { offset: a.offset ?? 0, limit: a.limit ?? 50 };
       const stats = tradeStats(trades);
       const shown = trades.slice(page.offset, page.offset + page.limit);
