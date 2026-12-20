@@ -10,6 +10,8 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | --- | --- | --- |
 | Desk | Status, Live and paper | Counts by stage and market; forward results against the backtest with Sharpe retention |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
+| Research | Research agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
+| API | REST and MCP | The same research tools for Claude Code, Codex, Gemini or any program: [docs/API.md](docs/API.md) |
 | Backtest | Metrics lab | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |
 | Backtest | Gates | Your own thresholds; missing evidence never counts as a pass |
@@ -17,6 +19,8 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Data | Market data | Parquet market data lake: coverage, bar viewer with resampling, CSV ingest, contract specs |
 
 To run it in the cloud for free from any device, follow [docs/DEPLOY.md](docs/DEPLOY.md).
+
+How to use the desk, which tool answers which question and how each bias is handled: [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
 
 Every formula is written down in [docs/METHODOLOGY.md](docs/METHODOLOGY.md) with its source. Where each kind of data is stored, with its column types, is in [docs/DATA_ARCHITECTURE.md](docs/DATA_ARCHITECTURE.md).
 
@@ -38,7 +42,7 @@ Requirements: Node 22, Python 3.12+, Postgres 16 (or Docker).
 # 1. engine
 cd services/engine
 pip install -r requirements-dev.txt
-python -m pytest -q                      # 72 tests
+python -m pytest -q
 ENGINE_TOKEN=change-me LAKE_ROOT=./lake uvicorn engine.api:app --port 8000
 
 # 2. web
@@ -76,6 +80,6 @@ Every table that holds research has a `userId`, and every read and write in `src
 - Market data uploads from the web are limited to 100 MB a file (20 MB with a local lake) and to emails in ADMIN_EMAILS.
 - On Vercel's free plan a request body is capped at 4.5 MB, so a pasted trade list must stay under about 80,000 trades; market data files go straight to the bucket and are not affected.
 - Funded lab resamples days from your history. It cannot know about regimes your history does not contain.
-- The engine does not run backtests of strategy code yet; it analyses the trade lists and return matrices you bring from MultiCharts, MATLAB, Python or any other platform.
+- The engine runs four strategy templates itself; other ideas run as AI written Python in a Vercel Sandbox, or come in as trade lists and return matrices from MultiCharts, MATLAB, Python or any other platform.
 
 Research tooling only. Nothing here is investment advice.

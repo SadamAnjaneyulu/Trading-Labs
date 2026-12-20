@@ -41,6 +41,28 @@ When no template fits, the agent writes Python `strategy(bars, ex)` that returns
 
 The agent refuses to run without point value, contracts, cost, slippage, the both hit rule and capital, and asks you for any that are missing.
 
+## Research checks (validate_strategy, time_of_day_profile, score_trades)
+
+`services/engine/engine/research.py`. Used by the research agent, the REST API and the MCP server alike.
+
+**In and out of sample.** Each combination is simulated once over the whole range, so indicators warm up on earlier data and nothing is recomputed. Trades are assigned by the session date of their exit: on or before `is_end` is in sample (IS), after it is out of sample (OOS). Each side's seven metrics use a daily series that spans that side's first to last session, so flat days at the edges count. Nothing in the engine selects on OOS numbers.
+
+**Deflated Sharpe in a validation.** N = the number of combinations. The spread V of the null is the standard deviation of the IS annual Sharpes across the grid, so the null best Sharpe comes from the search itself rather than an assumed number. DSR per row = PSR(SR*) with that row's IS skew, kurtosis and days.
+
+**PBO in a validation.** CSCV (above) on a T x N matrix of IS daily P&L / capital, one row per session in the bar data (the exchange's own calendar), 16 blocks unless set, at most 5,000 splits sampled with seed 0. Skipped with fewer than 2 combinations or 32 IS sessions.
+
+**Walk forward.** Inside the IS window only, so the OOS window stays locked. The IS sessions are cut into folds + 1 equal chunks. Fold k tests chunk k, trained on chunk k-1 (rolling) or chunks 0 to k-1 (anchored). The combination with the highest `select_by` on the training chunk is picked (ties go to the first in grid order; a combination with no trades ranks last) and its test metrics are recorded. WFE as above, with return = net P&L / capital and days = sessions. Stitched test = the seven metrics of all picked test trades together.
+
+**Cost stress in a validation.** Every trade loses the extra cost; IS and OOS metrics again, per level.
+
+**Monte Carlo.** On IS trades (or all trades in `score_trades` without a split). Reshuffle: the same P&L in random order, R times; reports the max drawdown percentiles and the longest losing run, plus where the actual drawdown falls among them. Net P&L does not change under a reshuffle. Bootstrap: the same number of trades drawn with replacement; reports return percentiles and the share of runs with a loss. Seed 0 unless set.
+
+**Regimes.** For session s, w = the `lookback` close to close log returns of the sessions before s (session closes only, so the label is known before s opens). Volatility = std(w, ddof=1), cut at the 33.3 and 66.7 percentiles of the IS sessions' values into low, mid and high. Trend = up when sum(w) > 0, else down. Sessions without a full lookback get no label. Per regime: trades, win rate, profit factor, average trade, net P&L.
+
+**Time of day profile.** Each bar's log return is ln(close / open) (`bar`, gaps left out) or ln(close / previous bar's close) (`close_to_close`, the first bar of a session carries the overnight gap). Bars are grouped by the local time of their open in `tz`, floored to `bucket_minutes` (or by ISO weekday of the session date). A session's value for a bucket is the sum of its bars' log returns there, so each bucket has one observation per session. Per bucket: n, mean and standard deviation in basis points, t = mean / (sd / sqrt n), two sided p from the normal, share of sessions up. q values are Benjamini Hochberg across all IS buckets; a bucket is flagged when q <= `fdr_alpha`. With `is_end`, the same statistics are computed after it, and a flagged bucket "held" when its OOS mean has the same sign. Buckets with fewer than 30 sessions are marked small. Normal p values assume roughly independent sessions; they are a screen, not proof.
+
+**Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
+
 ## Selection bias
 
 **Probabilistic Sharpe Ratio** (Bailey and Lopez de Prado, 2012). With SR the per day Sharpe, T days, skew g3 and non excess kurtosis g4 of daily returns (population moments):

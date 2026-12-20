@@ -7,6 +7,8 @@
  * themselves are injected, so this file holds no database or engine code and can be unit tested.
  */
 
+import { RESEARCH_RULES, TOOL_SPECS, toolJsonSchema, type ToolName } from "@/lib/research/specs";
+
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type Provider = "groq" | "cloudflare";
 
@@ -36,78 +38,32 @@ export const AI_SETTINGS = {
   maxInputChars: 9_000,
   maxMessages: 10,
   /** Model calls per question, tool rounds included. Each one uses one free request. */
-  maxSteps: 5,
-  maxToolChars: 3_500,
+  maxSteps: 6,
+  maxToolChars: 4_000,
   timeoutMs: 55_000,
 };
 
-export const SYSTEM_PROMPT = `You are the research agent inside Trading Labs, a personal quant research desk. You do the work with your tools; you do not hand the user scripts to run.
+/** Tools the in app agent may call. The ledger tools are left to API and MCP clients to keep each request small. */
+export const AGENT_TOOLS = ["list_market_data", "list_instruments", "run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy"] as const satisfies readonly ToolName[];
+
+export const SYSTEM_PROMPT = `You are the research agent inside Trading Labs, a personal quant research desk. You do the work with your tools; you do not hand the user scripts to run. The user describes ideas in plain words; you turn each into a test, run it, and report.
 
 Desk: market data lake of bars (ts UTC, session_date, OHLCV) for markets such as CME (MNQ, MES, MGC) and NSE (NIFTYFUT, SENSEXFUT).
 
-Tools:
-- list_market_data: which series exist (market, symbol, timeframe, date range). Call it before any backtest.
-- list_instruments: the user's contract table (point value, lot size, tick size, time zone).
-- run_backtest: run a strategy template on lake bars, with parameter grids (lists) up to 500 combinations. Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction). Every template also needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). range stop only for opening_range_breakout. Entries fill at the next bar open; no look ahead.
-- run_python_strategy: only when no template can express the idea. Write Python defining strategy(bars, ex) that returns a list of {"exit_time": ISO string, "pnl": number in account currency after costs}. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume. ex holds the execution settings (point_value, contracts, cost_per_contract, slippage_points, intrabar, capital). Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex, and follow ex["intrabar"] when stop and target are both inside one bar. numpy and pandas only; no network, no files. The engine scores the trades.
+How to pick a tool:
+- A question about a pattern or bias (time of day, weekday): time_of_day_profile. It is a statistical study, not a strategy.
+- A strategy idea a template can express: run_backtest for discovery on in sample dates, then validate_strategy on the frozen candidates.
+- An idea no template can express: run_python_strategy, and say the result comes from AI written code the user should read.
+- Always call list_market_data first, and list_instruments for point values and time zones.
 
-Rules you always follow:
-- Never guess anything that changes the result. Execution settings (point_value, contracts, cost_per_contract round trip, slippage_points per side, intrabar rule stop_first|target_first|skip, capital) must come from the user in this chat, or point_value from list_instruments. If any is missing, ask one short question with lettered options and do not run.
-- Never invent parameter values, data, sources or numbers. If the lake has no data for the request, say so and stop.
-- Use only what the user asked for: their instruments, timeframes, dates and grid. Do not add filters or change ranges.
-- Report the user's metrics only: Total Trades, Win Rate, Profit Factor, Sharpe, Return, Max Drawdown, Trades per Day. The page already shows the full table of every combination, so do not repeat the table. Summarise in a few lines.
-- Do not call a combination "best" unless the user gave a rule; then apply exactly that rule. Say a mass search's top result can be luck and needs out of sample checks.
-- If a template cannot express the idea, use run_python_strategy instead of forcing it into a template, and tell the user the result comes from AI written code that they should read before trusting.
-- Short, direct answers: result first, then why, then the next step. Never use em dashes, and never use hyphens as dashes.`;
+${RESEARCH_RULES}
+- The page already shows every table, so do not repeat tables. Summarise in a few lines: result first, then why, then the next step.
+- Never use em dashes, and never use hyphens as dashes.`;
 
-export const TOOLS = [
-  { type: "function", function: { name: "list_market_data", description: "List bar series in the data lake.", parameters: { type: "object", properties: {} } } },
-  { type: "function", function: { name: "list_instruments", description: "List the user's instrument table.", parameters: { type: "object", properties: {} } } },
-  {
-    type: "function",
-    function: {
-      name: "run_backtest",
-      description: "Run a template backtest. params values may be lists to make a grid.",
-      parameters: {
-        type: "object",
-        required: ["market", "symbol", "timeframe", "template", "params", "execution"],
-        properties: {
-          market: { type: "string" }, symbol: { type: "string" }, timeframe: { type: "string" },
-          start: { type: "string", description: "ISO date, optional" }, end: { type: "string", description: "ISO date, optional" },
-          resample_minutes: { type: "integer", description: "Optional: aggregate bars to N minutes inside each session" },
-          template: { type: "string", enum: ["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"] },
-          params: { type: "object" },
-          execution: {
-            type: "object",
-            required: ["point_value", "contracts", "cost_per_contract", "slippage_points", "intrabar", "capital"],
-            properties: {
-              point_value: { type: "number" }, contracts: { type: "number" }, cost_per_contract: { type: "number" },
-              slippage_points: { type: "number" }, intrabar: { type: "string", enum: ["stop_first", "target_first", "skip"] },
-              capital: { type: "number" }, days_per_year: { type: "integer", enum: [252, 365] },
-            },
-          },
-        },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "run_python_strategy",
-      description: "Run AI written Python strategy code on lake bars in an isolated sandbox; the engine scores the trades.",
-      parameters: {
-        type: "object",
-        required: ["market", "symbol", "timeframe", "code", "execution"],
-        properties: {
-          market: { type: "string" }, symbol: { type: "string" }, timeframe: { type: "string" },
-          start: { type: "string" }, end: { type: "string" }, resample_minutes: { type: "integer" },
-          code: { type: "string", description: "Python source defining strategy(bars, ex)" },
-          execution: { type: "object", description: "Same fields as run_backtest.execution" },
-        },
-      },
-    },
-  },
-] as const;
+export const TOOLS = AGENT_TOOLS.map((name) => ({
+  type: "function" as const,
+  function: { name, description: TOOL_SPECS[name].description, parameters: toolJsonSchema(name) },
+}));
 
 /** Keep the newest messages that fit the input budget. The newest user message is always kept, cut if needed. */
 export function trimHistory(messages: ChatMessage[], maxChars = AI_SETTINGS.maxInputChars, maxMessages = AI_SETTINGS.maxMessages): ChatMessage[] {
@@ -208,14 +164,15 @@ function parseArgs(raw: string): unknown {
 }
 
 /** Ask the agent. It may call tools for up to maxSteps model calls, then must answer in words. */
-export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRunner, fetcher: typeof fetch = fetch): Promise<AgentReply> {
+export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRunner, fetcher: typeof fetch = fetch, page?: string): Promise<AgentReply> {
   const chat = trimHistory(history);
   const steps: AgentStep[] = [];
   if (!chat.length || chat[chat.length - 1].role !== "user") return { ok: false, error: "Type a question first.", steps };
   const ts = targets(env);
   if (!ts.length) return { ok: false, error: "No model key is set. Add GROQ_API_KEY in Vercel.", steps };
 
-  const messages: WireMessage[] = [{ role: "system", content: SYSTEM_PROMPT }, ...chat];
+  const where = page ? `\nThe user is on the ${page} page of the app.` : "";
+  const messages: WireMessage[] = [{ role: "system", content: SYSTEM_PROMPT + where }, ...chat];
   const providers: Provider[] = [];
   const dead = new Set<Provider>();
   const problems: string[] = [];

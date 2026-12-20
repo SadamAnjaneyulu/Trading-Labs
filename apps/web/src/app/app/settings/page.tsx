@@ -1,6 +1,8 @@
 import { auth, signOut } from "@/auth";
 import { SettingsClient } from "@/components/SettingsClient";
 import { PageHeader } from "@/components/ui";
+import { ApiKeysPanel } from "@/components/ApiKeysPanel";
+import { isAdminEmail } from "@/lib/admin";
 
 export const metadata = { title: "Settings and backup" };
 
@@ -16,6 +18,11 @@ export default async function Settings() {
         Your lab is stored under your account and only you can read it.
       </PageHeader>
       <SettingsClient signOutAction={doSignOut} user={{ name: session?.user?.name ?? "", email: session?.user?.email ?? "" }} />
+      {isAdminEmail(session?.user?.email) && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <ApiKeysPanel />
+        </div>
+      )}
     </>
   );
 }

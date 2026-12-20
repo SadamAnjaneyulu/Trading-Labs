@@ -1,0 +1,201 @@
+/**
+ * The research tool set, defined once and shared by the in app agent, the REST API (/api/v1) and the
+ * MCP server (/api/mcp). This file holds only names, descriptions and input schemas, so it has no
+ * server dependencies and can be unit tested. The handlers are in tools.ts.
+ */
+import { z } from "zod";
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const scalar = z.union([z.number().finite(), z.string().max(40), z.boolean()]);
+
+export const executionSchema = z
+  .object({
+    point_value: z.number().positive().describe("Account currency per 1.0 point per contract (MNQ 2, MES 5, MGC 10)"),
+    contracts: z.number().positive(),
+    cost_per_contract: z.number().min(0).describe("Round trip commission and fees per contract, account currency"),
+    slippage_points: z.number().min(0).describe("Slippage per market fill, in points"),
+    intrabar: z.enum(["stop_first", "target_first", "skip"]).describe("When one bar touches both stop and target"),
+    capital: z.number().positive().describe("Starting capital for returns, Sharpe and drawdown"),
+    days_per_year: z.union([z.literal(252), z.literal(365)]).optional().describe("252 for exchange calendars (default), 365 for crypto"),
+  })
+  .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
+
+const series = {
+  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse"),
+  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ or NIFTYFUT"),
+  timeframe: z.string().min(1).max(16).describe("Stored bar timeframe, for example 1m or 5m"),
+  start: z.string().max(40).optional().describe("ISO date or datetime, optional"),
+  end: z.string().max(40).optional().describe("ISO date or datetime, optional"),
+  resample_minutes: z.number().int().min(1).max(1440).optional().describe("Aggregate bars to N minutes inside each session"),
+};
+
+const template = z.enum(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"]);
+const params = z
+  .record(z.string(), z.union([scalar, z.array(scalar).max(500)]))
+  .describe("Template parameters. A list makes a grid; every combination is run and reported. Up to 500 combinations.");
+
+const isEnd = day.describe(
+  "Last session of the in sample window (inclusive). Everything after it is the out of sample window. The user decides this split.",
+);
+const extraCosts = z
+  .array(z.number().min(0))
+  .max(10)
+  .describe("Extra cost per trade in account currency, each level reported separately (cost stress)");
+const mcRuns = z.number().int().min(0).max(5000).describe("Monte Carlo runs: trade order reshuffle and bootstrap of the in sample trades. 0 skips it");
+
+export const backtestSchema = z.object({ ...series, template, params, execution: executionSchema });
+
+export const validateSchema = z.object({
+  ...series,
+  template,
+  params,
+  execution: executionSchema,
+  is_end: isEnd,
+  walk_forward: z
+    .object({
+      folds: z.number().int().min(2).max(20),
+      mode: z.enum(["rolling", "anchored"]),
+      select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]).describe("Rule that picks the combination on each training chunk"),
+    })
+    .optional()
+    .describe("Walk forward inside the in sample window. Leave out to skip."),
+  extra_costs: extraCosts.optional(),
+  monte_carlo_runs: mcRuns.optional(),
+  regime_lookback: z.number().int().min(5).max(250).optional().describe("Sessions of history for volatility and trend regime labels. Leave out to skip."),
+});
+
+export const timeProfileSchema = z.object({
+  ...series,
+  tz: z.string().min(1).max(64).describe("IANA time zone for the clock, for example America/Chicago or Asia/Kolkata (see list_instruments)"),
+  group: z.enum(["time_of_day", "weekday"]),
+  bucket_minutes: z.number().int().min(1).max(1440).describe("Bucket width for time_of_day, for example 5"),
+  return_kind: z
+    .enum(["bar", "close_to_close"])
+    .describe("bar: ln(close/open) of each bar, gaps left out. close_to_close: from the previous bar's close, so the first bar carries the overnight gap"),
+  is_end: isEnd.optional(),
+  fdr_alpha: z.number().gt(0).lt(1).describe("False discovery rate for flagging buckets (Benjamini Hochberg), for example 0.05"),
+});
+
+export const pythonSchema = z.object({
+  ...series,
+  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}"),
+  execution: executionSchema,
+  n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe."),
+  is_end: isEnd.optional(),
+  extra_costs: extraCosts.optional(),
+  monte_carlo_runs: mcRuns.optional(),
+});
+
+export const scoreSchema = z.object({
+  trades_csv: z.string().min(5).max(2_000_000).describe("One date,pnl line per trade (pnl after costs). An ISO timestamp works as the date."),
+  capital: z.number().positive(),
+  days_per_year: z.union([z.literal(252), z.literal(365)]).optional(),
+  n_trials: z.number().int().min(1).max(1_000_000).describe("Number of variants tried for this idea, this one included"),
+  trial_sharpe_sd_annual: z.number().min(0).max(20).optional().describe("Spread of annual Sharpe across the tried variants (default 0.5)"),
+  is_end: isEnd.optional(),
+  extra_costs: extraCosts.optional(),
+  monte_carlo_runs: mcRuns.optional(),
+});
+
+export type ToolSpec = { title: string; description: string; input: z.ZodObject; readOnly: boolean };
+
+export const TOOL_SPECS = {
+  list_market_data: {
+    title: "List market data",
+    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date. Call before any test.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  list_instruments: {
+    title: "List instruments",
+    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  list_templates: {
+    title: "List backtest templates",
+    description: "Strategy templates the engine can run, with their rules and parameters.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  run_backtest: {
+    title: "Run a backtest grid (discovery)",
+    description:
+      "Discovery stage. Runs a template on lake bars over a parameter grid and returns the seven desk metrics for every combination. " +
+      "Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
+      "rsi_reversion (period, lower, upper, exit_level, direction). Every template also needs stop_type (none|points|pct|range), stop_value, " +
+      "target_type (none|points|pct|r), target_value, intraday (true closes at session end). Entries fill at the next bar open. " +
+      "For discovery, set end to the in sample end so the out of sample window stays unseen.",
+    input: backtestSchema,
+    readOnly: false,
+  },
+  validate_strategy: {
+    title: "Validate a strategy (in and out of sample)",
+    description:
+      "Validation stage. Runs a template grid split at is_end and returns in sample and out of sample metrics for every combination, " +
+      "the deflated Sharpe (trials = combinations), the probability of backtest overfitting (PBO) on the in sample returns, and optionally " +
+      "walk forward inside the in sample window, cost stress, Monte Carlo and volatility and trend regimes. Each call is logged, and a repeat look " +
+      "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them.",
+    input: validateSchema,
+    readOnly: false,
+  },
+  time_of_day_profile: {
+    title: "Time of day or weekday return profile",
+    description:
+      "Statistical study, not a strategy: mean log return per time bucket (for example every 5 minutes) or per weekday, one observation per session, " +
+      "with t stats, hit rates, Benjamini Hochberg q values across buckets, and an out of sample sign check when is_end is given. " +
+      "Use it for questions like 'is there a bias at certain 5 minute slots'.",
+    input: timeProfileSchema,
+    readOnly: true,
+  },
+  run_python_strategy: {
+    title: "Run AI written Python strategy code",
+    description:
+      "For ideas no template can express. Runs Python strategy(bars, ex) in an isolated sandbox with no network (numpy and pandas only, 2 minute limit) " +
+      "on lake bars. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume; ex holds the execution " +
+      "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex and " +
+      "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
+      "Results are marked AI written: the code can have look ahead or bugs no check here catches.",
+    input: pythonSchema,
+    readOnly: false,
+  },
+  score_trades: {
+    title: "Score a trade list",
+    description:
+      "Desk metrics for a trade list from any platform: the seven metrics, PSR and deflated Sharpe, split at is_end when given, with cost stress and Monte Carlo.",
+    input: scoreSchema,
+    readOnly: true,
+  },
+  list_research_runs: {
+    title: "List research runs",
+    description: "The newest entries of the research ledger: every backtest, validation and profile run, with its id.",
+    input: z.object({ limit: z.number().int().min(1).max(50).optional() }),
+    readOnly: true,
+  },
+  get_research_run: {
+    title: "Get a research run",
+    description: "One research ledger entry by id: the grid, the dataset and its result rows, paged with offset and limit.",
+    input: z.object({ id: z.string().min(1).max(40), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional() }),
+    readOnly: true,
+  },
+} satisfies Record<string, ToolSpec>;
+
+export type ToolName = keyof typeof TOOL_SPECS;
+export const TOOL_NAMES = Object.keys(TOOL_SPECS) as ToolName[];
+export const isToolName = (n: string): n is ToolName => Object.hasOwn(TOOL_SPECS, n);
+
+/** JSON Schema of a tool's input, as MCP clients and OpenAI style tool calls expect it. */
+export function toolJsonSchema(name: ToolName): Record<string, unknown> {
+  const s = z.toJSONSchema(TOOL_SPECS[name].input, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  delete s.$schema;
+  return s;
+}
+
+/** Rules every AI that drives the lab must follow. Sent as MCP server instructions and in the agent's prompt. */
+export const RESEARCH_RULES = `Trading Labs research rules:
+- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or point value and time zone from list_instruments. If one is missing, ask one short question with lettered options and do not run.
+- Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
+- Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
+- Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
+- Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
+- AI written code can contain look ahead; say so and show the code.`;

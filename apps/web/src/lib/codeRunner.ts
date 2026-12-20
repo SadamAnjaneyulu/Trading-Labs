@@ -72,8 +72,18 @@ async function baseSandbox(): Promise<void> {
 export type CodeRun = { tradesCsv: string; trades: number; stdout: string };
 
 export async function runPythonStrategy(code: string, barsCsv: string, execution: Record<string, unknown>): Promise<CodeRun> {
-  await baseSandbox();
-  const sb = await Sandbox.fork({ sourceSandbox: BASE, persistent: false, networkPolicy: "deny-all", timeout: 5 * 60_000 });
+  let sb: Sandbox;
+  try {
+    await baseSandbox();
+    sb = await Sandbox.fork({ sourceSandbox: BASE, persistent: false, networkPolicy: "deny-all", timeout: 5 * 60_000 });
+  } catch (e) {
+    console.error("sandbox start failed", e);
+    throw new Error(
+      e instanceof Error && e.message.startsWith("Could not prepare")
+        ? e.message
+        : "The Python sandbox could not start. It runs only on Vercel, where the project has Vercel Sandbox; it may also have reached its free monthly allowance.",
+    );
+  }
   try {
     return await runIn(sb, code, barsCsv, execution);
   } finally {

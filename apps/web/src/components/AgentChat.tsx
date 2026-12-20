@@ -1,0 +1,222 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import type { AgentStep } from "@/lib/ai";
+import { ToolResultView } from "./ResearchResults";
+import { ErrorNote } from "./ui";
+import { Icon } from "./Icon";
+
+/**
+ * One research conversation shared by the docked side panel and the full agent page, so a chat
+ * started on any page carries on as you move around the app. It lives in memory only: nothing is
+ * stored on the device, and every run the agent makes is saved in the research ledger.
+ */
+
+export type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
+
+type Chat = {
+  msgs: Msg[];
+  busy: boolean;
+  err: string | null;
+  send: (q: string) => Promise<void>;
+  reset: () => void;
+  setErr: (e: string | null) => void;
+};
+
+const Ctx = createContext<Chat | null>(null);
+
+const PAGE_NAMES: Record<string, string> = {
+  "/app": "desk status", "/app/pipeline": "pipeline", "/app/strategies": "strategy registry", "/app/lab": "metrics lab",
+  "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
+  "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
+};
+
+export function AgentChatProvider({ children }: { children: React.ReactNode }) {
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const path = usePathname();
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
+  const busyRef = useRef(false);
+
+  const send = useCallback(
+    async (q: string) => {
+      const question = q.trim();
+      if (!question || busyRef.current) return;
+      busyRef.current = true;
+      const next: Msg[] = [...msgsRef.current, { role: "user", content: question }];
+      setMsgs(next);
+      setErr(null);
+      setBusy(true);
+      try {
+        const page = PAGE_NAMES[path] ?? (path.startsWith("/app/strategies/") ? "strategy detail" : undefined);
+        const res = await fetch("/api/assistant", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })), page }),
+        });
+        const j = await res.json().catch(() => null);
+        if (j?.ok) setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as string[] | undefined)?.at(-1), steps: j.steps }]);
+        else setErr(j?.error ?? `The assistant did not answer (error ${res.status}).`);
+      } catch {
+        setErr("Could not reach the app. Check your connection and try again.");
+      } finally {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    },
+    [path],
+  );
+
+  const reset = useCallback(() => {
+    if (busyRef.current) return;
+    setMsgs([]);
+    setErr(null);
+  }, []);
+
+  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr }}>{children}</Ctx.Provider>;
+}
+
+export function useAgentChat(): Chat {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("useAgentChat needs AgentChatProvider");
+  return c;
+}
+
+const STEP_NAMES: Record<string, string> = {
+  list_market_data: "Read the market data list",
+  list_instruments: "Read your instruments",
+  run_backtest: "Ran a backtest grid",
+  validate_strategy: "Validated in and out of sample",
+  time_of_day_profile: "Ran a time profile study",
+  run_python_strategy: "Ran AI written code in a sandbox",
+  score_trades: "Scored a trade list",
+};
+
+export const STARTERS = [
+  "What market data is in the lake right now?",
+  "Is there a time of day bias on MNQ? Test every 5 minute slot, in sample up to the end of 2024.",
+  "Backtest a 15 minute opening range breakout on NIFTYFUT 5 minute bars, stop at the opposite side of the range, targets 1, 1.5 and 2 times risk.",
+];
+
+/** The conversation and the message box. compact fits the side panel. */
+export function ChatThread({ compact = false }: { compact?: boolean }) {
+  const { msgs, busy, err, send, reset, setErr } = useAgentChat();
+  const [text, setText] = useState("");
+  const [copied, setCopied] = useState<number | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (msgs.length) end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
+  }, [msgs.length, busy]);
+
+  const submit = (q: string) => {
+    if (busy || !q.trim()) return;
+    setText("");
+    void send(q);
+  };
+
+  return (
+    <div className={compact ? "flex min-h-0 flex-1 flex-col" : ""}>
+      <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
+        {msgs.length === 0 && (
+          <div className="mb-6">
+            <p className="mb-2.5 text-[13px] text-mute">Describe an idea in plain words, or try one of these</p>
+            <div className="flex flex-col gap-2">
+              {STARTERS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => submit(s)}
+                  disabled={busy}
+                  className="cursor-pointer rounded-[8px] border border-line bg-panel px-4 py-3 text-left text-[14px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col gap-3">
+          {msgs.map((m, i) => (
+            <div key={i} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
+              <div className="mb-1.5 text-[12px] font-medium text-mute">
+                {m.role === "user" ? "You" : `Research agent${m.provider ? `, answered by ${m.provider === "groq" ? "Groq" : "Cloudflare"}` : ""}`}
+              </div>
+              {m.steps?.map((st, k) => (
+                <div key={k} className="mb-2 min-w-0">
+                  <p className={`text-[12px] ${st.ok ? "text-mute" : "text-loss"}`}>
+                    {STEP_NAMES[st.tool] ?? st.tool}
+                    {st.ok ? "" : `: ${st.error}`}
+                  </p>
+                  {st.ok ? <ToolResultView tool={st.tool} result={st.result} /> : null}
+                </div>
+              ))}
+              <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
+              {m.role === "assistant" && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(m.content);
+                      setCopied(i);
+                      setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
+                    } catch {
+                      setErr("Your browser blocked copying. Select the text and copy it instead.");
+                    }
+                  }}
+                  className="btn-ghost btn-sm -ml-2.5 mt-2"
+                >
+                  <Icon name={copied === i ? "check" : "copy"} size={14} />
+                  {copied === i ? "Copied" : "Copy answer"}
+                </button>
+              )}
+            </div>
+          ))}
+          {busy && (
+            <p role="status" className="flex items-center gap-2 text-[13px] text-mute">
+              <span aria-hidden className="size-2 animate-pulse rounded-full bg-accent" />
+              Working on it. A backtest or validation can take a minute.
+            </p>
+          )}
+          {err && <ErrorNote>{err}</ErrorNote>}
+          <div ref={end} />
+        </div>
+      </div>
+      <form
+        className={`flex flex-col gap-2 ${compact ? "border-t border-line px-4 py-3" : "mt-4"}`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit(text);
+        }}
+      >
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(text);
+          }}
+          rows={compact ? 3 : 4}
+          aria-label="Message to the research agent"
+          placeholder="Paste an idea: instrument, timeframe and what to test"
+          className="input"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={busy || !text.trim()} className="btn-primary">
+            {busy ? "Working" : "Send"}
+          </button>
+          {msgs.length > 0 && (
+            <button type="button" onClick={reset} disabled={busy} className="btn btn-sm">
+              New chat
+            </button>
+          )}
+          {!compact && (
+            <span className="hint">Ctrl or Cmd and Enter sends. Chats are not saved, but every run is recorded in the research ledger. One question can use up to 6 of the free daily requests.</span>
+          )}
+        </div>
+      </form>
+    </div>
+  );
+}

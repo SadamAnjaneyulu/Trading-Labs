@@ -1,0 +1,372 @@
+import type { BacktestExecution, BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import { num, pct, pf } from "@/lib/format";
+import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
+
+type P = Record<string, string | number | boolean>;
+
+const SEVEN_HEADS = ["Total trades", "Win rate", "Profit factor", "Sharpe", "Return", "Max drawdown", "Trades per day"];
+
+function SevenCells({ m }: { m: Seven | null | undefined }) {
+  if (!m || !m.total_trades)
+    return (
+      <>
+        <td className="num">0</td>
+        {SEVEN_HEADS.slice(1).map((h) => <td key={h} className="num text-mute">n/a</td>)}
+      </>
+    );
+  return (
+    <>
+      <td className="num">{m.total_trades}</td>
+      <td className="num">{pct(m.win_rate)}</td>
+      <td className="num">{pf(m.profit_factor, m.profit_factor_infinite)}</td>
+      <td className="num">{num(m.sharpe)}</td>
+      <td className="num">{pct(m.return_pct, 2)}</td>
+      <td className="num">{pct(m.max_drawdown_pct, 2)}</td>
+      <td className="num">{num(m.trades_per_day)}</td>
+    </>
+  );
+}
+
+function ExecutionLine({ ex }: { ex: BacktestExecution }) {
+  return (
+    <>
+      Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
+    </>
+  );
+}
+
+function OosBadge({ looks }: { looks: number | null | undefined }) {
+  if (looks === null || looks === undefined) return null;
+  return looks > 0 ? (
+    <p className="mb-2 rounded-[8px] border border-loss/40 bg-loss/10 px-3 py-2 text-[13px] text-loss">
+      Contaminated out of sample: this window on this series was looked at {looks} time{looks === 1 ? "" : "s"} before, so it is no longer independent evidence.
+    </p>
+  ) : (
+    <p className="mb-2 text-[13px] text-dim">First look at this out of sample window. It stays independent only if nothing is chosen or changed because of it.</p>
+  );
+}
+
+function ParamCells({ x, l }: { x: { params: P }; l: ReturnType<typeof paramLayout> }) {
+  return (
+    <>
+      {l.cols.map((k) => <td key={k}>{cell(k, x.params)}</td>)}
+      {l.stopVaries && <td>{stop(x.params)}</td>}
+      {l.targetVaries && <td>{target(x.params)}</td>}
+    </>
+  );
+}
+
+function ParamHeads({ l }: { l: ReturnType<typeof paramLayout> }) {
+  return (
+    <>
+      {l.cols.map((k) => <th key={k}>{LABELS[k] ?? k}</th>)}
+      {l.stopVaries && <th>Stop</th>}
+      {l.targetVaries && <th>Target</th>}
+    </>
+  );
+}
+
+/** In sample and out of sample metrics for every combination, with the overfitting checks above the table. */
+export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?: number } }) {
+  const l = paramLayout(r.rows);
+  const nParams = l.cols.length + (l.stopVaries ? 1 : 0) + (l.targetVaries ? 1 : 0);
+  const pbo = "pbo" in r.pbo ? r.pbo : null;
+  const wf = r.walk_forward;
+  const costs = r.rows[0]?.cost_stress?.map((c) => c.extra_cost_per_trade) ?? [];
+  return (
+    <div className="mt-3">
+      <p className="hint mb-2">
+        {TEMPLATE_NAMES[r.template] ?? r.template}: {r.combinations} combination{r.combinations === 1 ? "" : "s"}. In sample {r.in_sample.first} to {r.in_sample.last} ({r.in_sample.sessions} sessions), out of sample {r.out_of_sample.first} to {r.out_of_sample.last} ({r.out_of_sample.sessions} sessions).
+        {l.fixed.length ? ` Fixed: ${l.fixed.join(", ")}.` : ""} <ExecutionLine ex={r.execution} />
+      </p>
+      <OosBadge looks={r.oos_looks_before} />
+      <div className="mb-3 grid gap-2 text-[13px] sm:grid-cols-3">
+        <div className="rounded-[8px] border border-line bg-panel px-3 py-2">
+          <div className="text-mute">Probability of overfitting (PBO)</div>
+          <div className="num text-[15px]">{pbo ? pct(pbo.pbo * 100) : "Skipped"}</div>
+          <div className="hint">{pbo ? `${pbo.n_splits} splits of the in sample returns` : "skipped" in r.pbo ? r.pbo.skipped : ""}</div>
+        </div>
+        <div className="rounded-[8px] border border-line bg-panel px-3 py-2">
+          <div className="text-mute">Best annual Sharpe from noise alone</div>
+          <div className="num text-[15px]">{num(r.deflated_sharpe.null_best_sharpe_annual)}</div>
+          <div className="hint">Expected top of {r.deflated_sharpe.n_trials} random tries; DSR per row below</div>
+        </div>
+        <div className="rounded-[8px] border border-line bg-panel px-3 py-2">
+          <div className="text-mute">Walk forward efficiency</div>
+          <div className="num text-[15px]">{wf ? num(wf.efficiency?.wfe) : "Not run"}</div>
+          <div className="hint">{wf ? `${wf.mode}, ${wf.n_folds} folds inside in sample, ${wf.efficiency?.oos_positive_folds ?? 0} positive` : "Add walk forward settings to run it"}</div>
+        </div>
+      </div>
+      <div className="table-scroll max-h-96 overflow-auto rounded-[10px] border border-line bg-panel">
+        <table className="table">
+          <thead>
+            <tr>
+              <th />
+              {nParams > 0 && <th colSpan={nParams} />}
+              <th colSpan={7} className="text-center">In sample</th>
+              <th colSpan={7} className="text-center">Out of sample</th>
+              <th />
+            </tr>
+            <tr>
+              <th>#</th>
+              <ParamHeads l={l} />
+              {SEVEN_HEADS.map((h) => <th key={`i${h}`} className="text-right">{h}</th>)}
+              {SEVEN_HEADS.map((h) => <th key={`o${h}`} className="text-right">{h}</th>)}
+              <th className="text-right">Deflated Sharpe</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.rows.map((x, i) => (
+              <tr key={i}>
+                <td className="text-mute">{i + 1}</td>
+                <ParamCells x={x} l={l} />
+                <SevenCells m={x.in_sample} />
+                <SevenCells m={x.out_of_sample} />
+                <td className="num">{x.dsr === null ? "n/a" : pct(x.dsr * 100)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {wf && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[13px] text-dim">Walk forward folds ({wf.n_folds}), picked by {wf.select_by.replace("_", " ")}</summary>
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel">
+            <table className="table">
+              <thead>
+                <tr><th>Fold</th><th>Train</th><th>Test</th><th>Picked</th>{SEVEN_HEADS.map((h) => <th key={h} className="text-right">{h}</th>)}</tr>
+              </thead>
+              <tbody>
+                {wf.folds.map((f) => (
+                  <tr key={f.fold}>
+                    <td>{f.fold}</td>
+                    <td>{f.train[0]} to {f.train[1]}</td>
+                    <td>{f.test[0]} to {f.test[1]}</td>
+                    <td>{f.chosen ? l.cols.map((k) => `${LABELS[k] ?? k} ${cell(k, f.chosen as P)}`).join(", ") || "Only combination" : f.note}</td>
+                    <SevenCells m={f.test_metrics} />
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={4} className="font-medium">Stitched test periods</td>
+                  <SevenCells m={wf.stitched_test} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      {costs.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[13px] text-dim">Cost stress: profit factor and Sharpe after extra cost per trade</summary>
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>#</th><ParamHeads l={l} />
+                  {costs.map((c) => <th key={c} className="text-right">+{c}: IS PF, Sharpe</th>)}
+                  {costs.map((c) => <th key={`o${c}`} className="text-right">+{c}: OOS PF, Sharpe</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {r.rows.map((x, i) => (
+                  <tr key={i}>
+                    <td className="text-mute">{i + 1}</td><ParamCells x={x} l={l} />
+                    {x.cost_stress?.map((c) => <td key={c.extra_cost_per_trade} className="num">{pf(c.in_sample.profit_factor, c.in_sample.profit_factor_infinite)}, {num(c.in_sample.sharpe)}</td>)}
+                    {x.cost_stress?.map((c) => <td key={`o${c.extra_cost_per_trade}`} className="num">{pf(c.out_of_sample.profit_factor, c.out_of_sample.profit_factor_infinite)}, {num(c.out_of_sample.sharpe)}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      {r.rows.some((x) => x.monte_carlo?.runs) && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[13px] text-dim">Monte Carlo on in sample trades ({r.rows[0].monte_carlo?.runs} runs)</summary>
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>#</th><ParamHeads l={l} />
+                  <th className="text-right">Actual max drawdown</th><th className="text-right">Reshuffled drawdown, median</th><th className="text-right">95th</th><th className="text-right">99th</th>
+                  <th className="text-right">Losing run, 95th</th><th className="text-right">Bootstrap return, 5th</th><th className="text-right">Chance of a loss</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.rows.map((x, i) => {
+                  const m = x.monte_carlo;
+                  return (
+                    <tr key={i}>
+                      <td className="text-mute">{i + 1}</td><ParamCells x={x} l={l} />
+                      {m?.runs ? (
+                        <>
+                          <td className="num">{pct(m.actual_max_drawdown_pct, 2)}</td>
+                          <td className="num">{pct(m.reshuffled_max_drawdown_pct.p50, 2)}</td>
+                          <td className="num">{pct(m.reshuffled_max_drawdown_pct.p95, 2)}</td>
+                          <td className="num">{pct(m.reshuffled_max_drawdown_pct.p99, 2)}</td>
+                          <td className="num">{num(m.reshuffled_longest_losing_run.p95, 0)}</td>
+                          <td className="num">{pct(m.bootstrap_return_pct.p5, 2)}</td>
+                          <td className="num">{pct(m.bootstrap_prob_loss)}</td>
+                        </>
+                      ) : (
+                        <td colSpan={7} className="text-mute">Fewer than 2 in sample trades</td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      {r.regimes && "rule" in r.regimes && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-[13px] text-dim">Regimes: {r.regimes.lookback_sessions} session lookback, volatility terciles and trend</summary>
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[10px] border border-line bg-panel">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>#</th><ParamHeads l={l} />
+                  {["low_vol", "mid_vol", "high_vol", "trend_up", "trend_down"].map((g) => <th key={g} className="text-right">{g.replace("_", " ")}: trades, PF</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {r.rows.map((x, i) => (
+                  <tr key={i}>
+                    <td className="text-mute">{i + 1}</td><ParamCells x={x} l={l} />
+                    {["low_vol", "mid_vol", "high_vol", "trend_up", "trend_down"].map((g) => {
+                      const c = x.regimes?.in_sample[g];
+                      return <td key={g} className="num">{c ? `${c.total_trades}, ${pf(c.profit_factor, c.profit_factor_infinite)}` : "0"}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="hint mt-1">In sample trades only. A regime is known before each session opens, from earlier closes.</p>
+        </details>
+      )}
+    </div>
+  );
+}
+
+/** Mean return per time bucket as a bar chart, flagged buckets in brass, with the full table below. */
+export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_before?: number | null } }) {
+  const vals = r.buckets.map((b) => b.in_sample.mean_bps ?? 0);
+  const max = Math.max(1e-9, ...vals.map(Math.abs));
+  const w = 640, h = 160, mid = h / 2, bw = w / Math.max(1, vals.length);
+  return (
+    <div className="mt-3">
+      <p className="hint mb-2">
+        {r.group === "time_of_day" ? `${r.bucket_minutes} minute buckets` : "Weekdays"} in {r.tz}, {r.return_kind === "bar" ? "bar returns (gaps left out)" : "close to close returns"}, {r.sessions} sessions {r.first_session} to {r.last_session}. {r.tests} buckets tested at a false discovery rate of {r.fdr_alpha}: {r.flagged_in_sample} flagged
+        {r.is_end ? `, ${r.flagged_and_held_out_of_sample} kept the same sign after ${r.is_end}` : ""}.
+      </p>
+      {r.is_end && <OosBadge looks={r.oos_looks_before} />}
+      <div className="overflow-x-auto rounded-[10px] border border-line bg-panel p-3">
+        <svg viewBox={`0 0 ${w} ${h}`} className="h-40 w-full min-w-[480px]" role="img" aria-label="Mean return per bucket, in sample">
+          <line x1={0} x2={w} y1={mid} y2={mid} stroke="var(--color-line)" />
+          {vals.map((v, i) => {
+            const bh = (Math.abs(v) / max) * (mid - 6);
+            const b = r.buckets[i];
+            return (
+              <rect key={b.bucket} x={i * bw + bw * 0.1} width={bw * 0.8} y={v >= 0 ? mid - bh : mid} height={Math.max(bh, 0.5)}
+                fill={b.flagged ? "var(--color-accent)" : v >= 0 ? "var(--color-dim)" : "var(--color-mute)"} opacity={b.small_sample ? 0.4 : 1}>
+                <title>{`${b.bucket}: ${num(v)} bps, t ${num(b.in_sample.t_stat)}, q ${num(b.in_sample.q_value, 3)}`}</title>
+              </rect>
+            );
+          })}
+        </svg>
+        <p className="hint">In sample mean in basis points per bucket. Brass bars pass the false discovery rate; faded bars have fewer than 30 sessions.</p>
+      </div>
+      <details className="mt-2">
+        <summary className="cursor-pointer text-[13px] text-dim">Every bucket ({r.buckets.length})</summary>
+        <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[10px] border border-line bg-panel">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Bucket</th><th className="text-right">Sessions</th><th className="text-right">Mean (bps)</th><th className="text-right">t stat</th>
+                <th className="text-right">q value</th><th className="text-right">Up share</th>
+                {r.is_end && <><th className="text-right">OOS mean (bps)</th><th className="text-right">OOS t stat</th><th>Held</th></>}
+              </tr>
+            </thead>
+            <tbody>
+              {r.buckets.map((b) => (
+                <tr key={b.bucket} className={b.flagged ? "text-accent" : undefined}>
+                  <td>{b.bucket}</td>
+                  <td className="num">{b.in_sample.n}</td>
+                  <td className="num">{num(b.in_sample.mean_bps)}</td>
+                  <td className="num">{num(b.in_sample.t_stat)}</td>
+                  <td className="num">{num(b.in_sample.q_value, 3)}</td>
+                  <td className="num">{pct(b.in_sample.hit_rate)}</td>
+                  {r.is_end && (
+                    <>
+                      <td className="num">{num(b.out_of_sample?.mean_bps)}</td>
+                      <td className="num">{num(b.out_of_sample?.t_stat)}</td>
+                      <td>{b.flagged ? (b.held_out_of_sample ? "Yes" : "No") : ""}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ScoreTable({ r }: { r: ScoreResult }) {
+  const segs: [string, ScoreSegment | undefined][] = [["All trades", r.all], ["In sample", r.in_sample], ["Out of sample", r.out_of_sample]];
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead>
+          <tr><th />{SEVEN_HEADS.map((h) => <th key={h} className="text-right">{h}</th>)}<th className="text-right">Deflated Sharpe</th></tr>
+        </thead>
+        <tbody>
+          {segs.filter(([, s]) => s).map(([name, s]) => (
+            <tr key={name}>
+              <td>{name}</td>
+              <SevenCells m={s} />
+              <td className="num">{s?.dsr === undefined || s?.dsr === null ? "n/a" : pct(s.dsr * 100)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export type CodeRunData = {
+  kind: "code_run"; code: string; market: string; symbol: string; timeframe: string; bars: number; first: string; last: string;
+  execution: BacktestExecution; trades: number; score: ScoreResult | null; oos_looks_before?: number | null;
+};
+
+/** Result of AI written strategy code: the metrics, the settings used and the code itself. */
+export function CodeRunCard({ r }: { r: CodeRunData }) {
+  return (
+    <div className="mt-3">
+      <p className="text-[12px] font-semibold text-caution">AI written code. Read it before you trust the numbers: it can look ahead or have bugs no check here catches.</p>
+      <p className="hint mb-2">
+        {r.market}/{r.symbol} {r.timeframe}, {r.bars.toLocaleString("en-US")} bars, {r.first.slice(0, 10)} to {r.last.slice(0, 10)}. <ExecutionLine ex={r.execution} />
+      </p>
+      <OosBadge looks={r.oos_looks_before} />
+      {r.score ? <ScoreTable r={r.score} /> : <p className="hint">The code produced no trades.</p>}
+      <details className="mt-2">
+        <summary className="cursor-pointer text-[13px] text-dim">Show the code</summary>
+        <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[12px]">{r.code}</pre>
+      </details>
+    </div>
+  );
+}
+
+/** Picks the right view for a tool's result inside a chat message. */
+export function ToolResultView({ tool, result }: { tool: string; result: unknown }) {
+  if (!result || typeof result !== "object") return null;
+  if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
+  if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
+  if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
+  if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
+  if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
+  return null;
+}

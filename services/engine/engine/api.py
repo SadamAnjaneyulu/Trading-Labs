@@ -28,6 +28,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .research import score_trades, time_of_day_profile, validate_grid
 
 MAX_CSV_CHARS = 2_000_000
 MAX_LISTS = 10
@@ -464,8 +465,7 @@ def backtest_templates():
                           for k, v in TEMPLATES.items()}}
 
 
-@app.post("/backtest/run")
-def backtest_run(body: BacktestIn):
+def _load_bars(body):
     if body.timeframe not in TIMEFRAMES:
         raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
     lake = Lake.from_env()
@@ -474,8 +474,98 @@ def backtest_run(body: BacktestIn):
     try:
         t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e) \
             if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1)
-        if t.num_rows > MAX_BACKTEST_BARS:
-            raise HTTPException(422, f"More than {MAX_BACKTEST_BARS:,} bars; narrow the dates or resample.")
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    if t.num_rows > MAX_BACKTEST_BARS:
+        raise HTTPException(422, f"More than {MAX_BACKTEST_BARS:,} bars; narrow the dates or resample.")
+    return t
+
+
+@app.post("/backtest/run")
+def backtest_run(body: BacktestIn):
+    t = _load_bars(body)
+    try:
         return run_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
-    except (LakeError, BacktestError) as err:
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+
+
+# ---------------------------------------------------------------- research checks
+class WalkForwardIn(Strict):
+    folds: int = Field(ge=2, le=20)
+    mode: Literal["rolling", "anchored"]
+    select_by: Literal["sharpe", "profit_factor", "return_pct", "win_rate"]
+
+
+class ValidateIn(BacktestIn):
+    is_end: date
+    walk_forward: WalkForwardIn | None = None
+    extra_costs: list[float] = Field(default_factory=list, max_length=10)
+    monte_carlo_runs: int = Field(0, ge=0, le=5000)
+    regime_lookback: int | None = Field(None, ge=5, le=250)
+    pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
+    seed: int = Field(0, ge=0, le=2**32 - 1)
+
+
+@app.post("/research/validate")
+def research_validate(body: ValidateIn):
+    """A template grid split at is_end: IS and OOS metrics for every combination, plus the IS only checks."""
+    t = _load_bars(body)
+    try:
+        return validate_grid(
+            body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
+            walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
+            extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+
+
+class ProfileIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    tz: str = Field(min_length=1, max_length=64)
+    group: Literal["time_of_day", "weekday"]
+    bucket_minutes: int = Field(ge=1, le=1440)
+    return_kind: Literal["bar", "close_to_close"]
+    is_end: date | None = None
+    fdr_alpha: float = Field(gt=0, lt=1)
+
+
+@app.post("/research/time-profile")
+def research_time_profile(body: ProfileIn):
+    t = _load_bars(body)
+    try:
+        return time_of_day_profile(t, body.tz, body.bucket_minutes, body.return_kind, body.group, body.is_end,
+                                   body.fdr_alpha)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+
+
+class ScoreIn(Strict):
+    trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+    capital: float = Field(gt=0)
+    days_per_year: Literal[252, 365] = 252
+    is_end: date | None = None
+    n_trials: int = Field(ge=1, le=10**9)
+    trial_sharpe_sd_annual: float = Field(0.5, ge=0, le=20)
+    extra_costs: list[float] = Field(default_factory=list, max_length=10)
+    monte_carlo_runs: int = Field(0, ge=0, le=5000)
+    seed: int = Field(0, ge=0, le=2**32 - 1)
+
+
+@app.post("/research/score")
+def research_score(body: ScoreIn):
+    """Desk metrics for any trade list, split at is_end, with cost stress and Monte Carlo."""
+    rep = _parse(body.trades_csv)
+    try:
+        return score_trades(rep.trades, body.capital, body.days_per_year, is_end=body.is_end, n_trials=body.n_trials,
+                            trial_sharpe_sd_annual=body.trial_sharpe_sd_annual, extra_costs=body.extra_costs,
+                            monte_carlo_runs=body.monte_carlo_runs, seed=body.seed) | {
+            "rejected_lines": rep.rejected_lines}
+    except ValueError as err:
         raise HTTPException(422, str(err))
