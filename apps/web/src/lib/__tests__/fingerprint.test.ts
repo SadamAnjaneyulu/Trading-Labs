@@ -170,6 +170,10 @@ describe("out of sample lock", () => {
     expect(open.ok).toBe(false);
     if (!open.ok) expect(open.message).toContain("on or before 2024-12-31");
     expect(checkLock("2025-01-01", { end: "2025-01-01T00:00:00Z" }, s).ok).toBe(false);
+    expect(checkLock("2025-01-01", { end: "2024-12-31T23:59:00-01:00" }, s).ok).toBe(false);
+    expect(checkLock("2025-01-01", { end: "2024-12-31T23:30:00Z" }, s).ok).toBe(false);
+    expect(checkLock("2025-01-01", { end: "2024-12-31T05:30:00+05:30" }, s).ok).toBe(true);
+    expect(checkLock("2025-01-01", { end: "not a date" }, s).ok).toBe(false);
     expect(checkLock("2025-01-01", { is_end: "2024-12-31" }, s).ok).toBe(true);
     expect(checkLock("2025-01-01", { is_end: "2025-01-01" }, s).ok).toBe(false);
   });
