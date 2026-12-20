@@ -12,6 +12,7 @@ Everything runs on free plans and is set up from a browser, so you can use Tradi
 | Market data lake (Parquet) | Backblaze B2 | 10 GB stored, free reads up to 3 times what is stored | uploads stop past 10 GB without a card |
 | Backups and setup jobs | GitHub Actions (private repo) | 2,000 Linux minutes a month | jobs stop |
 | Sign in | GitHub OAuth | free | |
+| AI assistant | Groq free plan, Cloudflare Workers AI free plan as backup | Groq: 100 requests a day, 10 a minute, 8K tokens a minute. Cloudflare: 10,000 neurons a day, about 150 short questions | requests are refused until the next day; no bill |
 
 Checked against each provider's pricing page on 20 December 2026. Free plans change, so look again before you rely on a number.
 
@@ -116,6 +117,16 @@ To restore a backup: download it from the backups bucket, then `gpg -d file.sql.
 1. Open `https://<web>.vercel.app` on your phone and sign in with GitHub.
 2. **Market data**: pick a CSV, fill market, symbol, timeframe and time zone, **Add to the lake**. The coverage table shows the bars and how much of the 10 GB is used.
 3. **Metrics lab**: paste a trade list and save it to a strategy.
+
+### 8. AI assistant (optional)
+
+The assistant page (Research > AI assistant) runs `gpt-oss-120b` with a fixed prompt and fixed settings (see `apps/web/src/lib/ai.ts`). It asks Groq first and Cloudflare Workers AI if Groq fails or is out of free requests. Only emails in `ADMIN_EMAILS` can use it, so nobody else uses up the free quota. No free plan is unlimited.
+
+1. Groq: sign in at groq.com (Start building), open **API Keys**, create a key. In the web project on Vercel add `GROQ_API_KEY` (Sensitive, Production and Preview).
+2. Backup, Cloudflare: sign up at cloudflare.com, no card needed. Copy the **Account ID** from the dashboard, then create an API token with the **Workers AI** read and edit permission. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to the web project.
+3. Redeploy the web project.
+
+Each question is one request. Groq's free plan takes about 8K tokens a minute, so the app sends at most the last 12 messages and about 12,000 characters.
 
 ## Limits to keep in mind
 
