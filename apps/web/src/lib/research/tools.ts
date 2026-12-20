@@ -428,30 +428,35 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       switch (stored.kind) {
         case "backtest": {
           const req = parse("run_backtest", ds.request);
+          await enforceLock(ctx.userId, req);
           const x = await slot(() => engine.backtest(req));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
           break;
         }
         case "validation": {
           const { count_prior_trials: _c, ...req } = parse("validate_strategy", ds.request);
+          await enforceLock(ctx.userId, req);
           const x = await slot(() => engine.validate({ ...req, prior_trials: Number(ds.prior_trials ?? 0) }));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
           break;
         }
         case "time_profile": {
           const req = parse("time_of_day_profile", ds.request);
+          await enforceLock(ctx.userId, req);
           const x = await slot(() => engine.timeProfile(req));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.buckets, x.buckets] };
           break;
         }
         case "code": {
           const req = parse("run_python_strategy", ds.request);
+          await enforceLock(ctx.userId, req);
           const x = await pythonRun(slot, req);
           fresh = { engine: x.bars.fingerprint, result: x.result, code: req.code, compare: [stored.score, x.score] };
           break;
         }
         case "code_grid": {
           const req = parse("run_python_strategy", ds.request);
+          await enforceLock(ctx.userId, req);
           const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
           const x = await pythonGrid(slot, req, declared, Number(ds.prior_trials ?? 0));
           fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
