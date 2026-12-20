@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same twelve tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same twenty four tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -71,13 +71,28 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
+| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: discovery must end before it, validation must set `is_end` before it |
+| `submit_job` | Any | Queues a call of a heavy tool and returns a job id at once; the job waits for a free engine slot instead of being refused |
+| `get_job`, `cancel_job` | Any | Read a job's status and, when done, its full answer; cancel one that has not started |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
+| `save_strategy_code`, `read_strategy_code` | Any | Store AI written code under a name as numbered versions (each with a static check), and read a version back with the version list. `check_strategy_code` and `run_python_strategy` take `code_name` in place of the code, and the ledger keeps the exact code that ran |
+| `edit_strategy_code` | Any | Replaces one exact passage of the newest version and saves the result as the next version; the passage must appear exactly once |
+| `get_run_trades` | Ledger | One combination of a template backtest or validation, run again: the seven metrics, then the deeper statistics (Sortino, skew and excess kurtosis of days and trades, Kelly, beta and correlation to the instrument), then its trades paged, with win and loss streaks, minutes held, MAE and MFE, exit reasons and results by year. A validation lists only in sample trades, so it is never another look at the out of sample period |
+| `series_stats` | Discovery | Random walk and mean reversion tests on a market's log prices: Hurst exponent, Lo and MacKinlay variance ratios with robust z, half life with its Dickey Fuller t. Respects the out of sample lock |
+| `get_example_code` | Any | Worked strategy code that follows the code contract and passes the code check (opening range breakout, intraday z score reversion, gap fade, session drift): templates to copy, not tested edges |
+| `estimate_run` | Any | Combinations, bars in the window, whether a run fits the limits, and the expected time from your earlier runs of that kind. Runs nothing |
+
+Every ledger entry also records who ran it (the in app agent, or the API key's name for REST and MCP) and how long it took, and AI written runs keep the code's printed output (first 2,000 characters) as a log. `list_research_runs` shows who ran each entry.
 
 Every ledger entry carries a fingerprint: the web and engine git commits, a SHA-256 of the exact bars read (with row count and first and last bar), a SHA-256 of the code for AI written runs, and hashes of the request and the result. `rerun_research_run` compares the result hash, so it proves a run reproduces without printing any out of sample number.
 
 Every choice that changes a result is a required input with no default: execution settings (point value, contracts, round trip cost, slippage, intrabar rule, capital), the in sample end date, walk forward folds, mode and selection rule, cost levels, Monte Carlo runs, regime lookback, time zone, bucket size, return definition and false discovery rate. The server sends the research rules as MCP instructions, so a connected AI is told to ask you rather than fill one in.
 
 Long tables are paged, never cut and never ranked: a tool's text answer lists the first rows in grid order and tells the AI to call `get_research_run` with the run id and the next offset.
+
+### Rules file for your AI
+
+Settings has a rules file to save as `CLAUDE.md` or `AGENTS.md` in the folder your AI works in. It is built from the same rules the MCP server sends, with your app's address filled in and no key.
 
 ## 4. REST
 
@@ -98,6 +113,6 @@ Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, 
 ## 5. Limits on the free plan
 
 - One call may run for up to 300 seconds (Vercel Hobby). A 500 combination validation with walk forward, two cost levels and Monte Carlo on 40,000 bars took about 10 seconds on a test machine.
-- Two engine runs at a time per user.
+- Two engine runs at a time per user. Calls through `submit_job` queue instead of being refused, and run one at a time per user.
 - `run_python_strategy` needs Vercel Sandbox, which only runs on Vercel and has a free monthly allowance.
 - The in app agent runs gpt-oss-120b on Groq's free plan (Cloudflare as backup), which caps tokens per minute. Claude Code, Codex or Gemini use your own subscription and have no such cap here.

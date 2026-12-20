@@ -149,7 +149,22 @@ export type BacktestMetrics = {
   net_pnl?: number | null; dsr?: number | null;
 };
 export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
-export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number };
+export type BacktestTrade = { entry_ts: string; exit_ts: string; session?: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
+export type DeepStats = {
+  trades: number; days?: number; sortino?: number | null; daily_skew?: number | null; daily_excess_kurtosis?: number | null;
+  trade_skew?: number | null; trade_excess_kurtosis?: number | null; worst_day_pct?: number | null; best_day_pct?: number | null;
+  kelly_win_loss?: number | null; kelly_leverage?: number | null; beta?: number | null; correlation?: number | null; beta_sessions?: number;
+};
+export type DeepStatsResult = {
+  template: string; params: Record<string, string | number | boolean>; bars: number; metrics: BacktestMetrics;
+  exit_reasons: Record<string, number>; ambiguous_bars: number | null; deep: DeepStats; trades: BacktestTrade[]; total_trades: number;
+  fingerprint?: EngineFingerprint;
+};
+export type VarianceRatio = { q: number; ratio: number | null; z: number | null; p_value: number | null };
+export type SeriesStatsResult = {
+  level: "bars" | "sessions"; points: number; max_lag: number; hurst: number | null; variance_ratios: VarianceRatio[];
+  half_life: { slope: number | null; t_stat: number | null; half_life: number | null; unit: string }; fingerprint?: EngineFingerprint;
+};
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
@@ -227,6 +242,8 @@ export const engine = {
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
+  deepStats: (b: BacktestRequest & { is_end?: string }) => post<DeepStatsResult>("/research/deep-stats", b),
+  seriesStats: (b: unknown) => post<SeriesStatsResult>("/research/series-stats", b),
   codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
   codeGrid: (b: unknown) => post<BacktestResult | ValidateResult>("/research/code-grid", b),
   parseTrades: (b: { trades_csv: string }) =>

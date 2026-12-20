@@ -2,7 +2,7 @@
  * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
-import type { BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestResult, DeepStatsResult, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
 import type { CutComparison } from "./lookahead";
 
 const r2 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
@@ -188,4 +188,31 @@ export function summariseRerun(r: RerunSummary): string {
   if (!r.same.code) out.push("Code: changed.");
   if (r.diff && r.diff.count) out.push(`${r.diff.count} stored numbers moved, for example at: ${r.diff.paths.join(", ")}. Values are not shown, so out of sample numbers stay unseen.`);
   return out.join("\n");
+}
+
+const n2 = (v: number | null | undefined, d = 2) => (v == null ? "n/a" : v.toFixed(d));
+
+/** The deeper statistics of one combination, after its seven metrics. Pure. */
+export function summariseDeep(x: Pick<DeepStatsResult, "metrics" | "deep">): string {
+  const m = x.metrics, d = x.deep;
+  const seven = `Total trades ${m.total_trades}, win rate ${n2(m.win_rate, 1)}%, profit factor ${m.profit_factor_infinite ? "infinite" : n2(m.profit_factor)}, Sharpe ${n2(m.sharpe)}, return ${n2(m.return_pct)}%, max drawdown ${n2(m.max_drawdown_pct)}%, trades per day ${n2(m.trades_per_day)}.`;
+  if (!d.trades) return `${seven}\nNo trades, so no deeper statistics.`;
+  return `${seven}
+Deeper: Sortino ${n2(d.sortino)}; daily skew ${n2(d.daily_skew)}, excess kurtosis ${n2(d.daily_excess_kurtosis)}; trade skew ${n2(d.trade_skew)}, excess kurtosis ${n2(d.trade_excess_kurtosis)}; worst day ${d.worst_day_pct == null ? "n/a" : `${n2(d.worst_day_pct)}%`}, best day ${d.best_day_pct == null ? "n/a" : `${n2(d.best_day_pct)}%`}.
+Kelly: win/loss ${n2(d.kelly_win_loss, 3)} of capital at risk per trade, continuous ${n2(d.kelly_leverage, 1)} times the current size (full Kelly on past data; the live edge is unknown).
+Beta to the instrument ${n2(d.beta, 3)}, correlation ${n2(d.correlation, 3)}, over ${d.beta_sessions ?? 0} sessions.`;
+}
+
+/** Market tests in words, with what each number points to. Pure. */
+export function summariseSeriesStats(r: SeriesStatsResult): string {
+  const h = r.hurst;
+  const lean = h == null ? "n/a" : h < 0.45 ? "leans mean reverting" : h > 0.55 ? "leans trending" : "close to a random walk";
+  const vr = r.variance_ratios
+    .map((v) => `q=${v.q}: ratio ${n2(v.ratio, 3)}, z ${n2(v.z)}, p ${n2(v.p_value, 4)}${v.p_value != null && v.p_value < 0.05 ? (v.ratio! < 1 ? " (mean reversion)" : " (trend)") : ""}`)
+    .join("; ");
+  const hl = r.half_life;
+  return `Log prices, ${r.level === "sessions" ? "one per session" : "every bar"}, ${r.points} points.
+Hurst ${n2(h, 3)} (max lag ${r.max_lag}): ${lean}.
+Variance ratios: ${vr}. A ratio below 1 points to mean reversion, above 1 to trend; p values are per lag, not corrected for testing several.
+Half life ${hl.half_life == null ? "none (no pull back to a mean)" : `${n2(hl.half_life, 1)} ${hl.unit}`}, slope ${n2(hl.slope, 6)}, Dickey Fuller t ${n2(hl.t_stat)} (about -2.86 is the 5% level with a constant).`;
 }

@@ -3,6 +3,8 @@ import { SettingsClient } from "@/components/SettingsClient";
 import { PageHeader } from "@/components/ui";
 import { ApiKeysPanel } from "@/components/ApiKeysPanel";
 import { isAdminEmail } from "@/lib/admin";
+import { ConventionsPanel } from "@/components/ConventionsPanel";
+import { conventionsFile } from "@/lib/research/conventions";
 
 export const metadata = { title: "Settings and backup" };
 
@@ -21,6 +23,7 @@ export default async function Settings() {
       {isAdminEmail(session?.user?.email) && (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <ApiKeysPanel />
+          <ConventionsPanel template={conventionsFile()} />
         </div>
       )}
     </>

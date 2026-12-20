@@ -81,7 +81,31 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Time of day profile.** Each bar's log return is ln(close / open) (`bar`, gaps left out) or ln(close / previous bar's close) (`close_to_close`, the first bar of a session carries the overnight gap). Bars are grouped by the local time of their open in `tz`, floored to `bucket_minutes` (or by ISO weekday of the session date). A session's value for a bucket is the sum of its bars' log returns there, so each bucket has one observation per session. Per bucket: n, mean and standard deviation in basis points, t = mean / (sd / sqrt n), two sided p from the normal, share of sessions up. q values are Benjamini Hochberg across all IS buckets; a bucket is flagged when q <= `fdr_alpha`. With `is_end`, the same statistics are computed after it, and a flagged bucket "held" when its OOS mean has the same sign. Buckets with fewer than 30 sessions are marked small. Normal p values assume roughly independent sessions; they are a screen, not proof.
 
+**Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, discovery runs (`run_backtest`, time profiles and code runs without `is_end`, whatever the resampling) must set `end` before it, and validations (`validate_strategy`, code grids, time profiles and ML with `is_end`) must set `is_end` before it, so no in sample ever contains locked data. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
+
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market, symbol and timeframe (backtests, validations, code runs and ML runs from the ledger; code checks, reruns and time profiles are not trials). The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
+
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
+
+## Deeper statistics (get_run_trades, series_stats)
+
+The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.
+
+One combination (`get_run_trades`), on the same daily series as the desk Sharpe (first to last trade day, flat days as 0, daily return = P&L / capital):
+
+- **Sortino**: mean daily return over the root mean square of the negative days (target 0), times the square root of days per year.
+- **Skew and excess kurtosis**: of the daily returns and of the trade P&Ls. Negative skew means rare large losses; excess kurtosis above 0 means fatter tails than a normal distribution.
+- **Kelly, win/loss**: W minus (1 minus W) over R, with W the win rate and R the mean win over the mean loss: the fraction of capital to risk per trade on a fixed odds bet.
+- **Kelly, continuous**: mean over variance of daily returns: the multiple of the current size that maximises log growth if the past distribution held. Both are full Kelly on past data, an upper bound and not a size.
+- **Beta and correlation**: of the strategy's session P&L on capital to the instrument's session close to close return, from the session after the first trade to the last.
+
+A market (`series_stats`), on log prices of each bar or each session's last close (the user picks):
+
+- **Hurst exponent**: slope of the log standard deviation of lagged differences against the log lag, lags 2 to `max_lag`. 0.5 is a random walk, below mean reverting, above trending.
+- **Variance ratio** (Lo and MacKinlay 1988): variance of overlapping q period returns over q times the one period variance, with the heteroskedasticity robust z statistic and a two sided p value. Each lag is its own test; the p values are not corrected for testing several lags.
+- **Half life**: regression of the one step change in log price on its last level; half life = minus ln 2 over ln(1 + slope) when the slope is between minus 1 and 0. The slope's t statistic is a Dickey Fuller statistic: about minus 2.86 is the 5% level with a constant, not minus 1.96.
+
+These tests describe the history of a market, so `series_stats` obeys the out of sample lock like any discovery run.
 
 ## Selection bias
 

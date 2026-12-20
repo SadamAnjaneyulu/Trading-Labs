@@ -147,7 +147,7 @@ def _regime_rows(trades: list[Trade], labels: dict[date, dict], cuts: tuple[floa
 def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: date, *,
                   walk_forward: dict | None = None, extra_costs: list[float] | None = None,
                   monte_carlo_runs: int = 0, regime_lookback: int | None = None,
-                  pbo_blocks: int = 16, seed: int = 0) -> dict:
+                  pbo_blocks: int = 16, seed: int = 0, prior_trials: int = 0) -> dict:
     combos = expand_grid(template, params)
     n = len(combos)
     if n * b.n > MAX_WORK:
@@ -169,7 +169,8 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         ambiguous.append(amb)
     return {"template": template, **evaluate_trade_lists(
         combos, per_combo, ambiguous, b, ex, is_end, walk_forward=walk_forward, extra_costs=extra_costs,
-        monte_carlo_runs=monte_carlo_runs, regime_lookback=regime_lookback, pbo_blocks=pbo_blocks, seed=seed)}
+        monte_carlo_runs=monte_carlo_runs, regime_lookback=regime_lookback, pbo_blocks=pbo_blocks, seed=seed,
+        prior_trials=prior_trials)}
 
 
 def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambiguous: list[int], b: Bars,
