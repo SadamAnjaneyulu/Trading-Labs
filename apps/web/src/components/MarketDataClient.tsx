@@ -123,7 +123,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
               const r = await marketBars({ market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start || undefined, end: q.end || undefined, resample_minutes: q.resample ? Number(q.resample) : null });
               if (!r.ok) return setQErr(r.error);
               setBars(r.data);
-              log(`Bars ${q.market}/${q.symbol}/${q.timeframe}${q.resample ? ` resampled to ${q.resample}m` : ""}: ${r.data.rows} rows${r.data.truncated ? " (first 2,000 shown)" : ""}`);
+              log(`Bars ${q.market}/${q.symbol}/${q.timeframe}${q.resample ? ` resampled to ${q.resample}m` : ""}: ${r.data.rows} rows${r.data.truncated ? " (more stored; narrow the dates)" : ""}`);
             })
           }
         >
@@ -134,6 +134,11 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
           <p className="text-[14px] text-dim">
             No {q.timeframe} bars stored for {q.market}/{q.symbol}
             {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored series above.
+          </p>
+        )}
+        {bars && bars.rows > 500 && (
+          <p className="hint">
+            Showing the first 500 of {bars.rows.toLocaleString()} bars{bars.truncated ? ", and more are stored" : ""}. Narrow the dates or resample to see the rest.
           </p>
         )}
         {bars && bars.rows > 0 && (
