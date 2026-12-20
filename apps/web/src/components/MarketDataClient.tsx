@@ -10,7 +10,8 @@ import { ErrorNote, Saved } from "./ui";
 const TF = ["1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"];
 const ASSET = ["Index future", "Commodity future", "Equity", "Index option", "Stock option", "Crypto", "FX", "Other"] as const;
 
-type Instrument = { id: string; market: string; symbol: string; name: string; assetClass: string; exchange: string; currency: string; timezone: string; sessionCutover: string | null; tickSize: number | null; pointValue: number | null; lotSize: number | null; notes: string };
+type Instrument = { id: string; market: string; symbol: string; name: string; assetClass: string; exchange: string; currency: string; timezone: string; sessionCutover: string | null; tickSize: number | null; pointValue: number | null; lotSize: number | null; notes: string;
+  costPerContract: number | null; slippagePoints: number | null; contracts: number | null; capital: number | null; intrabar: string | null };
 
 export function MarketDataClient({ coverage, coverageError, instruments, isAdmin, directUpload }: { coverage: LakeSeries[]; coverageError: string | null; instruments: Instrument[]; isAdmin: boolean; directUpload: boolean }) {
   const router = useRouter();
@@ -27,7 +28,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
   const [iErr, setIErr] = useState<string | null>(null);
   const [iMsg, setIMsg] = useState<string | null>(null);
 
-  const blankInst = { market: "", symbol: "", name: "", assetClass: "Index future", exchange: "", currency: "USD", timezone: "America/Chicago", sessionCutover: "", tickSize: "", pointValue: "", lotSize: "", notes: "" };
+  const blankInst = { market: "", symbol: "", name: "", assetClass: "Index future", exchange: "", currency: "USD", timezone: "America/Chicago", sessionCutover: "", tickSize: "", pointValue: "", lotSize: "", notes: "", costPerContract: "", slippagePoints: "", contracts: "", capital: "", intrabar: "" };
   const [inst, setInst] = useState<Record<string, string>>(blankInst);
   const [nErr, setNErr] = useState<string | null>(null);
   const [nMsg, setNMsg] = useState<string | null>(null);
@@ -324,6 +325,21 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
               <input className="input" value={inst[k] ?? ""} onChange={(e) => setInst({ ...inst, [k]: e.target.value })} />
             </label>
           ))}
+          {(["costPerContract", "slippagePoints", "contracts", "capital"] as const).map((k) => (
+            <label key={k} className="field">
+              {{ costPerContract: "Round trip cost per contract", slippagePoints: "Slippage per market fill, points", contracts: "Contracts", capital: "Starting capital" }[k]}
+              <input className="input" inputMode="decimal" value={inst[k] ?? ""} onChange={(e) => setInst({ ...inst, [k]: e.target.value })} />
+            </label>
+          ))}
+          <label className="field">
+            When a bar hits both stop and target
+            <select className="input" value={inst.intrabar ?? ""} onChange={(e) => setInst({ ...inst, intrabar: e.target.value })}>
+              <option value="">Not set (the agent asks)</option>
+              <option value="stop_first">Stop first</option>
+              <option value="target_first">Target first</option>
+              <option value="skip">Skip the trade</option>
+            </select>
+          </label>
           <label className="field">
             Asset class
             <select className="input" value={inst.assetClass} onChange={(e) => setInst({ ...inst, assetClass: e.target.value })}>
@@ -346,6 +362,8 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
                   market: inst.market, symbol: inst.symbol, name: inst.name, assetClass: inst.assetClass as InstrumentInput["assetClass"],
                   exchange: inst.exchange, currency: inst.currency.toUpperCase(), timezone: inst.timezone, sessionCutover: inst.sessionCutover || null,
                   tickSize: n(inst.tickSize), pointValue: n(inst.pointValue), lotSize: n(inst.lotSize), notes: inst.notes ?? "",
+                  costPerContract: n(inst.costPerContract ?? ""), slippagePoints: n(inst.slippagePoints ?? ""), contracts: n(inst.contracts ?? ""), capital: n(inst.capital ?? ""),
+                  intrabar: (inst.intrabar || null) as InstrumentInput["intrabar"],
                 });
                 if (!r.ok) return setNErr(r.error);
                 log(`Instrument ${inst.id ? "saved" : "added"}: ${inst.market}/${inst.symbol}`);

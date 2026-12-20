@@ -184,7 +184,10 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       parse(name, args);
       const rows = await db.instrument.findMany({
         where: { userId: ctx.userId },
-        select: { market: true, symbol: true, name: true, assetClass: true, exchange: true, currency: true, timezone: true, sessionCutover: true, tickSize: true, pointValue: true, lotSize: true },
+        select: {
+          market: true, symbol: true, name: true, assetClass: true, exchange: true, currency: true, timezone: true, sessionCutover: true, tickSize: true, pointValue: true, lotSize: true,
+          costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true,
+        },
         orderBy: [{ market: "asc" }, { symbol: "asc" }],
       });
       return { summary: rows.length ? JSON.stringify(rows) : "The instrument table is empty. Ask the user for point value, lot size and time zone.", data: rows };

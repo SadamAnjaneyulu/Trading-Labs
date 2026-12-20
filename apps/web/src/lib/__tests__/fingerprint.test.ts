@@ -131,3 +131,16 @@ describe("code parameter grids", () => {
     expect(TOOL_SPECS.run_python_strategy.input.safeParse({}).success).toBe(false);
   });
 });
+
+describe("backtest these rules", () => {
+  it("sends only the strategy's own words and asks for what is missing", async () => {
+    vi.mock("../../components/AgentChat", () => ({ useAgentChat: () => ({}) }));
+    const { rulesPrompt } = await import("../../components/BacktestRulesButton");
+    const p = rulesPrompt({ name: "Gap fade", market: "US futures", instrument: "MNQ", timeframe: "5m", hypothesis: "", rules: "Fade gaps over 0.3%." });
+    expect(p).toContain('"Gap fade"');
+    expect(p).toContain("Instrument: MNQ (US futures).");
+    expect(p).toContain("Rules:\nFade gaps over 0.3%.");
+    expect(p).toContain("ask me only for what is still missing");
+    expect(p).not.toContain("Hypothesis");
+  });
+});

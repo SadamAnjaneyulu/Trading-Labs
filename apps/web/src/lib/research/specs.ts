@@ -130,7 +130,7 @@ export const TOOL_SPECS = {
   },
   list_instruments: {
     title: "List instruments",
-    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover.",
+    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover, and the user's saved execution settings (cost per contract, slippage points, contracts, capital, intrabar rule) where set.",
     input: z.object({}),
     readOnly: true,
   },
@@ -240,7 +240,7 @@ export function toolJsonSchema(name: ToolName): Record<string, unknown> {
 
 /** Rules every AI that drives the lab must follow. Sent as MCP server instructions and in the agent's prompt. */
 export const RESEARCH_RULES = `Trading Labs research rules:
-- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or point value and time zone from list_instruments. If one is missing, ask one short question with lettered options and do not run.
+- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking and state which ones you used. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
 - Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.

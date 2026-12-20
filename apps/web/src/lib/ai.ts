@@ -38,7 +38,7 @@ export const AI_SETTINGS = {
   maxInputChars: 9_000,
   maxMessages: 10,
   /** Model calls per question, tool rounds included. Each one uses one free request. */
-  maxSteps: 6,
+  maxSteps: 8,
   maxToolChars: 4_000,
   timeoutMs: 55_000,
 };
@@ -54,7 +54,8 @@ How to pick a tool:
 - A question about a pattern or bias (time of day, weekday): time_of_day_profile. It is a statistical study, not a strategy.
 - A strategy idea a template can express: run_backtest for discovery on in sample dates, then validate_strategy on the frozen candidates.
 - An idea no template can express: check_strategy_code on the code first, fix any errors, then run_python_strategy with the exact same code, and say the result comes from AI written code the user should read.
-- Always call list_market_data first, and list_instruments for point values and time zones.
+- Always call list_market_data first, and list_instruments for point values, time zones and the user's saved execution settings.
+- When asked to backtest a saved strategy's rules: use a template only if it expresses the rules exactly; otherwise write strategy code that declares its tunable numbers in PARAMS, check it, then run it with a params grid built only from values the rules or the user give.
 
 ${RESEARCH_RULES}
 - The page already shows every table, so do not repeat tables. Summarise in a few lines: result first, then why, then the next step.
