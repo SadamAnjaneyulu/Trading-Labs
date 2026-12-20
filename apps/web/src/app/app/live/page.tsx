@@ -1,0 +1,72 @@
+import Link from "next/link";
+import { listStrategies } from "@/lib/data";
+import { stageName } from "@/lib/constants";
+import { isNum, num, pct, pf } from "@/lib/format";
+import { Empty, PageHeader } from "@/components/ui";
+
+export const metadata = { title: "Live and paper" };
+
+export default async function Live() {
+  const rows = (await listStrategies()).filter((r) => r.stage === "live" || r.stage === "paper");
+  return (
+    <>
+      <PageHeader section="Desk" title="Live and paper">
+        Forward results next to the backtest they came from. Sharpe retention is forward Sharpe divided by backtest
+        Sharpe; a large drop is the first sign the backtest edge was selection noise or curve fitting.
+      </PageHeader>
+      {rows.length === 0 ? (
+        <div className="panel">
+          <Empty>No strategy is in Paper or Live yet. Move one there from its page once it has passed validation.</Empty>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th>Stage</th>
+                <th>Since</th>
+                <th className="text-right">Forward trades</th>
+                <th className="text-right">Forward Sharpe</th>
+                <th className="text-right">Backtest Sharpe</th>
+                <th className="text-right">Retention</th>
+                <th className="text-right">Forward PF</th>
+                <th className="text-right">Backtest PF</th>
+                <th className="text-right">Forward DD</th>
+                <th className="text-right">Backtest DD</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => {
+                const f = s.forward;
+                const b = s.backtest;
+                const r = isNum(f.sharpe) && isNum(b.sharpe) && b.sharpe > 0 ? f.sharpe / b.sharpe : null;
+                const tone = r == null ? "" : r >= 0.6 ? "text-gain" : r >= 0.3 ? "text-caution" : "text-loss";
+                return (
+                  <tr key={s.id} className="hover:bg-raise">
+                    <td>
+                      <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-flame">
+                        {s.name}
+                      </Link>
+                    </td>
+                    <td className="text-dim">{stageName(s.stage)}</td>
+                    <td className="text-dim">{f.since || "n/a"}</td>
+                    <td className="num">{num(f.trades, 0)}</td>
+                    <td className="num">{num(f.sharpe)}</td>
+                    <td className="num">{num(b.sharpe)}</td>
+                    <td className={`num ${tone}`}>{r == null ? "n/a" : `${Math.round(r * 100)}%`}</td>
+                    <td className="num">{pf(f.pf, f.pfInfinite)}</td>
+                    <td className="num">{pf(b.pf, b.pfInfinite)}</td>
+                    <td className="num">{pct(f.dd)}</td>
+                    <td className="num">{pct(b.dd)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="hint mt-3">Retention is only shown when the backtest Sharpe is above zero; a ratio against a negative backtest has no meaning.</p>
+    </>
+  );
+}

@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Auth.js ----------
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  createdAt     DateTime  @default(now())
+  accounts      Account[]
+  sessions      Session[]
+  strategies    Strategy[]
+  ruleSets      RuleSet[]
+  fundedRuns    FundedRun[]
+  settings      Settings?
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------- Trading Lab ----------
+enum Stage {
+  idea
+  research
+  develop
+  validate
+  oos
+  paper
+  live
+  killed
+}
+
+model Strategy {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  market     String
+  instrument String   @default("")
+  timeframe  String   @default("")
+  stage      Stage    @default(idea)
+  account    String   @default("")
+  hypothesis String   @default("")
+  mechanism  String   @default("")
+  rules      String   @default("")
+  falsify    String   @default("")
+  notes      String   @default("")
+  /// Backtest desk metrics: trades, win, pf, sharpe, ret, dd, tpd
+  backtest   Json     @default("{}")
+  /// Forward (paper/live) desk metrics plus `since`
+  forward    Json     @default("{}")
+  /// Validation evidence: trials, dsr, pbo, wfe, null, top5, cost, cross, oos
+  validation Json     @default("{}")
+  /// Raw `date,pnl` trade list at 1 contract, after costs
+  tradesCsv  String?
+  ledger     LedgerEntry[]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId, stage])
+}
+
+model LedgerEntry {
+  id         String   @id @default(cuid())
+  strategyId String
+  strategy   Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  change     String
+  reason     String   @default("")
+  dataset    String   @default("")
+  combos     Int?
+  result     String   @default("")
+  decision   String   @default("Continue")
+  createdAt  DateTime @default(now())
+
+  @@index([strategyId])
+}
+
+model RuleSet {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  rules     Json
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, name])
+}
+
+model FundedRun {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String   @default("")
+  input     Json
+  result    Json
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model Settings {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Gate thresholds; null means the gate is off
+  gates  Json   @default("{}")
+}
