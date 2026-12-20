@@ -27,7 +27,7 @@ export default async function Gates() {
   const gates = await getGates();
   return (
     <>
-      <PageHeader section="Validation" title="Gates">
+      <PageHeader section="Validate" title="Gates">
         The pass marks every strategy is held to. A strategy reads as passing only when each gate you set has evidence that clears
         it. Leave a threshold empty to switch that gate off. Missing evidence counts as untested, never as a pass.
       </PageHeader>

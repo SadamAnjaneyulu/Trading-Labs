@@ -30,7 +30,7 @@ export default async function StrategyPage({
           <span className="hint">
             {s.hasTrades
               ? "A trade list is stored, so the evaluation simulator and cost stress can use it."
-              : "No trade list stored yet. Save one from Metrics lab to use the evaluation simulator and cost stress."}
+              : "No trade list stored yet. Save one from Performance to use the prop sim and cost stress."}
           </span>
         </span>
       </PageHeader>

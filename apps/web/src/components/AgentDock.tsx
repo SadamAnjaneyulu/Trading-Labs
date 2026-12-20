@@ -37,12 +37,12 @@ export function AgentDock() {
       )}
       {open && (
         <aside
-          aria-label="Research agent"
+          aria-label="Agent"
           className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-desk shadow-2xl sm:w-[480px]"
         >
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
             <Icon name="assistant" size={16} className="text-accent" />
-            <h2 className="flex-1 text-[15px] font-semibold">Research agent</h2>
+            <h2 className="flex-1 text-[15px] font-semibold">Agent</h2>
             <Link href="/app/assistant" onClick={() => setOpen(false)} className="btn-ghost btn-sm" aria-label="Open the agent full page">
               <Icon name="expand" size={14} />
               Full page

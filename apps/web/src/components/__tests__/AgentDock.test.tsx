@@ -32,7 +32,7 @@ describe("docked research agent", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<AgentChatProvider><AgentDock /></AgentChatProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Open the research agent" }));
-    const panel = screen.getByRole("complementary", { name: "Research agent" });
+    const panel = screen.getByRole("complementary", { name: "Agent" });
     fireEvent.change(within(panel).getByLabelText("Message to the research agent"), { target: { value: "Is there a 15 minute bias on MNQ?" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Send" }));
     await waitFor(() => expect(within(panel).getByText(/One time slot passes/)).toBeTruthy());

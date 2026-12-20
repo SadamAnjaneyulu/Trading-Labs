@@ -250,7 +250,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
   );
 }
 
-/** Mean return per time bucket as a bar chart, flagged buckets in brass, with the full table below. */
+/** Mean return per time bucket as a bar chart, flagged buckets in white, with the full table below. */
 export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_before?: number | null } }) {
   const vals = r.buckets.map((b) => b.in_sample.mean_bps ?? 0);
   const max = Math.max(1e-9, ...vals.map(Math.abs));
@@ -276,7 +276,7 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
             );
           })}
         </svg>
-        <p className="hint">In sample mean in basis points per bucket. Brass bars pass the false discovery rate; faded bars have fewer than 30 sessions.</p>
+        <p className="hint">In sample mean in basis points per bucket. White bars pass the false discovery rate; faded bars have fewer than 30 sessions.</p>
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-[13px] text-dim">Every bucket ({r.buckets.length})</summary>

@@ -103,7 +103,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             </Empty>
           ) : (
             <Empty title="No strategies yet" action={<Link href="/app/strategies/new" className="btn-primary">New strategy</Link>}>
-              Start with the hypothesis and the result that would prove it wrong. Metrics come later, from Metrics lab.
+              Start with the hypothesis and the result that would prove it wrong. Metrics come later, from Performance.
             </Empty>
           )}
         </div>

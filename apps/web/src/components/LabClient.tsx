@@ -46,7 +46,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
       setUsedCsv(csv);
       setUsedTrials(n);
       setUsedDpy(dpy);
-      log(`Metrics lab: ${r.data.total_trades} trades, Sharpe ${num(r.data.sharpe)}, PF ${pf(r.data.profit_factor, r.data.profit_factor_infinite)}, DSR ${num(r.data.dsr, 3)} with N=${n}`);
+      log(`Performance: ${r.data.total_trades} trades, Sharpe ${num(r.data.sharpe)}, PF ${pf(r.data.profit_factor, r.data.profit_factor_infinite)}, DSR ${num(r.data.dsr, 3)} with N=${n}`);
       if (r.data.rejected_lines > 0) log(`  ${r.data.rejected_lines} line(s) skipped as not date,pnl`);
     });
 
