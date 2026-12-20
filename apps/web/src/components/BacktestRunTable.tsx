@@ -1,31 +1,46 @@
 import type { BacktestResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   range_bars: "Range bars", direction: "Direction", gap_pct: "Gap threshold", mode: "Mode", fast: "Fast MA",
   slow: "Slow MA", period: "RSI period", lower: "RSI lower", upper: "RSI upper", exit_level: "RSI exit", intraday: "Intraday",
 };
-const TEMPLATE_NAMES: Record<string, string> = {
+export const TEMPLATE_NAMES: Record<string, string> = {
   opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion",
 };
 
 type P = Record<string, string | number | boolean>;
 
-function stop(p: P) {
+export function stop(p: P) {
   if (p.stop_type === "none") return "None";
   if (p.stop_type === "range") return "Opposite side of range";
   return p.stop_type === "pct" ? `${p.stop_value}%` : `${p.stop_value} points`;
 }
-function target(p: P) {
+export function target(p: P) {
   if (p.target_type === "none") return "None";
   if (p.target_type === "r") return `${p.target_value} x risk`;
   return p.target_type === "pct" ? `${p.target_value}%` : `${p.target_value} points`;
 }
-function cell(k: string, p: P) {
+export function cell(k: string, p: P) {
   const v = p[k];
   if (k === "gap_pct") return `${v}%`;
   if (typeof v === "boolean") return v ? "Yes" : "No";
   return String(v);
+}
+
+/** Which parameters change across the grid (shown as columns) and which are fixed (shown once). */
+export function paramLayout(rows: { params: P }[]) {
+  const keys = Object.keys(rows[0]?.params ?? {}).filter((k) => !k.startsWith("stop_") && !k.startsWith("target_"));
+  const varies = (f: (p: P) => string) => new Set(rows.map((x) => f(x.params))).size > 1;
+  const cols = keys.filter((k) => varies((p) => cell(k, p)));
+  const p0 = rows[0]?.params ?? {};
+  const stopVaries = varies(stop), targetVaries = varies(target);
+  const fixed = [
+    ...keys.filter((k) => !cols.includes(k)).map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`),
+    ...(stopVaries ? [] : [`Stop ${stop(p0)}`]),
+    ...(targetVaries ? [] : [`Target ${target(p0)}`]),
+  ];
+  return { cols, stopVaries, targetVaries, fixed };
 }
 
 /** Every combination of a run with its parameters in words and the seven desk metrics. */

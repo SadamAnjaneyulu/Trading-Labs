@@ -162,7 +162,55 @@ export type BacktestResult = {
   execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null;
 };
 
+export type Seven = {
+  total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean;
+  sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null; net_pnl?: number | null;
+};
+export type MonteCarlo = {
+  runs: number; actual_max_drawdown_pct: number; actual_drawdown_percentile: number;
+  reshuffled_max_drawdown_pct: { p50: number; p95: number; p99: number };
+  reshuffled_longest_losing_run: { p50: number; p95: number };
+  bootstrap_return_pct: { p5: number; p50: number; p95: number }; bootstrap_prob_loss: number;
+};
+export type RegimeCell = { total_trades: number; win_rate: number; profit_factor: number | null; profit_factor_infinite: boolean; avg_trade: number; net_pnl: number };
+export type ValidateRow = {
+  params: Record<string, string | number | boolean>; in_sample: Seven; out_of_sample: Seven; dsr: number | null; psr: number | null;
+  ambiguous_bars: number;
+  cost_stress?: { extra_cost_per_trade: number; in_sample: Seven; out_of_sample: Seven }[];
+  monte_carlo?: MonteCarlo;
+  regimes?: { in_sample: Record<string, RegimeCell>; out_of_sample: Record<string, RegimeCell> };
+};
+export type WalkForwardFold = { fold: number; train: [string, string]; test: [string, string]; chosen: Record<string, string | number | boolean> | null; train_value?: number | null; test_metrics?: Seven; note?: string };
+export type ValidateResult = {
+  template: string; combinations: number; bars: number; execution: BacktestExecution;
+  in_sample: { first: string; last: string; sessions: number }; out_of_sample: { first: string; last: string; sessions: number };
+  deflated_sharpe: { n_trials: number; trial_sharpe_sd_annual: number | null; null_best_sharpe_annual: number | null };
+  pbo: (Omit<PboResult, "logits"> & { skipped?: undefined }) | { skipped: string };
+  walk_forward?: {
+    folds: WalkForwardFold[]; mode: string; select_by: string; n_folds: number; distinct_choices: number; stitched_test: Seven;
+    efficiency: { wfe: number | null; mean_is_annual: number; mean_oos_annual: number; oos_positive_folds: number; folds: number } | null;
+  };
+  regimes?: { lookback_sessions: number; vol_cuts: [number, number]; rule: string } | { skipped: string };
+  rows: ValidateRow[];
+};
+export type BucketStats = { n: number; mean_bps: number | null; sd_bps: number | null; t_stat: number | null; p_value: number | null; hit_rate: number | null; q_value?: number };
+export type TimeProfileResult = {
+  group: "time_of_day" | "weekday"; bucket_minutes: number | null; tz: string; return_kind: string; fdr_alpha: number; tests: number;
+  sessions: number; first_session: string; last_session: string; is_end: string | null;
+  flagged_in_sample: number; flagged_and_held_out_of_sample: number | null;
+  buckets: { bucket: string; in_sample: BucketStats; out_of_sample: BucketStats | null; flagged: boolean; small_sample: boolean; held_out_of_sample?: boolean }[];
+};
+export type ScoreSegment = Seven & { psr?: number | null; dsr?: number | null; top5_share?: number | null; longest_loss_streak?: number; cost_stress?: (Seven & { extra_cost_per_trade: number })[] };
+export type ScoreResult = {
+  all: ScoreSegment; in_sample?: ScoreSegment; out_of_sample?: ScoreSegment; monte_carlo?: MonteCarlo;
+  n_trials: number; trial_sharpe_sd_annual: number; rejected_lines: number;
+};
+
 export const engine = {
+  templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
+  validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
+  timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
+  score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),

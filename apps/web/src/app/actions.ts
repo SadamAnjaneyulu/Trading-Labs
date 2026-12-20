@@ -10,6 +10,8 @@ import { deleteInboxObject, directUploads, MAX_UPLOAD_BYTES, presignInboxUpload 
 import { randomUUID } from "node:crypto";
 import { GATES, MARKETS, STAGE_IDS } from "@/lib/constants";
 import { withEngineSlot } from "@/lib/slots";
+import { isAdminEmail } from "@/lib/admin";
+import { newKey } from "@/lib/apiKeys";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -417,12 +419,11 @@ export async function exportData() {
 
 // ---------- market data ----------
 /** Market data in the lake is shared by every user, so only admins (ADMIN_EMAILS) may write to it. */
-async function requireAdmin(): Promise<string> {
+async function requireAdmin(message = "Only an admin can add market data. Set ADMIN_EMAILS on the server."): Promise<string> {
   const s = await auth();
   const email = s?.user?.email?.toLowerCase();
   if (!s?.user?.id) throw new Error("Not signed in");
-  const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
-  if (!email || !admins.includes(email)) throw new EngineError("Only an admin can add market data. Set ADMIN_EMAILS on the server.");
+  if (!isAdminEmail(email)) throw new EngineError(message);
   return s.user.id;
 }
 
@@ -550,5 +551,40 @@ export async function deleteInstrument(id: string) {
     await db.instrument.deleteMany({ where: { id, userId } });
     revalidatePath("/app/data");
     return null;
+  });
+}
+
+// ---------- API keys for the research API and the MCP server ----------
+const keyNameSchema = z.string().trim().min(1, "Give the key a name, for example Claude Code on my laptop").max(60);
+
+export async function listApiKeys() {
+  return run(async () => {
+    const userId = await requireAdmin("Only an admin can use API keys. Set ADMIN_EMAILS on the server.");
+    return db.apiKey.findMany({
+      where: { userId, revokedAt: null },
+      select: { id: true, name: true, prefix: true, createdAt: true, lastUsedAt: true },
+      orderBy: { createdAt: "desc" },
+    });
+  });
+}
+
+export async function createApiKey(name: string) {
+  return run(async () => {
+    const userId = await requireAdmin("Only an admin can make API keys. Set ADMIN_EMAILS on the server.");
+    const n = keyNameSchema.parse(name);
+    if ((await db.apiKey.count({ where: { userId, revokedAt: null } })) >= 10) throw new EngineError("You have 10 keys. Revoke one first.");
+    const k = newKey();
+    const row = await db.apiKey.create({ data: { userId, name: n, prefix: k.prefix, hash: k.hash }, select: { id: true, name: true, prefix: true, createdAt: true } });
+    // The key itself is returned once and never stored.
+    return { ...row, key: k.key };
+  });
+}
+
+export async function revokeApiKey(id: string) {
+  return run(async () => {
+    const userId = await requireAdmin("Only an admin can use API keys. Set ADMIN_EMAILS on the server.");
+    const r = await db.apiKey.updateMany({ where: { id, userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    if (!r.count) throw new EngineError("That key was not found or is already revoked.");
+    return { id };
   });
 }

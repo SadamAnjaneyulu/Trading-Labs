@@ -25,6 +25,8 @@ model User {
   instruments   Instrument[]
   fundedRuns    FundedRun[]
   settings      Settings?
+  apiKeys       ApiKey[]
+  oosLooks      OosLook[]
 }
 
 model Account {
@@ -238,4 +240,39 @@ model IngestLock {
   key       String   @id
   userId    String
   createdAt DateTime @default(now())
+}
+
+// ---------- Research API ----------
+
+/// Personal API key for the REST API and the MCP server. Only the SHA-256 of the key is stored;
+/// the key itself is shown once, when it is made.
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  /// First characters of the key, shown in the list so you can tell keys apart
+  prefix     String
+  hash       String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
+
+/// One row each time an out of sample window was looked at. Later looks at an overlapping window on the
+/// same series are reported as contaminated, because earlier results there may already have shaped the idea.
+model OosLook {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// market/symbol/timeframe
+  series    String
+  oosFirst  DateTime @db.Date
+  oosLast   DateTime @db.Date
+  label     String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([userId, series])
 }

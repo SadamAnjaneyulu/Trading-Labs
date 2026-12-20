@@ -1,0 +1,138 @@
+/**
+ * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
+ * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
+ */
+import type { BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult } from "@/lib/engine";
+
+const r2 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
+const na = (v: number | null | undefined, suffix = "") => (r2(v) === null ? "n/a" : `${r2(v)}${suffix}`);
+
+export function seven(m: Seven | null | undefined): string {
+  if (!m || !m.total_trades) return "no trades";
+  const pf = m.profit_factor_infinite ? "inf" : na(m.profit_factor);
+  return `trades ${m.total_trades} win ${na(m.win_rate, "%")} pf ${pf} sharpe ${na(m.sharpe)} ret ${na(m.return_pct, "%")} dd ${na(m.max_drawdown_pct, "%")} tpd ${na(m.trades_per_day)}`;
+}
+
+/** Parameters that change across the grid; the fixed ones are printed once. */
+export function gridKeys(rows: { params: Record<string, unknown> }[]): string[] {
+  return Object.keys(rows[0]?.params ?? {}).filter((k) => new Set(rows.map((x) => String(x.params[k]))).size > 1);
+}
+
+function fixedParams(rows: { params: Record<string, unknown> }[]): string {
+  const g = gridKeys(rows);
+  return JSON.stringify(Object.fromEntries(Object.entries(rows[0]?.params ?? {}).filter(([k]) => !g.includes(k))));
+}
+
+const label = (p: Record<string, unknown>, g: string[]) => (g.length ? g.map((k) => `${k}=${p[k]}`).join(" ") : "single");
+
+export type Page = { offset: number; limit: number };
+const pageNote = (total: number, p: Page, runId?: string) => {
+  const end = Math.min(total, p.offset + p.limit);
+  if (p.offset === 0 && end >= total) return "";
+  return `\nRows ${p.offset + 1} to ${end} of ${total}.${runId ? ` More with get_research_run id ${runId}, offset ${end}.` : " The full table is on the page."}`;
+};
+
+export function summariseBacktest(r: BacktestResult, page: Page = { offset: 0, limit: 25 }, runId?: string): string {
+  const g = gridKeys(r.rows);
+  const lines = r.rows.slice(page.offset, page.offset + page.limit).map((x, i) => {
+    const m = x.metrics as Seven;
+    return `${page.offset + i + 1}. ${label(x.params, g)} | ${seven(m)} | ambiguous bars ${x.ambiguous_bars}`;
+  });
+  return `Ran ${r.template}: ${r.combinations} combination${r.combinations === 1 ? "" : "s"} on ${r.bars} bars, ${r.sessions} sessions, ${r.first_session} to ${r.last_session}.${runId ? ` Run id ${runId}.` : ""}
+Fixed parameters: ${fixedParams(r.rows)}
+Execution: ${JSON.stringify(r.execution)}
+${lines.join("\n")}${pageNote(r.rows.length, page, runId)}`;
+}
+
+export type OosLookInfo = { looksBefore: number };
+
+export function oosNote(o: OosLookInfo): string {
+  return o.looksBefore > 0
+    ? `CONTAMINATED OOS: this out of sample window on this series was looked at ${o.looksBefore} time${o.looksBefore === 1 ? "" : "s"} before. It cannot count as independent evidence.`
+    : "First look at this out of sample window on this series. It stays independent only if nothing is chosen or changed because of it.";
+}
+
+export function summariseValidation(r: ValidateResult, oos: OosLookInfo, page: Page = { offset: 0, limit: 25 }, runId?: string): string {
+  const g = gridKeys(r.rows);
+  const head = [
+    `Validated ${r.template}: ${r.combinations} combination${r.combinations === 1 ? "" : "s"}, in sample ${r.in_sample.first} to ${r.in_sample.last} (${r.in_sample.sessions} sessions), out of sample ${r.out_of_sample.first} to ${r.out_of_sample.last} (${r.out_of_sample.sessions} sessions).${runId ? ` Run id ${runId}.` : ""}`,
+    oosNote(oos),
+    `Fixed parameters: ${fixedParams(r.rows)}`,
+    `Deflated Sharpe: ${r.deflated_sharpe.n_trials} trials, null best annual Sharpe ${na(r.deflated_sharpe.null_best_sharpe_annual)}.`,
+    "skipped" in r.pbo && r.pbo.skipped
+      ? `PBO skipped: ${r.pbo.skipped}.`
+      : `PBO ${na(("pbo" in r.pbo ? r.pbo.pbo : null) as number | null)} over ${"n_splits" in r.pbo ? r.pbo.n_splits : "?"} splits (share of splits where the in sample winner ranked in the bottom half out of sample).`,
+  ];
+  const wf = r.walk_forward;
+  if (wf) {
+    head.push(
+      `Walk forward (${wf.mode}, ${wf.n_folds} folds inside in sample, pick by ${wf.select_by}): WFE ${na(wf.efficiency?.wfe)}, positive test folds ${wf.efficiency?.oos_positive_folds ?? 0} of ${wf.n_folds}, ${wf.distinct_choices} distinct picks. Stitched test: ${seven(wf.stitched_test)}`,
+    );
+  }
+  if (r.regimes && "skipped" in r.regimes) head.push(`Regimes skipped: ${r.regimes.skipped}.`);
+  const lines = r.rows.slice(page.offset, page.offset + page.limit).map((x, i) => {
+    let s = `${page.offset + i + 1}. ${label(x.params, g)} | IS ${seven(x.in_sample)} | OOS ${seven(x.out_of_sample)} | DSR ${na(x.dsr)}`;
+    if (x.cost_stress?.length)
+      s += ` | cost stress ${x.cost_stress.map((c) => `+${c.extra_cost_per_trade}: IS pf ${c.in_sample.profit_factor_infinite ? "inf" : na(c.in_sample.profit_factor)} sharpe ${na(c.in_sample.sharpe)}`).join(", ")}`;
+    if (x.monte_carlo?.runs)
+      s += ` | MC dd p50 ${na(x.monte_carlo.reshuffled_max_drawdown_pct.p50, "%")} p95 ${na(x.monte_carlo.reshuffled_max_drawdown_pct.p95, "%")}, P(loss) ${na(x.monte_carlo.bootstrap_prob_loss, "%")}`;
+    if (x.regimes)
+      s += ` | IS regimes ${Object.entries(x.regimes.in_sample).map(([k, v]) => `${k} ${v.total_trades}t pf ${v.profit_factor_infinite ? "inf" : na(v.profit_factor)}`).join(", ")}`;
+    return s;
+  });
+  return `${head.join("\n")}\n${lines.join("\n")}${pageNote(r.rows.length, page, runId)}`;
+}
+
+export function summariseProfile(r: TimeProfileResult, page: Page = { offset: 0, limit: 120 }, runId?: string): string {
+  const flagged = r.buckets.filter((b) => b.flagged).map((b) => b.bucket);
+  const head = [
+    `${r.group === "time_of_day" ? `${r.bucket_minutes} minute time of day` : "Weekday"} profile in ${r.tz}, ${r.return_kind} returns, ${r.sessions} sessions ${r.first_session} to ${r.last_session}, ${r.tests} buckets tested.${runId ? ` Run id ${runId}.` : ""}`,
+    r.is_end ? `In sample to ${r.is_end}, out of sample after.` : "No out of sample split: every session is in sample.",
+    flagged.length
+      ? `Flagged at false discovery rate ${r.fdr_alpha}: ${flagged.join(", ")}.${r.is_end ? ` Same sign out of sample: ${r.flagged_and_held_out_of_sample} of ${flagged.length}.` : ""}`
+      : `No bucket passes the false discovery rate of ${r.fdr_alpha}: no time bias beyond what chance across ${r.tests} buckets would produce.`,
+    "bucket | n | mean bps | t | q | hit% | OOS mean bps | OOS t",
+  ];
+  const lines = r.buckets.slice(page.offset, page.offset + page.limit).map((b) => {
+    const i = b.in_sample;
+    const o = b.out_of_sample;
+    return `${b.bucket}${b.flagged ? "*" : ""} | ${i.n} | ${na(i.mean_bps)} | ${na(i.t_stat)} | ${na(i.q_value)} | ${na(i.hit_rate)} | ${o ? na(o.mean_bps) : "-"} | ${o ? na(o.t_stat) : "-"}`;
+  });
+  return `${head.join("\n")}\n${lines.join("\n")}${pageNote(r.buckets.length, page, runId)}`;
+}
+
+function segment(name: string, s: ScoreSegment | undefined): string {
+  if (!s) return "";
+  let out = `${name}: ${seven(s)}`;
+  if (s.dsr !== undefined) out += ` | PSR ${na(s.psr)} DSR ${na(s.dsr)} top 5 trades ${na(s.top5_share, "%")} of net`;
+  if (s.cost_stress?.length) out += ` | cost stress ${s.cost_stress.map((c) => `+${c.extra_cost_per_trade}: pf ${c.profit_factor_infinite ? "inf" : na(c.profit_factor)} sharpe ${na(c.sharpe)}`).join(", ")}`;
+  return out + "\n";
+}
+
+export function summariseScore(r: ScoreResult, oos?: OosLookInfo): string {
+  let s = segment("All", r.all) + segment("In sample", r.in_sample) + segment("Out of sample", r.out_of_sample);
+  if (r.out_of_sample && oos) s += oosNote(oos) + "\n";
+  if (r.monte_carlo?.runs) {
+    const m = r.monte_carlo;
+    s += `Monte Carlo (${m.runs} runs on ${r.in_sample ? "in sample" : "all"} trades): actual max dd ${na(m.actual_max_drawdown_pct, "%")}, reshuffled p50 ${na(m.reshuffled_max_drawdown_pct.p50, "%")} p95 ${na(m.reshuffled_max_drawdown_pct.p95, "%")}; bootstrap return p5 ${na(m.bootstrap_return_pct.p5, "%")} p50 ${na(m.bootstrap_return_pct.p50, "%")}, P(loss) ${na(m.bootstrap_prob_loss, "%")}\n`;
+  }
+  s += `Trials counted for the deflated Sharpe: ${r.n_trials}.`;
+  if (r.rejected_lines) s += ` ${r.rejected_lines} lines were not trades and were skipped.`;
+  return s;
+}
+
+type StoredRow = { params?: Record<string, unknown>; metrics?: Seven; in_sample?: Seven; out_of_sample?: Seven; dsr?: number | null; bucket?: string };
+
+/** A page of a stored run's rows: every combination (or bucket) keeps its line, in the order it was run. */
+export function pageStoredRows(rows: StoredRow[], page: Page, runId: string): string {
+  const withParams = rows.filter((r) => r.params) as { params: Record<string, unknown> }[];
+  const g = gridKeys(withParams);
+  const lines = rows.slice(page.offset, page.offset + page.limit).map((x, i) => {
+    const n = page.offset + i + 1;
+    if (x.bucket) return `${n}. ${JSON.stringify(x)}`;
+    const p = x.params ? label(x.params, g) : "";
+    if (x.in_sample) return `${n}. ${p} | IS ${seven(x.in_sample)} | OOS ${seven(x.out_of_sample)} | DSR ${na(x.dsr)}`;
+    return `${n}. ${p} | ${seven(x.metrics)}`;
+  });
+  return `${g.length ? `Gridded: ${g.join(", ")}. Fixed: ${fixedParams(withParams)}\n` : ""}${lines.join("\n")}${pageNote(rows.length, page, runId)}`;
+}

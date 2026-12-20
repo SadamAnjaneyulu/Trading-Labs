@@ -63,7 +63,11 @@ def probabilistic_sharpe(sr: float, sr0: float, t: int, skew: float, kurt: float
 
 
 def compute_metrics(trades: list[Trade], capital: float, days_per_year: int = 252,
-                    n_trials: int = 1, trial_sharpe_sd_annual: float = 0.5) -> Metrics | None:
+                    n_trials: int = 1, trial_sharpe_sd_annual: float = 0.5,
+                    window: tuple | None = None) -> Metrics | None:
+    """window = (first_day, last_day) widens the daily series to a test period (for example an in sample
+    or out of sample window), so days without trades at its edges still count. Without it the series
+    runs from the first trade to the last."""
     n = len(trades)
     if n == 0 or not capital > 0:
         return None
@@ -74,6 +78,8 @@ def compute_metrics(trades: list[Trade], capital: float, days_per_year: int = 25
     total = float(pnl.sum())
 
     start, end = date_range(trades)
+    if window is not None:
+        start, end = min(start, window[0]), max(end, window[1])
     rets = daily_series([daily_map(trades)], start, end, skip_weekends=days_per_year == 252) / capital
     t = len(rets)
     if t == 0:

@@ -1,0 +1,99 @@
+# Research API and MCP server
+
+Trading Labs exposes its research tools to any AI or program. The same ten tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+
+| Way in | Address | Use it from |
+| --- | --- | --- |
+| MCP server | `https://<your web app>/api/mcp` | Claude Code, Codex, Gemini CLI, Cursor, any MCP client |
+| REST API | `https://<your web app>/api/v1` | Scripts, notebooks, any language |
+| Side panel | The Ask the agent button on every app page | Your browser, phone included |
+
+Production today: `https://trading-labs-orpin.vercel.app`.
+
+## 1. Make a key
+
+Settings, API and MCP access, Make a key. The key starts with `tl_` and is shown once; only its SHA-256 fingerprint is stored. A key acts as you, works only while your email is in `ADMIN_EMAILS`, and can be revoked on the same page. Keep it out of chats, screenshots and repositories. Put it in your shell profile or your AI tool's own config, never in this repository.
+
+The Settings page shows the commands below with your address and key filled in.
+
+## 2. Connect
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http trading-labs https://trading-labs-orpin.vercel.app/api/mcp \
+  --header "Authorization: Bearer tl_your_key"
+claude mcp list        # trading-labs ... Connected
+```
+
+Add `--scope user` to have it in every project. Then ask in plain words, for example: "Using trading-labs, is there a 5 minute time of day bias on MNQ? In sample to the end of 2023."
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.trading-labs]
+url = "https://trading-labs-orpin.vercel.app/api/mcp"
+bearer_token_env_var = "TRADING_LABS_KEY"
+```
+
+and `export TRADING_LABS_KEY=tl_your_key` in your shell profile.
+
+**Gemini CLI** (`~/.gemini/settings.json`)
+
+```json
+{
+  "mcpServers": {
+    "trading-labs": {
+      "httpUrl": "https://trading-labs-orpin.vercel.app/api/mcp",
+      "headers": { "Authorization": "Bearer tl_your_key" },
+      "timeout": 300000
+    }
+  }
+}
+```
+
+**Any other MCP client**: Streamable HTTP transport, URL above, header `Authorization: Bearer tl_your_key`. The server is stateless: every POST is answered with one JSON response and no session is kept. Raise the client's tool timeout to 300 seconds, since a large validation can take a minute or more.
+
+## 3. Tools
+
+Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of each tool.
+
+| Tool | Stage | What it does |
+| --- | --- | --- |
+| `list_market_data` | Any | Series in the data lake with bar counts and date ranges |
+| `list_instruments` | Any | Point value, lot size, tick size, time zone and session cutover per instrument |
+| `list_templates` | Any | The backtest templates and their parameters |
+| `run_backtest` | Discovery | A template over a parameter grid (up to 500 combinations), seven desk metrics for every combination |
+| `validate_strategy` | Validation | The grid split at `is_end`: in sample and out of sample metrics per combination, deflated Sharpe, PBO, optional walk forward, cost stress, Monte Carlo and regimes, and the out of sample contamination count |
+| `time_of_day_profile` | Discovery | Mean return per time slot (for example every 5 minutes) or per weekday, with t stats, Benjamini Hochberg q values and an out of sample sign check |
+| `run_python_strategy` | Discovery or validation | AI written `strategy(bars, ex)` run in an isolated sandbox, then scored and split at `is_end` |
+| `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
+| `list_research_runs` | Ledger | Newest research ledger entries with their ids |
+| `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
+
+Every choice that changes a result is a required input with no default: execution settings (point value, contracts, round trip cost, slippage, intrabar rule, capital), the in sample end date, walk forward folds, mode and selection rule, cost levels, Monte Carlo runs, regime lookback, time zone, bucket size, return definition and false discovery rate. The server sends the research rules as MCP instructions, so a connected AI is told to ask you rather than fill one in.
+
+Long tables are paged, never cut and never ranked: a tool's text answer lists the first rows in grid order and tells the AI to call `get_research_run` with the run id and the next offset.
+
+## 4. REST
+
+```bash
+KEY=tl_your_key
+BASE=https://trading-labs-orpin.vercel.app
+
+curl $BASE/api/v1 -H "Authorization: Bearer $KEY"
+
+curl -X POST $BASE/api/v1/tools/time_of_day_profile \
+  -H "Authorization: Bearer $KEY" -H "content-type: application/json" \
+  -d '{"market":"cme","symbol":"MNQ","timeframe":"5m","tz":"America/Chicago","group":"time_of_day",
+       "bucket_minutes":5,"return_kind":"bar","is_end":"2023-12-29","fdr_alpha":0.05}'
+```
+
+Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you) or 502 (the engine failed).
+
+## 5. Limits on the free plan
+
+- One call may run for up to 300 seconds (Vercel Hobby). A 500 combination validation with walk forward, two cost levels and Monte Carlo on 40,000 bars took about 10 seconds on a test machine.
+- Two engine runs at a time per user.
+- `run_python_strategy` needs Vercel Sandbox, which only runs on Vercel and has a free monthly allowance.
+- The in app agent runs gpt-oss-120b on Groq's free plan (Cloudflare as backup), which caps tokens per minute. Claude Code, Codex or Gemini use your own subscription and have no such cap here.
