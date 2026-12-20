@@ -12,6 +12,7 @@ import {
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { expandCodeGrid } from "./grid";
+import { checkLock } from "./oosLock";
 
 /**
  * Handlers for the research tool set. One code path for the in app agent, the REST API and MCP,
@@ -85,6 +86,39 @@ async function oosLook(userId: string, series: string, first: string, last: stri
 const seriesKey = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number }) =>
   `${a.market}/${a.symbol}/${a.timeframe}${a.resample_minutes ? `@${a.resample_minutes}m` : ""}`;
 
+const lockSeries = (a: { market: string; symbol: string; timeframe: string }) => `${a.market}/${a.symbol}/${a.timeframe}`;
+
+async function lockStart(userId: string, a: { market: string; symbol: string; timeframe: string }): Promise<string | null> {
+  const l = await db.oosLock.findUnique({ where: { userId_series: { userId, series: lockSeries(a) } }, select: { oosStart: true } });
+  return l ? l.oosStart.toISOString().slice(0, 10) : null;
+}
+
+/** Refuses a run that would read a locked out of sample window outside a validation. */
+async function enforceLock(userId: string, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
+  const r = checkLock(await lockStart(userId, a), a, lockSeries(a));
+  if (!r.ok) throw new ToolInputError(r.message);
+}
+
+const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid"];
+
+/** Combinations already tested on this series (strategy runs and ML runs), for the search size gauge. */
+async function searchSize(userId: string, a: { market: string; symbol: string; timeframe: string }) {
+  const r = await db.searchRun.aggregate({
+    where: {
+      userId,
+      AND: [{ dataset: { path: ["market"], equals: a.market } }, { dataset: { path: ["symbol"], equals: a.symbol } }, { dataset: { path: ["timeframe"], equals: a.timeframe } }],
+      OR: [...TRIAL_KINDS.map((k) => ({ summary: { path: ["kind"], equals: k } })), { label: { startsWith: "ML: " } }],
+    },
+    _sum: { combinations: true },
+    _count: { _all: true },
+  });
+  return { combinations: r._sum.combinations ?? 0, runs: r._count._all };
+}
+
+const gauge = (a: { market: string; symbol: string; timeframe: string }, before: { combinations: number; runs: number }, now: number, counted: boolean) =>
+  `\nSearch size on ${lockSeries(a)}: ${before.combinations + now} combinations over ${before.runs + 1} runs, this one included.` +
+  (counted ? " The deflated Sharpe counts all of them." : ` The deflated Sharpe counts this run's ${now} only; count_prior_trials counts all.`);
+
 const dataset = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number; start?: string; end?: string }, extra: Record<string, unknown>) => ({
   market: a.market, symbol: a.symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes ?? null, start: a.start ?? null, end: a.end ?? null, ...extra,
 });
@@ -120,7 +154,7 @@ async function pythonRun(slot: Slot, a: PythonArgs) {
 }
 
 /** AI code with PARAMS: one sandbox run per combination, then the engine scores or validates the grid. */
-async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[]) {
+async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[], priorTrials = 0) {
   if (!a.params) throw new ToolInputError(`The code declares PARAMS (${declared.join(", ")}); give params with a value or a list for each.`);
   let combos;
   try {
@@ -138,6 +172,7 @@ async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[]) {
       market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: a.start, end: a.end, resample_minutes: a.resample_minutes,
       combos, trades_csv: run.tradesCsv, execution: a.execution, is_end: a.is_end, walk_forward: a.walk_forward,
       extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0, regime_lookback: a.regime_lookback,
+      ...(a.is_end ? { prior_trials: priorTrials } : {}),
     }),
   );
   return { r, combos, bars };
@@ -173,9 +208,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     case "list_market_data": {
       parse(name, args);
       const { series } = await engine.lakeCoverage();
+      const locks = new Map((await db.oosLock.findMany({ where: { userId: ctx.userId }, select: { series: true, oosStart: true } })).map((l) => [l.series, l.oosStart.toISOString().slice(0, 10)]));
       return {
         summary: series.length
-          ? series.map((s) => `${s.market}/${s.symbol} ${s.timeframe}: ${s.rows} bars, ${s.first} to ${s.last}, ${s.sessions} sessions`).join("\n")
+          ? series.map((s) => {
+              const l = locks.get(lockSeries(s));
+              return `${s.market}/${s.symbol} ${s.timeframe}: ${s.rows} bars, ${s.first} to ${s.last}, ${s.sessions} sessions${l ? `, out of sample LOCKED from ${l}` : ""}`;
+            }).join("\n")
           : "The data lake is empty. No market data has been loaded yet.",
         data: series,
       };
@@ -202,6 +241,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     }
     case "run_backtest": {
       const a = parse(name, args);
+      await enforceLock(ctx.userId, a);
+      const before = await searchSize(ctx.userId, a);
       const r: BacktestResult = await slot(() => engine.backtest(a));
       const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, {
@@ -209,23 +250,27 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         dataset: dataset(a, { from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution, request: a, fingerprint }),
         summary: { kind: "backtest", template: a.template, rows: r.rows },
       });
-      return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId), data: r, runId };
+      return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, false), data: r, runId };
     }
     case "validate_strategy": {
-      const a = parse(name, args);
-      const r: ValidateResult = await slot(() => engine.validate(a));
+      const { count_prior_trials, ...a } = parse(name, args);
+      await enforceLock(ctx.userId, a);
+      const before = await searchSize(ctx.userId, a);
+      const prior = count_prior_trials ? before.combinations : 0;
+      const r: ValidateResult = await slot(() => engine.validate({ ...a, prior_trials: prior }));
       const label = `Validation: ${a.template} on ${a.symbol} ${a.timeframe}`;
       const oos = await oosLook(ctx.userId, seriesKey(a), r.out_of_sample.first, r.out_of_sample.last, label);
       const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, {
         label, grid: a.params, combinations: r.combinations,
-        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, request: a, fingerprint }),
+        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, request: { ...a, count_prior_trials }, prior_trials: prior, fingerprint }),
         summary: { kind: "validation", ...r, oos_looks_before: oos.looksBefore },
       });
-      return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
+      return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, Boolean(count_prior_trials)), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
     }
     case "time_of_day_profile": {
       const a = parse(name, args);
+      await enforceLock(ctx.userId, a);
       const r: TimeProfileResult = await slot(() => engine.timeProfile(a));
       let oos: OosLookInfo | null = null;
       if (a.is_end) oos = await oosLook(ctx.userId, seriesKey(a), nextDay(a.is_end), r.last_session, `Time profile ${a.group} ${a.bucket_minutes}m`);
@@ -252,6 +297,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     }
     case "train_ml_model": {
       const a = parse(name, args);
+      await enforceLock(ctx.userId, a);
       const key = seriesKey(a);
       // Every earlier ML combination on this series counts toward the deflated Sharpe's trials.
       const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: `ML: ` }, dataset: { path: ["series"], equals: key } }, _sum: { combinations: true } });
@@ -283,6 +329,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     }
     case "run_python_strategy": {
       const a = parse(name, args);
+      await enforceLock(ctx.userId, a);
+      const before = await searchSize(ctx.userId, a);
       const passedCheck = await db.searchRun.findFirst({
         where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["passed"], equals: true } },
         select: { id: true },
@@ -291,20 +339,21 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         throw new ToolInputError("This exact code has no passed check. Call check_strategy_code with it first, fix every error, then run the same code unchanged.");
       const declared = Object.keys((await engine.codeCheck({ code: a.code })).params ?? {});
       if (declared.length) {
-        const { r, combos } = await pythonGrid(slot, a, declared);
+        const prior = a.count_prior_trials && a.is_end ? before.combinations : 0;
+        const { r, combos } = await pythonGrid(slot, a, declared, prior);
         const isValidation = Boolean(a.is_end);
         const label = `AI code grid: ${a.symbol} ${a.timeframe}`;
         const fingerprint = makeFingerprint({ engine: r.fingerprint, code: a.code, request: a, result: r });
-        const ds = dataset(a, { execution: a.execution, request: a, fingerprint, check_id: passedCheck.id, code: a.code });
+        const ds = dataset(a, { execution: a.execution, request: a, fingerprint, check_id: passedCheck.id, code: a.code, prior_trials: prior });
         if (isValidation) {
           const v = r as ValidateResult;
           const oos = await oosLook(ctx.userId, seriesKey(a), v.out_of_sample.first, v.out_of_sample.last, label);
           const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", ...v, oos_looks_before: oos.looksBefore } });
-          return { summary: `AI written code, ${combos.length} combinations.\n${summariseValidation(v, oos, { offset: 0, limit: PAGE }, runId)}`, data: { ...v, oos_looks_before: oos.looksBefore, code: a.code }, runId };
+          return { summary: `AI written code, ${combos.length} combinations.\n${summariseValidation(v, oos, { offset: 0, limit: PAGE }, runId)}${gauge(a, before, combos.length, Boolean(prior))}`, data: { ...v, oos_looks_before: oos.looksBefore, code: a.code }, runId };
         }
         const b = r as BacktestResult;
         const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", rows: b.rows } });
-        return { summary: `AI written code, ${combos.length} combinations.\n${summariseBacktest(b, { offset: 0, limit: PAGE }, runId)}`, data: { ...b, code: a.code }, runId };
+        return { summary: `AI written code, ${combos.length} combinations.\n${summariseBacktest(b, { offset: 0, limit: PAGE }, runId)}${gauge(a, before, combos.length, false)}`, data: { ...b, code: a.code }, runId };
       }
       if (a.params) throw new ToolInputError("params was given but the code declares no PARAMS. Declare PARAMS = {...} in the code and read ex['params'].");
       const { bars, run, meta, score, result } = await pythonRun(slot, a);
@@ -321,6 +370,25 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         summary: `AI written code ran on ${bars.rows} bars (${meta.first} to ${meta.last}) and made ${run.trades} trades.${runId ? ` Run id ${runId}.` : ""}\n${summariseScore(score, oos)}`,
         data: { kind: "code_run", ...meta, score, oos_looks_before: oos?.looksBefore ?? null },
         runId,
+      };
+    }
+    case "set_oos_lock": {
+      const a = parse(name, args);
+      const series = lockSeries(a);
+      const old = await db.oosLock.findUnique({ where: { userId_series: { userId: ctx.userId, series } } });
+      const start = new Date(`${a.oos_start}T00:00:00Z`);
+      if (!old) {
+        await db.oosLock.create({ data: { userId: ctx.userId, series, oosStart: start, reason: a.reason ?? "" } });
+        return { summary: `Out of sample window of ${series} locked from ${a.oos_start}. Discovery must now end before it, and validations must set is_end before it.`, data: { series, oos_start: a.oos_start } };
+      }
+      const was = old.oosStart.toISOString().slice(0, 10);
+      if (was === a.oos_start) return { summary: `${series} is already locked from ${a.oos_start}.`, data: { series, oos_start: a.oos_start } };
+      if (!a.reason) throw new ToolInputError(`${series} is locked from ${was}. Moving the lock needs a reason, and the window from ${was} will count as contaminated.`);
+      const history = [...(Array.isArray(old.history) ? (old.history as unknown[]) : []), { oos_start: was, moved_at: new Date().toISOString(), reason: a.reason }];
+      await db.oosLock.update({ where: { id: old.id }, data: { oosStart: start, reason: a.reason, history: history as object } });
+      return {
+        summary: `Lock on ${series} moved from ${was} to ${a.oos_start}. CONTAMINATED OOS: data from ${was < a.oos_start ? was : a.oos_start} on may have been seen under the old lock, so it can no longer prove a success. ${history.length} moves on record.`,
+        data: { series, oos_start: a.oos_start, previous: was, moves: history.length },
       };
     }
     case "rerun_research_run": {
@@ -340,8 +408,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
           break;
         }
         case "validation": {
-          const req = parse("validate_strategy", ds.request);
-          const x = await slot(() => engine.validate(req));
+          const { count_prior_trials: _c, ...req } = parse("validate_strategy", ds.request);
+          const x = await slot(() => engine.validate({ ...req, prior_trials: Number(ds.prior_trials ?? 0) }));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
           break;
         }
@@ -360,7 +428,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         case "code_grid": {
           const req = parse("run_python_strategy", ds.request);
           const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
-          const x = await pythonGrid(slot, req, declared);
+          const x = await pythonGrid(slot, req, declared, Number(ds.prior_trials ?? 0));
           fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
           break;
         }

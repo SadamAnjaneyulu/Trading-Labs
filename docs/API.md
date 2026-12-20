@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same twelve tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same fourteen tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -71,6 +71,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
+| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: discovery must end before it, validation must set `is_end` before it |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
 
 Every ledger entry carries a fingerprint: the web and engine git commits, a SHA-256 of the exact bars read (with row count and first and last bar), a SHA-256 of the code for AI written runs, and hashes of the request and the result. `rerun_research_run` compares the result hash, so it proves a run reproduces without printing any out of sample number.

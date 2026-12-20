@@ -63,6 +63,10 @@ export const validateSchema = z.object({
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
   regime_lookback: z.number().int().min(5).max(250).optional().describe("Sessions of history for volatility and trend regime labels. Leave out to skip."),
+  count_prior_trials: z
+    .boolean()
+    .optional()
+    .describe("true: the deflated Sharpe also counts every combination tested on this series in earlier runs. Left out: this run's combinations only. The answer always reports the total"),
 });
 
 export const timeProfileSchema = z.object({
@@ -91,6 +95,18 @@ export const pythonSchema = z.object({
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
   regime_lookback: z.number().int().min(5).max(250).optional().describe("Grids with is_end only: sessions of history for volatility and trend regimes."),
+  count_prior_trials: z
+    .boolean()
+    .optional()
+    .describe("true: the deflated Sharpe also counts every combination tested on this series in earlier runs. Left out: this run's combinations only. The answer always reports the total"),
+});
+
+export const oosLockSchema = z.object({
+  market: series.market,
+  symbol: series.symbol,
+  timeframe: series.timeframe,
+  oos_start: day.describe("First session of the locked out of sample window. The user decides this date."),
+  reason: z.string().min(10).max(500).optional().describe("Required to move an existing lock: why. The old window is then reported as contaminated"),
 });
 
 export const codeCheckSchema = z.object({
@@ -256,6 +272,15 @@ export const TOOL_SPECS = {
     input: z.object({ limit: z.number().int().min(1).max(50).optional() }),
     readOnly: true,
   },
+  set_oos_lock: {
+    title: "Lock a series' out of sample window",
+    description:
+      "Locks every session from oos_start on for one market, symbol and timeframe. Afterwards discovery runs (run_backtest, time profiles, " +
+      "code runs without is_end) must end before the lock, and validations must put is_end before it, so the in sample never contains locked data. " +
+      "Only the user sets or moves a lock: never call this unless the user gave the date. Moving a lock needs a reason and marks the old window contaminated.",
+    input: oosLockSchema,
+    readOnly: false,
+  },
   rerun_research_run: {
     title: "Rerun a research run and check it reproduces",
     description:
@@ -293,4 +318,6 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
 - AI written code can contain look ahead the checks miss; say so and show the code.
+- A series may have a locked out of sample window (list_market_data shows it). Discovery must end before it and validation must set is_end before it; never move a lock unless the user asks, and say a moved lock contaminates the old window.
+- Every run reports the search size on its series so far. Tell the user that number next to the deflated Sharpe.
 - Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;

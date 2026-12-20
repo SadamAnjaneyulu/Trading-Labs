@@ -88,3 +88,14 @@ def test_api_code_grid_needs_is_end_for_validation_extras():
         "execution": {"point_value": 2, "contracts": 1, "cost_per_contract": 1, "slippage_points": 0, "intrabar": "skip", "capital": 1000},
         "extra_costs": [1]})
     assert r.status_code == 422
+
+
+def test_prior_trials_widen_the_deflated_sharpe():
+    b = bars()
+    combos = [{"step": s, "scale": sc} for s in (1, 2) for sc in (10, 20)]
+    csvs = [trades_csv(b, c["step"], c["scale"]) for c in combos]
+    a = validate_code_sets(combos, csvs, b, EX, date(2025, 2, 20), pbo_blocks=4)
+    z = validate_code_sets(combos, csvs, b, EX, date(2025, 2, 20), pbo_blocks=4, prior_trials=96)
+    assert a["deflated_sharpe"]["n_trials"] == 4 and z["deflated_sharpe"]["n_trials"] == 100
+    na, nz = a["deflated_sharpe"]["null_best_sharpe_annual"], z["deflated_sharpe"]["null_best_sharpe_annual"]
+    assert na is not None and nz > na
