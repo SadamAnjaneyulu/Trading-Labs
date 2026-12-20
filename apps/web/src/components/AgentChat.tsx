@@ -22,6 +22,8 @@ type Chat = {
   send: (q: string) => Promise<void>;
   reset: () => void;
   setErr: (e: string | null) => void;
+  dockOpen: boolean;
+  setDockOpen: (open: boolean) => void;
 };
 
 const Ctx = createContext<Chat | null>(null);
@@ -36,6 +38,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [dockOpen, setDockOpen] = useState(false);
   const path = usePathname();
   const msgsRef = useRef(msgs);
   msgsRef.current = msgs;
@@ -76,7 +79,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
     setErr(null);
   }, []);
 
-  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr, dockOpen, setDockOpen }}>{children}</Ctx.Provider>;
 }
 
 export function useAgentChat(): Chat {
@@ -91,6 +94,10 @@ const STEP_NAMES: Record<string, string> = {
   run_backtest: "Ran a backtest grid",
   validate_strategy: "Validated in and out of sample",
   time_of_day_profile: "Ran a time profile study",
+  check_strategy_code: "Checked the AI written code",
+  get_example_code: "Read example strategy code",
+  get_run_trades: "Listed one combination's trades and deeper stats",
+  series_stats: "Ran random walk and mean reversion tests",
   run_python_strategy: "Ran AI written code in a sandbox",
   score_trades: "Scored a trade list",
 };

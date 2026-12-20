@@ -1,4 +1,4 @@
-import type { BacktestExecution, BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
+import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 
@@ -346,7 +346,7 @@ export type CodeRunData = {
 export function CodeRunCard({ r }: { r: CodeRunData }) {
   return (
     <div className="mt-3">
-      <p className="text-[12px] font-semibold text-caution">AI written code. Read it before you trust the numbers: it can look ahead or have bugs no check here catches.</p>
+      <p className="text-[12px] font-semibold text-caution">AI written code. It passed the code check, which catches common look ahead, not every bug. Read the code before you trust the numbers.</p>
       <p className="hint mb-2">
         {r.market}/{r.symbol} {r.timeframe}, {r.bars.toLocaleString("en-US")} bars, {r.first.slice(0, 10)} to {r.last.slice(0, 10)}. <ExecutionLine ex={r.execution} />
       </p>
@@ -356,6 +356,39 @@ export function CodeRunCard({ r }: { r: CodeRunData }) {
         <summary className="cursor-pointer text-[13px] text-dim">Show the code</summary>
         <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[12px]">{r.code}</pre>
       </details>
+    </div>
+  );
+}
+
+type Issue = { line: number | null; message: string };
+export type CodeCheckData = {
+  passed: boolean; code_sha256?: string | null; run_error: string | null;
+  static: { errors: Issue[]; warnings: Issue[]; params: Record<string, unknown> | null };
+  smoke: { bars: number; trades: number } | null;
+  lookahead: { cut: string; compared_full: number; only_in_full: number; only_in_cut: number; examples: string[]; error?: string }[];
+};
+
+/** Result of check_strategy_code: blocking errors, warnings, the smoke run and each look ahead cut. */
+export function CodeCheckCard({ r }: { r: CodeCheckData }) {
+  const line = (i: Issue) => `${i.line ? `Line ${i.line}: ` : ""}${i.message}`;
+  return (
+    <div className="mt-3 space-y-1 text-[13px]">
+      <p className={`font-semibold ${r.passed ? "text-gain" : "text-loss"}`}>
+        {r.passed ? "Code check passed. This exact code may now be run." : "Code check failed. The run is refused until the code passes."}
+      </p>
+      {r.static.errors.map((e, i) => <p key={`e${i}`} className="text-caution">{line(e)}</p>)}
+      {r.static.warnings.map((w, i) => <p key={`w${i}`} className="text-dim">Warning. {line(w)}</p>)}
+      {r.run_error && <p className="text-caution">{r.run_error}</p>}
+      {r.smoke && <p className="hint">Smoke run: {r.smoke.bars.toLocaleString("en-US")} bars, {r.smoke.trades} trades.</p>}
+      {r.lookahead.map((c) => (
+        <p key={c.cut} className={c.error || c.only_in_full || c.only_in_cut ? "text-loss" : "hint"}>
+          Look ahead test, cut before {c.cut}:{" "}
+          {c.error ? `failed on the cut data (${c.error})` : c.only_in_full || c.only_in_cut
+            ? `${c.only_in_full + c.only_in_cut} trades differ out of ${c.compared_full}. The code reads bars it could not have seen.`
+            : `${c.compared_full} trades before the cut are identical.`}
+        </p>
+      ))}
+      {r.code_sha256 && <p className="hint">Code fingerprint {r.code_sha256.slice(0, 12)}</p>}
     </div>
   );
 }
@@ -395,13 +428,118 @@ export function MlCard({ r }: { r: MlResult & { oos_looks_before?: number; prior
   );
 }
 
+type RunTradesData = {
+  kind: "run_trades"; label: string; combination: number; params: P; in_sample_to: string | null;
+  metrics: BacktestMetrics; deep: DeepStats; total: number;
+};
+
+function StatGrid({ items }: { items: [string, string, string?][] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] sm:grid-cols-3">
+      {items.map(([k, v, hint]) => (
+        <div key={k}>
+          <dt className="text-dim">{k}</dt>
+          <dd className="num font-semibold">{v}</dd>
+          {hint && <dd className="hint">{hint}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** One combination: the seven desk metrics first, then the deeper statistics. */
+export function DeepStatsCard({ r }: { r: RunTradesData }) {
+  const d = r.deep;
+  return (
+    <div className="mt-3">
+      <p className="hint mb-2">
+        {r.label}, combination {r.combination}: {Object.entries(r.params).map(([k, v]) => `${k} ${v}`).join(", ")}
+        {r.in_sample_to ? `. In sample only, to ${r.in_sample_to}.` : "."}
+      </p>
+      <div className="table-scroll mb-3 overflow-auto rounded-[10px] border border-line bg-panel">
+        <table className="table">
+          <thead><tr>{SEVEN_HEADS.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody><tr><SevenCells m={r.metrics as Seven} /></tr></tbody>
+        </table>
+      </div>
+      {d.trades ? (
+        <details open className="rounded-[10px] border border-line bg-panel p-3">
+          <summary className="mb-2 cursor-pointer text-[13px] font-semibold">Deeper stats</summary>
+          <StatGrid
+            items={[
+              ["Sortino", num(d.sortino), "downside only Sharpe, same days"],
+              ["Daily skew", num(d.daily_skew), "below 0: rare big losing days"],
+              ["Daily excess kurtosis", num(d.daily_excess_kurtosis), "above 0: fat tails"],
+              ["Trade skew", num(d.trade_skew)],
+              ["Trade excess kurtosis", num(d.trade_excess_kurtosis)],
+              ["Worst and best day", `${pct(d.worst_day_pct, 2)} / ${pct(d.best_day_pct, 2)}`],
+              ["Kelly, win/loss", d.kelly_win_loss == null ? "n/a" : pct(d.kelly_win_loss * 100, 1), "of capital at risk per trade"],
+              ["Kelly, continuous", d.kelly_leverage == null ? "n/a" : `${num(d.kelly_leverage, 1)}x`, "times the current size"],
+              ["Beta to the instrument", num(d.beta, 3), `correlation ${num(d.correlation, 3)}, ${d.beta_sessions ?? 0} sessions`],
+            ]}
+          />
+          <p className="hint mt-2">Kelly is full Kelly on past trades; it assumes the edge holds, so it is an upper bound, not a size.</p>
+        </details>
+      ) : (
+        <p className="hint">No trades, so no deeper statistics.</p>
+      )}
+    </div>
+  );
+}
+
+/** Random walk and mean reversion tests on one market. */
+export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
+  const h = r.hurst;
+  const lean = h == null ? "" : h < 0.45 ? "leans mean reverting" : h > 0.55 ? "leans trending" : "close to a random walk";
+  return (
+    <div className="mt-3 space-y-3">
+      <StatGrid
+        items={[
+          ["Hurst", num(h, 3), lean],
+          ["Half life", r.half_life.half_life == null ? "none" : `${num(r.half_life.half_life, 1)} ${r.half_life.unit}`, `Dickey Fuller t ${num(r.half_life.t_stat)}`],
+          ["Prices", r.points.toLocaleString("en-US"), r.level === "sessions" ? "one per session" : "every bar"],
+        ]}
+      />
+      <div className="table-scroll overflow-auto rounded-[10px] border border-line bg-panel">
+        <table className="table">
+          <thead><tr><th>Lag q</th><th>Variance ratio</th><th>z</th><th>p value</th></tr></thead>
+          <tbody>
+            {r.variance_ratios.map((v) => (
+              <tr key={v.q}><td className="num">{v.q}</td><td className="num">{num(v.ratio, 3)}</td><td className="num">{num(v.z)}</td><td className="num">{num(v.p_value, 4)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">Variance ratio below 1 points to mean reversion, above 1 to trend. P values are per lag, not corrected for testing several.</p>
+    </div>
+  );
+}
+
 export function ToolResultView({ tool, result }: { tool: string; result: unknown }) {
   if (!result || typeof result !== "object") return null;
   if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
   if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
+  if (tool === "check_strategy_code") return <CodeCheckCard r={result as CodeCheckData} />;
+  if (tool === "run_python_strategy" && "rows" in result) {
+    const g = result as (BacktestResult | ValidateResult) & { code?: string };
+    return (
+      <div>
+        <p className="mt-3 text-[12px] font-semibold text-caution">AI written code over a parameter grid. It passed the code check, which catches common look ahead, not every bug.</p>
+        {"in_sample" in g && typeof g.in_sample === "object" ? <ValidationCard r={g as ValidateResult} /> : <BacktestRunTable r={g as BacktestResult} />}
+        {g.code && (
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[13px] text-dim">Show the code</summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[12px]">{g.code}</pre>
+          </details>
+        )}
+      </div>
+    );
+  }
   if (tool === "train_ml_model") return <MlCard r={result as MlResult} />;
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
+  if (tool === "get_run_trades" && (result as { kind?: string }).kind === "run_trades") return <DeepStatsCard r={result as RunTradesData} />;
+  if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;
 }

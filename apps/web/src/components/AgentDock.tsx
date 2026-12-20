@@ -2,22 +2,21 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ChatThread, useAgentChat } from "./AgentChat";
 import { Icon } from "./Icon";
 
 /** The research agent docked beside every app page: a button at the bottom right opens it as a side panel. */
 export function AgentDock() {
   const path = usePathname();
-  const { busy, msgs } = useAgentChat();
-  const [open, setOpen] = useState(false);
+  const { busy, msgs, dockOpen: open, setDockOpen: setOpen } = useAgentChat();
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   // The full agent page shows the same conversation, so the dock stays out of the way there.
   if (path === "/app/assistant") return null;

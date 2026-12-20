@@ -1,0 +1,170 @@
+[
+ {
+  "exit_reasons": {
+   "session_end": 2,
+   "stop": 59,
+   "target": 59
+  },
+  "metrics": {
+   "dsr": 0.030713,
+   "max_drawdown_pct": 1.084339,
+   "net_pnl": -433.382913,
+   "profit_factor": 0.756348,
+   "profit_factor_infinite": false,
+   "return_pct": -0.866766,
+   "sharpe": -2.08866,
+   "total_trades": 120,
+   "trades_per_day": 1.0,
+   "win_rate": 49.166667
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 3,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 1.0
+  }
+ },
+ {
+  "exit_reasons": {
+   "session_end": 16,
+   "stop": 75,
+   "target": 29
+  },
+  "metrics": {
+   "dsr": 0.036954,
+   "max_drawdown_pct": 1.326667,
+   "net_pnl": -553.177716,
+   "profit_factor": 0.746728,
+   "profit_factor_infinite": false,
+   "return_pct": -1.106355,
+   "sharpe": -2.108898,
+   "total_trades": 120,
+   "trades_per_day": 1.0,
+   "win_rate": 34.166667
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 3,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 2.0
+  }
+ },
+ {
+  "exit_reasons": {
+   "session_end": 12,
+   "stop": 55,
+   "target": 52
+  },
+  "metrics": {
+   "dsr": 0.140835,
+   "max_drawdown_pct": 0.856183,
+   "net_pnl": -244.772411,
+   "profit_factor": 0.883013,
+   "profit_factor_infinite": false,
+   "return_pct": -0.489545,
+   "sharpe": -0.920551,
+   "total_trades": 119,
+   "trades_per_day": 0.991667,
+   "win_rate": 49.579832
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 6,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 1.0
+  }
+ },
+ {
+  "exit_reasons": {
+   "session_end": 37,
+   "stop": 65,
+   "target": 17
+  },
+  "metrics": {
+   "dsr": 0.074846,
+   "max_drawdown_pct": 1.667113,
+   "net_pnl": -476.76645,
+   "profit_factor": 0.803266,
+   "profit_factor_infinite": false,
+   "return_pct": -0.953533,
+   "sharpe": -1.52972,
+   "total_trades": 119,
+   "trades_per_day": 0.991667,
+   "win_rate": 39.495798
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 6,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 2.0
+  }
+ },
+ {
+  "exit_reasons": {
+   "session_end": 36,
+   "stop": 38,
+   "target": 43
+  },
+  "metrics": {
+   "dsr": 0.504127,
+   "max_drawdown_pct": 0.919092,
+   "net_pnl": 198.644329,
+   "profit_factor": 1.099299,
+   "profit_factor_infinite": false,
+   "return_pct": 0.397289,
+   "sharpe": 0.665206,
+   "total_trades": 117,
+   "trades_per_day": 0.975,
+   "win_rate": 55.555556
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 12,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 1.0
+  }
+ },
+ {
+  "exit_reasons": {
+   "session_end": 66,
+   "stop": 39,
+   "target": 12
+  },
+  "metrics": {
+   "dsr": 0.586016,
+   "max_drawdown_pct": 0.987482,
+   "net_pnl": 333.746931,
+   "profit_factor": 1.157401,
+   "profit_factor_infinite": false,
+   "return_pct": 0.667494,
+   "sharpe": 0.96314,
+   "total_trades": 117,
+   "trades_per_day": 0.975,
+   "win_rate": 51.282051
+  },
+  "params": {
+   "direction": "both",
+   "intraday": true,
+   "range_bars": 12,
+   "stop_type": "range",
+   "stop_value": 0.0,
+   "target_type": "r",
+   "target_value": 2.0
+  }
+ }
+]

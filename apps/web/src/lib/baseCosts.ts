@@ -1,0 +1,64 @@
+/**
+ * Published base costs per instrument, read from official and broker pages, so a new instrument starts
+ * from real numbers instead of an empty form. Every value is editable on the Market data page, and the
+ * source line is saved with the instrument so the agent and the user can see where a number came from.
+ *
+ * Indian futures charges are a percentage of contract value, but the desk's cost model is a fixed
+ * amount per contract. The Indian rows are therefore one lot's round trip at the reference price given
+ * in the source line: higher index levels cost more, lower ones less.
+ *
+ * Slippage has no published source. The values below are an assumption (two ticks per market fill)
+ * and are labelled as one.
+ */
+export type BaseCost = {
+  name: string;
+  assetClass: "Index future" | "Commodity future";
+  exchange: string;
+  currency: string;
+  timezone: string;
+  tickSize: number;
+  pointValue: number;
+  costPerContract: number;
+  slippagePoints: number;
+  source: string;
+};
+
+const US_COMMISSION = "Tradovate Free plan, per side: commission $0.39, clearing $0.19 (Tradovate commissions page, as of 7 Dec 2026)";
+const NFA = "NFA fee $0.01 per side from 1 Jul 2026 (NFA)";
+const SLIP = "Slippage is an assumption, not a published figure: 2 ticks per market fill.";
+const INDIA =
+  "Charges read 20 Dec 2026: STT 0.05% of sell value (NSE, Finance Act 2026, from 1 Apr 2026), stamp duty 0.002% of buy value, SEBI fee Rs 10 per crore each side, GST 18% on brokerage, exchange and SEBI fees, brokerage Rs 20 per order (Zerodha charges page).";
+
+export const BASE_COSTS: Record<string, BaseCost> = {
+  MNQ: {
+    name: "Micro E-mini Nasdaq-100", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.25, pointValue: 2, costPerContract: 1.88, slippagePoints: 0.5,
+    source: `CME contract specs: $2 per point, tick 0.25. Round trip $1.88 = 2 x ($0.35 CME exchange fee + $0.01 NFA + $0.19 clearing + $0.39 commission). ${US_COMMISSION}; ${NFA}. ${SLIP}`,
+  },
+  MES: {
+    name: "Micro E-mini S&P 500", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.25, pointValue: 5, costPerContract: 1.88, slippagePoints: 0.5,
+    source: `CME contract specs: $5 per point, tick 0.25. Round trip $1.88 = 2 x ($0.35 CME exchange fee + $0.01 NFA + $0.19 clearing + $0.39 commission). ${US_COMMISSION}; ${NFA}. ${SLIP}`,
+  },
+  MGC: {
+    name: "Micro Gold", assetClass: "Commodity future", exchange: "COMEX", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.1, pointValue: 10, costPerContract: 2.58, slippagePoints: 0.2,
+    source: `CME contract specs: 10 troy ounces, $10 per point, tick 0.10. Round trip $2.58 = 2 x ($0.70 COMEX exchange fee, from Tradovate's itemised exchange plus NFA line of $0.71 + $0.01 NFA + $0.19 clearing + $0.39 commission). ${US_COMMISSION}; ${NFA}. ${SLIP}`,
+  },
+  NIFTYFUT: {
+    name: "Nifty 50 futures", assetClass: "Index future", exchange: "NSE", currency: "INR", timezone: "Asia/Kolkata",
+    tickSize: 0.05, pointValue: 65, costPerContract: 990, slippagePoints: 0.1,
+    source: `NSE: lot size 65 (from 30 Dec 2025, current for Dec 2026 to Feb 2027 contracts), tick Rs 0.05. Round trip Rs 990 for one lot at Nifty 25,652 (16 Dec 2026 close, about Rs 16.67 lakh): STT Rs 834, NSE transaction charge 0.00183% each side Rs 61, stamp Rs 33, SEBI Rs 3, GST Rs 19, brokerage Rs 40. ${INDIA} ${SLIP}`,
+  },
+  SENSEXFUT: {
+    name: "Sensex futures", assetClass: "Index future", exchange: "BSE", currency: "INR", timezone: "Asia/Kolkata",
+    tickSize: 0.05, pointValue: 20, costPerContract: 925, slippagePoints: 0.1,
+    source: `BSE: lot size 20 and contract value about Rs 16.81 lakh (Quantsapp lot size page, Dec 2026), tick Rs 0.05. BSE charges no transaction fee on index futures (notice 20240927-37, unchanged by notice 20261217-21). Round trip Rs 925 for one lot: STT Rs 840, stamp Rs 34, SEBI Rs 3, GST Rs 8, brokerage Rs 40. ${INDIA} ${SLIP}`,
+  },
+};
+
+/** Base costs for a lake symbol, by its exact key or a common alias (NIFTY, SENSEX). */
+export function baseCostFor(symbol: string): BaseCost | null {
+  const s = symbol.trim().toUpperCase();
+  return BASE_COSTS[s] ?? BASE_COSTS[`${s}FUT`] ?? null;
+}

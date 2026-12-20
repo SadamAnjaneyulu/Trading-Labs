@@ -28,7 +28,10 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .research import score_trades, time_of_day_profile, validate_grid
+from .deepstats import deep_backtest, series_stats
+from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
+from .codecheck import MAX_CODE_CHARS, check_code
+from .fingerprint import ENGINE_COMMIT, run_fingerprint
 
 MAX_CSV_CHARS = 2_000_000
 MAX_LISTS = 10
@@ -85,7 +88,7 @@ def _parse(csv_text: str):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "version": __version__, "commit": ENGINE_COMMIT}
 
 
 # ---------- metrics ----------
@@ -370,7 +373,8 @@ def lake_bars(q: BarsQuery):
     except LakeError as err:
         raise HTTPException(422, str(err))
     truncated = t.num_rows > q.limit
-    return {**_columns(t.slice(0, q.limit)), "truncated": truncated}
+    t = t.slice(0, q.limit)
+    return {**_columns(t), "truncated": truncated, "fingerprint": run_fingerprint(t)}
 
 
 class IngestIn(Strict):
@@ -485,9 +489,50 @@ def _load_bars(body):
 def backtest_run(body: BacktestIn):
     t = _load_bars(body)
     try:
-        return run_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
+        r = run_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
     except BacktestError as err:
         raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class DeepStatsIn(BacktestIn):
+    is_end: date | None = None
+
+
+@app.post("/research/deep-stats")
+def research_deep_stats(body: DeepStatsIn):
+    """One combination: the seven metrics, its trades and the deeper statistics (Sortino, tails, Kelly, beta)."""
+    t = _load_bars(body)
+    try:
+        r = deep_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class SeriesStatsIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    level: Literal["bars", "sessions"]
+    max_lag: int = Field(ge=3, le=500)
+    vr_lags: list[int] = Field(min_length=1, max_length=8)
+
+
+@app.post("/research/series-stats")
+def research_series_stats(body: SeriesStatsIn):
+    """Random walk and mean reversion tests on log prices: Hurst, variance ratios, half life."""
+    if any(q < 2 or q > 500 for q in body.vr_lags):
+        raise HTTPException(422, "each vr_lags value must be 2 to 500")
+    t = _load_bars(body)
+    try:
+        r = series_stats(Bars.from_table(t), body.level, body.max_lag, body.vr_lags)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
 
 
 # ---------------------------------------------------------------- research checks
@@ -505,6 +550,7 @@ class ValidateIn(BacktestIn):
     regime_lookback: int | None = Field(None, ge=5, le=250)
     pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
     seed: int = Field(0, ge=0, le=2**32 - 1)
+    prior_trials: int = Field(0, ge=0, le=10**7)
 
 
 @app.post("/research/validate")
@@ -512,13 +558,60 @@ def research_validate(body: ValidateIn):
     """A template grid split at is_end: IS and OOS metrics for every combination, plus the IS only checks."""
     t = _load_bars(body)
     try:
-        return validate_grid(
+        r = validate_grid(
             body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
             walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
             extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
-            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed)
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed,
+            prior_trials=body.prior_trials)
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+Scalar = float | int | str | bool
+
+
+class CodeValidateIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    combos: list[dict[str, Scalar]] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
+    trades_csv: list[str] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
+    execution: ExecutionIn
+    is_end: date | None = None
+    walk_forward: WalkForwardIn | None = None
+    extra_costs: list[float] = Field(default_factory=list, max_length=10)
+    monte_carlo_runs: int = Field(0, ge=0, le=5000)
+    regime_lookback: int | None = Field(None, ge=5, le=250)
+    pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
+    seed: int = Field(0, ge=0, le=2**32 - 1)
+    prior_trials: int = Field(0, ge=0, le=10**7)
+
+
+@app.post("/research/code-grid")
+def research_code_grid(body: CodeValidateIn):
+    """AI written code over a parameter grid, one trade list per combination from the sandbox.
+    Without is_end: desk metrics per combination, like run_backtest. With is_end: the full validation."""
+    if body.is_end is None and (body.walk_forward or body.extra_costs or body.monte_carlo_runs or body.regime_lookback):
+        raise HTTPException(422, "Walk forward, cost stress, Monte Carlo and regimes need is_end.")
+    t = _load_bars(body)
+    try:
+        b, ex = Bars.from_table(t), Execution(**body.execution.model_dump())
+        if body.is_end is None:
+            return {**score_code_sets(body.combos, body.trades_csv, b, ex), "fingerprint": run_fingerprint(t)}
+        r = validate_code_sets(
+            body.combos, body.trades_csv, b, ex, body.is_end,
+            walk_forward=body.walk_forward.model_dump() if body.walk_forward else None,
+            extra_costs=body.extra_costs, monte_carlo_runs=body.monte_carlo_runs,
+            regime_lookback=body.regime_lookback, pbo_blocks=body.pbo_blocks, seed=body.seed,
+            prior_trials=body.prior_trials)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
 
 
 class ProfileIn(Strict):
@@ -540,10 +633,11 @@ class ProfileIn(Strict):
 def research_time_profile(body: ProfileIn):
     t = _load_bars(body)
     try:
-        return time_of_day_profile(t, body.tz, body.bucket_minutes, body.return_kind, body.group, body.is_end,
-                                   body.fdr_alpha)
+        r = time_of_day_profile(t, body.tz, body.bucket_minutes, body.return_kind, body.group, body.is_end,
+                                body.fdr_alpha)
     except BacktestError as err:
         raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
 
 
 class ScoreIn(Strict):
@@ -569,3 +663,14 @@ def research_score(body: ScoreIn):
             "rejected_lines": rep.rejected_lines}
     except ValueError as err:
         raise HTTPException(422, str(err))
+
+
+# ---------------------------------------------------------------- AI written code checks
+class CodeCheckIn(Strict):
+    code: str = Field(min_length=1, max_length=MAX_CODE_CHARS)
+
+
+@app.post("/code/check")
+def code_check(body: CodeCheckIn):
+    """Static checks on strategy code. Parses only; the code is never run here."""
+    return check_code(body.code)
