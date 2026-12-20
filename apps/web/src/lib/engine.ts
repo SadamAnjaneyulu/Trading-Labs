@@ -193,6 +193,15 @@ export type ValidateResult = {
   regimes?: { lookback_sessions: number; vol_cuts: [number, number]; rule: string } | { skipped: string };
   rows: ValidateRow[];
 };
+export type MlDiag = { predictions: number; hit_rate: number | null; information_coefficient: number | null };
+export type MlModelRow = {
+  model_settings: Record<string, number>; intraday_label?: boolean; feature_weight: Record<string, number | null>;
+  diagnostics: { in_sample: MlDiag; out_of_sample: MlDiag }; fits: Record<string, unknown>[];
+};
+export type MlResult = Omit<ValidateResult, "template"> & {
+  kind: "ml"; mode: "signal" | "filter"; model: string; features: Record<string, string>; rules: Record<string, unknown>;
+  models: MlModelRow[]; unfiltered?: { in_sample: Seven; out_of_sample: Seven };
+};
 export type BucketStats = { n: number; mean_bps: number | null; sd_bps: number | null; t_stat: number | null; p_value: number | null; hit_rate: number | null; q_value?: number };
 export type TimeProfileResult = {
   group: "time_of_day" | "weekday"; bucket_minutes: number | null; tz: string; return_kind: string; fdr_alpha: number; tests: number;
@@ -209,6 +218,7 @@ export type ScoreResult = {
 export const engine = {
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
+  ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),

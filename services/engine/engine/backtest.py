@@ -330,8 +330,12 @@ def _levels(p, side, entry_px, tmpl_stop):
     return stop, tgt
 
 
-def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache: dict | None = None):
-    entry, exit_, stop_level = signals(template, p, b, first, last, cache)
+def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache: dict | None = None, *,
+             sig: tuple | None = None, hold_bars: int | None = None):
+    """sig: precomputed (entry, exit, stop_level) arrays in place of the template's signals (used by ML models).
+    hold_bars: close every trade at the open of entry bar + hold_bars (reason "time") unless a stop, target,
+    signal or session end comes first."""
+    entry, exit_, stop_level = sig if sig is not None else signals(template, p, b, first, last, cache)
     entries = np.flatnonzero(entry)
     exits_close_long = np.flatnonzero(exit_ == -1)
     exits_close_short = np.flatnonzero(exit_ == 1)
@@ -352,6 +356,9 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
         stop, tgt = _levels(p, side, b.o[j], stop_level[j])
         sig_list = exits_close_long if side > 0 else exits_close_short
         k_sig = sig_list[bisect_right(sig_list, j)] if bisect_right(sig_list, j) < len(sig_list) else n
+        timed = hold_bars is not None and j + hold_bars < k_sig
+        if timed:
+            k_sig = j + hold_bars
         k_end = last_of_session[j] if p["intraday"] else n - 1
         w_end = min(k_sig - 1, k_end)          # bars whose range is checked for stop and target
         hi, lo, op = b.h[j:w_end + 1], b.l[j:w_end + 1], b.o[j:w_end + 1]
@@ -391,7 +398,7 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             mae_hi, mae_lo = b.h[j:k + 1], b.l[j:k + 1]
         elif k_sig <= k_end:
             k = k_sig
-            px_out, why = b.o[k] - side * slip, "signal"
+            px_out, why = b.o[k] - side * slip, ("time" if timed else "signal")
             next_j = k                             # a reversal may enter at this same open
             mae_hi, mae_lo = np.r_[b.h[j:k], b.o[k]], np.r_[b.l[j:k], b.o[k]]
         else:

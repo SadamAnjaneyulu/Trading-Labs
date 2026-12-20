@@ -86,6 +86,41 @@ export const pythonSchema = z.object({
   monte_carlo_runs: mcRuns.optional(),
 });
 
+const FEATURES = [
+  "ret_1", "ret_3", "ret_6", "ret_12", "ret_24", "vol_12", "vol_48", "range_1", "range_12", "dist_sma_20", "dist_sma_50",
+  "rsi_14", "close_location", "bars_into_session", "session_gap", "session_return",
+] as const;
+
+export const mlSchema = z.object({
+  ...series,
+  mode: z.enum(["signal", "filter"]).describe("signal: the model trades on its own. filter: the model decides which of a template's entries to take"),
+  model: z.enum(["linear", "logistic", "boosted_trees"]),
+  model_params: z
+    .record(z.string(), z.union([scalar, z.array(scalar).max(20)]))
+    .describe(
+      "linear: l2. logistic: l2, learning_rate, iterations (gradient descent). boosted_trees: trees, depth, learning_rate, min_leaf. " +
+        "Signal mode also needs horizon_bars (label and holding period). A list makes a grid; every setting is refitted and reported.",
+    ),
+  features: z.array(z.enum(FEATURES)).min(1).max(16).describe("Inputs, all computed at the bar's close from past bars only"),
+  thresholds: z
+    .array(z.number().finite())
+    .min(1)
+    .max(20)
+    .describe("Entry thresholds, each a combination. logistic and boosted_trees: probability 0.5 to below 1. linear: predicted return in bps (signal) or trade P&L in bps of capital (filter)"),
+  direction: z.enum(["long", "short", "both"]).optional().describe("Signal mode only"),
+  exits: z.record(z.string(), z.union([scalar, z.array(scalar).max(20)])).optional().describe("Signal mode only: stop_type (none|points|pct), stop_value, target_type (none|points|pct|r), target_value, intraday"),
+  template: z.enum(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"]).optional().describe("Filter mode only: the strategy whose entries the model filters"),
+  template_params: z.record(z.string(), scalar).optional().describe("Filter mode only: one frozen setting of the template (no lists)"),
+  execution: executionSchema,
+  is_end: isEnd,
+  folds: z.number().int().min(2).max(20).describe("Purged walk forward test folds inside the in sample window"),
+  train_mode: z.enum(["rolling", "anchored"]).describe("anchored trains on all earlier data, rolling on the previous chunk only"),
+  oos_mode: z.enum(["frozen", "refit"]).describe("frozen: one model trained on all in sample, applied to all out of sample. refit: keep retraining forward through out of sample, as live"),
+  extra_costs: extraCosts.optional(),
+  monte_carlo_runs: mcRuns.optional(),
+  regime_lookback: z.number().int().min(5).max(250).optional(),
+});
+
 export const scoreSchema = z.object({
   trades_csv: z.string().min(5).max(2_000_000).describe("One date,pnl line per trade (pnl after costs). An ISO timestamp works as the date."),
   capital: z.number().positive(),
@@ -157,6 +192,17 @@ export const TOOL_SPECS = {
       "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
       "Results are marked AI written: the code can have look ahead or bugs no check here catches.",
     input: pythonSchema,
+    readOnly: false,
+  },
+  train_ml_model: {
+    title: "Train and test a simple ML model",
+    description:
+      "Linear regression, logistic regression (gradient descent) or gradient boosted trees on lake bars. mode signal: the model's prediction is the entry signal, " +
+      "held horizon_bars. mode filter: the model learns which of a frozen template's trades win and skips the rest. Purged walk forward: every prediction " +
+      "comes from a model that never saw its label. Returns per model setting the out of fold hit rate, information coefficient and feature weights, then " +
+      "the seven metrics in and out of sample for every combination, deflated Sharpe counting every combination plus earlier ML runs on this series, and PBO. " +
+      "Each call counts as an out of sample look. Ask the user for every setting; never fill one in.",
+    input: mlSchema,
     readOnly: false,
   },
   score_trades: {
