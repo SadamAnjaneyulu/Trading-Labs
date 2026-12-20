@@ -53,7 +53,7 @@ export default async function Live() {
                       </Link>
                     </td>
                     <td className="text-dim">{stageName(s.stage)}</td>
-                    <td className="text-dim">{f.since || "n/a"}</td>
+                    <td className="text-dim">{f.since || "Not set"}</td>
                     <td className="num">{num(f.trades, 0)}</td>
                     <td className="num">{num(f.sharpe)}</td>
                     <td className="num">{num(b.sharpe)}</td>

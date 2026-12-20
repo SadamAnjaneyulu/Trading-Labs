@@ -52,11 +52,11 @@ export function Ledger({ strategyId, entries }: { strategyId: string; entries: E
             {entries.map((e) => (
               <tr key={e.id}>
                 <td className="text-dim">{new Date(e.createdAt).toISOString().slice(0, 10)}</td>
-                <td className="whitespace-normal">{e.change}</td>
-                <td className="whitespace-normal text-dim">{e.reason}</td>
+                <td className="wrap">{e.change}</td>
+                <td className="wrap text-dim">{e.reason}</td>
                 <td className="text-dim">{e.dataset}</td>
                 <td className="num">{e.combos ?? ""}</td>
-                <td className="whitespace-normal">{e.result}</td>
+                <td className="wrap">{e.result}</td>
                 <td>{e.decision}</td>
                 <td className="text-right">
                   {confirmId === e.id ? (

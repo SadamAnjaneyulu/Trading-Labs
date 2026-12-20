@@ -19,7 +19,9 @@ const toNum = (v: string): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
-const str = (v: unknown) => (v == null ? "" : String(v));
+// Shown to four decimals so stored values like 1.548918511066398 read cleanly. The full value stays in state and is
+// saved unchanged unless the field is edited.
+const str = (v: unknown) => (v == null ? "" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
 
 function MetricInputs({ prefix, value, onChange }: { prefix: string; value: DeskMetrics; onChange: (m: DeskMetrics) => void }) {
   return (
@@ -41,12 +43,13 @@ function MetricInputs({ prefix, value, onChange }: { prefix: string; value: Desk
   );
 }
 
-export function StrategyForm({ init }: { init: Init }) {
+export function StrategyForm({ init, created = false }: { init: Init; created?: boolean }) {
   const router = useRouter();
   const { log } = useOutput();
   const [s, setS] = useState<Init>(init);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(created);
+  const [savedText, setSavedText] = useState(created ? "Strategy created" : "Changes saved");
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
@@ -70,8 +73,9 @@ export function StrategyForm({ init }: { init: Init }) {
       if (!r.ok) return setError(r.error);
       log(`${s.id ? "Saved" : "Created"} strategy: ${s.name}`);
       setDirty(false);
+      setSavedText("Changes saved");
       setSaved(true);
-      if (!s.id) router.replace(`/app/strategies/${r.data.id}`);
+      if (!s.id) router.replace(`/app/strategies/${r.data.id}?created=1`);
       else router.refresh();
     });
 
@@ -228,7 +232,7 @@ export function StrategyForm({ init }: { init: Init }) {
             Cancel
           </Link>
         )}
-        {saved && !dirty && <Saved>Changes saved</Saved>}
+        {saved && !dirty && <Saved>{savedText}</Saved>}
         {dirty && s.id && <span className="text-[13px] text-mute">Unsaved changes</span>}
         {s.id && (
           <span className="ml-auto flex items-center gap-2">

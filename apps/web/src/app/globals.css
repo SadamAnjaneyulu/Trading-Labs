@@ -94,7 +94,29 @@ td.num,
   @apply flex flex-col gap-1.5 text-[13px] font-medium text-dim;
 }
 @utility input {
-  @apply h-9 w-full min-w-0 rounded-[6px] border border-line bg-desk px-3 text-[14px] font-normal text-text transition-colors placeholder:text-mute hover:border-line-strong focus:border-accent focus:outline-none disabled:opacity-50;
+  @apply w-full min-w-0 rounded-[6px] border border-line bg-desk px-3 text-[14px] font-normal text-text transition-colors placeholder:text-mute hover:border-line-strong focus:border-accent focus:outline-none disabled:opacity-50;
+}
+/* single line controls share one height; multi line text areas size to their rows or their own height class */
+.input:not(textarea) {
+  height: 2.25rem;
+}
+input[type="file"].input {
+  height: auto;
+  padding: 0.25rem;
+  color: var(--color-dim);
+  font-size: 13px;
+}
+input[type="file"].input::file-selector-button {
+  margin-right: 0.75rem;
+  height: 1.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-raise);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
 }
 @utility btn {
   @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line bg-raise px-4 text-[14px] font-medium text-text transition-colors hover:border-line-strong hover:bg-[#222b3f] disabled:cursor-not-allowed disabled:opacity-50;
@@ -114,7 +136,7 @@ td.num,
 @utility table {
   @apply w-full border-collapse text-[13px];
   & th {
-    @apply border-b border-line bg-panel px-3 py-2.5 text-left align-bottom text-[12px] font-medium text-mute;
+    @apply whitespace-nowrap border-b border-line bg-panel px-3 py-2.5 text-left align-bottom text-[12px] font-medium text-mute;
   }
   & td {
     @apply whitespace-nowrap border-b border-line-soft px-3 py-2.5;
@@ -124,6 +146,9 @@ td.num,
   }
   & td.num {
     @apply text-right;
+  }
+  & td.wrap {
+    @apply whitespace-normal;
   }
 }
 @utility table-wrap {
@@ -138,7 +163,6 @@ td.num,
 
 /* multi line inputs keep the input look but size to their rows */
 textarea.input {
-  height: auto;
   padding-top: 0.5rem;
   padding-bottom: 0.5rem;
   line-height: 1.6;
@@ -148,4 +172,8 @@ textarea.input {
   position: sticky;
   top: 0;
   z-index: 1;
+}
+/* a field whose value cannot be used */
+.input[aria-invalid="true"] {
+  border-color: color-mix(in srgb, var(--color-loss) 70%, transparent);
 }

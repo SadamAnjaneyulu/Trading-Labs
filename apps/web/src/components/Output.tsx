@@ -49,7 +49,7 @@ export function OutputProvider({ children }: { children: React.ReactNode }) {
             {!open && unseen > 0 && (
               <span className="num flex-none rounded-full bg-accent-soft px-1.5 text-[11px] text-accent">{unseen}</span>
             )}
-            <span className="num min-w-0 truncate text-[12px] text-mute">
+            <span className={`min-w-0 truncate text-[12px] text-mute ${last ? "num" : ""}`}>
               {last ? `${last.at}  ${last.text}` : "Results from every tool appear here."}
             </span>
             <Icon name="chevron" size={16} className={`ml-auto flex-none text-mute transition-transform ${open ? "rotate-180" : ""}`} />

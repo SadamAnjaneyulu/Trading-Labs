@@ -143,7 +143,10 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const [runs, setRuns] = useState<FundedRun[] | null>(null);
   const [payOn, setPayOn] = useState(false);
   const [pf, setPf] = useState<PayoutForm>(PAYOUT_EMPTY);
-  const setP = (k: keyof PayoutForm, v: string | boolean) => setPf((p) => ({ ...p, [k]: v }));
+  const setP = (k: keyof PayoutForm, v: string | boolean) => {
+    setErr(null);
+    setPf((p) => ({ ...p, [k]: v }));
+  };
   const pfield = (k: Exclude<keyof PayoutForm, "close_after_max_payouts">, label: string) => (
     <label className="field">
       {label}
@@ -152,12 +155,19 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   );
   const [meta, setMeta] = useState<{ n: number; maxDays: number | null } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const editRows: typeof setRows = (f) => {
+    setErr(null);
+    setRows(f);
+  };
   const [rsErr, setRsErr] = useState<string | null>(null);
   const [rsMsg, setRsMsg] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
   const [pending, start] = useTransition();
 
-  const setR = (k: keyof RuleForm, v: string) => setRf((p) => ({ ...p, [k]: v }));
+  const setR = (k: keyof RuleForm, v: string) => {
+    setErr(null);
+    setRf((p) => ({ ...p, [k]: v }));
+  };
   const field = (k: keyof RuleForm, label: string) => (
     <label className="field">
       {label}
@@ -168,9 +178,9 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const run = () =>
     start(async () => {
       setErr(null);
+      if (!rows.length) return setErr("Add at least one trade list: a saved strategy or a pasted list.");
       const { rules, error } = toRules(rf);
       if (error || !rules) return setErr(error ?? "Check the rules");
-      if (!rows.length) return setErr("Add at least one trade list.");
       const lists = rows.map((r) => ({
         name: r.name.trim() || "Unnamed",
         contracts: Number(r.contracts),
@@ -217,7 +227,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             onChange={(e) => {
               const s = sources.find((x) => x.id === e.target.value);
               if (s) {
-                setRows((r) => [...r, { key: key(), name: s.name, contracts: "1", strategyId: s.id, csv: "" }]);
+                editRows((r) => [...r, { key: key(), name: s.name, contracts: "1", strategyId: s.id, csv: "" }]);
                 log(`Evaluation simulator: added ${s.name}`);
               }
             }}
@@ -229,11 +239,11 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
               </option>
             ))}
           </select>
-          <button className="btn" type="button" onClick={() => setRows((r) => [...r, { key: key(), name: `List ${r.length + 1}`, contracts: "1", csv: "" }])}>
+          <button className="btn" type="button" onClick={() => editRows((r) => [...r, { key: key(), name: `List ${r.length + 1}`, contracts: "1", csv: "" }])}>
             Paste a trade list
           </button>
           {rows.length > 0 && (
-            <button className="btn-ghost" type="button" onClick={() => { setRows([]); setRuns(null); setMeta(null); }}>
+            <button className="btn-ghost" type="button" onClick={() => { editRows([]); setRuns(null); setMeta(null); }}>
               Remove all
             </button>
           )}
@@ -244,16 +254,22 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           </p>
         ) : (
           <div className="space-y-3">
+            <div className="hidden gap-2 text-[12px] font-medium text-mute md:grid md:grid-cols-[14rem_7rem_1fr_auto]" aria-hidden>
+              <span>Name</span>
+              <span>Contracts</span>
+              <span>Trade list</span>
+              <span />
+            </div>
             {rows.map((r, i) => (
               <div key={r.key} className="grid gap-2 md:grid-cols-[14rem_7rem_1fr_auto] md:items-start">
-                <input className="input" aria-label="List name" value={r.name} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
-                <input className="input num" aria-label="Contracts" inputMode="decimal" value={r.contracts} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, contracts: e.target.value } : x)))} />
+                <input className="input" aria-label="List name" value={r.name} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                <input className="input num" aria-label="Contracts" inputMode="decimal" value={r.contracts} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, contracts: e.target.value } : x)))} />
                 {r.strategyId ? (
                   <p className="py-2 text-[13px] text-dim">Uses the trade list stored on this strategy.</p>
                 ) : (
-                  <textarea className="input num h-20 text-[12px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, csv: e.target.value } : x)))} />
+                  <textarea className="input num h-20 text-[12px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, csv: e.target.value } : x)))} />
                 )}
-                <button className="btn-ghost btn-sm md:mt-1" type="button" aria-label={`Remove ${r.name || "this list"}`} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}>
+                <button className="btn-ghost btn-sm md:mt-1" type="button" aria-label={`Remove ${r.name || "this list"}`} onClick={() => editRows((rs) => rs.filter((_, j) => j !== i))}>
                   Remove
                 </button>
               </div>
@@ -270,7 +286,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             Your saved rule sets
             <select
               className="input"
-              value=""
+              value={ruleSets.find((x) => x.name === presetName.trim())?.id ?? ""}
               onChange={(e) => {
                 const p = ruleSets.find((x) => x.id === e.target.value);
                 if (p) {
@@ -505,7 +521,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
                 <div className="text-[13px] text-mute">Pass rate</div>
                 <div className="figure text-[44px] font-medium leading-none text-accent">{pct01(main.pass_rate)}</div>
                 <div className="hint mt-1">
-                  {main.name}, {main.contracts?.join(" + ")} contracts. Simulation range {pct01(main.pass_ci_low)} to {pct01(main.pass_ci_high)}.
+                  {main.name}, {main.contracts?.join(" + ")} {main.contracts?.length === 1 && main.contracts[0] === 1 ? "contract" : "contracts"}. Simulation range {pct01(main.pass_ci_low)} to {pct01(main.pass_ci_high)}.
                 </div>
               </div>
               <div>

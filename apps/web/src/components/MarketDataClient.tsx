@@ -99,7 +99,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
       </section>
 
       <section id="bars" className="panel scroll-mt-6 space-y-4">
-        <h2 className="panel-title mb-0">Look at bars</h2>
+        <h2 className="panel-title">Look at bars</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>
           <label className="field">Symbol<input className="input" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value })} /></label>
@@ -130,13 +130,19 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
           Show bars
         </button>
         {qErr && <ErrorNote>{qErr}</ErrorNote>}
-        {bars && (
+        {bars && bars.rows === 0 && (
+          <p className="text-[14px] text-dim">
+            No {q.timeframe} bars stored for {q.market}/{q.symbol}
+            {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored series above.
+          </p>
+        )}
+        {bars && bars.rows > 0 && (
           <div className="table-scroll max-h-96 overflow-auto rounded-[8px] border border-line">
             <table className="table">
               <thead>
                 <tr>
-                  {["ts", "session_date", "open", "high", "low", "close", "volume", "open_interest"].map((h) => (
-                    <th key={h} className={h === "ts" || h === "session_date" ? "" : "text-right"}>{h.replace("_", " ")}</th>
+                  {[["ts", "Time (UTC)"], ["session_date", "Session"], ["open", "Open"], ["high", "High"], ["low", "Low"], ["close", "Close"], ["volume", "Volume"], ["open_interest", "Open interest"]].map(([h, label]) => (
+                    <th key={h} className={h === "ts" || h === "session_date" ? "" : "text-right"}>{label}</th>
                   ))}
                 </tr>
               </thead>
@@ -159,12 +165,14 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
 
       {isAdmin && (
         <section className="panel space-y-4">
-          <h2 className="panel-title mb-0">Add bars from a CSV</h2>
+          <div>
+          <h2 className="panel-title mb-1">Add bars from a CSV</h2>
           <p className="text-[14px] text-dim">
             Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time, or with a UTC
             offset such as 2025-01-02 09:15:00+05:30. Rows are merged into the lake; a bar sent again replaces the old one.
             {directUpload ? " Files up to 200 MB go straight to storage, so this works from a phone too." : " Up to 20 MB here; use the command line for bigger files."}
           </p>
+          </div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <label className="field">Market<input className="input" placeholder="nse, cme, binance" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
             <label className="field">Symbol<input className="input" placeholder="NIFTYFUT, MNQ" value={ing.symbol} onChange={(e) => setIng({ ...ing, symbol: e.target.value })} /></label>
@@ -231,8 +239,10 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
       )}
 
       <section className="panel space-y-4">
-        <h2 className="panel-title mb-0">Instruments</h2>
-        <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+        <div>
+          <h2 className="panel-title mb-1">Instruments</h2>
+          <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+        </div>
         {instruments.length > 0 && (
           <div className="overflow-x-auto">
             <table className="table">
@@ -263,6 +273,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
                                 setRemoveId(null);
                                 if (!r.ok) return setNErr(r.error);
                                 log(`Instrument removed: ${i.market}/${i.symbol}`);
+                                setNMsg(`${i.symbol} removed`);
                                 if (inst.id === i.id) setInst(blankInst);
                                 router.refresh();
                               })

@@ -7,11 +7,11 @@ import { Mark } from "@/components/Brand";
  * and each stop has a named reason. These are example figures, labelled as such on the page.
  */
 const FUNNEL = [
-  { stage: "Idea", n: 48, stop: "Written with a hypothesis and the result that would kill it" },
-  { stage: "Research", n: 31, stop: "17 stopped: no edge after costs on development data" },
-  { stage: "Develop", n: 14, stop: "17 stopped: isolated parameter peaks, no stable region" },
-  { stage: "Validate", n: 6, stop: "8 stopped: deflated Sharpe or Reality Check below the bar" },
-  { stage: "Locked out of sample", n: 3, stop: "3 stopped on the one look at untouched data" },
+  { stage: "Idea", n: 48, stop: "17 never reached a test: no mechanism behind them" },
+  { stage: "Research", n: 31, stop: "17 stopped here: no edge after costs on development data" },
+  { stage: "Develop", n: 14, stop: "8 stopped here: isolated parameter peaks, no stable region" },
+  { stage: "Validate", n: 6, stop: "3 stopped here: deflated Sharpe or Reality Check below the bar" },
+  { stage: "Locked out of sample", n: 3, stop: "1 stopped on the one look at untouched data" },
   { stage: "Paper", n: 2, stop: "1 stopped: forward Sharpe under a third of the backtest" },
   { stage: "Live", n: 1, stop: "Sized on a funded account" },
 ];
