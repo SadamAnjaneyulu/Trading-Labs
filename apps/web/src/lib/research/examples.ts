@@ -87,7 +87,7 @@ def strategy(bars, ex):
   {
     name: "gap_fade",
     title: "Opening gap fade to the prior close",
-    about: "Gap from the prior session's last close to this session's first open, in percent. A gap above gap_pct is faded at the second bar's open, with the prior close as the target and the session's last close as the exit otherwise. No stop, so the intrabar rule never applies.",
+    about: "Gap from the prior session's last close to this session's first open, in percent. A gap above gap_pct is faded at the second bar's open, with the prior close as the target (filled at a later bar's open when that bar opens through it) and the session's last close as the exit otherwise. No stop, so the intrabar rule never applies.",
     code: String.raw`import pandas as pd
 
 PARAMS = {"gap_pct": 0.3}
@@ -114,6 +114,9 @@ def strategy(bars, ex):
                     continue
                 exit_px, exit_ts = c[-1] - side * slip, ts[-1]
                 for j in range(1, len(s)):
+                    if j > 1 and (o[j] - target) * side >= 0:
+                        exit_px, exit_ts = o[j], ts[j]
+                        break
                     hit = l[j] <= target if side < 0 else h[j] >= target
                     if hit:
                         exit_px, exit_ts = target, ts[j]
