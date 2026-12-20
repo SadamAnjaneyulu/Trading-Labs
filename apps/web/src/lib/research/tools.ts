@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { engine, EngineError, type BacktestResult, type BarsResult, type EngineFingerprint, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestResult, type BarsResult, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
@@ -249,6 +249,37 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         dataset: dataset(a, { request: a, fingerprint }), summary: check,
       });
       return { summary: summariseCodeCheck(check, runId), data: { ...check, code_sha256: fingerprint.code_sha256 }, runId };
+    }
+    case "train_ml_model": {
+      const a = parse(name, args);
+      const key = seriesKey(a);
+      // Every earlier ML combination on this series counts toward the deflated Sharpe's trials.
+      const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: `ML: ` }, dataset: { path: ["series"], equals: key } }, _sum: { combinations: true } });
+      const priorTrials = prior._sum.combinations ?? 0;
+      const r: MlResult = await slot(() => engine.ml({ ...a, prior_trials: priorTrials, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0 }));
+      const label = `ML: ${a.model} ${a.mode} on ${a.symbol} ${a.timeframe}`;
+      const oos = await oosLook(ctx.userId, key, r.out_of_sample.first, r.out_of_sample.last, label);
+      const runId = await ledger(ctx, {
+        label, grid: { model_params: a.model_params, features: a.features, thresholds: a.thresholds, exits: a.exits ?? null, template: a.template ?? null, template_params: a.template_params ?? null },
+        combinations: r.combinations,
+        dataset: dataset(a, { series: key, is_end: a.is_end, folds: a.folds, train_mode: a.train_mode, oos_mode: a.oos_mode, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution }),
+        summary: { ...r, oos_looks_before: oos.looksBefore },
+      });
+      const pct = (v: number | null) => (v == null ? "n/a" : `${v.toFixed(1)}%`);
+      const ic = (v: number | null) => (v == null ? "n/a" : v.toFixed(3));
+      const models = r.models
+        .map((m) => {
+          const d = m.diagnostics;
+          const top = Object.entries(m.feature_weight).filter(([, w]) => w != null).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0)).slice(0, 3).map(([f]) => f);
+          return `Model ${JSON.stringify(m.model_settings)}${m.intraday_label ? " (intraday label)" : ""}: hit rate IS ${pct(d.in_sample.hit_rate)} OOS ${pct(d.out_of_sample.hit_rate)}, information coefficient IS ${ic(d.in_sample.information_coefficient)} OOS ${ic(d.out_of_sample.information_coefficient)}, top features ${top.join(", ") || "none"}`;
+        })
+        .join("\n");
+      const head = `Prior ML combinations on this series: ${priorTrials} (counted in the deflated Sharpe).${r.unfiltered ? `\nTemplate without the filter: IS ${JSON.stringify(r.unfiltered.in_sample)} | OOS ${JSON.stringify(r.unfiltered.out_of_sample)}` : ""}`;
+      return {
+        summary: `${models}\n${head}\n${summariseValidation({ ...r, template: `ML ${a.model} (${a.mode})` }, oos, { offset: 0, limit: PAGE }, runId)}`,
+        data: { ...r, prior_trials: priorTrials, oos_looks_before: oos.looksBefore },
+        runId,
+      };
     }
     case "run_python_strategy": {
       const a = parse(name, args);
