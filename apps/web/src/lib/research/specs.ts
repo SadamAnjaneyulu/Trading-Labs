@@ -121,6 +121,38 @@ export const mlSchema = z.object({
   regime_lookback: z.number().int().min(5).max(250).optional(),
 });
 
+export const bulkSchema = z.object({
+  ideas: z
+    .array(
+      z.object({
+        name: z.string().max(80).optional(),
+        ...series,
+        template,
+        params: z.record(z.string(), z.union([scalar, z.array(scalar).max(200)])).describe("Template parameters; lists make a grid, up to 20,000 combinations per idea"),
+        execution: executionSchema,
+      }),
+    )
+    .min(1)
+    .max(50)
+    .describe("One entry per idea: a series, a template grid and its execution settings. Up to 50,000 combinations in all."),
+  is_end: isEnd,
+  gates: z
+    .array(z.object({ metric: z.enum(["total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day"]), op: z.enum([">=", "<="]), value: z.number().finite() }))
+    .max(10)
+    .describe("Kill gates on the in sample metrics, exactly as the user states them. An empty list keeps every combination."),
+  gate_rule: z.enum(["all", "any"]).describe("all: every gate must pass. any: one passing gate is enough"),
+  max_minutes: z.number().min(1).max(2000).describe("Most GitHub runner minutes this run may use. The plan step refuses a run estimated above it"),
+  validate: z
+    .object({
+      walk_forward: z.object({ folds: z.number().int().min(2).max(20), mode: z.enum(["rolling", "anchored"]), select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]) }).optional(),
+      extra_costs: extraCosts.optional(),
+      monte_carlo_runs: mcRuns.optional(),
+      regime_lookback: z.number().int().min(5).max(250).optional(),
+    })
+    .optional()
+    .describe("Optional checks for the survivors' validation"),
+});
+
 export const scoreSchema = z.object({
   trades_csv: z.string().min(5).max(2_000_000).describe("One date,pnl line per trade (pnl after costs). An ISO timestamp works as the date."),
   capital: z.number().positive(),
@@ -204,6 +236,22 @@ export const TOOL_SPECS = {
       "Each call counts as an out of sample look. Ask the user for every setting; never fill one in.",
     input: mlSchema,
     readOnly: false,
+  },
+  start_bulk_backtest: {
+    title: "Start a bulk backtest (thousands of combinations)",
+    description:
+      "Runs many ideas and large grids on GitHub Actions in parallel (free runner minutes), for searches too big for run_backtest. Discovery uses in sample " +
+      "bars only, with the same fills and costs as run_backtest. The user's kill gates then drop combinations on their in sample metrics, and only the survivors " +
+      "get the full validation (out of sample, deflated Sharpe counting every combination of the run plus earlier bulk runs, PBO, optional checks). " +
+      "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
+    input: bulkSchema,
+    readOnly: false,
+  },
+  get_bulk_backtest: {
+    title: "Get a bulk backtest",
+    description: "Status of a bulk run, and when finished its discovery rows (seven in sample metrics and deflated Sharpe per combination, paged) and the survivors' validation.",
+    input: z.object({ id: z.string().min(1).max(40), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional(), only: z.enum(["all", "survivors"]).optional() }),
+    readOnly: true,
   },
   score_trades: {
     title: "Score a trade list",
