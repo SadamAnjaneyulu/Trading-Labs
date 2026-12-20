@@ -5,28 +5,60 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { auth, requireUserId } from "@/auth";
 import { db } from "@/lib/db";
-import { engine, EngineError } from "@/lib/engine";
+import { engine, EngineError, EngineTimeoutError } from "@/lib/engine";
+import { deleteInboxObject, directUploads, MAX_UPLOAD_BYTES, presignInboxUpload } from "@/lib/storage";
+import { randomUUID } from "node:crypto";
 import { GATES, MARKETS, STAGE_IDS } from "@/lib/constants";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
 /**
- * Engine calls are heavy, so each user may have at most two in flight on this server instance.
- * For several instances, move this to a shared store such as Redis.
+ * Engine calls are heavy, so each user may have at most two in flight. The count lives in Postgres,
+ * so the limit holds across every serverless instance. A slot older than SLOT_TTL_MS is treated as
+ * abandoned (an instance that died mid call), which keeps a crash from locking a user out.
  */
-const inFlight = new Map<string, number>();
 const MAX_ENGINE_CALLS_PER_USER = 2;
+const SLOT_TTL_MS = 6 * 60_000;
 
 async function withEngineSlot<T>(userId: string, fn: () => Promise<T>): Promise<T> {
-  const n = inFlight.get(userId) ?? 0;
-  if (n >= MAX_ENGINE_CALLS_PER_USER) throw new EngineError("Two runs are already in progress. Wait for one to finish.");
-  inFlight.set(userId, n + 1);
+  const since = new Date(Date.now() - SLOT_TTL_MS);
+  await db.engineSlot.deleteMany({ where: { userId, createdAt: { lt: since } } });
+  const slot = await db.engineSlot.create({ data: { userId } });
+  // Count after inserting: two racing calls can both see too many and both back off, never both pass.
+  const live = await db.engineSlot.count({ where: { userId, createdAt: { gte: since } } });
+  if (live > MAX_ENGINE_CALLS_PER_USER) {
+    await db.engineSlot.delete({ where: { id: slot.id } }).catch(() => null);
+    throw new EngineError("Two runs are already in progress. Wait for one to finish.");
+  }
   try {
     return await fn();
   } finally {
-    const left = (inFlight.get(userId) ?? 1) - 1;
-    if (left <= 0) inFlight.delete(userId);
-    else inFlight.set(userId, left);
+    await db.engineSlot.delete({ where: { id: slot.id } }).catch(() => null);
+  }
+}
+
+/**
+ * One ingest per series at a time across all instances; a lock older than 10 minutes is stale.
+ * When the engine call times out the engine may still be writing, so the lock is left to go stale
+ * instead of being released early.
+ */
+async function withIngestLock<T>(key: string, userId: string, fn: () => Promise<T>): Promise<T> {
+  await db.ingestLock.deleteMany({ where: { key, createdAt: { lt: new Date(Date.now() - 10 * 60_000) } } });
+  try {
+    await db.ingestLock.create({ data: { key, userId } });
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+      throw new EngineError("Another upload into this series is still running. Try again when it finishes.");
+    throw e;
+  }
+  let release = true;
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof EngineTimeoutError) release = false;
+    throw e;
+  } finally {
+    if (release) await db.ingestLock.delete({ where: { key } }).catch(() => null);
   }
 }
 
@@ -444,18 +476,61 @@ export async function marketBars(input: { market: string; symbol: string; timefr
   });
 }
 
+const ingestMeta = (input: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string }) => ({
+  market: keySchema.parse(input.market),
+  symbol: keySchema.parse(input.symbol),
+  timeframe: z.enum(TF).parse(input.timeframe),
+  tz: z.string().regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, "Use an IANA zone such as Asia/Kolkata").parse(input.tz),
+  ...(input.session_cutover ? { session_cutover: z.string().regex(/^\d{1,2}:\d{2}$/).parse(input.session_cutover) } : {}),
+});
+
+/** Small CSVs sent through the app (local development, or a lake on local disk). */
 export async function marketIngest(input: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) {
   return run(async () => {
     const userId = await requireAdmin();
-    const body = {
-      market: keySchema.parse(input.market),
-      symbol: keySchema.parse(input.symbol),
-      timeframe: z.enum(TF).parse(input.timeframe),
-      tz: z.string().regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, "Use an IANA zone such as Asia/Kolkata").parse(input.tz),
-      ...(input.session_cutover ? { session_cutover: z.string().regex(/^\d{1,2}:\d{2}$/).parse(input.session_cutover) } : {}),
-      csv: z.string().min(1).max(20_000_000).parse(input.csv),
-    };
-    const r = await withEngineSlot(userId, () => engine.lakeIngest(body));
+    const meta = ingestMeta(input);
+    const body = { ...meta, csv: z.string().min(1).max(20_000_000).parse(input.csv) };
+    const r = await withIngestLock(`${meta.market}/${meta.symbol}/${meta.timeframe}`, userId, () =>
+      withEngineSlot(userId, () => engine.lakeIngest(body)));
+    revalidatePath("/app/data");
+    return r;
+  });
+}
+
+/** Step 1 of a direct upload: a short lived URL the browser PUTs the CSV to. */
+export async function marketUploadUrl(input: { bytes: number }) {
+  return run(async () => {
+    const userId = await requireAdmin();
+    const bytes = z.number().int().positive().parse(input.bytes);
+    if (bytes > MAX_UPLOAD_BYTES) throw new EngineError(`Files up to ${MAX_UPLOAD_BYTES / 1_000_000} MB; split larger files by year.`);
+    if (!directUploads()) throw new EngineError("Direct uploads need LAKE_ROOT=s3://... and the S3_ settings on the web app.");
+    return presignInboxUpload(userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64), randomUUID().replace(/-/g, ""));
+  });
+}
+
+/** Step 2 of a direct upload: the engine reads the uploaded object, merges it into the lake and deletes it. */
+export async function marketIngestUpload(input: { key: string; market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string }) {
+  return run(async () => {
+    const userId = await requireAdmin();
+    const owner = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    const key0 = String(input.key ?? "");
+    let meta;
+    try {
+      meta = ingestMeta(input);
+    } catch (e) {
+      if (key0.startsWith(`inbox/${owner}/`)) await deleteInboxObject(key0);
+      throw e;
+    }
+    const key = z.string().regex(new RegExp(`^inbox/${owner}/[A-Za-z0-9_-]{1,64}\\.csv$`), "Upload not found").parse(input.key);
+    let r;
+    try {
+      r = await withIngestLock(`${meta.market}/${meta.symbol}/${meta.timeframe}`, userId, () =>
+        withEngineSlot(userId, () => engine.lakeIngestObject({ key, ...meta })));
+    } catch (e) {
+      // Refused before the engine read it (busy, another ingest running): do not leave the file behind.
+      if (!(e instanceof EngineTimeoutError)) await deleteInboxObject(key);
+      throw e;
+    }
     revalidatePath("/app/data");
     return r;
   });

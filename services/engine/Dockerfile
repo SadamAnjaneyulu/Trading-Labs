@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt requirements-server.txt ./
+RUN pip install --no-cache-dir -r requirements-server.txt
 COPY engine ./engine
 RUN useradd -r -u 10001 app && mkdir -p /data/lake && chown app /data/lake
 USER app

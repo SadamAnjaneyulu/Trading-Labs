@@ -11,10 +11,12 @@ The rule: if a dataset grows with time and is read in bulk by symbol and date ra
 
 ## Market data lake
 
-Root: `LAKE_ROOT` (default `/data/lake` in docker compose). Layout, one folder level per key so a query only opens the files it needs:
+Root: `LAKE_ROOT`, either a local folder (`/data/lake` in docker compose) or a bucket (`s3://bucket/lake` on Backblaze B2 or Cloudflare R2, see [DEPLOY.md](DEPLOY.md)). Layout, one folder level per key so a query only opens the files it needs:
 
 ```
 bars/market=cme/symbol=MNQ/timeframe=1m/year=2025/data.parquet
+bars/market=cme/symbol=MNQ/timeframe=1m/year=2025/stats.json    (rows, first and last bar, sessions)
+inbox/<user>/<id>.csv                                           (uploads waiting to be merged)
 bars/market=nse/symbol=NIFTYFUT/timeframe=1m/year=2025/data.parquet
 options/market=nse/underlying=NIFTY/date=2025-01-02/data.parquet      (schema ready, loader to come)
 ticks/market=cme/symbol=MNQ/date=2025-01-02/data.parquet              (schema ready, loader to come)
@@ -60,10 +62,11 @@ The underlying is a folder key, not a column.
 
 - Timestamps without an offset are local time in the zone you give (for example `Asia/Kolkata`, `America/Chicago`) and are converted to UTC. Timestamps that carry `Z` or an offset such as `-05:00` are taken as exact instants.
 - Local times that occur twice or not at all because of a daylight saving change are rejected with examples, never guessed. Export those bars in UTC or with an offset.
-- Re-ingesting the same bars is safe: rows are merged by `ts` and the newest write wins. Writes go to a temporary file and are renamed into place, under a lock, so a failed or parallel ingest never leaves a half written or overwritten file.
+- Re-ingesting the same bars is safe: rows are merged by `ts` and the newest write wins. On disk a write goes to a temporary file that is renamed into place under a file lock; in a bucket one PUT replaces the object whole, and the web app lets only one ingest per series run at a time, so a parallel upload never loses rows.
+- Each partition has a small `stats.json` next to it, so the coverage table reads a few hundred bytes per year instead of the data itself.
 - Resampling (for example 1 minute to 5 minutes) happens inside each session, aligned to the session's first bar, so no bar spans two sessions.
 
-Load from the command line (no size limit) or from the Market data page (up to 20 MB per file, admin only):
+Load from the Market data page (admin only; with a bucket the browser uploads the file straight to `inbox/` with a 10 minute signed link, up to 100 MB, and the engine merges it and deletes it), or from the command line (no size limit, but not while web uploads run on the same bucket):
 
 ```bash
 python -m engine.lake ingest-bars mnq_1m.csv --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00
@@ -84,13 +87,13 @@ Trades moved out of a text column into the `Trade` table, so each trade is typed
 
 ## Free hosting
 
+The full free setup, with the limits of each service and what happens when one is reached, is in [DEPLOY.md](DEPLOY.md): Vercel for the web app and the engine, Neon for Postgres, Backblaze B2 for the lake, GitHub Actions for backups.
+
 | Need | Free option | Limit to know |
 | --- | --- | --- |
+| Lake in the cloud | Backblaze B2 | 10 GB free with no card; free reads up to 3 times what is stored |
+| Lake in the cloud, many reads | Cloudflare R2 | 10 GB free and free downloads, but turning R2 on asks for a card |
 | Lake on one machine | Local disk or a mounted volume | Your disk size |
-| Lake in the cloud | Cloudflare R2 | 10 GB stored free, no egress fees |
-| Lake in the cloud, larger | Backblaze B2 | 10 GB free, then low per GB pricing |
-| Postgres | Neon or Supabase free tier, or the docker compose Postgres | Free tiers cap storage around 0.5 GB, plenty for strategies and trades |
-
-Set `LAKE_ROOT=s3://bucket/lake` with `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and `S3_REGION` to read the lake straight from R2 or B2. Writes go to a local root; sync that folder to the bucket (for example `rclone sync /data/lake r2:bucket/lake`).
+| Postgres | Neon Free | 1 GB per project, 100 compute hours a month |
 
 Check free tier limits on each provider's pricing page before you rely on them; they change.

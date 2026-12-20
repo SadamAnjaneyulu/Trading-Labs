@@ -25,6 +25,7 @@ from .funded import HARD_CAP_DAYS, EvalRules, PayoutRules, pool_from_days, pool_
 from .metrics import compute_metrics
 from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
+from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 
 MAX_CSV_CHARS = 2_000_000
@@ -35,6 +36,8 @@ MAX_BOOT_WORK = 200_000_000  # n_boot * T * N
 MAX_BODY_BYTES = 25 * 1024 * 1024
 MAX_PBO_WORK = 2_000_000_000  # splits * cells
 ENGINE_TOKEN = os.environ.get("ENGINE_TOKEN", "")
+# On Vercel (or with ENGINE_REQUIRE_TOKEN=1) a missing token fails closed instead of leaving the engine open.
+REQUIRE_TOKEN = bool(os.environ.get("VERCEL")) or os.environ.get("ENGINE_REQUIRE_TOKEN") == "1"
 
 # The engine is internal: no public docs, and every request except /health needs the shared token when one is set.
 app = FastAPI(title="Trading Lab Engine", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -43,6 +46,9 @@ app = FastAPI(title="Trading Lab Engine", version=__version__, docs_url=None, re
 @app.middleware("http")
 async def _guard(request: Request, call_next):
     if request.url.path != "/health":
+        if not ENGINE_TOKEN and REQUIRE_TOKEN:
+            # Deployed on a public host with no token configured: refuse everything rather than run open.
+            return JSONResponse(status_code=503, content={"detail": "ENGINE_TOKEN is not set on the engine"})
         if ENGINE_TOKEN and not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {ENGINE_TOKEN}"):
             return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
         size = request.headers.get("content-length")
@@ -50,6 +56,11 @@ async def _guard(request: Request, call_next):
         if has_body and (size is None or not size.isdigit() or int(size) > MAX_BODY_BYTES):
             return JSONResponse(status_code=413, content={"detail": "Request body missing a length or larger than 25 MB"})
     return await call_next(request)
+
+
+@app.exception_handler(StoreError)
+async def _store_error(_: Request, exc: StoreError):
+    return JSONResponse(status_code=502, content={"detail": f"Market data storage error: {exc}"})
 
 
 @app.exception_handler(RequestValidationError)
@@ -378,6 +389,29 @@ def lake_ingest(body: IngestIn):
         return Lake.from_env().write_bars(t, body.market, body.symbol, body.timeframe)
     except (LakeError, duckdb.Error) as err:
         raise HTTPException(422, str(err))
+
+
+class IngestObjectIn(Strict):
+    key: str = Field(min_length=1, max_length=200)
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    tz: str = Field(min_length=1, max_length=64)
+    session_cutover: str | None = Field(None, pattern=r"^\d{1,2}:\d{2}$")
+
+
+@app.post("/lake/ingest-object")
+def lake_ingest_object(body: IngestObjectIn):
+    """Ingest a CSV already uploaded to the lake's inbox/ (direct browser upload), then delete it."""
+    if body.timeframe not in TIMEFRAMES:
+        raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    try:
+        return Lake.from_env().ingest_object(body.key, body.market, body.symbol, body.timeframe, body.tz,
+                                             body.session_cutover)
+    except (LakeError, duckdb.Error) as err:
+        raise HTTPException(422, str(err))
+    except StoreError as err:
+        raise HTTPException(502, f"storage error: {err}")
 
 
 # ---------------------------------------------------------------- trade lists

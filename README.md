@@ -16,6 +16,8 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Prop firm | Funded lab | Monte Carlo of an evaluation you define (end of day, intraday or static drawdown, daily loss limit, consistency) and of the funded account after it: pass rate, failure reasons, cost per funded account, payouts and net per funded account |
 | Data | Market data | Parquet market data lake: coverage, bar viewer with resampling, CSV ingest, contract specs |
 
+To run it in the cloud for free from any device, follow [docs/DEPLOY.md](docs/DEPLOY.md).
+
 Every formula is written down in [docs/METHODOLOGY.md](docs/METHODOLOGY.md) with its source. Where each kind of data is stored, with its column types, is in [docs/DATA_ARCHITECTURE.md](docs/DATA_ARCHITECTURE.md).
 
 ## Layout
@@ -36,7 +38,7 @@ Requirements: Node 22, Python 3.12+, Postgres 16 (or Docker).
 # 1. engine
 cd services/engine
 pip install -r requirements-dev.txt
-python -m pytest -q                      # 61 tests
+python -m pytest -q                      # 72 tests
 ENGINE_TOKEN=change-me LAKE_ROOT=./lake uvicorn engine.api:app --port 8000
 
 # 2. web
@@ -64,13 +66,15 @@ Every table that holds research has a `userId`, and every read and write in `src
 
 - Every server action checks the session and scopes reads and writes to the signed in user; tested by trying to read, edit and delete another user's strategy.
 - The engine is internal: not published in docker compose, no public API docs, and every call needs the shared `ENGINE_TOKEN`.
+- On a public host the engine refuses every request when `ENGINE_TOKEN` is not set, instead of running open.
 - Input limits: trade dates 1970 to 2100 and spans up to 60 years, request bodies up to 25 MB, a work budget on PBO and the bootstrap, and at most two engine runs in flight per user.
 - Containers run as non root users; secrets stay out of images through `.dockerignore`.
 
 ## Known limits
 
 - Intraday drawdown replays trades one at a time; open losses of trades held at the same time are not added together, because a trade list does not say which trades overlapped.
-- Market data ingest from the web is limited to 20 MB a file and to emails in ADMIN_EMAILS; use the command line for larger files.
+- Market data uploads from the web are limited to 100 MB a file (20 MB with a local lake) and to emails in ADMIN_EMAILS.
+- On Vercel's free plan a request body is capped at 4.5 MB, so a pasted trade list must stay under about 80,000 trades; market data files go straight to the bucket and are not affected.
 - Funded lab resamples days from your history. It cannot know about regimes your history does not contain.
 - The engine does not run backtests of strategy code yet; it analyses the trade lists and return matrices you bring from MultiCharts, MATLAB, Python or any other platform.
 

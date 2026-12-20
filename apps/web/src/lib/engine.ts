@@ -3,6 +3,8 @@ import "server-only";
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
 
 export class EngineError extends Error {}
+/** The engine did not answer in time; it may still be running and writing. */
+export class EngineTimeoutError extends EngineError {}
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   let res: Response;
@@ -15,10 +17,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
       },
       body: JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout(120_000),
+      // Under the 300 s function limit on Vercel Hobby, so the user gets a message rather than a dropped request.
+      signal: AbortSignal.timeout(280_000),
     });
-  } catch {
-    throw new EngineError("The quant engine is not reachable. Start services/engine and check ENGINE_URL.");
+  } catch (e) {
+    if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError"))
+      throw new EngineTimeoutError("The quant engine did not answer in time. Try a smaller run.");
+    throw new EngineError("The quant engine is not reachable. Check ENGINE_URL.");
   }
   if (!res.ok) {
     const j = await res.json().catch(() => null);
@@ -104,7 +109,7 @@ export type PayoutResult = {
 };
 
 export type ParsedTrade = { ts: string; day: string; secs: number; pnl: number; mae: number | null; mfe: number | null };
-export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number };
+export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number; bytes?: number };
 export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]> };
 
 export type PboResult = {
@@ -126,8 +131,10 @@ async function get<T>(path: string): Promise<T> {
       cache: "no-store",
       signal: AbortSignal.timeout(60_000),
     });
-  } catch {
-    throw new EngineError("The quant engine is not reachable. Start services/engine and check ENGINE_URL.");
+  } catch (e) {
+    if (e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError"))
+      throw new EngineTimeoutError("The quant engine did not answer in time. Try a smaller run.");
+    throw new EngineError("The quant engine is not reachable. Check ENGINE_URL.");
   }
   if (!res.ok) throw new EngineError(`Engine error ${res.status}`);
   return res.json() as Promise<T>;
@@ -141,6 +148,8 @@ export const engine = {
     post<BarsResult>("/lake/bars", b),
   lakeIngest: (b: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) =>
     post<{ rows_by_year: Record<string, number>; rows_in: number }>("/lake/ingest", b),
+  lakeIngestObject: (b: { key: string; market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string }) =>
+    post<{ rows_by_year: Record<string, number>; rows_in: number }>("/lake/ingest-object", b),
   metrics: (b: { trades_csv: string; capital: number; days_per_year: 252 | 365; n_trials: number; trial_sharpe_sd_annual: number }) =>
     post<EngineMetrics>("/metrics", b),
   funded: (b: unknown) => post<{ runs: FundedRun[]; rejected_lines: Record<string, number> }>("/funded/simulate", b),
