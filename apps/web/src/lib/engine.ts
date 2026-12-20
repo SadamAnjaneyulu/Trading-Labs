@@ -140,7 +140,30 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export type BacktestMetrics = {
+  total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean;
+  sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null;
+  net_pnl?: number | null; dsr?: number | null;
+};
+export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number };
+export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number };
+export type BacktestExecution = {
+  point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
+  intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
+};
+export type BacktestRequest = {
+  market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number;
+  template: "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion";
+  params: Record<string, string | number | boolean | (string | number | boolean)[]>;
+  execution: BacktestExecution;
+};
+export type BacktestResult = {
+  template: string; combinations: number; bars: number; sessions: number; first_session: string; last_session: string;
+  execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null;
+};
+
 export const engine = {
+  backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
