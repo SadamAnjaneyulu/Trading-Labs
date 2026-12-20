@@ -26,7 +26,8 @@ the automated tests but not clicked. **Not clicked** says why.
 | Control | What it does | Result |
 | --- | --- | --- |
 | Method, Workspace (header) | Scroll to the checks section and the tools section of the same page. | Passed |
-| Open your lab | Link to `/app`. Signed out visitors are sent to `/login` first. | Passed |
+| Sign in, Start your lab (signed out) | Link to `/login`. | Passed |
+| Open your lab (signed in) | Link to `/app`. Any `/app` page opened while signed out sends you to `/login`. | Passed |
 | See what it checks | Scrolls to the three families of checks. | Passed |
 | Funnel figure | Static example figures. Each line says how many ideas stopped at that stage, and the counts add up (48, 31, 14, 6, 3, 2, 1). It is labelled as example figures, not results. | Passed |
 
@@ -36,7 +37,7 @@ the automated tests but not clicked. **Not clicked** says why.
 | --- | --- | --- |
 | Continue with GitHub | Starts the Auth.js GitHub sign in. On return a database session is created and you land on `/app`. | Not clicked: it hands off to GitHub and the code is unchanged from production |
 | Continue with Google | Shown only when Google keys are set on the server. Same flow as GitHub. | Not shown on the preview |
-| Back to Trading Labs | Link to `/`. | Passed |
+| Back to the home page | Link to `/`. | Passed |
 
 ## App shell (every page under `/app`)
 
@@ -44,7 +45,7 @@ the automated tests but not clicked. **Not clicked** says why.
 | --- | --- | --- |
 | Sidebar links | Five groups: Desk, Research, Validation, Prop firms, Data. The current page has a brass bar. | Passed |
 | Account block | Your name and email; links to Settings. | Passed |
-| Sign out | Server action `signOut` ends the database session and returns you to `/`. | See Settings |
+| Sign out | Server action `signOut` ends the database session and returns you to `/`. | Passed |
 | Menu (phones) | Opens the same navigation as a drawer. Escape, the dimmed area, Close or choosing a page closes it. | Passed at 500 px wide |
 | Activity log | Collapsed by default with the latest line and a count of unseen lines. Click to expand; Clear empties it. | Passed |
 
@@ -93,7 +94,7 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | Create strategy | Server action `saveStrategy` validates every field (zod), refuses more than 1,000 strategies per account, creates the row and opens its page, which shows "Strategy created". | Passed (empty name is stopped by the required check) |
 | Save changes | Same action with the id: updates only if the strategy is yours. The bar shows Unsaved changes while you edit and Changes saved after. | Passed (stage, metrics and validation edits persisted) |
 | Cancel (new only) | Back to the list without saving. | Passed |
-| Delete strategy | Turns into Delete for good and Keep it. Delete for good runs `deleteStrategy`, which removes the strategy and its ledger, then returns to the list. | To be confirmed on the retest |
+| Delete strategy | Asks "Delete this strategy and its ledger for good?" with Delete for good and Keep it. Delete for good runs `deleteStrategy`, which removes the strategy and its ledger, then returns to the list. | Passed |
 | Gate badge (header) | Recomputed from the saved validation evidence every time the page loads. | Passed |
 
 ### Research ledger (on the strategy page)
@@ -174,7 +175,7 @@ gates.
 | Control | What it does | Result |
 | --- | --- | --- |
 | Download backup | `exportData` returns every strategy with its ledger, your gates and rule sets as one JSON file named `trading-labs-YYYY-MM-DD.json`. | Passed |
-| Sign out | Ends the session. | To be confirmed on the retest |
+| Sign out | Ends the session and returns to the home page. | Passed (sidebar Sign out; the Settings button calls the same action) |
 
 ## Not found and errors
 

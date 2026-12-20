@@ -73,7 +73,7 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
       if (!r.ok) return setError(r.error);
       log(`${s.id ? "Saved" : "Created"} strategy: ${s.name}`);
       setDirty(false);
-      setSavedText("Changes saved");
+      setSavedText(s.id ? "Changes saved" : "Strategy created");
       setSaved(true);
       if (!s.id) router.replace(`/app/strategies/${r.data.id}?created=1`);
       else router.refresh();
