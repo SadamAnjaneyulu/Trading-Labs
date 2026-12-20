@@ -9,7 +9,10 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   try {
     res = await fetch(`${ENGINE}${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        ...(process.env.ENGINE_TOKEN ? { authorization: `Bearer ${process.env.ENGINE_TOKEN}` } : {}),
+      },
       body: JSON.stringify(body),
       cache: "no-store",
       signal: AbortSignal.timeout(120_000),

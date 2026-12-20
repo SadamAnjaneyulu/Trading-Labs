@@ -44,6 +44,7 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
   const [sid, setSid] = useState(strategies[0]?.id ?? "");
   const [cap, setCap] = useState("100000");
   const [costs, setCosts] = useState("0, 2, 5, 10");
+  const [cDpy, setCDpy] = useState<252 | 365>(252);
   const [cs, setCs] = useState<(Partial<EngineMetrics> & { extra_cost_per_trade: number })[] | null>(null);
   const [cErr, setCErr] = useState<string | null>(null);
 
@@ -205,6 +206,13 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
                 <input className="input num" value={cap} onChange={(e) => setCap(e.target.value)} />
               </label>
               <label className="field">
+                Calendar
+                <select className="input" value={cDpy} onChange={(e) => setCDpy(Number(e.target.value) as 252 | 365)}>
+                  <option value={252}>252 days, exchanges</option>
+                  <option value={365}>365 days, crypto</option>
+                </select>
+              </label>
+              <label className="field">
                 Extra cost per trade, in account currency
                 <input className="input num" value={costs} onChange={(e) => setCosts(e.target.value)} />
               </label>
@@ -217,7 +225,7 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
                     setCErr(null);
                     const extra = costs.split(/[,\s]+/).filter(Boolean).map(Number);
                     if (!extra.length || extra.some((x) => !Number.isFinite(x))) return setCErr("List the extra costs as numbers, separated by commas.");
-                    const r = await runCostStress({ strategyId: sid, capital: Number(cap), extra_costs: extra, days_per_year: 252 });
+                    const r = await runCostStress({ strategyId: sid, capital: Number(cap), extra_costs: extra, days_per_year: cDpy });
                     if (!r.ok) return setCErr(r.error);
                     setCs(r.data.rows);
                     log(`Cost stress: ${r.data.rows.map((x) => `+${x.extra_cost_per_trade} PF ${pf(x.profit_factor, x.profit_factor_infinite)}`).join(", ")}`);

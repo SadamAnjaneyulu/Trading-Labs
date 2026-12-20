@@ -6,12 +6,14 @@ import io
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from typing import Iterable
 
 import numpy as np
 
 _DATE = re.compile(r"^\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})")
+MIN_YEAR, MAX_YEAR = 1970, 2100   # anything outside is a typo, and huge spans would be expensive
+MAX_SPAN_DAYS = 366 * 60
 _TIME = re.compile(r"[ T](\d{1,2}):(\d{2})(?::(\d{2}))?")
 
 
@@ -73,6 +75,8 @@ def parse_trades_report(text: str) -> ParseReport:
             if not m:
                 raise ValueError("no date")
             d = date(int(m[1]), int(m[2]), int(m[3]))
+            if not (MIN_YEAR <= d.year <= MAX_YEAR):
+                raise ValueError("year out of range")
             pnl = _to_float(row[1], delim)
         except ValueError:
             rep.rejected_lines += 1
@@ -104,22 +108,27 @@ def daily_series_with_mask(maps: list[dict[date, float]], start: date, end: date
     Days with no trades are kept as 0 (flat days still count for Sharpe and for drawing evaluation days).
     Weekend days are dropped unless a trade happened on them, or kept when skip_weekends is False.
     """
-    vals: list[float] = []
-    traded: list[bool] = []
-    d = start
-    one = timedelta(days=1)
-    while d <= end:
-        has = False
-        s = 0.0
-        for m in maps:
-            if d in m:
-                s += m[d]
-                has = True
-        if not (skip_weekends and d.weekday() >= 5 and not has):
-            vals.append(s)
-            traded.append(has)
-        d += one
-    return np.asarray(vals, dtype=float), np.asarray(traded, dtype=bool)
+    n = (end - start).days + 1
+    if n <= 0:
+        return np.zeros(0), np.zeros(0, dtype=bool)
+    if n > MAX_SPAN_DAYS:
+        raise ValueError("date range is longer than 60 years")
+    s0 = start.toordinal()
+    vals = np.zeros(n)
+    traded = np.zeros(n, dtype=bool)
+    for m in maps:
+        if not m:
+            continue
+        off = np.fromiter((d.toordinal() - s0 for d in m), dtype=np.int64, count=len(m))
+        pnl = np.fromiter(m.values(), dtype=float, count=len(m))
+        keep = (off >= 0) & (off < n)
+        np.add.at(vals, off[keep], pnl[keep])
+        traded[off[keep]] = True
+    if skip_weekends:
+        weekday = (np.arange(n) + start.weekday()) % 7          # 0 = Monday
+        mask = (weekday < 5) | traded
+        return vals[mask], traded[mask]
+    return vals, traded
 
 
 def daily_series(maps: list[dict[date, float]], start: date, end: date, skip_weekends: bool = True) -> np.ndarray:

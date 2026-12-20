@@ -5,8 +5,12 @@ so a single request cannot hold a worker for long.
 """
 from __future__ import annotations
 
+import hmac
+import os
 from datetime import date
 from typing import Literal
+
+import math
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request
@@ -25,7 +29,23 @@ MAX_LISTS = 10
 MAX_MATRIX_CELLS = 2_000_000
 MAX_BOOT_WORK = 200_000_000  # n_boot * T * N
 
-app = FastAPI(title="Trading Lab Engine", version=__version__)
+MAX_BODY_BYTES = 25 * 1024 * 1024
+MAX_PBO_WORK = 2_000_000_000  # splits * cells
+ENGINE_TOKEN = os.environ.get("ENGINE_TOKEN", "")
+
+# The engine is internal: no public docs, and every request except /health needs the shared token when one is set.
+app = FastAPI(title="Trading Lab Engine", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def _guard(request: Request, call_next):
+    if request.url.path != "/health":
+        if ENGINE_TOKEN and not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {ENGINE_TOKEN}"):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+        size = request.headers.get("content-length")
+        if size is None or not size.isdigit() or int(size) > MAX_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "Request body missing a length or larger than 25 MB"})
+    return await call_next(request)
 
 
 @app.exception_handler(RequestValidationError)
@@ -63,7 +83,10 @@ class MetricsIn(Strict):
 @app.post("/metrics")
 def metrics(body: MetricsIn):
     rep = _parse(body.trades_csv)
-    m = compute_metrics(rep.trades, body.capital, body.days_per_year, body.n_trials, body.trial_sharpe_sd_annual)
+    try:
+        m = compute_metrics(rep.trades, body.capital, body.days_per_year, body.n_trials, body.trial_sharpe_sd_annual)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     if m is None:
         raise HTTPException(422, "No valid trades found")
     return {**m.to_dict(), "rejected_lines": rep.rejected_lines, "rejected_examples": rep.rejected_examples}
@@ -124,8 +147,11 @@ def funded(body: FundedIn):
             start = body.oos_start
         if start > end:
             return {"name": name, "error": "No shared days in range"}
-        days, traded = daily_series_with_mask([daily_map(t, c) for _, c, t in group], start, end,
-                                              skip_weekends=body.days_per_year == 252)
+        try:
+            days, traded = daily_series_with_mask([daily_map(t, c) for _, c, t in group], start, end,
+                                                  skip_weekends=body.days_per_year == 252)
+        except ValueError as e:
+            return {"name": name, "error": str(e)}
         if len(days) < 20:
             return {"name": name, "error": f"Only {len(days)} days to sample from (need 20)"}
         res = simulate_evaluation(days, rules, body.n_sims, body.seed, body.block, traded).to_dict()
@@ -163,8 +189,12 @@ def _matrix(rows: list[list[float]]) -> np.ndarray:
 
 @app.post("/validate/pbo")
 def validate_pbo(body: MatrixIn):
+    m = _matrix(body.returns)
+    splits = min(body.max_splits or math.comb(body.n_blocks, body.n_blocks // 2), math.comb(body.n_blocks, body.n_blocks // 2))
+    if splits * m.size > MAX_PBO_WORK:
+        raise HTTPException(413, "Too much work for one request: lower the number of blocks or the matrix size")
     try:
-        return pbo_cscv(_matrix(body.returns), body.n_blocks, body.max_splits, body.seed).to_dict()
+        return pbo_cscv(m, body.n_blocks, body.max_splits, body.seed).to_dict()
     except ValueError as e:
         raise HTTPException(422, str(e))
 
@@ -206,4 +236,7 @@ class CostIn(Strict):
 @app.post("/validate/cost-stress")
 def validate_cost(body: CostIn):
     rep = _parse(body.trades_csv)
-    return {"rows": cost_stress(rep.trades, body.capital, body.extra_costs, body.days_per_year)}
+    try:
+        return {"rows": cost_stress(rep.trades, body.capital, body.extra_costs, body.days_per_year)}
+    except ValueError as e:
+        raise HTTPException(422, str(e))

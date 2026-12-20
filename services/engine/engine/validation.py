@@ -61,11 +61,17 @@ def pbo_cscv(returns: np.ndarray, n_blocks: int = 16, max_splits: int | None = 5
     if size < 2:
         raise ValueError("not enough rows for that many blocks")
     blocks = [m[i * size:(i + 1) * size] for i in range(n_blocks)]
-    all_splits = list(combinations(range(n_blocks), n_blocks // 2))
-    if max_splits and max_splits < len(all_splits):
+    half = n_blocks // 2
+    total = math.comb(n_blocks, half)
+    if max_splits and max_splits < total:
+        # sample distinct splits without building all C(S, S/2) of them
         rng = np.random.default_rng(seed)
-        idx = rng.choice(len(all_splits), size=max_splits, replace=False)
-        all_splits = [all_splits[i] for i in sorted(idx)]
+        seen: set[tuple[int, ...]] = set()
+        while len(seen) < max_splits:
+            seen.add(tuple(sorted(rng.choice(n_blocks, size=half, replace=False).tolist())))
+        all_splits = sorted(seen)
+    else:
+        all_splits = list(combinations(range(n_blocks), half))
 
     logits, ranks, losses = [], [], 0
     for is_idx in all_splits:

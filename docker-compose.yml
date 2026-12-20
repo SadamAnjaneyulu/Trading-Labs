@@ -3,9 +3,10 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: tradinglab
-      POSTGRES_PASSWORD: tradinglab
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: tradinglab
-    ports: ["5432:5432"]
+    # local access only; never publish the database on a server
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tradinglab"]
@@ -14,7 +15,9 @@ services:
 
   engine:
     build: ./services/engine
-    ports: ["8000:8000"]
+    # internal only: the web container reaches it at http://engine:8000
+    environment:
+      ENGINE_TOKEN: ${ENGINE_TOKEN:?set ENGINE_TOKEN}
 
   web:
     build: ./apps/web
@@ -22,8 +25,9 @@ services:
       db: { condition: service_healthy }
       engine: { condition: service_started }
     environment:
-      DATABASE_URL: postgresql://tradinglab:tradinglab@db:5432/tradinglab
+      DATABASE_URL: postgresql://tradinglab:${POSTGRES_PASSWORD}@db:5432/tradinglab
       ENGINE_URL: http://engine:8000
+      ENGINE_TOKEN: ${ENGINE_TOKEN}
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET}
       AUTH_URL: ${AUTH_URL:-http://localhost:3000}
       AUTH_GITHUB_ID: ${AUTH_GITHUB_ID:-}

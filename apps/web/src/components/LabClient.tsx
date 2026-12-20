@@ -18,6 +18,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const [trialSd, setTrialSd] = useState("0.5");
   const [m, setM] = useState<EngineMetrics | null>(null);
   const [usedCsv, setUsedCsv] = useState("");
+  const [usedTrials, setUsedTrials] = useState(1);
   const [err, setErr] = useState<string | null>(null);
   const [saveTo, setSaveTo] = useState(strategies[0]?.id ?? "");
   const [saveAs, setSaveAs] = useState<"backtest" | "forward">("backtest");
@@ -28,11 +29,12 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
     start(async () => {
       setErr(null);
       setSaved(null);
+      const n = Math.max(1, Math.floor(Number(trials) || 1));
       const r = await computeMetrics({
         trades_csv: csv,
         capital: Number(capital),
         days_per_year: dpy,
-        n_trials: Math.max(1, Math.floor(Number(trials) || 1)),
+        n_trials: n,
         trial_sharpe_sd_annual: Number(trialSd) || 0,
       });
       if (!r.ok) {
@@ -41,7 +43,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
       }
       setM(r.data);
       setUsedCsv(csv);
-      log(`Metrics lab: ${r.data.total_trades} trades, Sharpe ${num(r.data.sharpe)}, PF ${pf(r.data.profit_factor, r.data.profit_factor_infinite)}, DSR ${num(r.data.dsr, 3)} with N=${trials}`);
+      setUsedTrials(n);
+      log(`Metrics lab: ${r.data.total_trades} trades, Sharpe ${num(r.data.sharpe)}, PF ${pf(r.data.profit_factor, r.data.profit_factor_infinite)}, DSR ${num(r.data.dsr, 3)} with N=${n}`);
       if (r.data.rejected_lines > 0) log(`  ${r.data.rejected_lines} line(s) skipped as not date,pnl`);
     });
 
@@ -64,7 +67,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         tradesCsv: saveAs === "backtest" ? usedCsv : undefined,
         dsr: m.dsr,
         top5: m.top5_share,
-        trials: Math.floor(Number(trials) || 1),
+        trials: usedTrials,
       });
       if (!r.ok) return setErr(r.error);
       setSaved(`Saved to ${r.data.name}`);
@@ -145,7 +148,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
             <h2 className="panel-title">Selection bias</h2>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
               <Kpi label="Probability Sharpe above 0" value={num(m.psr, 3)} />
-              <Kpi label="Best Sharpe expected from noise" value={num(m.null_best_sharpe)} note={`for N = ${trials}`} />
+              <Kpi label="Best Sharpe expected from noise" value={num(m.null_best_sharpe)} note={`for N = ${usedTrials}`} />
               <Kpi label="Deflated Sharpe (DSR)" value={<span className={dsrTone}>{num(m.dsr, 3)}</span>} note={dsrGate != null ? `your gate: ${dsrGate}` : undefined} />
               <Kpi label="Daily skew" value={num(m.skew)} />
               <Kpi label="Daily kurtosis" value={num(m.kurtosis)} note="normal = 3" />

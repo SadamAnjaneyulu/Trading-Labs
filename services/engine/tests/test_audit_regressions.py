@@ -125,3 +125,35 @@ def test_stationary_bootstrap_blocks():
     steps = np.diff(idx) % 1000
     assert idx.min() >= 0 and idx.max() < 1000
     assert 0.85 < (steps == 1).mean() < 0.95  # continuation probability 1 - 1/10
+
+
+# security review: date window, span cap, token, PBO work budget
+def test_year_window_and_span():
+    rep = parse_trades_report("0001-01-01,1\n9999-12-31,1\n2025-01-02,5")
+    assert [t.pnl for t in rep.trades] == [5] and rep.rejected_lines == 2
+    r = c.post("/metrics", json={"trades_csv": "1970-01-02,1\n2099-12-30,1", "capital": 1000})
+    assert r.status_code == 422 and "60 years" in r.json()["detail"]
+
+
+def test_vectorised_series_matches_definition():
+    from datetime import date
+    from engine.trades import daily_series_with_mask
+    m = {date(2025, 1, 3): 5.0, date(2025, 1, 4): 2.0, date(2025, 1, 7): -1.0}  # Fri, Sat (traded), Tue
+    v, t = daily_series_with_mask([m, {date(2025, 1, 3): 1.0}], date(2025, 1, 3), date(2025, 1, 7))
+    assert v.tolist() == [6.0, 2.0, 0.0, -1.0] and t.tolist() == [True, True, False, True]  # Sun dropped, Mon flat
+    v2, _ = daily_series_with_mask([m], date(2025, 1, 3), date(2025, 1, 7), skip_weekends=False)
+    assert v2.tolist() == [5.0, 2.0, 0.0, 0.0, -1.0]
+
+
+def test_engine_token(monkeypatch):
+    import engine.api as api
+    monkeypatch.setattr(api, "ENGINE_TOKEN", "s3cret")
+    assert c.get("/health").status_code == 200
+    body = {"trades_csv": "2025-01-02,1\n2025-01-03,-1", "capital": 100}
+    assert c.post("/metrics", json=body).status_code == 401
+    assert c.post("/metrics", json=body, headers={"authorization": "Bearer s3cret"}).status_code == 200
+
+
+def test_pbo_work_budget():
+    rows = np.zeros((20000, 100)).tolist()
+    assert c.post("/validate/pbo", json={"returns": rows, "n_blocks": 20}).status_code == 413

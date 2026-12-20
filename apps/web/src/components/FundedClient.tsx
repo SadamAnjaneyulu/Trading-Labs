@@ -360,16 +360,16 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
                 </tr>
               </thead>
               <tbody>
-                {runs.map((r) =>
+                {runs.map((r, i) =>
                   r.error ? (
-                    <tr key={r.name}>
+                    <tr key={`${i}-${r.name}`}>
                       <td>{r.name}</td>
                       <td colSpan={11} className="text-loss">
                         {r.error}
                       </td>
                     </tr>
                   ) : (
-                    <tr key={r.name}>
+                    <tr key={`${i}-${r.name}`}>
                       <td className="font-medium">{r.name}</td>
                       <td className="num">{r.contracts?.join(" + ")}</td>
                       <td className="text-dim">

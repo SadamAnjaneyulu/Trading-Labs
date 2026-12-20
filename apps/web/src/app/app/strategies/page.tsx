@@ -6,12 +6,14 @@ import { StrategyTable } from "@/components/StrategyTable";
 
 export const metadata = { title: "Strategies" };
 
-type SP = Promise<{ market?: string; stage?: string; q?: string; sort?: string }>;
+type SP = Promise<Record<string, string | string[] | undefined>>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 const SORTS: Record<string, (a: number, b: number) => number> = { asc: (a, b) => a - b, desc: (a, b) => b - a };
 
 export default async function Strategies({ searchParams }: { searchParams: SP }) {
-  const sp = await searchParams;
+  const raw = await searchParams;
+  const sp = { market: one(raw.market), stage: one(raw.stage), q: one(raw.q), sort: one(raw.sort) };
   const [all, gates] = await Promise.all([listStrategies(), getGates()]);
   const q = (sp.q ?? "").toLowerCase();
   let rows = all.filter(

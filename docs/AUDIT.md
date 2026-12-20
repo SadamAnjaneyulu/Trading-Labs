@@ -28,3 +28,15 @@ An independent reviewer agent rechecked every formula in `services/engine` again
 | Minor | NaN or infinity accepted in request bodies | Rejected by every input model |
 | Minor | Zero variance reported a Sharpe of 0 | Reported as empty |
 | Minor | Rules that cannot pass (minimum days above maximum, drawdown at or above account size) accepted | Rejected with a clear message |
+
+## Code and security review
+
+A second pair of reviewer agents checked the web app and the deployment files. Tenant isolation held: every action and read is scoped to the signed in user, with no mass assignment and no unsafe HTML. Fixed from that review:
+
+- Saving a new backtest now always replaces DSR, top 5 share and N, so gates never grade a new backtest on evidence from the old trade list; the saved N is the one the DSR was computed with
+- The database is no longer published on all interfaces and has no default password; the engine is not published at all, needs a shared token, and hides its API docs
+- Trade dates are limited to 1970 to 2100 and spans to 60 years; the daily series is vectorised; PBO has a work budget and samples splits without building all of them
+- At most two engine runs per user at a time; caps on stored strategies and saved funded runs
+- Matrix parsing skips a header with a date column and never reads a blank cell as zero
+- Cost stress uses the strategy's calendar (252 or 365); repeated query parameters no longer crash the Strategies page; repeated list names stay separate in Funded lab
+- A page level error screen; non root containers; `.dockerignore` files; read only CI token
