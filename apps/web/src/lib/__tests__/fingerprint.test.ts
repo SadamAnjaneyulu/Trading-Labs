@@ -266,3 +266,30 @@ describe("conventions file and example library", () => {
     expect(AGENT_TOOLS).toContain("get_example_code");
   });
 });
+
+import { summariseDeep, summariseSeriesStats } from "../research/format";
+
+describe("deeper stats wording", () => {
+  const metrics = { total_trades: 40, win_rate: 55, profit_factor: 1.4, sharpe: 1.1, return_pct: 6.2, max_drawdown_pct: 3.1, trades_per_day: 0.4 };
+  it("keeps the seven metrics first and says what Kelly assumes", () => {
+    const s = summariseDeep({ metrics, deep: { trades: 40, sortino: 1.8, daily_skew: -0.4, daily_excess_kurtosis: 2.1, kelly_win_loss: 0.12, kelly_leverage: 9.5, beta: 0.05, correlation: 0.1, beta_sessions: 99 } });
+    expect(s.split("\n")[0]).toContain("Total trades 40, win rate 55.0%, profit factor 1.40");
+    expect(s).toContain("Sortino 1.80");
+    expect(s).toContain("the live edge is unknown");
+    expect(summariseDeep({ metrics: { ...metrics, total_trades: 0 }, deep: { trades: 0 } })).toContain("No trades");
+  });
+
+  it("reads the market tests and flags uncorrected p values", () => {
+    const s = summariseSeriesStats({
+      level: "sessions", points: 500, max_lag: 20, hurst: 0.41,
+      variance_ratios: [{ q: 2, ratio: 0.9, z: -2.5, p_value: 0.012 }],
+      half_life: { slope: -0.05, t_stat: -3.4, half_life: 13.5, unit: "sessions" },
+    });
+    expect(s).toContain("leans mean reverting");
+    expect(s).toContain("(mean reversion)");
+    expect(s).toContain("not corrected");
+    expect(s).toContain("13.5 sessions");
+    expect(TOOL_SPECS.series_stats.input.safeParse({ market: "cme", symbol: "MNQ", timeframe: "1m", level: "sessions", max_lag: 20 }).success).toBe(false);
+    expect(AGENT_TOOLS).toEqual(expect.arrayContaining(["get_run_trades", "series_stats"]));
+  });
+});

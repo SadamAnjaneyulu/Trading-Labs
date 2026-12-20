@@ -314,10 +314,24 @@ export const TOOL_SPECS = {
     title: "List one combination's trades",
     description:
       "The trades of one combination of a template backtest or validation from the ledger, recomputed from its stored request: entry and exit, side, exit reason, P&L, MAE and MFE, paged, " +
-      "with streaks, time held, exit reasons and results per year. For a validation only in sample trades are listed, so the out of sample window stays unseen.",
+      "with streaks, time held, exit reasons and results per year, and the deeper statistics: Sortino, skew and excess kurtosis of days and trades, Kelly (win/loss and continuous), beta and correlation to the instrument. The seven desk metrics stay the headline. For a validation only in sample trades are listed, so the out of sample window stays unseen.",
     input: z.object({
       id: z.string().min(1).max(40), combination: z.number().int().min(1).describe("Row number of the combination in the run, from 1"),
       offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional(),
+    }),
+    readOnly: true,
+  },
+  series_stats: {
+    title: "Random walk and mean reversion tests on a market",
+    description:
+      "Tests on log prices of one series, before any strategy: Hurst exponent (0.5 random walk, below mean reverting, above trending), " +
+      "Lo and MacKinlay variance ratios with robust z and p values, and the half life of mean reversion with its Dickey Fuller t statistic " +
+      "(not read from the normal table). Respects the out of sample lock. level, max_lag and vr_lags change the result: take them from the user.",
+    input: z.object({
+      ...series,
+      level: z.enum(["bars", "sessions"]).describe("bars: every bar's close, overnight gaps included; sessions: each session's last close"),
+      max_lag: z.number().int().min(3).max(500).describe("Largest lag for the Hurst fit, in bars or sessions"),
+      vr_lags: z.array(z.number().int().min(2).max(500)).min(1).max(8).describe("Lags q for the variance ratio, for example [2, 4, 8, 16]"),
     }),
     readOnly: true,
   },

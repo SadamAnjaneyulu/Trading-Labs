@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same twenty three tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same twenty four tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -77,7 +77,8 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
 | `save_strategy_code`, `read_strategy_code` | Any | Store AI written code under a name as numbered versions (each with a static check), and read a version back with the version list. `check_strategy_code` and `run_python_strategy` take `code_name` in place of the code, and the ledger keeps the exact code that ran |
 | `edit_strategy_code` | Any | Replaces one exact passage of the newest version and saves the result as the next version; the passage must appear exactly once |
-| `get_run_trades` | Ledger | One combination of a template backtest or validation, run again: its trades paged, with win and loss streaks, minutes held, MAE and MFE, exit reasons and results by year. A validation lists only in sample trades, so it is never another look at the out of sample period |
+| `get_run_trades` | Ledger | One combination of a template backtest or validation, run again: the seven metrics, then the deeper statistics (Sortino, skew and excess kurtosis of days and trades, Kelly, beta and correlation to the instrument), then its trades paged, with win and loss streaks, minutes held, MAE and MFE, exit reasons and results by year. A validation lists only in sample trades, so it is never another look at the out of sample period |
+| `series_stats` | Discovery | Random walk and mean reversion tests on a market's log prices: Hurst exponent, Lo and MacKinlay variance ratios with robust z, half life with its Dickey Fuller t. Respects the out of sample lock |
 | `get_example_code` | Any | Worked strategy code that follows the code contract and passes the code check (opening range breakout, intraday z score reversion, gap fade, session drift): templates to copy, not tested edges |
 | `estimate_run` | Any | Combinations, bars in the window, whether a run fits the limits, and the expected time from your earlier runs of that kind. Runs nothing |
 

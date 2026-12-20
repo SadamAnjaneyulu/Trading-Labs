@@ -28,6 +28,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
 from .fingerprint import ENGINE_COMMIT, run_fingerprint
@@ -489,6 +490,42 @@ def backtest_run(body: BacktestIn):
     t = _load_bars(body)
     try:
         r = run_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+@app.post("/research/deep-stats")
+def research_deep_stats(body: BacktestIn):
+    """One combination: the seven metrics, its trades and the deeper statistics (Sortino, tails, Kelly, beta)."""
+    t = _load_bars(body)
+    try:
+        r = deep_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class SeriesStatsIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    level: Literal["bars", "sessions"]
+    max_lag: int = Field(ge=3, le=500)
+    vr_lags: list[int] = Field(min_length=1, max_length=8)
+
+
+@app.post("/research/series-stats")
+def research_series_stats(body: SeriesStatsIn):
+    """Random walk and mean reversion tests on log prices: Hurst, variance ratios, half life."""
+    if any(q < 2 or q > 500 for q in body.vr_lags):
+        raise HTTPException(422, "each vr_lags value must be 2 to 500")
+    t = _load_bars(body)
+    try:
+        r = series_stats(Bars.from_table(t), body.level, body.max_lag, body.vr_lags)
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}

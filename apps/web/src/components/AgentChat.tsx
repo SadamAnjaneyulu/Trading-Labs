@@ -96,6 +96,8 @@ const STEP_NAMES: Record<string, string> = {
   time_of_day_profile: "Ran a time profile study",
   check_strategy_code: "Checked the AI written code",
   get_example_code: "Read example strategy code",
+  get_run_trades: "Listed one combination's trades and deeper stats",
+  series_stats: "Ran random walk and mean reversion tests",
   run_python_strategy: "Ran AI written code in a sandbox",
   score_trades: "Scored a trade list",
 };

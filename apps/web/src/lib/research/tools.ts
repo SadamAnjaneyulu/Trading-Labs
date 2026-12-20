@@ -6,7 +6,7 @@ import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunn
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseProfile, summariseRerun, summariseScore, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -449,7 +449,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
       const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: isEnd ?? q.end, resample_minutes: q.resample_minutes, template: q.template, params: row.params, execution: q.execution });
       await enforceLock(ctx.userId, req);
-      const x = await slot(() => engine.backtest(req));
+      const x = await slot(() => engine.deepStats(req));
       let trades: ListedTrade[] = x.trades ?? [];
       if (isEnd) trades = trades.filter((t) => t.exit_ts.slice(0, 10) <= isEnd);
       const page = { offset: a.offset ?? 0, limit: a.limit ?? 50 };
@@ -458,9 +458,18 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const lines = shown.map((t, i) => `${page.offset + i + 1}. ${t.side} ${t.entry_ts} @ ${t.entry} -> ${t.exit_ts} @ ${t.exit} ${t.reason} pnl ${t.pnl} mae ${t.mae ?? "n/a"} mfe ${t.mfe ?? "n/a"}`);
       const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
       return {
-        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample trades only (to ${isEnd})` : ""}.\nStats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.trades && x.trades.length >= 5000 ? "\nThe engine returns at most 5,000 trades." : ""}`,
-        data: { stats, trades: shown, total: trades.length },
+        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.total_trades > trades.length && !isEnd ? `\nThe engine lists the first 5,000 of ${x.total_trades} trades; the statistics use all of them.` : ""}`,
+        data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset },
       };
+    }
+    case "series_stats": {
+      const a = parse(name, args);
+      await enforceLock(ctx.userId, a);
+      const r = await slot(() => engine.seriesStats(a));
+      const label = `Series stats: ${a.symbol} ${a.timeframe} ${a.level}`;
+      const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
+      const runId = await ledger(ctx, { label, grid: { max_lag: a.max_lag, vr_lags: a.vr_lags }, combinations: 1, dataset: dataset(a, { request: a, fingerprint }), summary: { kind: "series_stats", ...r, fingerprint: undefined } });
+      return { summary: summariseSeriesStats(r), data: { ...r, kind: "series_stats" }, runId };
     }
     case "get_example_code": {
       const a = parse(name, args);

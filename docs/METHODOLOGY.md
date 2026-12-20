@@ -87,6 +87,26 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
+## Deeper statistics (get_run_trades, series_stats)
+
+The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.
+
+One combination (`get_run_trades`), on the same daily series as the desk Sharpe (first to last trade day, flat days as 0, daily return = P&L / capital):
+
+- **Sortino**: mean daily return over the root mean square of the negative days (target 0), times the square root of days per year.
+- **Skew and excess kurtosis**: of the daily returns and of the trade P&Ls. Negative skew means rare large losses; excess kurtosis above 0 means fatter tails than a normal distribution.
+- **Kelly, win/loss**: W minus (1 minus W) over R, with W the win rate and R the mean win over the mean loss: the fraction of capital to risk per trade on a fixed odds bet.
+- **Kelly, continuous**: mean over variance of daily returns: the multiple of the current size that maximises log growth if the past distribution held. Both are full Kelly on past data, an upper bound and not a size.
+- **Beta and correlation**: of the strategy's session P&L on capital to the instrument's session close to close return, from the session after the first trade to the last.
+
+A market (`series_stats`), on log prices of each bar or each session's last close (the user picks):
+
+- **Hurst exponent**: slope of the log standard deviation of lagged differences against the log lag, lags 2 to `max_lag`. 0.5 is a random walk, below mean reverting, above trending.
+- **Variance ratio** (Lo and MacKinlay 1988): variance of overlapping q period returns over q times the one period variance, with the heteroskedasticity robust z statistic and a two sided p value. Each lag is its own test; the p values are not corrected for testing several lags.
+- **Half life**: regression of the one step change in log price on its last level; half life = minus ln 2 over ln(1 + slope) when the slope is between minus 1 and 0. The slope's t statistic is a Dickey Fuller statistic: about minus 2.86 is the 5% level with a constant, not minus 1.96.
+
+These tests describe the history of a market, so `series_stats` obeys the out of sample lock like any discovery run.
+
 ## Selection bias
 
 **Probabilistic Sharpe Ratio** (Bailey and Lopez de Prado, 2012). With SR the per day Sharpe, T days, skew g3 and non excess kurtosis g4 of daily returns (population moments):
