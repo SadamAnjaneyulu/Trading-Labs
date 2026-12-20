@@ -13,6 +13,7 @@ import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fi
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { expandCodeGrid } from "./grid";
 import { checkLock } from "./oosLock";
+import { tradeStats, type ListedTrade } from "./tradeStats";
 import { scheduleDrain } from "./jobs";
 
 /**
@@ -20,7 +21,7 @@ import { scheduleDrain } from "./jobs";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" };
+export type ToolContext = { userId: string; via: "agent" | "api" | "mcp"; client?: string; t0?: number };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
@@ -64,7 +65,7 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
     .create({
       data: {
         userId: ctx.userId, label: entry.label, grid: entry.grid as object, combinations: entry.combinations,
-        dataset: entry.dataset as object, summary: storable({ ...entry.summary, via: ctx.via }) as object,
+        dataset: entry.dataset as object, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
       },
       select: { id: true },
     })
@@ -125,8 +126,41 @@ const dataset = (a: { market: string; symbol: string; timeframe: string; resampl
 });
 
 type Slot = <T>(fn: () => Promise<T>) => Promise<T>;
-type PythonArgs = z.infer<(typeof TOOL_SPECS)["run_python_strategy"]["input"]>;
-type CheckArgs = z.infer<(typeof TOOL_SPECS)["check_strategy_code"]["input"]>;
+type WithCode<T> = T & { code: string };
+type PythonArgs = WithCode<z.infer<(typeof TOOL_SPECS)["run_python_strategy"]["input"]>>;
+type CheckArgs = WithCode<z.infer<(typeof TOOL_SPECS)["check_strategy_code"]["input"]>>;
+
+function needCode<T extends { code?: string }>(a: T): WithCode<T> {
+  if (!a.code) throw new ToolInputError("Give code, or code_name of code saved with save_strategy_code.");
+  return a as WithCode<T>;
+}
+
+/** code_name in place of code: the saved code is put into the request, so the ledger keeps the exact code that ran. */
+async function resolveCode(userId: string, args: unknown): Promise<unknown> {
+  if (!args || typeof args !== "object") return args;
+  const o = args as Record<string, unknown>;
+  if (typeof o.code_name !== "string") return args;
+  if (o.code !== undefined) throw new ToolInputError("Give code or code_name, not both.");
+  const row = await db.strategyCode.findFirst({
+    where: { userId, name: o.code_name, ...(typeof o.code_version === "number" ? { version: o.code_version } : {}) },
+    orderBy: { version: "desc" }, select: { code: true, version: true },
+  });
+  if (!row) throw new ToolInputError(`No saved code named ${o.code_name}${typeof o.code_version === "number" ? ` version ${o.code_version}` : ""}.`);
+  const { code_name: _n, code_version: _v, ...rest } = o;
+  return { ...rest, code: row.code };
+}
+
+async function saveCode(ctx: ToolContext, name: string, code: string) {
+  const last = await db.strategyCode.findFirst({ where: { userId: ctx.userId, name }, orderBy: { version: "desc" }, select: { version: true } });
+  const version = (last?.version ?? 0) + 1;
+  await db.strategyCode.create({ data: { userId: ctx.userId, name, version, code, sha256: sha256Hex(code), source: [ctx.via, ctx.client].filter(Boolean).join(" ") } });
+  const check = await engine.codeCheck({ code });
+  const lines = [...check.errors.map((e) => `Error${e.line ? `, line ${e.line}` : ""}: ${e.message}`), ...check.warnings.map((w) => `Warning${w.line ? `, line ${w.line}` : ""}: ${w.message}`)];
+  return {
+    summary: `Saved ${name} version ${version}. Static check: ${check.ok ? "no errors" : "ERRORS, fix before running"}.${lines.length ? `\n${lines.join("\n")}` : ""}\nRun check_strategy_code with code_name ${name} for the full check.`,
+    data: { name, version, sha256: sha256Hex(code), static: check },
+  };
+}
 
 async function codeBars(slot: Slot, a: { market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number }) {
   const bars = await slot(() =>
@@ -176,7 +210,7 @@ async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[], priorTr
       ...(a.is_end ? { prior_trials: priorTrials } : {}),
     }),
   );
-  return { r, combos, bars };
+  return { r, combos, bars, log: run.stdout };
 }
 
 /** The three checks of check_strategy_code. Reports no P&L, only trade identity. */
@@ -203,6 +237,8 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
 
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
+  ctx = { ...ctx, t0: Date.now() };
+  if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
 
   switch (name) {
@@ -264,7 +300,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, {
         label, grid: a.params, combinations: r.combinations,
-        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, request: { ...a, count_prior_trials }, prior_trials: prior, fingerprint }),
+        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, bars: r.bars, request: { ...a, count_prior_trials }, prior_trials: prior, fingerprint }),
         summary: { kind: "validation", ...r, oos_looks_before: oos.looksBefore },
       });
       return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, Boolean(count_prior_trials)), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
@@ -287,7 +323,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
     }
     case "check_strategy_code": {
-      const a = parse(name, args);
+      const a = needCode(parse(name, args));
       const { check, engineFp } = await codeCheck(slot, a);
       const fingerprint = makeFingerprint({ engine: engineFp, code: a.code, request: a, result: check });
       const runId = await ledger(ctx, {
@@ -329,7 +365,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       };
     }
     case "run_python_strategy": {
-      const a = parse(name, args);
+      const a = needCode(parse(name, args));
       await enforceLock(ctx.userId, a);
       const before = await searchSize(ctx.userId, a);
       const passedCheck = await db.searchRun.findFirst({
@@ -341,7 +377,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const declared = Object.keys((await engine.codeCheck({ code: a.code })).params ?? {});
       if (declared.length) {
         const prior = a.count_prior_trials && a.is_end ? before.combinations : 0;
-        const { r, combos } = await pythonGrid(slot, a, declared, prior);
+        const { r, combos, log } = await pythonGrid(slot, a, declared, prior);
         const isValidation = Boolean(a.is_end);
         const label = `AI code grid: ${a.symbol} ${a.timeframe}`;
         const fingerprint = makeFingerprint({ engine: r.fingerprint, code: a.code, request: a, result: r });
@@ -349,11 +385,11 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         if (isValidation) {
           const v = r as ValidateResult;
           const oos = await oosLook(ctx.userId, seriesKey(a), v.out_of_sample.first, v.out_of_sample.last, label);
-          const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", ...v, oos_looks_before: oos.looksBefore } });
+          const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", ...v, oos_looks_before: oos.looksBefore, log } });
           return { summary: `AI written code, ${combos.length} combinations.\n${summariseValidation(v, oos, { offset: 0, limit: PAGE }, runId)}${gauge(a, before, combos.length, Boolean(prior))}`, data: { ...v, oos_looks_before: oos.looksBefore, code: a.code }, runId };
         }
         const b = r as BacktestResult;
-        const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", rows: b.rows } });
+        const runId = await ledger(ctx, { label, grid: { code: a.code, params: a.params }, combinations: combos.length, dataset: ds, summary: { kind: "code_grid", rows: b.rows, log } });
         return { summary: `AI written code, ${combos.length} combinations.\n${summariseBacktest(b, { offset: 0, limit: PAGE }, runId)}${gauge(a, before, combos.length, false)}`, data: { ...b, code: a.code }, runId };
       }
       if (a.params) throw new ToolInputError("params was given but the code declares no PARAMS. Declare PARAMS = {...} in the code and read ex['params'].");
@@ -362,15 +398,103 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const fingerprint = makeFingerprint({ engine: bars.fingerprint, code: a.code, request: a, result });
       const ds = dataset(a, { ...meta, request: a, fingerprint, check_id: passedCheck.id });
       if (!score) {
-        await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", trades: 0, score: null } });
+        await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", trades: 0, score: null, log: run.stdout } });
         return { summary: `Code ran on ${bars.rows} bars but produced no trades.`, data: { kind: "code_run", ...meta, score: null } };
       }
       const oos = a.is_end && score.out_of_sample ? await oosLook(ctx.userId, seriesKey(a), nextDay(a.is_end), meta.last.slice(0, 10), label) : undefined;
-      const runId = await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", score, oos_looks_before: oos?.looksBefore ?? null } });
+      const runId = await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", score, oos_looks_before: oos?.looksBefore ?? null, log: run.stdout } });
       return {
         summary: `AI written code ran on ${bars.rows} bars (${meta.first} to ${meta.last}) and made ${run.trades} trades.${runId ? ` Run id ${runId}.` : ""}\n${summariseScore(score, oos)}`,
         data: { kind: "code_run", ...meta, score, oos_looks_before: oos?.looksBefore ?? null },
         runId,
+      };
+    }
+    case "save_strategy_code": {
+      const a = parse(name, args);
+      return saveCode(ctx, a.name, a.code);
+    }
+    case "read_strategy_code": {
+      const a = parse(name, args);
+      const versions = await db.strategyCode.findMany({ where: { userId: ctx.userId, name: a.name }, orderBy: { version: "desc" }, select: { version: true, sha256: true, source: true, createdAt: true, code: true } });
+      if (!versions.length) throw new ToolInputError(`No saved code named ${a.name}.`);
+      const v = a.version ? versions.find((x) => x.version === a.version) : versions[0];
+      if (!v) throw new ToolInputError(`${a.name} has no version ${a.version}.`);
+      const list = versions.map((x) => `v${x.version} ${x.createdAt.toISOString().slice(0, 16)} ${x.source} ${x.sha256.slice(0, 12)}`).join("\n");
+      return { summary: `${a.name} version ${v.version}:\n${v.code}\n\nVersions:\n${list}`, data: { name: a.name, version: v.version, code: v.code, versions: versions.map(({ code: _c, ...x }) => x) } };
+    }
+    case "edit_strategy_code": {
+      const a = parse(name, args);
+      const last = await db.strategyCode.findFirst({ where: { userId: ctx.userId, name: a.name }, orderBy: { version: "desc" }, select: { code: true } });
+      if (!last) throw new ToolInputError(`No saved code named ${a.name}.`);
+      const n = last.code.split(a.old_string).length - 1;
+      if (n !== 1) throw new ToolInputError(`old_string appears ${n} times in ${a.name}; it must appear exactly once. Include more surrounding text.`);
+      const code = last.code.replace(a.old_string, () => a.new_string);
+      if (code.length > 20_000) throw new ToolInputError("The edited code is longer than 20,000 characters.");
+      return saveCode(ctx, a.name, code);
+    }
+    case "get_run_trades": {
+      const a = parse(name, args);
+      const r = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
+      if (!r) throw new ToolInputError("No research run with that id.");
+      const ds = (r.dataset ?? {}) as Record<string, unknown>;
+      const stored = (r.summary ?? {}) as Record<string, unknown>;
+      if ((stored.kind !== "backtest" && stored.kind !== "validation") || !ds.request)
+        throw new ToolInputError("Trades are listed for template backtests and validations saved after reruns were recorded.");
+      const rows = Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
+      const row = rows[a.combination - 1];
+      if (!row) throw new ToolInputError(`That run has ${rows.length} combinations.`);
+      const q = ds.request as Record<string, unknown>;
+      const isEnd = stored.kind === "validation" && typeof q.is_end === "string" ? q.is_end : null;
+      // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
+      const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: isEnd ?? q.end, resample_minutes: q.resample_minutes, template: q.template, params: row.params, execution: q.execution });
+      await enforceLock(ctx.userId, req);
+      const x = await slot(() => engine.backtest(req));
+      let trades: ListedTrade[] = x.trades ?? [];
+      if (isEnd) trades = trades.filter((t) => t.exit_ts.slice(0, 10) <= isEnd);
+      const page = { offset: a.offset ?? 0, limit: a.limit ?? 50 };
+      const stats = tradeStats(trades);
+      const shown = trades.slice(page.offset, page.offset + page.limit);
+      const lines = shown.map((t, i) => `${page.offset + i + 1}. ${t.side} ${t.entry_ts} @ ${t.entry} -> ${t.exit_ts} @ ${t.exit} ${t.reason} pnl ${t.pnl} mae ${t.mae ?? "n/a"} mfe ${t.mfe ?? "n/a"}`);
+      const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
+      return {
+        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample trades only (to ${isEnd})` : ""}.\nStats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.trades && x.trades.length >= 5000 ? "\nThe engine returns at most 5,000 trades." : ""}`,
+        data: { stats, trades: shown, total: trades.length },
+      };
+    }
+    case "estimate_run": {
+      const a = parse(name, args);
+      const req = a.tool === "run_python_strategy" ? needCode(parse(a.tool, await resolveCode(ctx.userId, a.args))) : parse(a.tool, a.args);
+      const grid = (a.tool === "run_python_strategy" ? (req as PythonArgs).params : (req as { params: Record<string, unknown> }).params) ?? {};
+      const combos = Object.values(grid).reduce<number>((n, v) => n * (Array.isArray(v) ? v.length : 1), 1);
+      const { series } = await engine.lakeCoverage();
+      const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);
+      if (!s) throw new ToolInputError("That series is not in the data lake.");
+      const t = (d?: string, f?: string) => Date.parse(d ?? f ?? "");
+      const lo = Math.max(t(req.start, s.first), t(s.first)), hi = Math.min(t(req.end, s.last), t(s.last));
+      const span = t(s.last) - t(s.first);
+      const bars = Math.round(span > 0 ? (s.rows * Math.max(0, hi - lo)) / span : s.rows);
+      const limits: string[] = [];
+      if (a.tool === "run_python_strategy") {
+        if (combos > 200) limits.push(`${combos} combinations is above the code limit of 200`);
+        if (bars > 200_000) limits.push(`about ${bars.toLocaleString("en-US")} bars is above the code limit of 200,000`);
+      } else {
+        if (combos > 500) limits.push(`${combos} combinations is above the template limit of 500`);
+        if (combos * bars > 150_000_000) limits.push(`${combos} x ${bars.toLocaleString("en-US")} bars is above the engine's work limit of 150 million`);
+      }
+      const kind = { run_backtest: "backtest", validate_strategy: "validation", run_python_strategy: "code_grid" }[a.tool];
+      const past = await db.searchRun.findMany({ where: { userId: ctx.userId, summary: { path: ["kind"], equals: kind } }, orderBy: { createdAt: "desc" }, take: 30, select: { combinations: true, dataset: true, summary: true } });
+      const rates = past
+        .map((p) => ({ ms: Number((p.summary as Record<string, unknown>).ms), work: p.combinations * Number((p.dataset as Record<string, unknown>).bars) }))
+        .filter((p) => p.ms > 0 && p.work > 0)
+        .map((p) => p.ms / p.work)
+        .sort((x, y) => x - y);
+      const rate = rates.length ? rates[Math.floor(rates.length / 2)] : null;
+      const secs = rate ? Math.round((rate * combos * bars) / 1000) : null;
+      return {
+        summary: `${a.tool}: ${combos} combinations on about ${bars.toLocaleString("en-US")} bars.${limits.length ? ` Too big: ${limits.join("; ")}.` : " Fits the limits."} ${
+          secs == null ? "No timing history for this kind of run yet." : `Expected about ${secs} seconds, from your last ${rates.length} runs of this kind${secs > 280 ? "; that is near the 300 second limit, so narrow it or submit it as a job" : ""}.`
+        }`,
+        data: { combinations: combos, bars, fits: !limits.length, limits, expected_seconds: secs, timing_runs: rates.length },
       };
     }
     case "submit_job": {
@@ -445,20 +569,20 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
           break;
         }
         case "code": {
-          const req = parse("run_python_strategy", ds.request);
+          const req = needCode(parse("run_python_strategy", ds.request));
           const x = await pythonRun(slot, req);
           fresh = { engine: x.bars.fingerprint, result: x.result, code: req.code, compare: [stored.score, x.score] };
           break;
         }
         case "code_grid": {
-          const req = parse("run_python_strategy", ds.request);
+          const req = needCode(parse("run_python_strategy", ds.request));
           const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
           const x = await pythonGrid(slot, req, declared, Number(ds.prior_trials ?? 0));
           fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
           break;
         }
         case "code_check": {
-          const req = parse("check_strategy_code", ds.request);
+          const req = needCode(parse("check_strategy_code", ds.request));
           const x = await codeCheck(slot, req);
           fresh = { engine: x.engineFp, result: x.check, code: req.code, compare: [stored, x.check] };
           break;
@@ -489,11 +613,15 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const a = parse(name, args);
       const rows = await db.searchRun.findMany({
         where: { userId: ctx.userId }, orderBy: { createdAt: "desc" }, take: a.limit ?? 20,
-        select: { id: true, label: true, combinations: true, createdAt: true },
+        select: { id: true, label: true, combinations: true, createdAt: true, summary: true },
       });
+      const tag = (s: unknown) => {
+        const o = (s ?? {}) as Record<string, unknown>;
+        return [o.via, o.client].filter((x) => typeof x === "string" && x).join(", ") || "unknown";
+      };
       return {
-        summary: rows.length ? rows.map((r) => `${r.id} | ${r.createdAt.toISOString().slice(0, 16)} | ${r.label} | ${r.combinations} combinations`).join("\n") : "No research runs yet.",
-        data: rows,
+        summary: rows.length ? rows.map((r) => `${r.id} | ${r.createdAt.toISOString().slice(0, 16)} | ${r.label} | ${r.combinations} combinations | by ${tag(r.summary)}`).join("\n") : "No research runs yet.",
+        data: rows.map(({ summary, ...r }) => ({ ...r, by: tag(summary) })),
       };
     }
     case "get_research_run": {

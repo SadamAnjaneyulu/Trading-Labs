@@ -16,7 +16,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
   const args = await req.json().catch(() => undefined);
   if (args === undefined) return Response.json({ ok: false, error: "The body must be JSON (use {} for tools without arguments)." }, { status: 400 });
   try {
-    const r = await runTool({ userId: a.userId, via: "api" }, name, args);
+    const r = await runTool({ userId: a.userId, via: "api", client: `key ${a.keyName}` }, name, args);
     return Response.json({ ok: true, summary: r.summary, data: r.data, run_id: r.runId ?? null }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const { status, message } = toolError(e);

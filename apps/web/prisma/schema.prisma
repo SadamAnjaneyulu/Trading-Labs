@@ -29,6 +29,7 @@ model User {
   oosLooks      OosLook[]
   oosLocks      OosLock[]
   jobs          Job[]
+  strategyCode  StrategyCode[]
 }
 
 model Account {
@@ -324,4 +325,20 @@ model Job {
   finishedAt DateTime?
 
   @@index([userId, status, createdAt])
+}
+
+/// AI written strategy code kept by name, one row per version, so every agent works on the same file.
+model StrategyCode {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  version   Int
+  code      String
+  sha256    String
+  /// Who saved it: agent, api or mcp, and the key name
+  source    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@unique([userId, name, version])
 }

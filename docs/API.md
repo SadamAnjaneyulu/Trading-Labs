@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same seventeen tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same twenty two tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -75,6 +75,12 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `submit_job` | Any | Queues a call of a heavy tool and returns a job id at once; the job waits for a free engine slot instead of being refused |
 | `get_job`, `cancel_job` | Any | Read a job's status and, when done, its full answer; cancel one that has not started |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
+| `save_strategy_code`, `read_strategy_code` | Any | Store AI written code under a name as numbered versions (each with a static check), and read a version back with the version list. `check_strategy_code` and `run_python_strategy` take `code_name` in place of the code, and the ledger keeps the exact code that ran |
+| `edit_strategy_code` | Any | Replaces one exact passage of the newest version and saves the result as the next version; the passage must appear exactly once |
+| `get_run_trades` | Ledger | One combination of a template backtest or validation, run again: its trades paged, with win and loss streaks, minutes held, MAE and MFE, exit reasons and results by year. A validation lists only in sample trades, so it is never another look at the out of sample period |
+| `estimate_run` | Any | Combinations, bars in the window, whether a run fits the limits, and the expected time from your earlier runs of that kind. Runs nothing |
+
+Every ledger entry also records who ran it (the in app agent, or the API key's name for REST and MCP) and how long it took, and AI written runs keep the code's printed output (first 2,000 characters) as a log. `list_research_runs` shows who ran each entry.
 
 Every ledger entry carries a fingerprint: the web and engine git commits, a SHA-256 of the exact bars read (with row count and first and last bar), a SHA-256 of the code for AI written runs, and hashes of the request and the result. `rerun_research_run` compares the result hash, so it proves a run reproduces without printing any out of sample number.
 

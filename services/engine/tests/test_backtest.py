@@ -123,3 +123,9 @@ def test_api_runs_against_the_lake(tmp_path, monkeypatch):
     res = TestClient(app).post("/backtest/run", content=raw, headers={"content-type": "application/json", "content-length": str(len(raw))})
     assert res.status_code == 200, res.text
     assert res.json()["rows"][0]["metrics"]["total_trades"] == 2
+
+
+def test_trades_carry_mae_and_mfe():
+    # long from 103: lowest low after entry 102.5 (-0.5 pt), highest high 107 (+4 pt), $2 a point
+    t = run_backtest("opening_range_breakout", orb(), bars([S1]), EX)["trades"][0]
+    assert t["mae"] == -1.0 and t["mfe"] == 8.0

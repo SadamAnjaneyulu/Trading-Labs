@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (len > MAX_BODY) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, { status: 413 });
   const body = await req.json().catch(() => undefined);
   const out = await handleMcp(body, {
-    call: (name, args) => runTool({ userId: a.userId, via: "mcp" }, name, args),
+    call: (name, args) => runTool({ userId: a.userId, via: "mcp", client: `key ${a.keyName}` }, name, args),
     errorOf: toolError,
   });
   if (out === null) return new Response(null, { status: 202 });

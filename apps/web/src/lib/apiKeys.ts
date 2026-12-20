@@ -24,15 +24,15 @@ export function keyFromRequest(req: Request): string | null {
   return /^tl_[A-Za-z0-9_-]{20,64}$/.test(k) ? k : null;
 }
 
-export type KeyAuth = { ok: true; userId: string } | { ok: false; status: 401 | 403; error: string };
+export type KeyAuth = { ok: true; userId: string; keyName: string } | { ok: false; status: 401 | 403; error: string };
 
 export async function authenticate(req: Request): Promise<KeyAuth> {
   const key = keyFromRequest(req);
   if (!key) return { ok: false, status: 401, error: "Send your Trading Labs API key as Authorization: Bearer tl_..." };
-  const row = await db.apiKey.findUnique({ where: { hash: hashKey(key) }, select: { id: true, userId: true, revokedAt: true, lastUsedAt: true, user: { select: { email: true } } } });
+  const row = await db.apiKey.findUnique({ where: { hash: hashKey(key) }, select: { id: true, name: true, userId: true, revokedAt: true, lastUsedAt: true, user: { select: { email: true } } } });
   if (!row || row.revokedAt) return { ok: false, status: 401, error: "That API key is not valid or was revoked. Make a new one in Settings." };
   if (!isAdminEmail(row.user.email)) return { ok: false, status: 403, error: "The API is only open to the desk's admins (ADMIN_EMAILS)." };
   if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 5 * 60_000)
     await db.apiKey.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } }).catch(() => null);
-  return { ok: true, userId: row.userId };
+  return { ok: true, userId: row.userId, keyName: row.name };
 }

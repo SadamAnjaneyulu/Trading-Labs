@@ -231,7 +231,7 @@ async function runIn(sb: Sandbox, code: string, barsCsv: string, execution: Reco
   return { tradesCsv: buf.toString("utf8"), trades: status.trades ?? 0, stdout: stdout.slice(0, 2000) };
 }
 
-export type CodeGridRun = { ok: true; tradesCsv: string[]; total: number } | { ok: false; error: string; trace: string };
+export type CodeGridRun = { ok: true; tradesCsv: string[]; total: number; stdout: string } | { ok: false; error: string; trace: string };
 
 /** One trade list per combination, all in one fork. A crash or a grid too big for the time limit is returned, not thrown. */
 export async function runPythonGrid(code: string, barsCsv: string, execution: Record<string, unknown>, combos: Record<string, unknown>[]): Promise<CodeGridRun> {
@@ -249,6 +249,6 @@ export async function runPythonGrid(code: string, barsCsv: string, execution: Re
     const buf = await sb.readFileToBuffer({ path: `${DIR}/grid.json` });
     if (!buf) return { ok: false, error: `The code crashed: ${(await run.stderr()).slice(-800)}`, trace: "" };
     const res = JSON.parse(buf.toString("utf8"));
-    return res.ok ? { ok: true, tradesCsv: res.trades, total: res.total } : { ok: false, error: res.error, trace: res.trace ?? "" };
+    return res.ok ? { ok: true, tradesCsv: res.trades, total: res.total, stdout: (await run.stdout()).trim().slice(0, 2000) } : { ok: false, error: res.error, trace: res.trace ?? "" };
   });
 }

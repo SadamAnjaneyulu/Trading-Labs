@@ -149,7 +149,7 @@ export type BacktestMetrics = {
   net_pnl?: number | null; dsr?: number | null;
 };
 export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
-export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number };
+export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;

@@ -426,7 +426,7 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
                        {"entry_ts": datetime.fromtimestamp(b.ts[j] / 1e6, tz=timezone.utc).isoformat(),
                         "exit_ts": t_exit.isoformat(), "side": "long" if side > 0 else "short",
                         "entry": round(float(px_in), 6), "exit": round(float(px_out), 6), "reason": why,
-                        "pnl": round(float(pnl), 2)}))
+                        "pnl": round(float(pnl), 2), "mae": round(float(mae), 2), "mfe": round(float(mfe), 2)}))
     return trades, reasons, ambiguous
 
 

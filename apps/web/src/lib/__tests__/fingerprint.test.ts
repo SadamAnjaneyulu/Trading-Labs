@@ -191,3 +191,52 @@ describe("job queue tools", () => {
     expect(TOOL_SPECS.cancel_job.readOnly).toBe(false);
   });
 });
+
+import { tradeStats } from "../research/tradeStats";
+
+describe("run trade stats", () => {
+  const t = (exit: string, pnl: number, reason = "target", mae?: number, mfe?: number) => ({
+    entry_ts: `${exit.slice(0, 10)}T09:30:00`, exit_ts: exit, side: "long", entry: 100, exit: 101, reason, pnl, mae, mfe,
+  });
+
+  it("counts streaks, hold time, excursions, exit reasons and years", () => {
+    const s = tradeStats([
+      t("2024-01-02T10:00:00", 50, "target", -10, 60),
+      t("2024-01-03T10:30:00", -20, "stop", -25, 5),
+      t("2024-01-04T09:45:00", -20, "stop", -30, 0),
+      t("2025-01-02T10:00:00", 40, "target", -5, 45),
+    ]);
+    expect(s.trades).toBe(4);
+    expect(s.longest_win_streak).toBe(1);
+    expect(s.longest_loss_streak).toBe(2);
+    expect(s.median_minutes_held).toBe(30);
+    expect(s.worst_mae).toBe(-30);
+    expect(s.best_mfe).toBe(60);
+    expect(s.exit_reasons).toEqual({ target: 2, stop: 2 });
+    expect(s.by_year["2024"]).toEqual({ trades: 3, net_pnl: 10, win_rate: 33.3 });
+    expect(s.by_year["2025"].win_rate).toBe(100);
+  });
+
+  it("handles no trades and trades without excursions", () => {
+    expect(tradeStats([]).median_minutes_held).toBeNull();
+    expect(tradeStats([t("2024-01-02T10:00:00", 5)]).worst_mae).toBeNull();
+  });
+});
+
+describe("stored code, trades and estimate tools", () => {
+  it("takes code or a saved code name", () => {
+    const base = { market: "cme", symbol: "MNQ", timeframe: "1m", execution: { point_value: 2, contracts: 1, cost_per_contract: 1.88, slippage_points: 0.5, intrabar: "stop_first", capital: 50000 } };
+    expect(TOOL_SPECS.check_strategy_code.input.safeParse({ ...base, code_name: "orb_v1" }).success).toBe(true);
+    expect(TOOL_SPECS.check_strategy_code.input.safeParse({ ...base, code_name: "orb/v1" }).success).toBe(false);
+    expect(TOOL_SPECS.save_strategy_code.input.safeParse({ name: "bad name!", code: "def strategy(df, ex): pass" }).success).toBe(false);
+    expect(TOOL_SPECS.edit_strategy_code.input.safeParse({ name: "orb_v1", old_string: "", new_string: "x" }).success).toBe(false);
+  });
+
+  it("lists one combination's trades by row and estimates only the three run tools", () => {
+    expect(TOOL_SPECS.get_run_trades.input.safeParse({ id: "r1", combination: 0 }).success).toBe(false);
+    expect(TOOL_SPECS.get_run_trades.input.safeParse({ id: "r1", combination: 3, limit: 100 }).success).toBe(true);
+    expect(TOOL_SPECS.estimate_run.input.safeParse({ tool: "run_backtest", args: {} }).success).toBe(true);
+    expect(TOOL_SPECS.estimate_run.input.safeParse({ tool: "submit_job", args: {} }).success).toBe(false);
+    expect(TOOL_SPECS.estimate_run.readOnly).toBe(true);
+  });
+});

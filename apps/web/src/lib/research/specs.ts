@@ -43,6 +43,12 @@ const extraCosts = z
   .describe("Extra cost per trade in account currency, each level reported separately (cost stress)");
 const mcRuns = z.number().int().min(0).max(5000).describe("Monte Carlo runs: trade order reshuffle and bootstrap of the in sample trades. 0 skips it");
 
+const codeName = z.string().min(1).max(80).regex(/^[A-Za-z0-9 _.-]+$/, "Letters, digits, spaces, _ . -");
+const codeRef = {
+  code_name: codeName.optional().describe("Name of code saved with save_strategy_code, used in place of code"),
+  code_version: z.number().int().min(1).optional().describe("Version of code_name; the newest when left out"),
+};
+
 const walkForward = z
   .object({
     folds: z.number().int().min(2).max(20),
@@ -83,7 +89,8 @@ export const timeProfileSchema = z.object({
 
 export const pythonSchema = z.object({
   ...series,
-  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}. Declare tunable values as PARAMS = {...} and read them from ex['params']"),
+  code: z.string().min(20).max(20_000).optional().describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}. Declare tunable values as PARAMS = {...} and read them from ex['params']. Leave out when code_name is given"),
+  ...codeRef,
   execution: executionSchema,
   n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe of a run without PARAMS; a grid uses its own combination count."),
   params: z
@@ -111,7 +118,8 @@ export const oosLockSchema = z.object({
 
 export const codeCheckSchema = z.object({
   ...series,
-  code: z.string().min(20).max(20_000).describe("The exact Python you will pass to run_python_strategy. Any change to the code needs a new check."),
+  code: z.string().min(20).max(20_000).optional().describe("The exact Python you will pass to run_python_strategy. Any change to the code needs a new check. Leave out when code_name is given"),
+  ...codeRef,
   execution: executionSchema,
   lookahead_cuts: z
     .number()
@@ -283,6 +291,41 @@ export const TOOL_SPECS = {
       "Only the user sets or moves a lock: never call this unless the user gave the date. Moving a lock needs a reason and marks the old window contaminated.",
     input: oosLockSchema,
     readOnly: false,
+  },
+  save_strategy_code: {
+    title: "Save strategy code by name",
+    description: "Stores AI written strategy code under a name as a new version and runs the static code check on it. check_strategy_code and run_python_strategy then take code_name instead of the code.",
+    input: z.object({ name: codeName, code: z.string().min(20).max(20_000) }),
+    readOnly: false,
+  },
+  read_strategy_code: {
+    title: "Read saved strategy code",
+    description: "The code saved under a name (the newest version, or the one asked for) and the list of its versions.",
+    input: z.object({ name: codeName, version: z.number().int().min(1).optional() }),
+    readOnly: true,
+  },
+  edit_strategy_code: {
+    title: "Edit saved strategy code",
+    description: "Replaces one snippet of the newest version of saved code and saves the result as a new version, then runs the static code check. old_string must appear exactly once.",
+    input: z.object({ name: codeName, old_string: z.string().min(1).max(20_000), new_string: z.string().max(20_000) }),
+    readOnly: false,
+  },
+  get_run_trades: {
+    title: "List one combination's trades",
+    description:
+      "The trades of one combination of a template backtest or validation from the ledger, recomputed from its stored request: entry and exit, side, exit reason, P&L, MAE and MFE, paged, " +
+      "with streaks, time held, exit reasons and results per year. For a validation only in sample trades are listed, so the out of sample window stays unseen.",
+    input: z.object({
+      id: z.string().min(1).max(40), combination: z.number().int().min(1).describe("Row number of the combination in the run, from 1"),
+      offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional(),
+    }),
+    readOnly: true,
+  },
+  estimate_run: {
+    title: "Estimate a run before starting it",
+    description: "For run_backtest, validate_strategy or run_python_strategy arguments: combinations, bars in the window, whether it fits the engine and sandbox limits, and the expected time from your earlier runs. Runs nothing.",
+    input: z.object({ tool: z.enum(["run_backtest", "validate_strategy", "run_python_strategy"]), args: z.record(z.string(), z.unknown()) }),
+    readOnly: true,
   },
   submit_job: {
     title: "Queue a long research call",
