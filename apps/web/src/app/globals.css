@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+/*
+  Trading Labs design tokens.
+  Direction from the brief: a dark desk like The Bridge, true black, one orange accent, sidebar plus output console.
+  Green and red are reserved for P&L and gate outcomes only, never decoration.
+*/
+@theme {
+  --color-ink: #000000;
+  --color-desk: #0a0a0a;
+  --color-panel: #121212;
+  --color-raise: #1a1a1a;
+  --color-line: #262626;
+  --color-text: #ececec;
+  --color-dim: #a3a3a3;
+  --color-mute: #737373;
+  --color-flame: #ff8a1f;
+  --color-flame-deep: #c2620a;
+  --color-gain: #3ccf7a;
+  --color-loss: #ff5a52;
+  --color-caution: #f2b53a;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* numbers line up in every table and figure */
+.figure,
+td.num,
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-flame);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@utility panel {
+  @apply rounded-xl border border-line bg-panel p-5;
+}
+@utility panel-title {
+  @apply mb-4 text-[15px] font-semibold text-text;
+}
+@utility field {
+  @apply flex flex-col gap-1.5 text-[13px] text-dim;
+}
+@utility input {
+  @apply w-full min-w-0 rounded-lg border border-line bg-raise px-3 py-2 text-[14px] text-text placeholder:text-mute focus:border-flame focus:outline-none;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-raise px-4 py-2 text-[14px] text-text transition-colors hover:border-mute disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-flame bg-flame px-4 py-2 text-[14px] font-semibold text-black transition-colors hover:border-flame-deep hover:bg-flame-deep disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-raise px-4 py-2 text-[14px] text-loss transition-colors hover:border-loss disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-sm {
+  @apply px-2.5 py-1 text-[12px];
+}
+@utility table {
+  @apply w-full border-collapse text-[13px];
+  & th {
+    @apply border-b border-line px-3 py-2.5 text-left align-bottom text-[12px] font-medium text-mute;
+  }
+  & td {
+    @apply whitespace-nowrap border-b border-line px-3 py-2.5;
+  }
+  & td.num {
+    @apply text-right;
+  }
+}
+@utility chip {
+  @apply inline-block rounded-full bg-raise px-2 py-0.5 text-[11px] text-dim;
+}
+@utility hint {
+  @apply text-[12px] leading-relaxed text-mute;
+}

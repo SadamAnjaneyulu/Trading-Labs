@@ -1,0 +1,103 @@
+import "server-only";
+
+const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
+
+export class EngineError extends Error {}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${ENGINE}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new EngineError("The quant engine is not reachable. Start services/engine and check ENGINE_URL.");
+  }
+  if (!res.ok) {
+    const j = await res.json().catch(() => null);
+    const d = j?.detail;
+    const msg = typeof d === "string" ? d : Array.isArray(d) ? d.map((e) => `${(e.loc ?? []).slice(1).join(".")}: ${e.msg}`).join("; ") : `Engine error ${res.status}`;
+    throw new EngineError(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export type EngineMetrics = {
+  total_trades: number;
+  win_rate: number;
+  profit_factor: number | null;
+  profit_factor_infinite: boolean;
+  sharpe: number | null;
+  return_pct: number;
+  max_drawdown_pct: number;
+  max_drawdown_usd: number;
+  trades_per_day: number;
+  days: number;
+  skew: number;
+  kurtosis: number;
+  psr: number | null;
+  null_best_sharpe: number | null;
+  dsr: number | null;
+  top1_share: number | null;
+  top5_share: number | null;
+  top10_share: number | null;
+  longest_win_streak: number;
+  longest_loss_streak: number;
+  avg_win: number;
+  avg_loss: number;
+  net_pnl: number;
+  rejected_lines: number;
+  rejected_examples: string[];
+};
+
+export type FundedRun = {
+  name: string;
+  error?: string;
+  contracts?: number[];
+  from?: string;
+  to?: string;
+  n_sims: number;
+  pass_rate: number;
+  pass_ci_low: number;
+  pass_ci_high: number;
+  fail_drawdown: number;
+  fail_daily_limit: number;
+  timed_out: number;
+  median_days_to_pass: number | null;
+  avg_days_per_attempt: number;
+  evals_per_funded: number | null;
+  cost_per_funded: number | null;
+  days_to_funded: number | null;
+  median_days_to_funded: number | null;
+  pool_days: number;
+  pool_trading_days: number;
+  capped_at_hard_limit: boolean;
+};
+
+export type PboResult = {
+  pbo: number; n_splits: number; n_strategies: number; n_blocks: number;
+  logits: number[]; median_oos_rank: number; prob_oos_loss: number;
+};
+
+export type RealityCheck = {
+  best_index: number; best_mean: number; best_sharpe_annual: number; max_sharpe_annual: number;
+  p_value: number; null_best_sharpe_p50: number; null_best_sharpe_p95: number; null_best_sharpe_p99: number;
+  sharpe_percentile: number; n_boot: number; n_strategies: number;
+};
+
+export const engine = {
+  metrics: (b: { trades_csv: string; capital: number; days_per_year: 252 | 365; n_trials: number; trial_sharpe_sd_annual: number }) =>
+    post<EngineMetrics>("/metrics", b),
+  funded: (b: unknown) => post<{ runs: FundedRun[]; rejected_lines: Record<string, number> }>("/funded/simulate", b),
+  pbo: (b: { returns: number[][]; n_blocks: number }) => post<PboResult>("/validate/pbo", b),
+  realityCheck: (b: { returns: number[][]; n_boot: number; mean_block: number; periods_per_year: number }) =>
+    post<RealityCheck>("/validate/reality-check", b),
+  walkForward: (b: { folds: { is_return: number; is_days: number; oos_return: number; oos_days: number }[] }) =>
+    post<{ wfe: number | null; mean_is_annual: number; mean_oos_annual: number; oos_positive_folds: number; folds: number }>("/validate/walk-forward", b),
+  costStress: (b: { trades_csv: string; capital: number; extra_costs: number[]; days_per_year: 252 | 365 }) =>
+    post<{ rows: (Partial<EngineMetrics> & { extra_cost_per_trade: number })[] }>("/validate/cost-stress", b),
+};

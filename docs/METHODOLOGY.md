@@ -1,0 +1,63 @@
+# Methodology
+
+Every number in Trading Labs comes from `services/engine`. This file states each definition exactly as the code computes it, with its source. Tests that pin each definition are in `services/engine/tests`.
+
+## Inputs
+
+A trade list is one `date,pnl` row per trade, P&L after commission and slippage. Comma, semicolon or tab separated; quoted numbers, thousands separators and decimal commas (in semicolon or tab files) are handled. Rows that are not a valid calendar date and a number are skipped and counted, never guessed. Trades are ordered by (date, time of day, file order).
+
+## Daily series
+
+For a list, the daily series covers every calendar day from the first trade date to the last. A day's value is the sum of that day's trade P&L, or 0 when no trade happened. Saturdays and Sundays are dropped unless a trade happened on them (exchange calendar, 252 days a year), or kept (crypto, 365). For several lists combined on one account, P&L is multiplied by each list's contracts and summed per day over the period all lists share.
+
+## Desk metrics
+
+| Metric | Definition |
+| --- | --- |
+| Total trades | Number of rows |
+| Win rate | Trades with P&L above 0, divided by all trades. Zero P&L trades count as non wins |
+| Profit factor | Gross profit / absolute gross loss. Reported as infinite when there are no losing trades, and empty when there are no wins and no losses |
+| Sharpe | mean(r) / std(r, ddof=1) x sqrt(days per year), where r = daily P&L / starting capital over the daily series. Empty when the standard deviation is 0 |
+| Return | Net P&L / starting capital. No compounding |
+| Max drawdown | Largest (peak minus equity) / peak on the trade by trade equity curve starting at capital, where the starting capital is the first peak. Also reported in account currency |
+| Trades per day | Total trades / days in the daily series |
+
+## Selection bias
+
+**Probabilistic Sharpe Ratio** (Bailey and Lopez de Prado, 2012). With SR the per day Sharpe, T days, skew g3 and non excess kurtosis g4 of daily returns (population moments):
+
+PSR(SR*) = Phi( (SR - SR*) sqrt(T - 1) / sqrt(1 - g3 SR + (g4 - 1)/4 SR^2) )
+
+**Deflated Sharpe Ratio** (Bailey and Lopez de Prado, 2014). SR* is the expected best Sharpe of N independent tries of pure noise:
+
+SR* = sqrt(V) [ (1 - gamma) Phi^-1(1 - 1/N) + gamma Phi^-1(1 - 1/(N e)) ], gamma = 0.5772...
+
+V is the variance of the Sharpe across the N tries, entered as an annual standard deviation and converted to per day by dividing by sqrt(days per year). DSR = PSR(SR*). N must be the true number of combinations searched.
+
+**Probability of Backtest Overfitting** (Bailey, Borwein, Lopez de Prado and Zhu, 2017), by combinatorially symmetric cross validation. A T x N matrix (one column per combination) is cut into S equal blocks. For each choice of S/2 blocks as in sample, the combination with the best in sample Sharpe is ranked out of sample among all N (rank 1 worst, ties share the average rank). omega = rank / (N + 1), logit = ln(omega / (1 - omega)). PBO is the share of splits with logit <= 0. When C(S, S/2) is above 5,000, 5,000 splits are sampled without replacement.
+
+**White's Reality Check** (White, 2000) with the stationary bootstrap (Politis and Romano, 1994). Statistic V = max over combinations of sqrt(T) x mean. Each column is demeaned so every combination has zero expected return, whole rows are resampled in blocks of geometric length with the chosen mean, and V* = max sqrt(T) x mean of the resample. p = (1 + count(V* >= V)) / (B + 1). The same resamples give the distribution of the best Sharpe under noise, reported at the 50th, 95th and 99th percentiles.
+
+**Walk forward efficiency** (Pardo). Each fold's in sample and out of sample returns are annualised linearly by days x 252; WFE = mean annualised out of sample / mean annualised in sample. Empty when the in sample mean is not positive.
+
+**Cost stress.** The desk metrics again after subtracting a fixed extra cost from every trade.
+
+## Funded lab
+
+Each simulated evaluation starts at the account size and draws days from the daily series with replacement: single days, or blocks of consecutive days (circular). On each drawn day, in order:
+
+1. Daily loss limit: if the day loses at least the limit, either the evaluation fails, or the day's loss is capped at the limit, as you choose.
+2. Drawdown: if the balance is at or below the threshold, the evaluation fails. The threshold starts at size minus max drawdown.
+3. End of day trailing (if chosen): when the balance makes a new high, the threshold moves to the new high minus max drawdown, never above the optional lock balance, and never down.
+4. Pass: balance at or above size plus target, and at least the minimum number of drawn days that had trades.
+5. Timeout: after the maximum number of days without a pass (1,000 when left empty, and flagged).
+
+Reported: pass rate with a Wilson 95% interval (simulation error only), share failed by drawdown, by daily limit, and timed out, median days to pass.
+
+Evaluations per funded account = 1 / pass rate (geometric number of attempts). Cost per funded account = evaluations x evaluation fee + activation fee. Expected trading days to the next funded account = average days per attempt / pass rate, by Wald's identity. Its median is taken from simulated chains of attempts and shown only when at least 200 chains complete.
+
+Not modelled: intraday trailing drawdown, consistency rules, monthly recurring fees, payout rules.
+
+## Gates
+
+A strategy passes only when every gate you set has evidence that clears it. A gate with no threshold is off. Missing evidence counts as untested, never as a pass. A contaminated out of sample period and an edge that disappears under cost stress always count as failures.

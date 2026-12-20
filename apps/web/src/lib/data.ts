@@ -1,0 +1,99 @@
+import "server-only";
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { db } from "./db";
+import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
+
+/** Pages render in parallel with the layout's sign in check, so reads redirect instead of throwing. */
+async function requireUserId(): Promise<string> {
+  const id = (await auth())?.user?.id;
+  if (!id) redirect("/login");
+  return id;
+}
+
+/** Shape the UI works with: Prisma Json columns typed. */
+export type StrategyRow = {
+  id: string;
+  name: string;
+  market: string;
+  instrument: string;
+  timeframe: string;
+  stage: string;
+  account: string;
+  hypothesis: string;
+  mechanism: string;
+  rules: string;
+  falsify: string;
+  notes: string;
+  backtest: DeskMetrics;
+  forward: DeskMetrics;
+  validation: Validation;
+  hasTrades: boolean;
+  updatedAt: Date;
+};
+
+const listSelect = {
+  id: true, name: true, market: true, instrument: true, timeframe: true, stage: true, account: true,
+  hypothesis: true, mechanism: true, rules: true, falsify: true, notes: true,
+  backtest: true, forward: true, validation: true, updatedAt: true, tradesCsv: true,
+} as const;
+
+type Raw = { [K in keyof typeof listSelect]: unknown };
+
+function toRow(r: Raw): StrategyRow {
+  const { tradesCsv, ...rest } = r as Raw & { tradesCsv: string | null };
+  return {
+    ...(rest as unknown as Omit<StrategyRow, "hasTrades">),
+    backtest: (r.backtest ?? {}) as DeskMetrics,
+    forward: (r.forward ?? {}) as DeskMetrics,
+    validation: (r.validation ?? {}) as Validation,
+    hasTrades: !!tradesCsv,
+  };
+}
+
+export const listStrategies = cache(async (): Promise<StrategyRow[]> => {
+  const userId = await requireUserId();
+  const rows = await db.strategy.findMany({ where: { userId }, select: listSelect, orderBy: { updatedAt: "desc" } });
+  return rows.map(toRow);
+});
+
+export async function getStrategy(id: string) {
+  const userId = await requireUserId();
+  const s = await db.strategy.findFirst({
+    where: { id, userId },
+    select: { ...listSelect, ledger: { orderBy: { createdAt: "asc" } } },
+  });
+  if (!s) return null;
+  return { ...toRow(s), ledger: s.ledger };
+}
+
+export const getGates = cache(async (): Promise<GateThresholds> => {
+  const userId = await requireUserId();
+  const s = await db.settings.findUnique({ where: { userId } });
+  return s ? (s.gates as GateThresholds) : DEFAULT_GATES;
+});
+
+export async function listRuleSets() {
+  const userId = await requireUserId();
+  return db.ruleSet.findMany({ where: { userId }, orderBy: { name: "asc" } });
+}
+
+export async function listTradeSources() {
+  const userId = await requireUserId();
+  return db.strategy.findMany({
+    where: { userId, tradesCsv: { not: null } },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function recentFundedRuns() {
+  const userId = await requireUserId();
+  return db.fundedRun.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 10,
+    select: { id: true, label: true, createdAt: true, result: true },
+  });
+}
