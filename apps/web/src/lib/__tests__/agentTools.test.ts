@@ -3,7 +3,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: async (_u: string, fn: () => unknown) => fn() }));
 vi.mock("@/lib/engine", () => ({ engine: {} }));
-import { summariseForModel } from "../agentTools";
+vi.mock("@/lib/codeRunner", () => ({ runPythonStrategy: async () => ({}) }));
+import { barsToCsv, summariseForModel } from "../agentTools";
 import type { BacktestResult } from "../engine";
 
 const row = (range_bars: number, trades: number) => ({
@@ -24,5 +25,20 @@ describe("summariseForModel", () => {
     expect(s).toContain("5 more rows are in the table on the page.");
     expect(s).not.toContain("26.");
     expect(s).toContain('"direction":"both"');
+  });
+});
+
+describe("barsToCsv", () => {
+  it("writes the columns the sandbox harness reads, in order", () => {
+    const csv = barsToCsv({
+      rows: 2, truncated: false,
+      columns: { ts: ["2025-01-02T14:30:00+00:00", "2025-01-02T14:31:00+00:00"], session_date: ["2025-01-02", "2025-01-02"],
+        open: [1, 2], high: [2, 3], low: [0.5, 1.5], close: [1.5, 2.5], volume: [10, 20], open_interest: [null, null] },
+    });
+    expect(csv.split("\n")).toEqual([
+      "ts,session_date,open,high,low,close,volume",
+      "2025-01-02T14:30:00+00:00,2025-01-02,1,2,0.5,1.5,10",
+      "2025-01-02T14:31:00+00:00,2025-01-02,2,3,1.5,2.5,20",
+    ]);
   });
 });

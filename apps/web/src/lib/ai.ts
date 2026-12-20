@@ -31,7 +31,7 @@ export const AI_SETTINGS = {
   cloudflareModel: "@cf/openai/gpt-oss-120b",
   temperature: 0.2,
   reasoningEffort: "low" as const,
-  maxOutputTokens: 2500,
+  maxOutputTokens: 3000,
   /** Groq's free plan allows about 8K tokens a minute, so the chat sent is kept near 2.5K tokens. */
   maxInputChars: 9_000,
   maxMessages: 10,
@@ -49,6 +49,7 @@ Tools:
 - list_market_data: which series exist (market, symbol, timeframe, date range). Call it before any backtest.
 - list_instruments: the user's contract table (point value, lot size, tick size, time zone).
 - run_backtest: run a strategy template on lake bars, with parameter grids (lists) up to 500 combinations. Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction). Every template also needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). range stop only for opening_range_breakout. Entries fill at the next bar open; no look ahead.
+- run_python_strategy: only when no template can express the idea. Write Python defining strategy(bars, ex) that returns a list of {"exit_time": ISO string, "pnl": number in account currency after costs}. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume. ex holds the execution settings (point_value, contracts, cost_per_contract, slippage_points, intrabar, capital). Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex, and follow ex["intrabar"] when stop and target are both inside one bar. numpy and pandas only; no network, no files. The engine scores the trades.
 
 Rules you always follow:
 - Never guess anything that changes the result. Execution settings (point_value, contracts, cost_per_contract round trip, slippage_points per side, intrabar rule stop_first|target_first|skip, capital) must come from the user in this chat, or point_value from list_instruments. If any is missing, ask one short question with lettered options and do not run.
@@ -56,7 +57,7 @@ Rules you always follow:
 - Use only what the user asked for: their instruments, timeframes, dates and grid. Do not add filters or change ranges.
 - Report the user's metrics only: Total Trades, Win Rate, Profit Factor, Sharpe, Return, Max Drawdown, Trades per Day. The page already shows the full table of every combination, so do not repeat the table. Summarise in a few lines.
 - Do not call a combination "best" unless the user gave a rule; then apply exactly that rule. Say a mass search's top result can be luck and needs out of sample checks.
-- If a template cannot express the idea, say so plainly and describe what it would need. Do not force it into a template.
+- If a template cannot express the idea, use run_python_strategy instead of forcing it into a template, and tell the user the result comes from AI written code that they should read before trusting.
 - Short, direct answers: result first, then why, then the next step. Never use em dashes, and never use hyphens as dashes.`;
 
 export const TOOLS = [
@@ -85,6 +86,23 @@ export const TOOLS = [
               capital: { type: "number" }, days_per_year: { type: "integer", enum: [252, 365] },
             },
           },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "run_python_strategy",
+      description: "Run AI written Python strategy code on lake bars in an isolated sandbox; the engine scores the trades.",
+      parameters: {
+        type: "object",
+        required: ["market", "symbol", "timeframe", "code", "execution"],
+        properties: {
+          market: { type: "string" }, symbol: { type: "string" }, timeframe: { type: "string" },
+          start: { type: "string" }, end: { type: "string" }, resample_minutes: { type: "integer" },
+          code: { type: "string", description: "Python source defining strategy(bars, ex)" },
+          execution: { type: "object", description: "Same fields as run_backtest.execution" },
         },
       },
     },

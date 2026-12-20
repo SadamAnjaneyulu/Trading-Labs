@@ -4,11 +4,13 @@ import { useState } from "react";
 import type { AgentStep } from "@/lib/ai";
 import type { BacktestResult } from "@/lib/engine";
 import { BacktestRunTable } from "./BacktestRunTable";
+import { CodeRunCard } from "./CodeRunCard";
+import type { CodeRunResult } from "@/lib/agentTools";
 import { ErrorNote } from "./ui";
 
 type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
 
-const STEP_NAMES: Record<string, string> = { list_market_data: "Read the market data list", list_instruments: "Read your instruments", run_backtest: "Ran a backtest" };
+const STEP_NAMES: Record<string, string> = { list_market_data: "Read the market data list", list_instruments: "Read your instruments", run_backtest: "Ran a backtest", run_python_strategy: "Ran AI written code in a sandbox" };
 
 const STARTERS = [
   "What market data is in the lake right now?",
@@ -73,6 +75,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
                   {st.ok ? "" : `: ${st.error}`}
                 </p>
                 {st.ok && st.tool === "run_backtest" && st.result ? <BacktestRunTable r={st.result as BacktestResult} /> : null}
+                {st.ok && st.tool === "run_python_strategy" && st.result ? <CodeRunCard r={st.result as CodeRunResult} /> : null}
               </div>
             ))}
             <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>

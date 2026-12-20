@@ -35,6 +35,10 @@ For a list, the daily series covers every calendar day from the first trade date
 - P&L = points x side x point value x contracts minus the round trip cost per contract.
 - Grids up to 500 combinations per run. Every combination is reported, and the DSR uses the number of combinations as the number of trials. Each agent run is saved as a search run.
 
+### AI written code
+
+When no template fits, the agent writes Python `strategy(bars, ex)` that returns trades, and it runs in a Vercel Sandbox: a throwaway virtual machine with numpy and pandas and no network access, stopped after 2 minutes. The code only produces trades; the engine computes every metric. The page marks these results as AI written and shows the code, because code can have silent bugs or look ahead that no check here catches. Trade days for code runs are the UTC date of the exit time.
+
 The agent refuses to run without point value, contracts, cost, slippage, the both hit rule and capital, and asks you for any that are missing.
 
 ## Selection bias
