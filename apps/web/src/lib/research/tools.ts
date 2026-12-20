@@ -13,6 +13,7 @@ import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fi
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { expandCodeGrid } from "./grid";
 import { checkLock } from "./oosLock";
+import { scheduleDrain } from "./jobs";
 
 /**
  * Handlers for the research tool set. One code path for the in app agent, the REST API and MCP,
@@ -371,6 +372,30 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         data: { kind: "code_run", ...meta, score, oos_looks_before: oos?.looksBefore ?? null },
         runId,
       };
+    }
+    case "submit_job": {
+      const a = parse(name, args);
+      parse(a.tool, a.args); // refuse bad arguments now, not minutes later
+      const queued = await db.job.count({ where: { userId: ctx.userId, status: { in: ["queued", "running"] } } });
+      if (queued >= 20) throw new ToolInputError("20 jobs are already queued or running. Wait for some to finish.");
+      const job = await db.job.create({ data: { userId: ctx.userId, tool: a.tool, args: a.args as object, via: ctx.via }, select: { id: true } });
+      scheduleDrain(ctx.userId, runTool);
+      return { summary: `Queued ${a.tool} as job ${job.id}, ${queued} ahead of it. Read it with get_job in about a minute.`, data: { id: job.id, status: "queued", ahead: queued } };
+    }
+    case "get_job": {
+      const a = parse(name, args);
+      const j = await db.job.findFirst({ where: { id: a.id, userId: ctx.userId } });
+      if (!j) throw new ToolInputError("No job with that id.");
+      if (j.status === "queued" || j.status === "running") scheduleDrain(ctx.userId, runTool);
+      const data = { id: j.id, tool: j.tool, status: j.status, run_id: j.runId, error: j.error, created: j.createdAt, started: j.startedAt, finished: j.finishedAt };
+      if (j.status === "done") return { summary: `Job ${j.id} (${j.tool}) is done.\n${j.summary ?? ""}`, data: { ...data, summary: j.summary }, runId: j.runId ?? undefined };
+      if (j.status === "failed") return { summary: `Job ${j.id} (${j.tool}) failed: ${j.error}`, data };
+      return { summary: `Job ${j.id} (${j.tool}) is ${j.status}. Read it again in about a minute.`, data };
+    }
+    case "cancel_job": {
+      const a = parse(name, args);
+      const r = await db.job.updateMany({ where: { id: a.id, userId: ctx.userId, status: "queued" }, data: { status: "cancelled", finishedAt: new Date() } });
+      return { summary: r.count ? `Job ${a.id} cancelled.` : "That job is not queued: it has started, finished or does not exist.", data: { cancelled: r.count > 0 } };
     }
     case "set_oos_lock": {
       const a = parse(name, args);

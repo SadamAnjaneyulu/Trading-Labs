@@ -180,3 +180,14 @@ describe("out of sample lock", () => {
     expect(Object.keys((toolJsonSchema("validate_strategy") as { properties: object }).properties)).toContain("count_prior_trials");
   });
 });
+
+describe("job queue tools", () => {
+  it("queues only heavy tools and needs a job id to read or cancel", () => {
+    const ok = TOOL_SPECS.submit_job.input.safeParse({ tool: "validate_strategy", args: { market: "cme" } });
+    expect(ok.success).toBe(true);
+    expect(TOOL_SPECS.submit_job.input.safeParse({ tool: "submit_job", args: {} }).success).toBe(false);
+    expect(TOOL_SPECS.submit_job.input.safeParse({ tool: "list_market_data", args: {} }).success).toBe(false);
+    expect(TOOL_SPECS.get_job.input.safeParse({}).success).toBe(false);
+    expect(TOOL_SPECS.cancel_job.readOnly).toBe(false);
+  });
+});

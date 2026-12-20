@@ -28,6 +28,7 @@ model User {
   apiKeys       ApiKey[]
   oosLooks      OosLook[]
   oosLocks      OosLock[]
+  jobs          Job[]
 }
 
 model Account {
@@ -302,4 +303,25 @@ model OosLock {
   updatedAt DateTime @updatedAt
 
   @@unique([userId, series])
+}
+
+/// A research tool call queued to run after the request that submitted it returns.
+model Job {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tool       String
+  args       Json
+  /// queued, running, done, failed, cancelled
+  status     String    @default("queued")
+  via        String    @default("api")
+  attempts   Int       @default(0)
+  summary    String?
+  runId      String?
+  error      String?
+  createdAt  DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+
+  @@index([userId, status, createdAt])
 }

@@ -122,6 +122,9 @@ export const codeCheckSchema = z.object({
     .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
 });
 
+export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run"] as const;
+export const jobIdSchema = z.object({ id: z.string().min(1).max(40).describe("Job id from submit_job") });
+
 export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
 
 const FEATURES = [
@@ -279,6 +282,28 @@ export const TOOL_SPECS = {
       "code runs without is_end) must end before the lock, and validations must put is_end before it, so the in sample never contains locked data. " +
       "Only the user sets or moves a lock: never call this unless the user gave the date. Moving a lock needs a reason and marks the old window contaminated.",
     input: oosLockSchema,
+    readOnly: false,
+  },
+  submit_job: {
+    title: "Queue a long research call",
+    description:
+      "Queues one call of a heavy tool (run_backtest, validate_strategy, time_of_day_profile, check_strategy_code, run_python_strategy, train_ml_model, " +
+      "rerun_research_run) with exactly the arguments that tool takes, and returns a job id at once. The same checks, ledger entry and out of sample " +
+      "counting apply as when the tool is called directly. A queued job waits for a free engine slot instead of being refused. Read it with get_job, " +
+      "waiting about a minute between reads. Each job still has the 300 second limit of one run.",
+    input: z.object({ tool: z.enum(JOB_TOOLS), args: z.record(z.string(), z.unknown()).describe("The arguments of that tool") }),
+    readOnly: false,
+  },
+  get_job: {
+    title: "Read a queued job",
+    description: "Status of a job (queued, running, done, failed, cancelled), and when done its full answer and research run id. Reading a job also moves the queue on.",
+    input: jobIdSchema,
+    readOnly: true,
+  },
+  cancel_job: {
+    title: "Cancel a queued job",
+    description: "Cancels a job that has not started. A running job finishes.",
+    input: jobIdSchema,
     readOnly: false,
   },
   rerun_research_run: {

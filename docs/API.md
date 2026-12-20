@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same fourteen tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same seventeen tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -72,6 +72,8 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
 | `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: discovery must end before it, validation must set `is_end` before it |
+| `submit_job` | Any | Queues a call of a heavy tool and returns a job id at once; the job waits for a free engine slot instead of being refused |
+| `get_job`, `cancel_job` | Any | Read a job's status and, when done, its full answer; cancel one that has not started |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
 
 Every ledger entry carries a fingerprint: the web and engine git commits, a SHA-256 of the exact bars read (with row count and first and last bar), a SHA-256 of the code for AI written runs, and hashes of the request and the result. `rerun_research_run` compares the result hash, so it proves a run reproduces without printing any out of sample number.
@@ -99,6 +101,6 @@ Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, 
 ## 5. Limits on the free plan
 
 - One call may run for up to 300 seconds (Vercel Hobby). A 500 combination validation with walk forward, two cost levels and Monte Carlo on 40,000 bars took about 10 seconds on a test machine.
-- Two engine runs at a time per user.
+- Two engine runs at a time per user. Calls through `submit_job` queue instead of being refused, and run one at a time per user.
 - `run_python_strategy` needs Vercel Sandbox, which only runs on Vercel and has a free monthly allowance.
 - The in app agent runs gpt-oss-120b on Groq's free plan (Cloudflare as backup), which caps tokens per minute. Claude Code, Codex or Gemini use your own subscription and have no such cap here.
