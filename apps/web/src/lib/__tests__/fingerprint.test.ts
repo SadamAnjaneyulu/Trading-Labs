@@ -240,3 +240,28 @@ describe("stored code, trades and estimate tools", () => {
     expect(TOOL_SPECS.estimate_run.readOnly).toBe(true);
   });
 });
+
+import { conventionsFile } from "../research/conventions";
+import { EXAMPLES, exampleByName } from "../research/examples";
+
+describe("conventions file and example library", () => {
+  it("fills the app address, carries the research rules and no key", () => {
+    const f = conventionsFile("https://lab.example");
+    expect(f).toContain("https://lab.example/api/mcp");
+    expect(f).toContain(RESEARCH_RULES.split("\n")[0]);
+    expect(f).not.toMatch(/tl_[A-Za-z0-9]{8,}/);
+    expect(f).not.toMatch(/\u2014/);
+    for (const e of EXAMPLES) expect(f).toContain(e.name);
+  });
+
+  it("keeps each example to the code contract", () => {
+    expect(EXAMPLES.length).toBeGreaterThanOrEqual(4);
+    for (const e of EXAMPLES) {
+      expect(e.code).toMatch(/^PARAMS = \{/m);
+      expect(e.code).toContain("def strategy(bars, ex):");
+      expect(e.code).not.toMatch(/`|\$\{/);
+      expect(exampleByName(e.name)).toBe(e);
+    }
+    expect(AGENT_TOOLS).toContain("get_example_code");
+  });
+});

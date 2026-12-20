@@ -1,0 +1,159 @@
+/**
+ * Worked strategy code for run_python_strategy: each one follows the code contract (decide from
+ * earlier bars, fill at the next open, slippage and costs from ex) and passes the code check with no
+ * warnings. An engine test reads this file and checks every example, so keep each code block in
+ * String.raw with no backticks and no dollar braces.
+ *
+ * These are templates to copy and change, not candidates: none has been tested for an edge.
+ */
+export type CodeExample = { name: string; title: string; about: string; code: string };
+
+export const EXAMPLES: CodeExample[] = [
+  {
+    name: "opening_range_breakout",
+    title: "Opening range breakout, long only",
+    about: "High and low of the first range_bars bars of each session. A close above the high goes long at the next open, with the stop at the range low and the exit at the session's last close. One trade a session. No target, so the intrabar rule never applies.",
+    code: String.raw`import pandas as pd
+
+PARAMS = {"range_bars": 15}
+
+
+def strategy(bars, ex):
+    n = int(ex["params"]["range_bars"])
+    mult = ex["point_value"] * ex["contracts"]
+    cost = ex["cost_per_contract"] * ex["contracts"]
+    slip = ex["slippage_points"]
+    trades = []
+    for _, s in bars.groupby("session_date", sort=True):
+        if len(s) < n + 2:
+            continue
+        o, h, l, c = (s[k].to_numpy() for k in ("open", "high", "low", "close"))
+        ts = list(s["ts"])
+        hi, lo = h[:n].max(), l[:n].min()
+        for i in range(n, len(s) - 1):
+            if c[i] <= hi:
+                continue
+            entry = o[i + 1] + slip
+            exit_px, exit_ts = c[-1] - slip, ts[-1]
+            for j in range(i + 1, len(s)):
+                if l[j] <= lo:
+                    exit_px, exit_ts = min(o[j], lo) - slip, ts[j]
+                    break
+            trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+            break
+    return trades
+`,
+  },
+  {
+    name: "intraday_zscore_reversion",
+    title: "Intraday z score mean reversion",
+    about: "Z score of the close against its rolling mean and standard deviation over lookback bars, inside each session. Below minus entry_z goes long at the next open; the trade closes at the next open after the z score is back to zero, or at the session's last close.",
+    code: String.raw`import numpy as np
+import pandas as pd
+
+PARAMS = {"lookback": 30, "entry_z": 2.0}
+
+
+def strategy(bars, ex):
+    p = ex["params"]
+    n, z_in = int(p["lookback"]), float(p["entry_z"])
+    mult = ex["point_value"] * ex["contracts"]
+    cost = ex["cost_per_contract"] * ex["contracts"]
+    slip = ex["slippage_points"]
+    trades = []
+    for _, s in bars.groupby("session_date", sort=True):
+        close = s["close"]
+        mean = close.rolling(n).mean()
+        sd = close.rolling(n).std()
+        z = ((close - mean) / sd).to_numpy()
+        o, c = s["open"].to_numpy(), close.to_numpy()
+        ts = list(s["ts"])
+        i = n
+        while i < len(s) - 1:
+            if np.isfinite(z[i]) and z[i] < -z_in:
+                entry = o[i + 1] + slip
+                exit_px, exit_ts, nxt = c[-1] - slip, ts[-1], len(s)
+                for j in range(i + 1, len(s) - 1):
+                    if np.isfinite(z[j]) and z[j] >= 0:
+                        exit_px, exit_ts, nxt = o[j + 1] - slip, ts[j + 1], j + 1
+                        break
+                trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+                i = nxt
+            else:
+                i += 1
+    return trades
+`,
+  },
+  {
+    name: "gap_fade",
+    title: "Opening gap fade to the prior close",
+    about: "Gap from the prior session's last close to this session's first open, in percent. A gap above gap_pct is faded at the second bar's open, with the prior close as the target and the session's last close as the exit otherwise. No stop, so the intrabar rule never applies.",
+    code: String.raw`import pandas as pd
+
+PARAMS = {"gap_pct": 0.3}
+
+
+def strategy(bars, ex):
+    g = float(ex["params"]["gap_pct"]) / 100.0
+    mult = ex["point_value"] * ex["contracts"]
+    cost = ex["cost_per_contract"] * ex["contracts"]
+    slip = ex["slippage_points"]
+    trades = []
+    prev_close = None
+    for _, s in bars.groupby("session_date", sort=True):
+        o, h, l, c = (s[k].to_numpy() for k in ("open", "high", "low", "close"))
+        ts = list(s["ts"])
+        if prev_close is not None and len(s) >= 3:
+            gap = o[0] / prev_close - 1.0
+            if abs(gap) > g:
+                side = -1 if gap > 0 else 1
+                entry = o[1] + side * slip
+                target = prev_close
+                if (o[1] - target) * side >= 0:
+                    prev_close = c[-1]
+                    continue
+                exit_px, exit_ts = c[-1] - side * slip, ts[-1]
+                for j in range(1, len(s)):
+                    hit = l[j] <= target if side < 0 else h[j] >= target
+                    if hit:
+                        exit_px, exit_ts = target, ts[j]
+                        break
+                trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * side * mult - cost})
+        prev_close = c[-1]
+    return trades
+`,
+  },
+  {
+    name: "session_drift",
+    title: "Fixed hold from a bar of the session",
+    about: "Long at the open of bar entry_bar of each session (counted from 0, so it is free of time zones and daylight saving) and out at the open hold_bars later, or at the session's last close. A plain test of whether one part of the session drifts.",
+    code: String.raw`import pandas as pd
+
+PARAMS = {"entry_bar": 0, "hold_bars": 30}
+
+
+def strategy(bars, ex):
+    p = ex["params"]
+    e, hold = int(p["entry_bar"]), int(p["hold_bars"])
+    mult = ex["point_value"] * ex["contracts"]
+    cost = ex["cost_per_contract"] * ex["contracts"]
+    slip = ex["slippage_points"]
+    trades = []
+    for _, s in bars.groupby("session_date", sort=True):
+        if len(s) <= e + 1:
+            continue
+        o, c = s["open"].to_numpy(), s["close"].to_numpy()
+        ts = list(s["ts"])
+        entry = o[e] + slip
+        k = e + hold
+        if k < len(s):
+            exit_px, exit_ts = o[k] - slip, ts[k]
+        else:
+            exit_px, exit_ts = c[-1] - slip, ts[-1]
+        trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+    return trades
+`,
+  },
+];
+
+export const exampleByName = (name: string) => EXAMPLES.find((x) => x.name === name);

@@ -14,6 +14,7 @@ import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { expandCodeGrid } from "./grid";
 import { checkLock } from "./oosLock";
 import { tradeStats, type ListedTrade } from "./tradeStats";
+import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
 
 /**
@@ -460,6 +461,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample trades only (to ${isEnd})` : ""}.\nStats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.trades && x.trades.length >= 5000 ? "\nThe engine returns at most 5,000 trades." : ""}`,
         data: { stats, trades: shown, total: trades.length },
       };
+    }
+    case "get_example_code": {
+      const a = parse(name, args);
+      if (!a.name) return { summary: EXAMPLES.map((e) => `${e.name}: ${e.title}. ${e.about}`).join("\n"), data: EXAMPLES.map(({ code: _c, ...e }) => e) };
+      const e = exampleByName(a.name);
+      if (!e) throw new ToolInputError(`No example named ${a.name}. Examples: ${EXAMPLES.map((x) => x.name).join(", ")}.`);
+      return { summary: `${e.title}. ${e.about}\n\n${e.code}`, data: e };
     }
     case "estimate_run": {
       const a = parse(name, args);
