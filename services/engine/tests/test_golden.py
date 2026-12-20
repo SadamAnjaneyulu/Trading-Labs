@@ -63,6 +63,7 @@ def test_golden_orb_grid():
     r = run_backtest("opening_range_breakout", GRID, random_walk(42), EX)
     got = _rounded([{"params": row["params"], "metrics": row["metrics"], "exit_reasons": row["exit_reasons"]} for row in r["rows"]])
     if os.environ.get("UPDATE_GOLDEN") or not GOLDEN.exists():
+        GOLDEN.parent.mkdir(parents=True, exist_ok=True)
         GOLDEN.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
         if not os.environ.get("UPDATE_GOLDEN"):
             pytest.fail("No golden file yet; wrote it. Commit fixtures/golden/orb_grid.json:\n" + json.dumps(got, sort_keys=True))
