@@ -3,6 +3,7 @@
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
 import type { BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { CutComparison } from "./lookahead";
 
 const r2 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 const na = (v: number | null | undefined, suffix = "") => (r2(v) === null ? "n/a" : `${r2(v)}${suffix}`);
@@ -141,7 +142,7 @@ export type CodeCheckSummary = {
   passed: boolean;
   static: { ok: boolean; errors: { line: number | null; message: string }[]; warnings: { line: number | null; message: string }[]; params: Record<string, unknown> | null };
   smoke: { bars: number; trades: number } | null;
-  lookahead: { cut: string; compared_full: number; only_in_full: number; only_in_cut: number; examples: string[]; error?: string }[];
+  lookahead: CutComparison[];
   run_error: string | null;
 };
 

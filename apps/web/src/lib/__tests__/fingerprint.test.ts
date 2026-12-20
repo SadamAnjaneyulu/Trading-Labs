@@ -80,7 +80,7 @@ describe("summaries of checks and reruns", () => {
     const s = summariseCodeCheck({
       passed: true, run_error: null, smoke: { bars: 1000, trades: 40 },
       static: { ok: true, errors: [], warnings: [], params: { window: 20 } },
-      lookahead: [{ cut: "2025-03-01", compared_full: 12, only_in_full: 0, only_in_cut: 0, examples: [] }],
+      lookahead: [{ cut: "2025-03-01", last_ts: "2025-02-28T21:00:00Z", compared_full: 12, compared_cut: 12, only_in_full: 0, only_in_cut: 0, examples: [] }],
     }, "run1");
     expect(s).toContain("Check PASSED");
     expect(s).toContain('Declared PARAMS: {"window":20}');
