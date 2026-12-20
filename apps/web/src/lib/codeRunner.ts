@@ -69,9 +69,57 @@ async function baseSandbox(): Promise<void> {
   await sb.stop();
 }
 
-export type CodeRun = { tradesCsv: string; trades: number; stdout: string };
+/**
+ * Check mode: the same strategy run on the full bars, then on the bars cut before each cut session,
+ * all in one fork. The web app compares the trades (lib/research/lookahead.ts).
+ */
+const CHECK_HARNESS = `import json, math, traceback
+import pandas as pd
 
-export async function runPythonStrategy(code: string, barsCsv: string, execution: Record<string, unknown>): Promise<CodeRun> {
+bars = pd.read_csv("bars.csv")
+bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
+bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
+ex = json.load(open("execution.json"))
+cuts = json.load(open("cuts.json"))
+ns = {"__name__": "strategy"}
+
+def run(frame):
+    out = ns["strategy"](frame.copy(), dict(ex))
+    rows = []
+    for t in list(out or []):
+        pnl = float(t["pnl"])
+        if not math.isfinite(pnl):
+            raise ValueError("a trade has a pnl that is not a finite number")
+        rows.append([str(t["exit_time"]), pnl])
+    return rows
+
+res = {"ok": True, "full": None, "cuts": []}
+try:
+    exec(compile(open("strategy.py").read(), "strategy.py", "exec"), ns)
+    if not callable(ns.get("strategy")):
+        raise ValueError("strategy.py must define strategy(bars, ex)")
+    res["full"] = run(bars)
+except Exception as e:
+    res = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+if res["ok"]:
+    for c in cuts:
+        sub = bars[bars["session_date"] < pd.Timestamp(c).date()]
+        item = {"cut": c, "last_ts": sub["ts"].iloc[-1].isoformat() if len(sub) else None, "trades": []}
+        try:
+            item["trades"] = run(sub) if len(sub) else []
+        except Exception as e:
+            item["error"] = f"{type(e).__name__}: {e}"
+        res["cuts"].append(item)
+open("check.json", "w").write(json.dumps(res))
+print(json.dumps({"ok": res["ok"], "error": res.get("error"), "trace": res.get("trace")}))
+`;
+
+export type CodeRun = { tradesCsv: string; trades: number; stdout: string };
+export type CodeCheckRun =
+  | { ok: true; full: [string, number][]; cuts: { cut: string; last_ts: string | null; trades: [string, number][]; error?: string }[]; stdout: string }
+  | { ok: false; error: string; trace: string; stdout: string };
+
+async function withFork<T>(fn: (sb: Sandbox) => Promise<T>): Promise<T> {
   let sb: Sandbox;
   try {
     await baseSandbox();
@@ -85,10 +133,36 @@ export async function runPythonStrategy(code: string, barsCsv: string, execution
     );
   }
   try {
-    return await runIn(sb, code, barsCsv, execution);
+    return await fn(sb);
   } finally {
     await sb.delete().catch(() => null);
   }
+}
+
+export async function runPythonStrategy(code: string, barsCsv: string, execution: Record<string, unknown>): Promise<CodeRun> {
+  return withFork((sb) => runIn(sb, code, barsCsv, execution));
+}
+
+/** Smoke run plus look ahead truncation runs. A crash is returned, not thrown, so the check can report it. */
+export async function runPythonCheck(code: string, barsCsv: string, execution: Record<string, unknown>, cuts: string[]): Promise<CodeCheckRun> {
+  return withFork(async (sb) => {
+    await sb.writeFiles([
+      { path: `${DIR}/bars.csv`, content: Buffer.from(barsCsv) },
+      { path: `${DIR}/execution.json`, content: Buffer.from(JSON.stringify(execution)) },
+      { path: `${DIR}/cuts.json`, content: Buffer.from(JSON.stringify(cuts)) },
+      { path: `${DIR}/strategy.py`, content: Buffer.from(code) },
+      { path: `${DIR}/check.py`, content: Buffer.from(CHECK_HARNESS) },
+    ]);
+    const run = await sb.runCommand({ cmd: `${DIR}/venv/bin/python`, args: ["check.py"], cwd: DIR, signal: AbortSignal.timeout(RUN_TIMEOUT_MS) }).catch((e) => {
+      throw new Error(e instanceof Error && e.name === "TimeoutError" ? "The check ran longer than 2 minutes and was stopped. Narrow the dates or use fewer cuts." : "The sandbox could not run the code.");
+    });
+    const stdout = (await run.stdout()).trim().slice(0, 2000);
+    const buf = await sb.readFileToBuffer({ path: `${DIR}/check.json` });
+    if (!buf) return { ok: false, error: `The code crashed before it could be checked: ${(await run.stderr()).slice(-800) || stdout.slice(-800)}`, trace: "", stdout };
+    if (buf.length > MAX_TRADES_BYTES * (cuts.length + 1)) throw new Error("The code produced too many trades.");
+    const res = JSON.parse(buf.toString("utf8"));
+    return res.ok ? { ok: true, full: res.full, cuts: res.cuts, stdout } : { ok: false, error: res.error, trace: res.trace ?? "", stdout };
+  });
 }
 
 async function runIn(sb: Sandbox, code: string, barsCsv: string, execution: Record<string, unknown>): Promise<CodeRun> {

@@ -41,6 +41,22 @@ When no template fits, the agent writes Python `strategy(bars, ex)` that returns
 
 The agent refuses to run without point value, contracts, cost, slippage, the both hit rule and capital, and asks you for any that are missing.
 
+### Code check (check_strategy_code)
+
+Required before `run_python_strategy`: the run is refused unless a check of the byte for byte same code (same SHA-256) passed. Three parts:
+
+1. Static, in `services/engine/engine/codecheck.py`. The code is parsed, never run. Errors (block): a syntax error; no top level `strategy(bars, ex)` with exactly two arguments; an import outside numpy, pandas and the standard maths and date modules; a call to `open`, `exec`, `eval`, `compile`, `__import__` and similar; any dunder attribute other than `__init__` and `__post_init__`; a `PARAMS` that is not a literal dict. Warnings (do not block): `shift` by a negative number, `rolling(center=True)`, backward fills, and a statistic (mean, max, min and so on) of a whole `bars` column.
+2. Smoke run: the code runs once in the sandbox on the requested window.
+3. Look ahead truncation test, in `apps/web/src/lib/research/lookahead.ts`. The window's distinct sessions are cut at i/(k+1) of the way through, for i = 1..k (k = 2 unless set, 1 to 4). For each cut the code runs again on only the sessions before the cut. Every trade of the full run that exits strictly before the last bar of the cut data must appear in the cut run with the same exit time and P&L (rounded to 6 decimals), and the other way round. A single difference, or a crash on cut data, fails the check. Trades still open at the cut, or closed at the end of the data, are not compared, since they may differ for honest reasons.
+
+The test catches look ahead that changes trades in this window. Code that peeks at the future without changing any trade here, or only on other dates, can still pass; the results stay marked AI written. The check reports no P&L, so it is not an out of sample look.
+
+## Fingerprints and reruns
+
+Every engine result carries `fingerprint.engine` (the engine's git commit on Vercel, `local` elsewhere) and `fingerprint.data`: SHA-256 over the bars read, column by column in name order (times as nanosecond integers, numbers as 64 bit floats), with the row count and the first and last bar time. The web app adds its own commit, the SHA-256 of the code for AI written runs, and SHA-256 of the request and of the result (keys sorted at every level, the fingerprint itself left out). All of it is stored on the ledger entry with the full request.
+
+`rerun_research_run` runs the stored request again and compares: same data hash, same builds, same code, same result hash. When the result differs it lists up to 10 paths of stored numbers that moved (numbers equal within a relative 1e-9 count as the same), never the values, so a rerun does not count as an out of sample look.
+
 ## Research checks (validate_strategy, time_of_day_profile, score_trades)
 
 `services/engine/engine/research.py`. Used by the research agent, the REST API and the MCP server alike.

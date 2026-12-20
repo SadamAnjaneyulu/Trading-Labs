@@ -110,7 +110,10 @@ export type PayoutResult = {
 
 export type ParsedTrade = { ts: string; day: string; secs: number; pnl: number; mae: number | null; mfe: number | null };
 export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number; bytes?: number };
-export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]> };
+export type EngineFingerprint = { engine: string; data: { sha256: string; rows: number; first: string | null; last: string | null } };
+export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]>; fingerprint?: EngineFingerprint };
+export type CodeIssue = { line: number | null; col: number | null; code: string; message: string };
+export type CodeCheckResult = { ok: boolean; errors: CodeIssue[]; warnings: CodeIssue[]; params: Record<string, unknown> | null; code_sha256: string };
 
 export type PboResult = {
   pbo: number; n_splits: number; n_strategies: number; n_blocks: number;
@@ -159,7 +162,7 @@ export type BacktestRequest = {
 };
 export type BacktestResult = {
   template: string; combinations: number; bars: number; sessions: number; first_session: string; last_session: string;
-  execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null;
+  execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null; fingerprint?: EngineFingerprint;
 };
 
 export type Seven = {
@@ -192,6 +195,7 @@ export type ValidateResult = {
   };
   regimes?: { lookback_sessions: number; vol_cuts: [number, number]; rule: string } | { skipped: string };
   rows: ValidateRow[];
+  fingerprint?: EngineFingerprint;
 };
 export type BucketStats = { n: number; mean_bps: number | null; sd_bps: number | null; t_stat: number | null; p_value: number | null; hit_rate: number | null; q_value?: number };
 export type TimeProfileResult = {
@@ -199,6 +203,7 @@ export type TimeProfileResult = {
   sessions: number; first_session: string; last_session: string; is_end: string | null;
   flagged_in_sample: number; flagged_and_held_out_of_sample: number | null;
   buckets: { bucket: string; in_sample: BucketStats; out_of_sample: BucketStats | null; flagged: boolean; small_sample: boolean; held_out_of_sample?: boolean }[];
+  fingerprint?: EngineFingerprint;
 };
 export type ScoreSegment = Seven & { psr?: number | null; dsr?: number | null; top5_share?: number | null; longest_loss_streak?: number; cost_stress?: (Seven & { extra_cost_per_trade: number })[] };
 export type ScoreResult = {
@@ -212,6 +217,7 @@ export const engine = {
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
+  codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),

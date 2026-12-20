@@ -1,11 +1,16 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { engine, EngineError, type BacktestResult, type BarsResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
-import { runPythonStrategy } from "@/lib/codeRunner";
+import { engine, EngineError, type BacktestResult, type BarsResult, type EngineFingerprint, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { runPythonCheck, runPythonStrategy } from "@/lib/codeRunner";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
-import { pageStoredRows, summariseBacktest, summariseProfile, summariseScore, summariseValidation, type OosLookInfo } from "./format";
+import {
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseProfile, summariseRerun, summariseScore, summariseValidation,
+  type CodeCheckSummary, type OosLookInfo,
+} from "./format";
+import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
+import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 
 /**
  * Handlers for the research tool set. One code path for the in app agent, the REST API and MCP,
@@ -83,6 +88,58 @@ const dataset = (a: { market: string; symbol: string; timeframe: string; resampl
   market: a.market, symbol: a.symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes ?? null, start: a.start ?? null, end: a.end ?? null, ...extra,
 });
 
+type Slot = <T>(fn: () => Promise<T>) => Promise<T>;
+type PythonArgs = z.infer<(typeof TOOL_SPECS)["run_python_strategy"]["input"]>;
+type CheckArgs = z.infer<(typeof TOOL_SPECS)["check_strategy_code"]["input"]>;
+
+async function codeBars(slot: Slot, a: { market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number }) {
+  const bars = await slot(() =>
+    engine.lakeBars({ market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: a.start, end: a.end, limit: MAX_CODE_BARS, resample_minutes: a.resample_minutes }),
+  );
+  if (!bars.rows) throw new EngineError("No bars for that market, symbol, timeframe and date range.");
+  if (bars.truncated) throw new EngineError(`More than ${MAX_CODE_BARS.toLocaleString("en-US")} bars; narrow the dates or resample.`);
+  return bars;
+}
+
+/** Run AI code and score its trades. Shared by run_python_strategy and its rerun. */
+async function pythonRun(slot: Slot, a: PythonArgs) {
+  const bars = await codeBars(slot, a);
+  const run = await runPythonStrategy(a.code, barsToCsv(bars), a.execution);
+  const ts = bars.columns.ts as string[];
+  const meta = { market: a.market, symbol: a.symbol, timeframe: a.timeframe, bars: bars.rows, first: ts[0], last: ts[ts.length - 1], execution: a.execution, trades: run.trades, code: a.code };
+  const score: ScoreResult | null = run.trades
+    ? await slot(() =>
+        engine.score({
+          trades_csv: run.tradesCsv, capital: a.execution.capital, days_per_year: a.execution.days_per_year ?? 252, n_trials: a.n_trials,
+          is_end: a.is_end, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0,
+        }),
+      )
+    : null;
+  return { bars, run, meta, score, result: { trades_csv: run.tradesCsv, score } };
+}
+
+/** The three checks of check_strategy_code. Reports no P&L, only trade identity. */
+async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSummary & { kind: "code_check" }; engineFp?: EngineFingerprint }> {
+  const stat = await engine.codeCheck({ code: a.code });
+  const check: CodeCheckSummary & { kind: "code_check" } = { kind: "code_check", passed: false, static: stat, smoke: null, lookahead: [], run_error: null };
+  if (!stat.ok) return { check };
+  const bars = await codeBars(slot, a);
+  const cuts = pickCuts(bars.columns.session_date as string[], a.lookahead_cuts ?? 2);
+  if (!cuts.length) {
+    check.run_error = "The window has too few sessions for the look ahead test. Widen the dates.";
+    return { check, engineFp: bars.fingerprint };
+  }
+  const run = await runPythonCheck(a.code, barsToCsv(bars), a.execution, cuts);
+  if (!run.ok) {
+    check.run_error = `The code failed: ${run.error}${run.trace ? `\n${run.trace}` : ""}`;
+    return { check, engineFp: bars.fingerprint };
+  }
+  check.smoke = { bars: bars.rows, trades: run.full.length };
+  check.lookahead = run.cuts.map((c) => compareCut(run.full, c));
+  check.passed = lookaheadPassed(check.lookahead);
+  return { check, engineFp: bars.fingerprint };
+}
+
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
@@ -118,9 +175,10 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     case "run_backtest": {
       const a = parse(name, args);
       const r: BacktestResult = await slot(() => engine.backtest(a));
+      const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, {
         label: `Backtest: ${a.template} on ${a.symbol} ${a.timeframe}`, grid: a.params, combinations: r.combinations,
-        dataset: dataset(a, { from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution }),
+        dataset: dataset(a, { from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution, request: a, fingerprint }),
         summary: { kind: "backtest", template: a.template, rows: r.rows },
       });
       return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId), data: r, runId };
@@ -130,9 +188,10 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const r: ValidateResult = await slot(() => engine.validate(a));
       const label = `Validation: ${a.template} on ${a.symbol} ${a.timeframe}`;
       const oos = await oosLook(ctx.userId, seriesKey(a), r.out_of_sample.first, r.out_of_sample.last, label);
+      const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, {
         label, grid: a.params, combinations: r.combinations,
-        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution }),
+        dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, request: a, fingerprint }),
         summary: { kind: "validation", ...r, oos_looks_before: oos.looksBefore },
       });
       return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
@@ -145,41 +204,104 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const runId = await ledger(ctx, {
         label: `Time profile: ${a.group === "weekday" ? "weekday" : `${a.bucket_minutes} min`} on ${a.symbol} ${a.timeframe}`,
         grid: { group: a.group, bucket_minutes: a.bucket_minutes, return_kind: a.return_kind, fdr_alpha: a.fdr_alpha, tz: a.tz },
-        combinations: r.tests, dataset: dataset(a, { is_end: a.is_end ?? null, sessions: r.sessions }),
+        combinations: r.tests,
+        dataset: dataset(a, { is_end: a.is_end ?? null, sessions: r.sessions, request: a, fingerprint: makeFingerprint({ engine: r.fingerprint, request: a, result: r }) }),
         summary: { kind: "time_profile", ...r, oos_looks_before: oos?.looksBefore ?? null },
       });
       let summary = summariseProfile(r, { offset: 0, limit: 120 }, runId);
       if (oos?.looksBefore) summary += `\nCONTAMINATED OOS: this out of sample window on this series was looked at ${oos.looksBefore} times before.`;
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
     }
+    case "check_strategy_code": {
+      const a = parse(name, args);
+      const { check, engineFp } = await codeCheck(slot, a);
+      const fingerprint = makeFingerprint({ engine: engineFp, code: a.code, request: a, result: check });
+      const runId = await ledger(ctx, {
+        label: `Code check: ${a.symbol} ${a.timeframe}`, grid: { code: a.code }, combinations: 0,
+        dataset: dataset(a, { request: a, fingerprint }), summary: check,
+      });
+      return { summary: summariseCodeCheck(check, runId), data: { ...check, code_sha256: fingerprint.code_sha256 }, runId };
+    }
     case "run_python_strategy": {
       const a = parse(name, args);
-      const bars = await slot(() =>
-        engine.lakeBars({ market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: a.start, end: a.end, limit: MAX_CODE_BARS, resample_minutes: a.resample_minutes }),
-      );
-      if (!bars.rows) throw new EngineError("No bars for that market, symbol, timeframe and date range.");
-      if (bars.truncated) throw new EngineError(`More than ${MAX_CODE_BARS.toLocaleString("en-US")} bars; narrow the dates or resample.`);
-      const run = await runPythonStrategy(a.code, barsToCsv(bars), a.execution);
-      const ts = bars.columns.ts as string[];
-      const meta = { market: a.market, symbol: a.symbol, timeframe: a.timeframe, bars: bars.rows, first: ts[0], last: ts[ts.length - 1], execution: a.execution, trades: run.trades, code: a.code };
-      if (!run.trades) {
-        await ledger(ctx, { label: `AI code: ${a.symbol} ${a.timeframe}`, grid: { code: a.code }, combinations: 1, dataset: dataset(a, meta), summary: { kind: "code", trades: 0 } });
+      const passedCheck = await db.searchRun.findFirst({
+        where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["passed"], equals: true } },
+        select: { id: true },
+      });
+      if (!passedCheck)
+        throw new ToolInputError("This exact code has no passed check. Call check_strategy_code with it first, fix every error, then run the same code unchanged.");
+      const { bars, run, meta, score, result } = await pythonRun(slot, a);
+      const label = `AI code: ${a.symbol} ${a.timeframe}`;
+      const fingerprint = makeFingerprint({ engine: bars.fingerprint, code: a.code, request: a, result });
+      const ds = dataset(a, { ...meta, request: a, fingerprint, check_id: passedCheck.id });
+      if (!score) {
+        await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", trades: 0, score: null } });
         return { summary: `Code ran on ${bars.rows} bars but produced no trades.`, data: { kind: "code_run", ...meta, score: null } };
       }
-      const score: ScoreResult = await slot(() =>
-        engine.score({
-          trades_csv: run.tradesCsv, capital: a.execution.capital, days_per_year: a.execution.days_per_year ?? 252, n_trials: a.n_trials,
-          is_end: a.is_end, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0,
-        }),
-      );
-      const label = `AI code: ${a.symbol} ${a.timeframe}`;
       const oos = a.is_end && score.out_of_sample ? await oosLook(ctx.userId, seriesKey(a), nextDay(a.is_end), meta.last.slice(0, 10), label) : undefined;
-      const runId = await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: dataset(a, meta), summary: { kind: "code", score, oos_looks_before: oos?.looksBefore ?? null } });
+      const runId = await ledger(ctx, { label, grid: { code: a.code }, combinations: 1, dataset: ds, summary: { kind: "code", score, oos_looks_before: oos?.looksBefore ?? null } });
       return {
         summary: `AI written code ran on ${bars.rows} bars (${meta.first} to ${meta.last}) and made ${run.trades} trades.${runId ? ` Run id ${runId}.` : ""}\n${summariseScore(score, oos)}`,
         data: { kind: "code_run", ...meta, score, oos_looks_before: oos?.looksBefore ?? null },
         runId,
       };
+    }
+    case "rerun_research_run": {
+      const a = parse(name, args);
+      const r = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
+      if (!r) throw new ToolInputError("No research run with that id.");
+      const ds = (r.dataset ?? {}) as Record<string, unknown>;
+      const stored = (r.summary ?? {}) as Record<string, unknown>;
+      const old = ds.fingerprint as RunFingerprint | undefined;
+      if (!old || ds.request === undefined) throw new ToolInputError("This run was saved before reruns were recorded, so its exact request is not on file.");
+      let fresh: { engine?: EngineFingerprint; result: unknown; code?: string; compare: [unknown, unknown] };
+      switch (stored.kind) {
+        case "backtest": {
+          const req = parse("run_backtest", ds.request);
+          const x = await slot(() => engine.backtest(req));
+          fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
+          break;
+        }
+        case "validation": {
+          const req = parse("validate_strategy", ds.request);
+          const x = await slot(() => engine.validate(req));
+          fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
+          break;
+        }
+        case "time_profile": {
+          const req = parse("time_of_day_profile", ds.request);
+          const x = await slot(() => engine.timeProfile(req));
+          fresh = { engine: x.fingerprint, result: x, compare: [stored.buckets, x.buckets] };
+          break;
+        }
+        case "code": {
+          const req = parse("run_python_strategy", ds.request);
+          const x = await pythonRun(slot, req);
+          fresh = { engine: x.bars.fingerprint, result: x.result, code: req.code, compare: [stored.score, x.score] };
+          break;
+        }
+        case "code_check": {
+          const req = parse("check_strategy_code", ds.request);
+          const x = await codeCheck(slot, req);
+          fresh = { engine: x.engineFp, result: x.check, code: req.code, compare: [stored, x.check] };
+          break;
+        }
+        default:
+          throw new ToolInputError("Reruns cover backtests, validations, time profiles, code checks and code runs.");
+      }
+      const now = makeFingerprint({ engine: fresh.engine, code: fresh.code, request: ds.request, result: fresh.result });
+      const same = {
+        data: now.data?.sha256 === old.data?.sha256, engine: now.engine_commit === old.engine_commit, web: now.web_commit === old.web_commit,
+        code: now.code_sha256 === old.code_sha256, result: now.result_sha256 === old.result_sha256,
+      };
+      const diff = same.result ? null : diffPaths(fresh.compare[0], fresh.compare[1], { commonKeysOnly: true });
+      const summary = {
+        of: r.id, label: r.label, same, diff,
+        old: { data: old.data?.sha256 ?? null, engine: old.engine_commit, web: old.web_commit },
+        now: { data: now.data?.sha256 ?? null, engine: now.engine_commit, web: now.web_commit },
+      };
+      const runId = await ledger(ctx, { label: `Rerun: ${r.label}`.slice(0, 200), grid: { of: r.id }, combinations: 0, dataset: { of: r.id, fingerprint: now }, summary: { kind: "rerun", ...summary } });
+      return { summary: summariseRerun(summary), data: summary, runId };
     }
     case "score_trades": {
       const a = parse(name, args);

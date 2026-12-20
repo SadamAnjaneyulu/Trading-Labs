@@ -136,3 +136,55 @@ export function pageStoredRows(rows: StoredRow[], page: Page, runId: string): st
   });
   return `${g.length ? `Gridded: ${g.join(", ")}. Fixed: ${fixedParams(withParams)}\n` : ""}${lines.join("\n")}${pageNote(rows.length, page, runId)}`;
 }
+
+export type CodeCheckSummary = {
+  passed: boolean;
+  static: { ok: boolean; errors: { line: number | null; message: string }[]; warnings: { line: number | null; message: string }[]; params: Record<string, unknown> | null };
+  smoke: { bars: number; trades: number } | null;
+  lookahead: { cut: string; compared_full: number; only_in_full: number; only_in_cut: number; examples: string[]; error?: string }[];
+  run_error: string | null;
+};
+
+const at = (l: number | null) => (l ? `line ${l}: ` : "");
+
+export function summariseCodeCheck(c: CodeCheckSummary, runId?: string): string {
+  const out: string[] = [c.passed ? "Check PASSED. run_python_strategy may now run this exact code." : "Check FAILED. Fix the issues below and check the code again; run_python_strategy refuses this code."];
+  for (const e of c.static.errors) out.push(`Error, ${at(e.line)}${e.message}`);
+  for (const w of c.static.warnings) out.push(`Warning, ${at(w.line)}${w.message}`);
+  if (c.static.params) out.push(`Declared PARAMS: ${JSON.stringify(c.static.params)}`);
+  if (c.run_error) out.push(`Sandbox: ${c.run_error}`);
+  if (c.smoke) out.push(`Smoke run: the code ran on ${c.smoke.bars} bars and made ${c.smoke.trades} trades.`);
+  for (const x of c.lookahead) {
+    if (x.error) out.push(`Look ahead test, cut before ${x.cut}: the code failed on the cut data: ${x.error}`);
+    else if (x.only_in_full || x.only_in_cut)
+      out.push(`Look ahead test, cut before ${x.cut}: MISMATCH. ${x.only_in_full} trades only in the full run and ${x.only_in_cut} only in the cut run, out of ${x.compared_full} before the cut. The code reads bars it could not have seen. ${x.examples.join("; ")}`);
+    else out.push(`Look ahead test, cut before ${x.cut}: the ${x.compared_full} trades before the cut are identical.`);
+  }
+  if (runId) out.push(`Run id ${runId}.`);
+  return out.join("\n");
+}
+
+export type RerunSummary = {
+  of: string;
+  label: string;
+  same: { data: boolean; engine: boolean; web: boolean; code: boolean; result: boolean };
+  old: { data: string | null; engine: string | null; web: string };
+  now: { data: string | null; engine: string | null; web: string };
+  diff: { count: number; paths: string[] } | null;
+};
+
+const short = (s: string | null) => (s ? s.slice(0, 12) : "none");
+
+export function summariseRerun(r: RerunSummary): string {
+  const out = [
+    r.same.result
+      ? `Rerun of ${r.label} (${r.of}): the result reproduces exactly.`
+      : `Rerun of ${r.label} (${r.of}): the result DIFFERS from the original.`,
+    `Data: ${r.same.data ? `same bars (${short(r.now.data)})` : `changed, ${short(r.old.data)} then, ${short(r.now.data)} now`}`,
+    `Engine build: ${r.same.engine ? `same (${short(r.now.engine)})` : `changed, ${short(r.old.engine)} then, ${short(r.now.engine)} now`}`,
+    `Web build: ${r.same.web ? `same (${short(r.now.web)})` : `changed, ${short(r.old.web)} then, ${short(r.now.web)} now`}`,
+  ];
+  if (!r.same.code) out.push("Code: changed.");
+  if (r.diff && r.diff.count) out.push(`${r.diff.count} stored numbers moved, for example at: ${r.diff.paths.join(", ")}. Values are not shown, so out of sample numbers stay unseen.`);
+  return out.join("\n");
+}

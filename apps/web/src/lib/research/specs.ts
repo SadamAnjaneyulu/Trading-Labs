@@ -86,6 +86,21 @@ export const pythonSchema = z.object({
   monte_carlo_runs: mcRuns.optional(),
 });
 
+export const codeCheckSchema = z.object({
+  ...series,
+  code: z.string().min(20).max(20_000).describe("The exact Python you will pass to run_python_strategy. Any change to the code needs a new check."),
+  execution: executionSchema,
+  lookahead_cuts: z
+    .number()
+    .int()
+    .min(1)
+    .max(4)
+    .optional()
+    .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
+});
+
+export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
+
 export const scoreSchema = z.object({
   trades_csv: z.string().min(5).max(2_000_000).describe("One date,pnl line per trade (pnl after costs). An ISO timestamp works as the date."),
   capital: z.number().positive(),
@@ -148,6 +163,18 @@ export const TOOL_SPECS = {
     input: timeProfileSchema,
     readOnly: true,
   },
+  check_strategy_code: {
+    title: "Check AI written strategy code before running it",
+    description:
+      "Required before run_python_strategy. Three checks on the exact code: (1) static: syntax, strategy(bars, ex) defined, only numpy, pandas " +
+      "and standard maths imports, no file, eval or interpreter access, and warnings for look ahead patterns such as shift(-1), centred windows, " +
+      "backward fills and whole column statistics; (2) a smoke run in the sandbox on the given window; (3) a look ahead truncation test: the code " +
+      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Errors or any " +
+      "truncation mismatch fail the check, and run_python_strategy refuses code without a passed check. Warnings do not block; mention them to the user. " +
+      "Reports no performance numbers, so it does not count as an out of sample look.",
+    input: codeCheckSchema,
+    readOnly: false,
+  },
   run_python_strategy: {
     title: "Run AI written Python strategy code",
     description:
@@ -155,7 +182,7 @@ export const TOOL_SPECS = {
       "on lake bars. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume; ex holds the execution " +
       "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex and " +
       "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
-      "Results are marked AI written: the code can have look ahead or bugs no check here catches.",
+      "The exact code must have passed check_strategy_code first. Results are marked AI written: the checks catch common look ahead, not every bug.",
     input: pythonSchema,
     readOnly: false,
   },
@@ -171,6 +198,15 @@ export const TOOL_SPECS = {
     description: "The newest entries of the research ledger: every backtest, validation and profile run, with its id.",
     input: z.object({ limit: z.number().int().min(1).max(50).optional() }),
     readOnly: true,
+  },
+  rerun_research_run: {
+    title: "Rerun a research run and check it reproduces",
+    description:
+      "Runs a ledger entry again with its stored request and compares the result hash with the original. Reports whether the data, " +
+      "the engine build, the web build and the result are the same, and the paths of any numbers that moved, never the numbers. " +
+      "Out of sample numbers are not shown, so a rerun does not count as an out of sample look. Works for runs saved after reruns were recorded.",
+    input: rerunSchema,
+    readOnly: false,
   },
   get_research_run: {
     title: "Get a research run",
@@ -198,4 +234,6 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
-- AI written code can contain look ahead; say so and show the code.`;
+- Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
+- AI written code can contain look ahead the checks miss; say so and show the code.
+- Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;
