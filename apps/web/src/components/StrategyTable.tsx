@@ -9,7 +9,7 @@ import { GateBadge } from "./ui";
 /** The registry table: identity, stage, the seven desk metrics, gate verdict. */
 export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: GateThresholds }) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+    <div className="table-wrap">
       <table className="table">
         <thead>
           <tr>
@@ -32,7 +32,7 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
             return (
               <tr key={s.id} className="hover:bg-raise">
                 <td>
-                  <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-flame">
+                  <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-accent">
                     {s.name}
                   </Link>
                   {s.instrument && <span className="chip ml-2">{s.instrument}</span>}

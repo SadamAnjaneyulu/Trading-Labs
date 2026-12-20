@@ -3,6 +3,7 @@ import { getGates, listStrategies } from "@/lib/data";
 import { MARKETS, STAGES } from "@/lib/constants";
 import { Empty, PageHeader } from "@/components/ui";
 import { StrategyTable } from "@/components/StrategyTable";
+import { Icon } from "@/components/Icon";
 
 export const metadata = { title: "Strategies" };
 
@@ -22,6 +23,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
       (!sp.stage || s.stage === sp.stage) &&
       (!q || `${s.name} ${s.instrument}`.toLowerCase().includes(q)),
   );
+  const filtered = !!(sp.market || sp.stage || sp.q || sp.sort);
   const sortKey = (sp.sort ?? "").replace(/^-/, "") as "sharpe" | "pf" | "ret" | "dd" | "win" | "trades";
   if (["sharpe", "pf", "ret", "dd", "win", "trades"].includes(sortKey)) {
     const dir = sp.sort?.startsWith("-") ? SORTS.desc : SORTS.asc;
@@ -30,10 +32,19 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
   }
   return (
     <>
-      <PageHeader section="Research" title="Strategies">
-        Backtest metrics and validation state for every strategy you store.
+      <PageHeader
+        section="Research"
+        title="Strategies"
+        actions={
+          <Link href="/app/strategies/new" className="btn-primary">
+            <Icon name="plus" size={16} />
+            New strategy
+          </Link>
+        }
+      >
+        Backtest metrics and gate status for every strategy you store.
       </PageHeader>
-      <form className="mb-4 flex flex-wrap items-end gap-3" role="search">
+      <form className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filter strategies">
         <label className="field">
           Market
           <select name="market" defaultValue={sp.market ?? ""} className="input">
@@ -71,20 +82,33 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Name or instrument" className="input" />
         </label>
         <button className="btn" type="submit">
-          Apply
+          Apply filters
         </button>
-        <Link href="/app/strategies/new" className="btn-primary ml-auto">
-          New strategy
-        </Link>
+        {filtered && (
+          <Link href="/app/strategies" className="btn-ghost">
+            Clear
+          </Link>
+        )}
+        <span className="hint ml-auto self-center">
+          {rows.length} of {all.length} {all.length === 1 ? "strategy" : "strategies"}
+        </span>
       </form>
       {rows.length ? (
         <StrategyTable rows={rows} gates={gates} />
       ) : (
         <div className="panel">
-          <Empty>{all.length ? "No strategy matches these filters." : "No strategies yet. Add your first one."}</Empty>
+          {all.length ? (
+            <Empty title="No strategy matches these filters" action={<Link href="/app/strategies" className="btn">Clear filters</Link>}>
+              Try another market or stage, or search for part of the name.
+            </Empty>
+          ) : (
+            <Empty title="No strategies yet" action={<Link href="/app/strategies/new" className="btn-primary">New strategy</Link>}>
+              Start with the hypothesis and the result that would prove it wrong. Metrics come later, from Metrics lab.
+            </Empty>
+          )}
         </div>
       )}
-      <p className="hint mt-3">Sorting by a metric picks the best looking backtest. That ranking is not evidence of an edge until the strategy clears your gates.</p>
+      <p className="hint mt-3">Sorting by a metric ranks the best looking backtests. A high rank is not evidence of an edge until the strategy clears your gates.</p>
     </>
   );
 }

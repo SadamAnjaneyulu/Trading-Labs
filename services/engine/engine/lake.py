@@ -25,7 +25,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .store import Store, store_for
+from .store import Store, StoreError, store_for
 
 import warnings
 
@@ -105,7 +105,16 @@ class Lake:
 
     @classmethod
     def from_env(cls) -> "Lake":
-        return cls(os.environ.get("LAKE_ROOT", str(Path.home() / "trading-lab-data")))
+        root = os.environ.get("LAKE_ROOT")
+        if not root:
+            if os.environ.get("VERCEL"):
+                # A serverless disk is read only and wiped between requests, so a default local folder would
+                # look empty on reads and fail on writes. Say what is missing instead.
+                raise StoreError("not set up on this server. Set LAKE_ROOT to your bucket (s3://name) and the "
+                                 "S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY settings, "
+                                 "as docs/DEPLOY.md describes")
+            root = str(Path.home() / "trading-lab-data")
+        return cls(root)
 
     @property
     def is_remote(self) -> bool:

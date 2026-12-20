@@ -143,7 +143,7 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
 
       <Section
         title="Walk forward efficiency"
-        intro="Annualised out of sample return divided by annualised in sample return, averaged over your folds. Each side is annualised by days so windows of different length compare. It is undefined when the in sample average is not positive."
+        intro="The average annualised out of sample return divided by the average annualised in sample return, across your folds. Each fold is annualised by its own days, so windows of different length compare. It is undefined when the in sample average is not positive."
       >
         <label className="field">
           One fold per line: in sample return, in sample days, out of sample return, out of sample days. Returns as decimals (0.12 = 12%).

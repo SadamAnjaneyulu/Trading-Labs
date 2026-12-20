@@ -23,7 +23,8 @@ export default async function MarketData() {
   return (
     <>
       <PageHeader section="Data" title="Market data">
-        Bars for every market are stored as compressed Parquet files and read with DuckDB, so many GB stay fast and cost nothing to keep.
+        The bar history that backtests and the research agent run on. Bars are stored as compressed Parquet files and read with DuckDB,
+        so years of minute data stay fast to query.
       </PageHeader>
       <MarketDataClient coverage={coverage} coverageError={coverageError} instruments={instruments} isAdmin={!!email && admins.includes(email)} directUpload={directUploads()} />
     </>

@@ -4,22 +4,25 @@ import { stageName } from "@/lib/constants";
 import { isNum, num, pct, pf } from "@/lib/format";
 import { Empty, PageHeader } from "@/components/ui";
 
-export const metadata = { title: "Live and paper" };
+export const metadata = { title: "Paper and live" };
 
 export default async function Live() {
   const rows = (await listStrategies()).filter((r) => r.stage === "live" || r.stage === "paper");
   return (
     <>
-      <PageHeader section="Desk" title="Live and paper">
-        Forward results next to the backtest they came from. Sharpe retention is forward Sharpe divided by backtest
-        Sharpe; a large drop is the first sign the backtest edge was selection noise or curve fitting.
+      <PageHeader section="Desk" title="Paper and live">
+        Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
+        drop is usually the first sign that the backtest edge was selection noise or curve fitting.
       </PageHeader>
       {rows.length === 0 ? (
         <div className="panel">
-          <Empty>No strategy is in Paper or Live yet. Move one there from its page once it has passed validation.</Empty>
+          <Empty title="Nothing in paper or live yet">
+            When a strategy clears validation and its locked out of sample test, set its stage to Paper on its page and record forward
+            results there. They appear here beside the backtest.
+          </Empty>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-line bg-panel">
+        <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
@@ -45,12 +48,12 @@ export default async function Live() {
                 return (
                   <tr key={s.id} className="hover:bg-raise">
                     <td>
-                      <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-flame">
+                      <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-accent">
                         {s.name}
                       </Link>
                     </td>
                     <td className="text-dim">{stageName(s.stage)}</td>
-                    <td className="text-dim">{f.since || "n/a"}</td>
+                    <td className="text-dim">{f.since || "Not set"}</td>
                     <td className="num">{num(f.trades, 0)}</td>
                     <td className="num">{num(f.sharpe)}</td>
                     <td className="num">{num(b.sharpe)}</td>
@@ -66,7 +69,7 @@ export default async function Live() {
           </table>
         </div>
       )}
-      <p className="hint mt-3">Retention is only shown when the backtest Sharpe is above zero; a ratio against a negative backtest has no meaning.</p>
+      <p className="hint mt-3">Retention is shown only when the backtest Sharpe is above zero. Green is 60% or more, amber 30% to 60%, red below 30%.</p>
     </>
   );
 }

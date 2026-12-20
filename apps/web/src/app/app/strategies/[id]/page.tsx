@@ -6,20 +6,37 @@ import { Ledger } from "@/components/Ledger";
 import { GateBadge, PageHeader } from "@/components/ui";
 import type { MARKETS, StageId } from "@/lib/constants";
 
-export default async function StrategyPage({ params }: { params: Promise<{ id: string }> }) {
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const s = await getStrategy((await params).id);
+  return { title: s?.name ?? "Strategy" };
+}
+
+export default async function StrategyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string }>;
+}) {
   const { id } = await params;
+  const created = (await searchParams).created === "1";
   const [s, gates] = await Promise.all([getStrategy(id), getGates()]);
   if (!s) notFound();
   return (
     <>
-      <PageHeader section="Research" title={s.name}>
-        <span className="mr-3">
+      <PageHeader section="Research / Strategies" title={s.name}>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <GateBadge v={evaluateGates(s.validation, gates)} />
+          <span className="hint">
+            {s.hasTrades
+              ? "A trade list is stored, so the evaluation simulator and cost stress can use it."
+              : "No trade list stored yet. Save one from Metrics lab to use the evaluation simulator and cost stress."}
+          </span>
         </span>
-        <span className="hint">{s.hasTrades ? "Trade list stored, usable in Funded lab and cost stress." : "No trade list stored yet. Save one from Metrics lab."}</span>
       </PageHeader>
       <div className="space-y-5">
         <StrategyForm
+          created={created}
           init={{
             id: s.id,
             name: s.name,

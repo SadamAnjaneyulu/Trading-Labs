@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { deleteInstrument, marketBars, marketIngest, marketIngestUpload, marketUploadUrl, saveInstrument, type InstrumentInput } from "@/app/actions";
 import type { BarsResult, LakeSeries } from "@/lib/engine";
 import { useOutput } from "./Output";
-import { ErrorNote } from "./ui";
+import { ErrorNote, Saved } from "./ui";
 
 const TF = ["1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"];
 const ASSET = ["Index future", "Commodity future", "Equity", "Index option", "Stock option", "Crypto", "FX", "Other"] as const;
@@ -30,15 +30,19 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
   const blankInst = { market: "", symbol: "", name: "", assetClass: "Index future", exchange: "", currency: "USD", timezone: "America/Chicago", sessionCutover: "", tickSize: "", pointValue: "", lotSize: "", notes: "" };
   const [inst, setInst] = useState<Record<string, string>>(blankInst);
   const [nErr, setNErr] = useState<string | null>(null);
+  const [nMsg, setNMsg] = useState<string | null>(null);
+  const [removeId, setRemoveId] = useState<string | null>(null);
 
   return (
     <div className="space-y-5">
       <section className="panel">
-        <h2 className="panel-title">What is in the lake</h2>
+        <h2 className="panel-title">Stored series</h2>
         {coverageError ? (
           <ErrorNote>{coverageError}</ErrorNote>
         ) : coverage.length === 0 ? (
-          <p className="text-dim">No market data yet. {isAdmin ? "Add a CSV file below." : "An admin adds market data for everyone."}</p>
+          <p className="leading-relaxed text-dim">
+            No market data stored yet. {isAdmin ? "Add bars from a CSV file in the section below." : "Market data is added by the lab's administrator and shared with every account."}
+          </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="table">
@@ -52,11 +56,14 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
                   <th>First bar (UTC)</th>
                   <th>Last bar (UTC)</th>
                   <th className="text-right">Stored</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {coverage.map((c) => (
-                  <tr key={`${c.market}/${c.symbol}/${c.timeframe}`} className="cursor-pointer hover:bg-raise" onClick={() => setQ({ ...q, market: c.market, symbol: c.symbol, timeframe: c.timeframe })}>
+                  <tr key={`${c.market}/${c.symbol}/${c.timeframe}`}>
                     <td>{c.market}</td>
                     <td className="font-medium">{c.symbol}</td>
                     <td>{c.timeframe}</td>
@@ -65,6 +72,18 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
                     <td className="text-dim">{c.first.slice(0, 16)}</td>
                     <td className="text-dim">{c.last.slice(0, 16)}</td>
                     <td className="num">{c.bytes != null ? `${(c.bytes / 1_000_000).toFixed(1)} MB` : ""}</td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        onClick={() => {
+                          setQ({ ...q, market: c.market, symbol: c.symbol, timeframe: c.timeframe });
+                          document.getElementById("bars")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }}
+                      >
+                        Use below
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -79,8 +98,8 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
         )}
       </section>
 
-      <section className="panel space-y-4">
-        <h2 className="panel-title mb-0">Look at bars</h2>
+      <section id="bars" className="panel scroll-mt-6 space-y-4">
+        <h2 className="panel-title">Look at bars</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>
           <label className="field">Symbol<input className="input" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value })} /></label>
@@ -104,20 +123,31 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
               const r = await marketBars({ market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start || undefined, end: q.end || undefined, resample_minutes: q.resample ? Number(q.resample) : null });
               if (!r.ok) return setQErr(r.error);
               setBars(r.data);
-              log(`Bars ${q.market}/${q.symbol}/${q.timeframe}${q.resample ? ` resampled to ${q.resample}m` : ""}: ${r.data.rows} rows${r.data.truncated ? " (first 2,000 shown)" : ""}`);
+              log(`Bars ${q.market}/${q.symbol}/${q.timeframe}${q.resample ? ` resampled to ${q.resample}m` : ""}: ${r.data.rows} rows${r.data.truncated ? " (more stored; narrow the dates)" : ""}`);
             })
           }
         >
           Show bars
         </button>
         {qErr && <ErrorNote>{qErr}</ErrorNote>}
-        {bars && (
-          <div className="max-h-96 overflow-auto rounded-lg border border-line">
+        {bars && bars.rows === 0 && (
+          <p className="text-[14px] text-dim">
+            No {q.timeframe} bars stored for {q.market}/{q.symbol}
+            {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored series above.
+          </p>
+        )}
+        {bars && bars.rows > 500 && (
+          <p className="hint">
+            Showing the first 500 of {bars.rows.toLocaleString()} bars{bars.truncated ? ", and more are stored" : ""}. Narrow the dates or resample to see the rest.
+          </p>
+        )}
+        {bars && bars.rows > 0 && (
+          <div className="table-scroll max-h-96 overflow-auto rounded-[8px] border border-line">
             <table className="table">
               <thead>
                 <tr>
-                  {["ts", "session_date", "open", "high", "low", "close", "volume", "open_interest"].map((h) => (
-                    <th key={h} className={h === "ts" || h === "session_date" ? "" : "text-right"}>{h.replace("_", " ")}</th>
+                  {[["ts", "Time (UTC)"], ["session_date", "Session"], ["open", "Open"], ["high", "High"], ["low", "Low"], ["close", "Close"], ["volume", "Volume"], ["open_interest", "Open interest"]].map(([h, label]) => (
+                    <th key={h} className={h === "ts" || h === "session_date" ? "" : "text-right"}>{label}</th>
                   ))}
                 </tr>
               </thead>
@@ -140,12 +170,14 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
 
       {isAdmin && (
         <section className="panel space-y-4">
-          <h2 className="panel-title mb-0">Add bars from a CSV</h2>
+          <div>
+          <h2 className="panel-title mb-1">Add bars from a CSV</h2>
           <p className="text-[14px] text-dim">
             Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time, or with a UTC
             offset such as 2025-01-02 09:15:00+05:30. Rows are merged into the lake; a bar sent again replaces the old one.
             {directUpload ? " Files up to 200 MB go straight to storage, so this works from a phone too." : " Up to 20 MB here; use the command line for bigger files."}
           </p>
+          </div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <label className="field">Market<input className="input" placeholder="nse, cme, binance" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
             <label className="field">Symbol<input className="input" placeholder="NIFTYFUT, MNQ" value={ing.symbol} onChange={(e) => setIng({ ...ing, symbol: e.target.value })} /></label>
@@ -201,10 +233,10 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
           >
             {step ?? "Add to the lake"}
           </button>
-          {iMsg && <p className="text-[13px] text-gain">{iMsg}</p>}
+          {iMsg && <Saved>{iMsg}</Saved>}
           {iErr && <ErrorNote>{iErr}</ErrorNote>}
           {!directUpload && (
-            <pre className="hint overflow-x-auto whitespace-pre rounded-lg bg-raise p-3 font-mono">{`cd services/engine
+            <pre className="hint overflow-x-auto whitespace-pre rounded-[8px] border border-line bg-desk p-3 font-mono">{`cd services/engine
 LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
   --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00`}</pre>
           )}
@@ -212,8 +244,10 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
       )}
 
       <section className="panel space-y-4">
-        <h2 className="panel-title mb-0">Instruments</h2>
-        <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+        <div>
+          <h2 className="panel-title mb-1">Instruments</h2>
+          <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+        </div>
         {instruments.length > 0 && (
           <div className="overflow-x-auto">
             <table className="table">
@@ -229,9 +263,52 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
                     <td className="font-medium">{i.symbol}</td><td>{i.market}</td><td>{i.assetClass}</td><td>{i.exchange}</td><td>{i.currency}</td>
                     <td>{i.timezone}</td><td>{i.sessionCutover ?? "same day"}</td>
                     <td className="num">{i.tickSize ?? ""}</td><td className="num">{i.pointValue ?? ""}</td><td className="num">{i.lotSize ?? ""}</td>
-                    <td>
-                      <button className="btn btn-sm" type="button" onClick={() => setInst(Object.fromEntries(Object.entries(i).map(([k, v]) => [k, v == null ? "" : String(v)])))}>Edit</button>{" "}
-                      <button className="btn-danger btn-sm" type="button" onClick={() => start(async () => { if (!confirm(`Remove ${i.symbol}?`)) return; await deleteInstrument(i.id); router.refresh(); })}>Remove</button>
+                    <td className="text-right">
+                      {removeId === i.id ? (
+                        <span className="inline-flex gap-1">
+                          <button
+                            className="btn-danger btn-sm"
+                            type="button"
+                            disabled={pending}
+                            aria-label={`Confirm removing ${i.symbol}`}
+                            onClick={() =>
+                              start(async () => {
+                                setNErr(null);
+                                const r = await deleteInstrument(i.id);
+                                setRemoveId(null);
+                                if (!r.ok) return setNErr(r.error);
+                                log(`Instrument removed: ${i.market}/${i.symbol}`);
+                                setNMsg(`${i.symbol} removed`);
+                                if (inst.id === i.id) setInst(blankInst);
+                                router.refresh();
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                          <button className="btn-ghost btn-sm" type="button" onClick={() => setRemoveId(null)}>
+                            Keep
+                          </button>
+                        </span>
+                      ) : (
+                        <span className="inline-flex gap-1">
+                          <button
+                            className="btn-ghost btn-sm"
+                            type="button"
+                            aria-label={`Edit ${i.symbol}`}
+                            onClick={() => {
+                              setNMsg(null);
+                              setInst(Object.fromEntries(Object.entries(i).map(([k, v]) => [k, v == null ? "" : String(v)])));
+                              document.getElementById("instrument-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button className="btn-ghost btn-sm" type="button" aria-label={`Remove ${i.symbol}`} onClick={() => setRemoveId(i.id)}>
+                            Remove
+                          </button>
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -239,6 +316,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
             </table>
           </div>
         )}
+        <h3 id="instrument-form" className="pt-2 text-[14px] font-semibold">{inst.id ? `Edit ${inst.symbol || "instrument"}` : "Add an instrument"}</h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {(["market", "symbol", "name", "exchange", "currency", "timezone", "sessionCutover", "tickSize", "pointValue", "lotSize"] as const).map((k) => (
             <label key={k} className="field">
@@ -253,7 +331,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
             </select>
           </label>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             className="btn-primary"
             type="button"
@@ -261,6 +339,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
             onClick={() =>
               start(async () => {
                 setNErr(null);
+                setNMsg(null);
                 const n = (v: string) => (v.trim() === "" ? null : Number(v));
                 const r = await saveInstrument({
                   ...(inst.id ? { id: inst.id } : {}),
@@ -269,7 +348,8 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
                   tickSize: n(inst.tickSize), pointValue: n(inst.pointValue), lotSize: n(inst.lotSize), notes: inst.notes ?? "",
                 });
                 if (!r.ok) return setNErr(r.error);
-                log(`Saved instrument ${inst.symbol}`);
+                log(`Instrument ${inst.id ? "saved" : "added"}: ${inst.market}/${inst.symbol}`);
+                setNMsg(`${inst.symbol} ${inst.id ? "saved" : "added"}`);
                 setInst(blankInst);
                 router.refresh();
               })
@@ -277,7 +357,8 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
           >
             {inst.id ? "Save instrument" : "Add instrument"}
           </button>
-          {inst.id && <button className="btn" type="button" onClick={() => setInst(blankInst)}>Cancel edit</button>}
+          {inst.id && <button className="btn-ghost" type="button" onClick={() => setInst(blankInst)}>Cancel edit</button>}
+          {nMsg && <Saved>{nMsg}</Saved>}
         </div>
         {nErr && <ErrorNote>{nErr}</ErrorNote>}
       </section>

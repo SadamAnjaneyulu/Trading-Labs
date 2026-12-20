@@ -6,7 +6,7 @@ import { computeMetrics, saveLabResult } from "@/app/actions";
 import type { EngineMetrics } from "@/lib/engine";
 import { isNum, money, num, pct, pf } from "@/lib/format";
 import { useOutput } from "./Output";
-import { ErrorNote, Kpi } from "./ui";
+import { ErrorNote, Kpi, Saved } from "./ui";
 
 export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id: string; name: string }[]; dsrGate: number | null; top5Gate: number | null }) {
   const router = useRouter();
@@ -53,6 +53,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const save = () =>
     start(async () => {
       if (!m) return;
+      setErr(null);
+      setSaved(null);
       const r = await saveLabResult({
         strategyId: saveTo,
         as: saveAs,
@@ -73,7 +75,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         daysPerYear: usedDpy,
       });
       if (!r.ok) return setErr(r.error);
-      setSaved(`Saved to ${r.data.name}`);
+      setSaved(`Saved to ${r.data.name} as ${saveAs}`);
       log(`Saved ${saveAs} metrics to ${r.data.name}`);
       router.refresh();
     });
@@ -85,7 +87,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
       <section className="panel space-y-4">
         <h2 className="panel-title">Trade list</h2>
         <label className="field">
-          One trade per line as date,pnl. Date as YYYY-MM-DD with optional time. P&amp;L after commission and slippage, at the size you trade. Comma, semicolon or tab separated; a header line is skipped.
+          Trades, one per line
           <textarea
             className="input num text-[12px]"
             rows={10}
@@ -93,6 +95,10 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
             onChange={(e) => setCsv(e.target.value)}
             placeholder={"2025-01-02,1250\n2025-01-03,-480\n2025-01-03 14:35,310"}
           />
+          <span className="hint font-normal">
+            Each line is date,pnl. The date is YYYY-MM-DD with an optional time. P&amp;L is after commission and slippage, at the size you trade.
+            Comma, semicolon or tab separated; a header line is skipped.
+          </span>
         </label>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <label className="field">
@@ -175,12 +181,12 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
           </div>
           <div className="border-t border-line pt-4">
             {strategies.length === 0 ? (
-              <p className="hint">Create a strategy first, then save these results onto it.</p>
+              <p className="hint">Create a strategy first, then come back to save these results to it.</p>
             ) : (
               <div className="flex flex-wrap items-end gap-3">
                 <label className="field">
                   Save to strategy
-                  <select className="input" value={saveTo} onChange={(e) => setSaveTo(e.target.value)}>
+                  <select className="input" value={saveTo} onChange={(e) => { setSaveTo(e.target.value); setSaved(null); }}>
                     {strategies.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
@@ -190,15 +196,15 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
                 </label>
                 <label className="field">
                   As
-                  <select className="input" value={saveAs} onChange={(e) => setSaveAs(e.target.value as "backtest" | "forward")}>
+                  <select className="input" value={saveAs} onChange={(e) => { setSaveAs(e.target.value as "backtest" | "forward"); setSaved(null); }}>
                     <option value="backtest">Backtest, and store the trade list</option>
                     <option value="forward">Forward, paper or live</option>
                   </select>
                 </label>
-                <button className="btn-primary" type="button" onClick={save} disabled={pending}>
-                  Save results
+                <button className="btn-primary" type="button" onClick={save} disabled={pending || !saveTo}>
+                  {pending ? "Saving" : "Save to strategy"}
                 </button>
-                {saved && <span className="text-[13px] text-gain">{saved}</span>}
+                {saved && <Saved>{saved}</Saved>}
               </div>
             )}
           </div>

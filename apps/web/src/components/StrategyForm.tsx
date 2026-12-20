@@ -5,7 +5,8 @@ import { useState, useTransition } from "react";
 import { deleteStrategy, saveStrategy, type StrategyInput } from "@/app/actions";
 import { DESK_METRICS, MARKETS, STAGES, type DeskMetrics, type Validation } from "@/lib/constants";
 import { useOutput } from "./Output";
-import { ErrorNote } from "./ui";
+import Link from "next/link";
+import { ErrorNote, Saved } from "./ui";
 
 type Init = Omit<StrategyInput, "backtest" | "forward" | "validation"> & {
   backtest: DeskMetrics;
@@ -18,7 +19,9 @@ const toNum = (v: string): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
-const str = (v: unknown) => (v == null ? "" : String(v));
+// Shown to four decimals so stored values like 1.548918511066398 read cleanly. The full value stays in state and is
+// saved unchanged unless the field is edited.
+const str = (v: unknown) => (v == null ? "" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
 
 function MetricInputs({ prefix, value, onChange }: { prefix: string; value: DeskMetrics; onChange: (m: DeskMetrics) => void }) {
   return (
@@ -40,30 +43,50 @@ function MetricInputs({ prefix, value, onChange }: { prefix: string; value: Desk
   );
 }
 
-export function StrategyForm({ init }: { init: Init }) {
+export function StrategyForm({ init, created = false }: { init: Init; created?: boolean }) {
   const router = useRouter();
   const { log } = useOutput();
   const [s, setS] = useState<Init>(init);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(created);
+  const [savedText, setSavedText] = useState(created ? "Strategy created" : "Changes saved");
+  const [dirty, setDirty] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
-  const set = <K extends keyof Init>(k: K, v: Init[K]) => setS((p) => ({ ...p, [k]: v }));
-  const setV = <K extends keyof Validation>(k: K, v: Validation[K]) => setS((p) => ({ ...p, validation: { ...p.validation, [k]: v } }));
+  const touch = () => {
+    setSaved(false);
+    setDirty(true);
+  };
+  const set = <K extends keyof Init>(k: K, v: Init[K]) => {
+    touch();
+    setS((p) => ({ ...p, [k]: v }));
+  };
+  const setV = <K extends keyof Validation>(k: K, v: Validation[K]) => {
+    touch();
+    setS((p) => ({ ...p, validation: { ...p.validation, [k]: v } }));
+  };
 
   const save = () =>
     start(async () => {
       setError(null);
       const r = await saveStrategy(s as StrategyInput);
       if (!r.ok) return setError(r.error);
-      log(`Saved strategy: ${s.name}`);
-      if (!s.id) router.replace(`/app/strategies/${r.data.id}`);
+      log(`${s.id ? "Saved" : "Created"} strategy: ${s.name}`);
+      setDirty(false);
+      setSavedText(s.id ? "Changes saved" : "Strategy created");
+      setSaved(true);
+      if (!s.id) router.replace(`/app/strategies/${r.data.id}?created=1`);
       else router.refresh();
     });
 
   const remove = () => {
-    if (!s.id || !confirm(`Delete "${s.name}" and its ledger? This cannot be undone.`)) return;
+    if (!s.id) return;
     start(async () => {
       const r = await deleteStrategy(s.id!);
-      if (!r.ok) return setError(r.error);
+      if (!r.ok) {
+        setConfirming(false);
+        return setError(r.error);
+      }
       log(`Deleted strategy: ${s.name}`);
       router.replace("/app/strategies");
     });
@@ -85,7 +108,7 @@ export function StrategyForm({ init }: { init: Init }) {
       className="space-y-5"
     >
       <section className="panel space-y-4">
-        <h2 className="panel-title">Identity</h2>
+        <h2 className="panel-title">Strategy</h2>
         <div className="grid gap-3 md:grid-cols-3">
           <label className="field">
             Name
@@ -118,7 +141,7 @@ export function StrategyForm({ init }: { init: Init }) {
             <input className="input" placeholder="5m" value={s.timeframe ?? ""} onChange={(e) => set("timeframe", e.target.value)} />
           </label>
           <label className="field">
-            Prop account or firm
+            Prop firm or account
             <input className="input" value={s.account ?? ""} onChange={(e) => set("account", e.target.value)} />
           </label>
         </div>
@@ -135,7 +158,7 @@ export function StrategyForm({ init }: { init: Init }) {
       <section className="panel">
         <h2 className="panel-title">Backtest metrics</h2>
         <MetricInputs prefix="bt" value={s.backtest} onChange={(m) => set("backtest", m)} />
-        <p className="hint mt-3">Fill these from Metrics lab to keep the definitions consistent across strategies.</p>
+        <p className="hint mt-3">Metrics lab fills these for you from a trade list, which keeps the definitions the same across strategies.</p>
       </section>
 
       <section className="panel">
@@ -180,14 +203,14 @@ export function StrategyForm({ init }: { init: Init }) {
             <select className="input" value={s.validation.oos ?? ""} onChange={(e) => setV("oos", e.target.value as Validation["oos"])}>
               <option value="">Not run</option>
               <option value="untouched">Run once, untouched</option>
-              <option value="contaminated">Contaminated: not independent evidence</option>
+              <option value="contaminated">Contaminated, not independent evidence</option>
             </select>
           </label>
         </div>
       </section>
 
       <section className="panel">
-        <h2 className="panel-title">Forward results (paper or live)</h2>
+        <h2 className="panel-title">Forward results, paper or live</h2>
         <MetricInputs prefix="fw" value={s.forward} onChange={(m) => set("forward", { ...m, since: s.forward.since })} />
         <label className="field mt-3 max-w-xs">
           Forward since
@@ -200,14 +223,35 @@ export function StrategyForm({ init }: { init: Init }) {
       </section>
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="flex flex-wrap gap-3">
+      <div className="sticky bottom-12 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-desk/95 px-4 py-3 backdrop-blur">
         <button className="btn-primary" type="submit" disabled={pending}>
-          {pending ? "Saving" : s.id ? "Save changes" : "Create strategy"}
+          {pending && !confirming ? "Saving" : s.id ? "Save changes" : "Create strategy"}
         </button>
+        {!s.id && (
+          <Link href="/app/strategies" className="btn-ghost">
+            Cancel
+          </Link>
+        )}
+        {saved && !dirty && <Saved>{savedText}</Saved>}
+        {dirty && s.id && <span className="text-[13px] text-mute">Unsaved changes</span>}
         {s.id && (
-          <button className="btn-danger" type="button" onClick={remove} disabled={pending}>
-            Delete strategy
-          </button>
+          <span className="ml-auto flex items-center gap-2">
+            {confirming ? (
+              <>
+                <span className="text-[13px] text-dim">Delete this strategy and its ledger for good?</span>
+                <button className="btn-danger btn-sm" type="button" onClick={remove} disabled={pending}>
+                  {pending ? "Deleting" : "Delete for good"}
+                </button>
+                <button className="btn-ghost btn-sm" type="button" onClick={() => setConfirming(false)} disabled={pending}>
+                  Keep it
+                </button>
+              </>
+            ) : (
+              <button className="btn-danger btn-sm" type="button" onClick={() => setConfirming(true)} disabled={pending}>
+                Delete strategy
+              </button>
+            )}
+          </span>
         )}
       </div>
     </form>
