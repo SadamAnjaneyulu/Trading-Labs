@@ -186,7 +186,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         where: { userId: ctx.userId },
         select: {
           market: true, symbol: true, name: true, assetClass: true, exchange: true, currency: true, timezone: true, sessionCutover: true, tickSize: true, pointValue: true, lotSize: true,
-          costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true,
+          costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true, costSource: true,
         },
         orderBy: [{ market: "asc" }, { symbol: "asc" }],
       });

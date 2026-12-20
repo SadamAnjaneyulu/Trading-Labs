@@ -531,6 +531,7 @@ const instrumentSchema = z.object({
   contracts: finite.positive().nullable().optional(),
   capital: finite.positive().nullable().optional(),
   intrabar: z.enum(["stop_first", "target_first", "skip"]).nullable().optional(),
+  costSource: text(2000).optional(),
   notes: text(1000),
 });
 export type InstrumentInput = z.input<typeof instrumentSchema>;

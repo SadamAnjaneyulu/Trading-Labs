@@ -144,3 +144,18 @@ describe("backtest these rules", () => {
     expect(p).not.toContain("Hypothesis");
   });
 });
+
+describe("published base costs", () => {
+  it("covers the five desk instruments with sources and labels slippage as an assumption", async () => {
+    const { BASE_COSTS, baseCostFor } = await import("../baseCosts");
+    for (const k of ["MNQ", "MES", "MGC", "NIFTYFUT", "SENSEXFUT"]) {
+      const b = BASE_COSTS[k];
+      expect(b.pointValue).toBeGreaterThan(0);
+      expect(b.costPerContract).toBeGreaterThan(0);
+      expect(b.source).toContain("assumption");
+    }
+    expect(baseCostFor("nifty")?.pointValue).toBe(65);
+    expect(baseCostFor("MNQ")?.costPerContract).toBeCloseTo(2 * (0.35 + 0.01 + 0.19 + 0.39));
+    expect(baseCostFor("ES")).toBeNull();
+  });
+});

@@ -225,6 +225,8 @@ model Instrument {
   capital         Float?
   /// stop_first, target_first or skip
   intrabar        String?
+  /// Where the point value, tick and cost came from, and when they were read
+  costSource      String   @default("")
   notes          String   @default("")
   updatedAt      DateTime @updatedAt
 
