@@ -218,6 +218,15 @@ model Instrument {
   /// Currency value of one point per contract (MNQ 2, MES 5, MGC 10); lot size for Indian F&O
   pointValue     Float?
   lotSize        Float?
+  /// Saved execution settings: the user's own values, used by the agent so it does not ask every time
+  costPerContract Float?
+  slippagePoints  Float?
+  contracts       Float?
+  capital         Float?
+  /// stop_first, target_first or skip
+  intrabar        String?
+  /// Where the point value, tick and cost came from, and when they were read
+  costSource      String   @default("")
   notes          String   @default("")
   updatedAt      DateTime @updatedAt
 

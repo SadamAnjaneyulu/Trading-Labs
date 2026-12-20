@@ -526,6 +526,12 @@ const instrumentSchema = z.object({
   tickSize: finite.positive().nullable(),
   pointValue: finite.positive().nullable(),
   lotSize: finite.positive().nullable(),
+  costPerContract: finite.min(0).nullable().optional(),
+  slippagePoints: finite.min(0).nullable().optional(),
+  contracts: finite.positive().nullable().optional(),
+  capital: finite.positive().nullable().optional(),
+  intrabar: z.enum(["stop_first", "target_first", "skip"]).nullable().optional(),
+  costSource: text(2000).optional(),
   notes: text(1000),
 });
 export type InstrumentInput = z.input<typeof instrumentSchema>;

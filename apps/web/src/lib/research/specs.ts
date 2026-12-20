@@ -43,6 +43,14 @@ const extraCosts = z
   .describe("Extra cost per trade in account currency, each level reported separately (cost stress)");
 const mcRuns = z.number().int().min(0).max(5000).describe("Monte Carlo runs: trade order reshuffle and bootstrap of the in sample trades. 0 skips it");
 
+const walkForward = z
+  .object({
+    folds: z.number().int().min(2).max(20),
+    mode: z.enum(["rolling", "anchored"]),
+    select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]).describe("Rule that picks the combination on each training chunk"),
+  })
+  .describe("Walk forward inside the in sample window. Leave out to skip.");
+
 export const backtestSchema = z.object({ ...series, template, params, execution: executionSchema });
 
 export const validateSchema = z.object({
@@ -51,14 +59,7 @@ export const validateSchema = z.object({
   params,
   execution: executionSchema,
   is_end: isEnd,
-  walk_forward: z
-    .object({
-      folds: z.number().int().min(2).max(20),
-      mode: z.enum(["rolling", "anchored"]),
-      select_by: z.enum(["sharpe", "profit_factor", "return_pct", "win_rate"]).describe("Rule that picks the combination on each training chunk"),
-    })
-    .optional()
-    .describe("Walk forward inside the in sample window. Leave out to skip."),
+  walk_forward: walkForward.optional(),
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
   regime_lookback: z.number().int().min(5).max(250).optional().describe("Sessions of history for volatility and trend regime labels. Leave out to skip."),
@@ -78,13 +79,34 @@ export const timeProfileSchema = z.object({
 
 export const pythonSchema = z.object({
   ...series,
-  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}"),
+  code: z.string().min(20).max(20_000).describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}. Declare tunable values as PARAMS = {...} and read them from ex['params']"),
   execution: executionSchema,
-  n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe."),
+  n_trials: z.number().int().min(1).max(1_000_000).describe("How many variants of this idea have been tried so far, this one included. Drives the deflated Sharpe of a run without PARAMS; a grid uses its own combination count."),
+  params: z
+    .record(z.string(), z.union([scalar, z.array(scalar).max(200)]))
+    .optional()
+    .describe("Required when the code declares PARAMS, and must name exactly those keys. A list makes a grid (up to 200 combinations); every combination is run and reported."),
   is_end: isEnd.optional(),
+  walk_forward: walkForward.optional().describe("Grids with is_end only: walk forward inside the in sample window."),
   extra_costs: extraCosts.optional(),
   monte_carlo_runs: mcRuns.optional(),
+  regime_lookback: z.number().int().min(5).max(250).optional().describe("Grids with is_end only: sessions of history for volatility and trend regimes."),
 });
+
+export const codeCheckSchema = z.object({
+  ...series,
+  code: z.string().min(20).max(20_000).describe("The exact Python you will pass to run_python_strategy. Any change to the code needs a new check."),
+  execution: executionSchema,
+  lookahead_cuts: z
+    .number()
+    .int()
+    .min(1)
+    .max(4)
+    .optional()
+    .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
+});
+
+export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
 
 const FEATURES = [
   "ret_1", "ret_3", "ret_6", "ret_12", "ret_24", "vol_12", "vol_48", "range_1", "range_12", "dist_sma_20", "dist_sma_50",
@@ -143,7 +165,7 @@ export const TOOL_SPECS = {
   },
   list_instruments: {
     title: "List instruments",
-    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover.",
+    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover, and the user's saved execution settings (cost per contract, slippage points, contracts, capital, intrabar rule) where set.",
     input: z.object({}),
     readOnly: true,
   },
@@ -183,6 +205,19 @@ export const TOOL_SPECS = {
     input: timeProfileSchema,
     readOnly: true,
   },
+  check_strategy_code: {
+    title: "Check AI written strategy code before running it",
+    description:
+      "Required before run_python_strategy. Three checks on the exact code: (1) static: syntax, strategy(bars, ex) defined, only numpy, pandas " +
+      "and standard maths imports, no file, eval or interpreter access, and warnings for look ahead patterns such as shift(-1), centred windows, " +
+      "backward fills and whole column statistics; (2) a smoke run in the sandbox on the given window; (3) a look ahead truncation test: the code " +
+      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Code with PARAMS " +
+      "is checked with its PARAMS values in ex['params']. Errors or any " +
+      "truncation mismatch fail the check, and run_python_strategy refuses code without a passed check. Warnings do not block; mention them to the user. " +
+      "Reports no performance numbers, so it does not count as an out of sample look.",
+    input: codeCheckSchema,
+    readOnly: false,
+  },
   run_python_strategy: {
     title: "Run AI written Python strategy code",
     description:
@@ -190,7 +225,10 @@ export const TOOL_SPECS = {
       "on lake bars. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume; ex holds the execution " +
       "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex and " +
       "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
-      "Results are marked AI written: the code can have look ahead or bugs no check here catches.",
+      "Code that declares PARAMS runs once per combination of the params grid, with ex['params'] set to it: without is_end every combination gets the " +
+      "seven desk metrics (like run_backtest); with is_end it gets the full validation (in and out of sample, deflated Sharpe with trials = combinations, " +
+      "PBO, optional walk forward, cost stress, Monte Carlo, regimes). " +
+      "The exact code must have passed check_strategy_code first. Results are marked AI written: the checks catch common look ahead, not every bug.",
     input: pythonSchema,
     readOnly: false,
   },
@@ -218,6 +256,15 @@ export const TOOL_SPECS = {
     input: z.object({ limit: z.number().int().min(1).max(50).optional() }),
     readOnly: true,
   },
+  rerun_research_run: {
+    title: "Rerun a research run and check it reproduces",
+    description:
+      "Runs a ledger entry again with its stored request and compares the result hash with the original. Reports whether the data, " +
+      "the engine build, the web build and the result are the same, and the paths of any numbers that moved, never the numbers. " +
+      "Out of sample numbers are not shown, so a rerun does not count as an out of sample look. Works for runs saved after reruns were recorded.",
+    input: rerunSchema,
+    readOnly: false,
+  },
   get_research_run: {
     title: "Get a research run",
     description: "One research ledger entry by id: the grid, the dataset and its result rows, paged with offset and limit.",
@@ -239,9 +286,11 @@ export function toolJsonSchema(name: ToolName): Record<string, unknown> {
 
 /** Rules every AI that drives the lab must follow. Sent as MCP server instructions and in the agent's prompt. */
 export const RESEARCH_RULES = `Trading Labs research rules:
-- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or point value and time zone from list_instruments. If one is missing, ask one short question with lettered options and do not run.
+- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
 - Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
-- AI written code can contain look ahead; say so and show the code.`;
+- Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
+- AI written code can contain look ahead the checks miss; say so and show the code.
+- Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;

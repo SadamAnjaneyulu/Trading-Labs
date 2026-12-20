@@ -7,6 +7,7 @@ export const LABELS: Record<string, string> = {
 };
 export const TEMPLATE_NAMES: Record<string, string> = {
   opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion",
+  ai_code: "AI written code",
 };
 
 type P = Record<string, string | number | boolean>;
@@ -34,11 +35,12 @@ export function paramLayout(rows: { params: P }[]) {
   const varies = (f: (p: P) => string) => new Set(rows.map((x) => f(x.params))).size > 1;
   const cols = keys.filter((k) => varies((p) => cell(k, p)));
   const p0 = rows[0]?.params ?? {};
-  const stopVaries = varies(stop), targetVaries = varies(target);
+  const hasExits = "stop_type" in p0;
+  const stopVaries = hasExits && varies(stop), targetVaries = hasExits && varies(target);
   const fixed = [
     ...keys.filter((k) => !cols.includes(k)).map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`),
-    ...(stopVaries ? [] : [`Stop ${stop(p0)}`]),
-    ...(targetVaries ? [] : [`Target ${target(p0)}`]),
+    ...(stopVaries || !hasExits ? [] : [`Stop ${stop(p0)}`]),
+    ...(targetVaries || !hasExits ? [] : [`Target ${target(p0)}`]),
   ];
   return { cols, stopVaries, targetVaries, fixed };
 }
@@ -95,7 +97,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
           </tbody>
         </table>
       </div>
-      {r.rows.some((x) => x.ambiguous_bars > 0) && (
+      {r.rows.some((x) => (x.ambiguous_bars ?? 0) > 0) && (
         <p className="hint mt-1">Some trades had stop and target inside one bar; the rule above decided them. Higher resolution data would remove that guess.</p>
       )}
       {r.trades && r.trades.length > 0 && (

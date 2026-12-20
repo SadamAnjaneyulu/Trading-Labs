@@ -32,7 +32,7 @@ Rules that keep the stages honest:
 | Does it only work in one kind of market? | `validate_strategy` with `regime_lookback` | Trades and profit factor by volatility tercile and by trend |
 | Does it hold out of sample? | `validate_strategy` out of sample columns | Out of sample metrics of the frozen candidates, read once |
 | Can I pass a prop firm evaluation with it? | Prop sim page | Pass rate, failure reasons, cost per funded account, payouts |
-| My idea does not fit a template | `run_python_strategy` | Same metrics; read the code, since AI written code can look ahead |
+| My idea does not fit a template | `check_strategy_code`, then `run_python_strategy` (with `PARAMS` and a `params` grid to search and validate it like a template) | Same metrics and, with `is_end`, the same validation; read the code, since the checks catch common look ahead, not every bug |
 | I have trades from another platform | `score_trades`, or the Performance page | Same metrics with the split |
 
 ## 3. Biases and how the desk handles them
@@ -44,7 +44,8 @@ Rules that keep the stages honest:
 | Curve fitting | Parameters tuned to noise | Walk forward inside in sample, PBO, cost stress, regime split; read neighbouring combinations for a plateau | Built (plateau view is manual) |
 | Multiple testing in pattern studies | 78 five minute slots will show a few "significant" ones by luck | Benjamini Hochberg false discovery rate across all buckets, out of sample sign check | Built |
 | Look ahead in templates | Using a bar's close to trade at its open | Entries fill at the next bar's open; signals use only earlier bars; regime labels use only earlier sessions (tested) | Built |
-| Look ahead in AI written code | Code can read future rows | Results are marked AI written and the code is shown | Partial: an automatic truncation test is planned (stage 2) |
+| Look ahead in AI written code | Code can read future rows | `check_strategy_code`: static scan for unsafe calls and look ahead patterns, plus a truncation test (rerun on data cut before evenly spaced sessions, earlier trades must not change). Runs are refused without a passed check; results stay marked AI written | Built |
+| Irreproducible results | A number nobody can get again cannot be trusted | Every run stores data, code, request and result hashes and both build commits; `rerun_research_run` proves a match | Built |
 | Intrabar ambiguity | OHLC cannot say whether the stop or the target hit first | You choose stop first, target first or skip; ambiguous bars are counted per combination | Built |
 | Costs and slippage | Edge disappears after fees | Round trip cost and slippage per fill are required inputs; cost stress at your levels | Built |
 | Path luck | One lucky order of trades hides the real drawdown risk | Monte Carlo reshuffle and bootstrap | Built |
@@ -65,7 +66,7 @@ Rules that keep the stages honest:
 ## 5. Stages of the build
 
 1. **Research API and validation (this stage).** API and MCP for any AI, docked agent on every page, in and out of sample validation with walk forward, PBO, deflated Sharpe, cost stress, Monte Carlo, regimes, time of day studies, out of sample contamination tracking.
-2. **Harder checks.** Automatic look ahead test for AI written code (rerun on truncated data and compare trades), Reality Check and trade concentration inside `validate_strategy`, parameter plateau heatmaps, entry delay stress (fill one bar later), a page that lists the research ledger.
+2. **Harder checks.** Automatic look ahead test for AI written code (built), run fingerprints and reruns (built), Reality Check and trade concentration inside `validate_strategy`, parameter plateau heatmaps, entry delay stress (fill one bar later), a page that lists the research ledger.
 3. **Equities.** Daily equity data with corporate actions, point in time universes for survivorship free tests, cross sectional and portfolio level backtests, swing and investing horizons.
 4. **Options.** Chain snapshots in the lake, implied volatility, Greeks, spread strategies with bid ask fills, expiry handling.
 5. **Portfolio.** Combine surviving strategies on their common period, correlation and drawdown overlap, allocation, and the funded account view of the whole portfolio.

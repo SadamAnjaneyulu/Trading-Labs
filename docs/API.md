@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same ten tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same twelve tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -66,10 +66,14 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `run_backtest` | Discovery | A template over a parameter grid (up to 500 combinations), seven desk metrics for every combination |
 | `validate_strategy` | Validation | The grid split at `is_end`: in sample and out of sample metrics per combination, deflated Sharpe, PBO, optional walk forward, cost stress, Monte Carlo and regimes, and the out of sample contamination count |
 | `time_of_day_profile` | Discovery | Mean return per time slot (for example every 5 minutes) or per weekday, with t stats, Benjamini Hochberg q values and an out of sample sign check |
-| `run_python_strategy` | Discovery or validation | AI written `strategy(bars, ex)` run in an isolated sandbox, then scored and split at `is_end` |
+| `check_strategy_code` | Before any code run | Static checks, a smoke run and a look ahead truncation test on the exact code. `run_python_strategy` refuses code without a passed check |
+| `run_python_strategy` | Discovery or validation | AI written `strategy(bars, ex)` run in an isolated sandbox, then scored and split at `is_end`. Code that declares `PARAMS` runs over a `params` grid (up to 200 combinations): seven metrics per combination, or with `is_end` the full validation (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) |
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
+| `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
+
+Every ledger entry carries a fingerprint: the web and engine git commits, a SHA-256 of the exact bars read (with row count and first and last bar), a SHA-256 of the code for AI written runs, and hashes of the request and the result. `rerun_research_run` compares the result hash, so it proves a run reproduces without printing any out of sample number.
 
 Every choice that changes a result is a required input with no default: execution settings (point value, contracts, round trip cost, slippage, intrabar rule, capital), the in sample end date, walk forward folds, mode and selection rule, cost levels, Monte Carlo runs, regime lookback, time zone, bucket size, return definition and false discovery rate. The server sends the research rules as MCP instructions, so a connected AI is told to ask you rather than fill one in.
 

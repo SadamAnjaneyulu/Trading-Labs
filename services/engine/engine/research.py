@@ -17,7 +17,7 @@ Discovery, validation and locked out of sample are kept apart:
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 
@@ -260,6 +260,73 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         else:
             out["regimes"] = {"skipped": "not enough in sample sessions with a full lookback"}
     return out
+
+
+MAX_CODE_COMBOS = 200
+
+
+def code_trades(text: str, b: Bars) -> list[Trade]:
+    """AI code trades, one `exit_time,pnl` per line. Each trade's day is the session of the last bar that opened
+    at or before its exit time, the same session rule the templates use."""
+    out = []
+    for i, line in enumerate(x for x in text.splitlines() if x.strip()):
+        ts_text, _, pnl_text = line.rpartition(",")
+        try:
+            t = datetime.fromisoformat(ts_text.strip().replace("Z", "+00:00"))
+            pnl = float(pnl_text)
+        except ValueError:
+            raise BacktestError(f"Trade line {i + 1} is not exit_time,pnl: {line[:80]}")
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        if not math.isfinite(pnl):
+            raise BacktestError(f"Trade line {i + 1} has a pnl that is not a finite number")
+        us = int(t.timestamp() * 1_000_000)
+        j = int(np.searchsorted(b.ts, us, side="right")) - 1
+        if j < 0:
+            raise BacktestError(f"Trade line {i + 1} exits before the first bar")
+        out.append(Trade(b.session_date[int(b.session[j])], t.isoformat(), pnl, idx=i))
+    out.sort(key=lambda x: (x.day, x.ts, x.idx))
+    return out
+
+
+def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Execution) -> dict:
+    """run_backtest for AI written code: the seven desk metrics per combination, DSR trials = combinations."""
+    if not combos or len(combos) != len(trades_csv):
+        raise BacktestError("Give one trade list per combination.")
+    if len(combos) > MAX_CODE_COMBOS:
+        raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
+    rows = []
+    for p, text in zip(combos, trades_csv):
+        tr = code_trades(text, b)
+        m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos)) if tr else None
+        md = m.to_dict() if m else None
+        rows.append({
+            "params": p,
+            "metrics": {k: (md[k] if md else (0 if k == "total_trades" else None)) for k in SEVEN} | (
+                {"profit_factor_infinite": md["profit_factor_infinite"], "net_pnl": md["net_pnl"], "dsr": md["dsr"]}
+                if md else {"net_pnl": 0.0}),
+            "exit_reasons": {},
+            "ambiguous_bars": None,
+        })
+    return {"template": "ai_code", "combinations": len(combos), "bars": b.n, "sessions": len(b.session_date),
+            "first_session": b.session_date[0].isoformat(), "last_session": b.session_date[-1].isoformat(),
+            "execution": ex.__dict__, "rows": rows, "trades": None}
+
+
+def validate_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Execution, is_end: date, *,
+                       walk_forward: dict | None = None, extra_costs: list[float] | None = None,
+                       monte_carlo_runs: int = 0, regime_lookback: int | None = None,
+                       pbo_blocks: int = 16, seed: int = 0, prior_trials: int = 0) -> dict:
+    """validate_grid for AI written code: the sandbox ran the code once per combination and these are its trades."""
+    if not combos or len(combos) != len(trades_csv):
+        raise BacktestError("Give one trade list per combination.")
+    if len(combos) > MAX_CODE_COMBOS:
+        raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
+    per_combo = [code_trades(t, b) for t in trades_csv]
+    return {"template": "ai_code", **evaluate_trade_lists(
+        combos, per_combo, [None] * len(combos), b, ex, is_end, walk_forward=walk_forward, extra_costs=extra_costs,
+        monte_carlo_runs=monte_carlo_runs, regime_lookback=regime_lookback, pbo_blocks=pbo_blocks, seed=seed,
+        prior_trials=prior_trials)}
 
 
 def _walk_forward(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date], ex: Execution, wf: dict) -> dict:

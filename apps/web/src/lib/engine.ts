@@ -110,7 +110,10 @@ export type PayoutResult = {
 
 export type ParsedTrade = { ts: string; day: string; secs: number; pnl: number; mae: number | null; mfe: number | null };
 export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number; bytes?: number };
-export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]> };
+export type EngineFingerprint = { engine: string; data: { sha256: string; rows: number; first: string | null; last: string | null } };
+export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]>; fingerprint?: EngineFingerprint };
+export type CodeIssue = { line: number | null; col: number | null; code: string; message: string };
+export type CodeCheckResult = { ok: boolean; errors: CodeIssue[]; warnings: CodeIssue[]; params: Record<string, unknown> | null; code_sha256: string };
 
 export type PboResult = {
   pbo: number; n_splits: number; n_strategies: number; n_blocks: number;
@@ -145,7 +148,7 @@ export type BacktestMetrics = {
   sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null;
   net_pnl?: number | null; dsr?: number | null;
 };
-export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number };
+export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
 export type BacktestTrade = { entry_ts: string; exit_ts: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number };
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
@@ -159,7 +162,7 @@ export type BacktestRequest = {
 };
 export type BacktestResult = {
   template: string; combinations: number; bars: number; sessions: number; first_session: string; last_session: string;
-  execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null;
+  execution: BacktestExecution; rows: BacktestRow[]; trades: BacktestTrade[] | null; fingerprint?: EngineFingerprint;
 };
 
 export type Seven = {
@@ -175,7 +178,7 @@ export type MonteCarlo = {
 export type RegimeCell = { total_trades: number; win_rate: number; profit_factor: number | null; profit_factor_infinite: boolean; avg_trade: number; net_pnl: number };
 export type ValidateRow = {
   params: Record<string, string | number | boolean>; in_sample: Seven; out_of_sample: Seven; dsr: number | null; psr: number | null;
-  ambiguous_bars: number;
+  ambiguous_bars: number | null;
   cost_stress?: { extra_cost_per_trade: number; in_sample: Seven; out_of_sample: Seven }[];
   monte_carlo?: MonteCarlo;
   regimes?: { in_sample: Record<string, RegimeCell>; out_of_sample: Record<string, RegimeCell> };
@@ -192,6 +195,7 @@ export type ValidateResult = {
   };
   regimes?: { lookback_sessions: number; vol_cuts: [number, number]; rule: string } | { skipped: string };
   rows: ValidateRow[];
+  fingerprint?: EngineFingerprint;
 };
 export type MlDiag = { predictions: number; hit_rate: number | null; information_coefficient: number | null };
 export type MlModelRow = {
@@ -208,6 +212,7 @@ export type TimeProfileResult = {
   sessions: number; first_session: string; last_session: string; is_end: string | null;
   flagged_in_sample: number; flagged_and_held_out_of_sample: number | null;
   buckets: { bucket: string; in_sample: BucketStats; out_of_sample: BucketStats | null; flagged: boolean; small_sample: boolean; held_out_of_sample?: boolean }[];
+  fingerprint?: EngineFingerprint;
 };
 export type ScoreSegment = Seven & { psr?: number | null; dsr?: number | null; top5_share?: number | null; longest_loss_streak?: number; cost_stress?: (Seven & { extra_cost_per_trade: number })[] };
 export type ScoreResult = {
@@ -222,6 +227,8 @@ export const engine = {
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
+  codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
+  codeGrid: (b: unknown) => post<BacktestResult | ValidateResult>("/research/code-grid", b),
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
