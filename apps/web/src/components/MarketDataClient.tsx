@@ -1,0 +1,250 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { deleteInstrument, marketBars, marketIngest, saveInstrument, type InstrumentInput } from "@/app/actions";
+import type { BarsResult, LakeSeries } from "@/lib/engine";
+import { useOutput } from "./Output";
+import { ErrorNote } from "./ui";
+
+const TF = ["1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"];
+const ASSET = ["Index future", "Commodity future", "Equity", "Index option", "Stock option", "Crypto", "FX", "Other"] as const;
+
+type Instrument = { id: string; market: string; symbol: string; name: string; assetClass: string; exchange: string; currency: string; timezone: string; sessionCutover: string | null; tickSize: number | null; pointValue: number | null; lotSize: number | null; notes: string };
+
+export function MarketDataClient({ coverage, coverageError, instruments, isAdmin }: { coverage: LakeSeries[]; coverageError: string | null; instruments: Instrument[]; isAdmin: boolean }) {
+  const router = useRouter();
+  const { log } = useOutput();
+  const [pending, start] = useTransition();
+
+  const [q, setQ] = useState({ market: coverage[0]?.market ?? "", symbol: coverage[0]?.symbol ?? "", timeframe: coverage[0]?.timeframe ?? "1m", start: "", end: "", resample: "" });
+  const [bars, setBars] = useState<BarsResult | null>(null);
+  const [qErr, setQErr] = useState<string | null>(null);
+
+  const [ing, setIng] = useState({ market: "", symbol: "", timeframe: "1m", tz: "Asia/Kolkata", cutover: "", csv: "" });
+  const [iErr, setIErr] = useState<string | null>(null);
+  const [iMsg, setIMsg] = useState<string | null>(null);
+
+  const blankInst = { market: "", symbol: "", name: "", assetClass: "Index future", exchange: "", currency: "USD", timezone: "America/Chicago", sessionCutover: "", tickSize: "", pointValue: "", lotSize: "", notes: "" };
+  const [inst, setInst] = useState<Record<string, string>>(blankInst);
+  const [nErr, setNErr] = useState<string | null>(null);
+
+  return (
+    <div className="space-y-5">
+      <section className="panel">
+        <h2 className="panel-title">What is in the lake</h2>
+        {coverageError ? (
+          <ErrorNote>{coverageError}</ErrorNote>
+        ) : coverage.length === 0 ? (
+          <p className="text-dim">No market data yet. {isAdmin ? "Add a CSV below, or use the command line for large files." : "An admin adds market data for everyone."}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Market</th>
+                  <th>Symbol</th>
+                  <th>Timeframe</th>
+                  <th className="text-right">Bars</th>
+                  <th className="text-right">Sessions</th>
+                  <th>First bar (UTC)</th>
+                  <th>Last bar (UTC)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {coverage.map((c) => (
+                  <tr key={`${c.market}/${c.symbol}/${c.timeframe}`} className="cursor-pointer hover:bg-raise" onClick={() => setQ({ ...q, market: c.market, symbol: c.symbol, timeframe: c.timeframe })}>
+                    <td>{c.market}</td>
+                    <td className="font-medium">{c.symbol}</td>
+                    <td>{c.timeframe}</td>
+                    <td className="num">{c.rows.toLocaleString("en-US")}</td>
+                    <td className="num">{c.sessions.toLocaleString("en-US")}</td>
+                    <td className="text-dim">{c.first.slice(0, 16)}</td>
+                    <td className="text-dim">{c.last.slice(0, 16)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel space-y-4">
+        <h2 className="panel-title mb-0">Look at bars</h2>
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+          <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>
+          <label className="field">Symbol<input className="input" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value })} /></label>
+          <label className="field">
+            Stored timeframe
+            <select className="input" value={q.timeframe} onChange={(e) => setQ({ ...q, timeframe: e.target.value })}>
+              {TF.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </label>
+          <label className="field">From (UTC)<input className="input" type="date" value={q.start} onChange={(e) => setQ({ ...q, start: e.target.value })} /></label>
+          <label className="field">Before (UTC)<input className="input" type="date" value={q.end} onChange={(e) => setQ({ ...q, end: e.target.value })} /></label>
+          <label className="field">Resample to minutes<input className="input num" inputMode="numeric" placeholder="optional" value={q.resample} onChange={(e) => setQ({ ...q, resample: e.target.value })} /></label>
+        </div>
+        <button
+          className="btn-primary"
+          type="button"
+          disabled={pending || !q.market || !q.symbol}
+          onClick={() =>
+            start(async () => {
+              setQErr(null);
+              const r = await marketBars({ market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start || undefined, end: q.end || undefined, resample_minutes: q.resample ? Number(q.resample) : null });
+              if (!r.ok) return setQErr(r.error);
+              setBars(r.data);
+              log(`Bars ${q.market}/${q.symbol}/${q.timeframe}${q.resample ? ` resampled to ${q.resample}m` : ""}: ${r.data.rows} rows${r.data.truncated ? " (first 2,000 shown)" : ""}`);
+            })
+          }
+        >
+          Show bars
+        </button>
+        {qErr && <ErrorNote>{qErr}</ErrorNote>}
+        {bars && (
+          <div className="max-h-96 overflow-auto rounded-lg border border-line">
+            <table className="table">
+              <thead>
+                <tr>
+                  {["ts", "session_date", "open", "high", "low", "close", "volume", "open_interest"].map((h) => (
+                    <th key={h} className={h === "ts" || h === "session_date" ? "" : "text-right"}>{h.replace("_", " ")}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {Array.from({ length: Math.min(bars.rows, 500) }, (_, i) => (
+                  <tr key={i}>
+                    <td className="text-dim">{String(bars.columns.ts[i]).slice(0, 19)}</td>
+                    <td className="text-dim">{String(bars.columns.session_date[i])}</td>
+                    {["open", "high", "low", "close", "volume", "open_interest"].map((c) => (
+                      <td key={c} className="num">{bars.columns[c]?.[i] ?? ""}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="hint">Resampling groups bars inside each trading session, starting at the session&apos;s first bar, so no bar spans two sessions.</p>
+      </section>
+
+      {isAdmin && (
+        <section className="panel space-y-4">
+          <h2 className="panel-title mb-0">Add bars from a CSV</h2>
+          <p className="text-[14px] text-dim">
+            Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time. Rows are merged into
+            the lake; a bar sent again replaces the old one. Up to 20 MB here; use the command line for bigger files.
+          </p>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+            <label className="field">Market<input className="input" placeholder="nse, cme, binance" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
+            <label className="field">Symbol<input className="input" placeholder="NIFTYFUT, MNQ" value={ing.symbol} onChange={(e) => setIng({ ...ing, symbol: e.target.value })} /></label>
+            <label className="field">
+              Timeframe
+              <select className="input" value={ing.timeframe} onChange={(e) => setIng({ ...ing, timeframe: e.target.value })}>
+                {TF.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <label className="field">Time zone of the CSV<input className="input" value={ing.tz} onChange={(e) => setIng({ ...ing, tz: e.target.value })} /></label>
+            <label className="field">Session starts the evening before at<input className="input" placeholder="17:00 for CME, empty for NSE" value={ing.cutover} onChange={(e) => setIng({ ...ing, cutover: e.target.value })} /></label>
+          </div>
+          <textarea className="input num h-40 text-[12px]" value={ing.csv} onChange={(e) => setIng({ ...ing, csv: e.target.value })} placeholder={"datetime,open,high,low,close,volume\n2025-01-02 09:15:00,23650,23672,23641,23660,15400"} />
+          <button
+            className="btn-primary"
+            type="button"
+            disabled={pending || !ing.csv.trim()}
+            onClick={() =>
+              start(async () => {
+                setIErr(null);
+                setIMsg(null);
+                const r = await marketIngest({ market: ing.market, symbol: ing.symbol, timeframe: ing.timeframe, tz: ing.tz, session_cutover: ing.cutover || undefined, csv: ing.csv });
+                if (!r.ok) return setIErr(r.error);
+                const years = Object.entries(r.data.rows_by_year).map(([y, n]) => `${y}: ${n}`).join(", ");
+                setIMsg(`Merged ${r.data.rows_in} rows. Rows now stored by year: ${years}`);
+                log(`Ingested ${r.data.rows_in} bars into ${ing.market}/${ing.symbol}/${ing.timeframe}`);
+                router.refresh();
+              })
+            }
+          >
+            Add to the lake
+          </button>
+          {iMsg && <p className="text-[13px] text-gain">{iMsg}</p>}
+          {iErr && <ErrorNote>{iErr}</ErrorNote>}
+          <pre className="hint overflow-x-auto whitespace-pre rounded-lg bg-raise p-3 font-mono">{`cd services/engine
+LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
+  --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00`}</pre>
+        </section>
+      )}
+
+      <section className="panel space-y-4">
+        <h2 className="panel-title mb-0">Instruments</h2>
+        <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+        {instruments.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Symbol</th><th>Market</th><th>Class</th><th>Exchange</th><th>Currency</th><th>Time zone</th><th>Session from</th>
+                  <th className="text-right">Tick</th><th className="text-right">Point value</th><th className="text-right">Lot</th><th />
+                </tr>
+              </thead>
+              <tbody>
+                {instruments.map((i) => (
+                  <tr key={i.id}>
+                    <td className="font-medium">{i.symbol}</td><td>{i.market}</td><td>{i.assetClass}</td><td>{i.exchange}</td><td>{i.currency}</td>
+                    <td>{i.timezone}</td><td>{i.sessionCutover ?? "same day"}</td>
+                    <td className="num">{i.tickSize ?? ""}</td><td className="num">{i.pointValue ?? ""}</td><td className="num">{i.lotSize ?? ""}</td>
+                    <td>
+                      <button className="btn btn-sm" type="button" onClick={() => setInst(Object.fromEntries(Object.entries(i).map(([k, v]) => [k, v == null ? "" : String(v)])))}>Edit</button>{" "}
+                      <button className="btn-danger btn-sm" type="button" onClick={() => start(async () => { if (!confirm(`Remove ${i.symbol}?`)) return; await deleteInstrument(i.id); router.refresh(); })}>Remove</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {(["market", "symbol", "name", "exchange", "currency", "timezone", "sessionCutover", "tickSize", "pointValue", "lotSize"] as const).map((k) => (
+            <label key={k} className="field">
+              {{ market: "Market", symbol: "Symbol", name: "Name", exchange: "Exchange", currency: "Currency", timezone: "Time zone", sessionCutover: "Session starts the evening before at", tickSize: "Tick size", pointValue: "Value of 1 point per contract", lotSize: "Lot size" }[k]}
+              <input className="input" value={inst[k] ?? ""} onChange={(e) => setInst({ ...inst, [k]: e.target.value })} />
+            </label>
+          ))}
+          <label className="field">
+            Asset class
+            <select className="input" value={inst.assetClass} onChange={(e) => setInst({ ...inst, assetClass: e.target.value })}>
+              {ASSET.map((a) => <option key={a}>{a}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="flex gap-3">
+          <button
+            className="btn-primary"
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                setNErr(null);
+                const n = (v: string) => (v.trim() === "" ? null : Number(v));
+                const r = await saveInstrument({
+                  ...(inst.id ? { id: inst.id } : {}),
+                  market: inst.market, symbol: inst.symbol, name: inst.name, assetClass: inst.assetClass as InstrumentInput["assetClass"],
+                  exchange: inst.exchange, currency: inst.currency.toUpperCase(), timezone: inst.timezone, sessionCutover: inst.sessionCutover || null,
+                  tickSize: n(inst.tickSize), pointValue: n(inst.pointValue), lotSize: n(inst.lotSize), notes: inst.notes ?? "",
+                });
+                if (!r.ok) return setNErr(r.error);
+                log(`Saved instrument ${inst.symbol}`);
+                setInst(blankInst);
+                router.refresh();
+              })
+            }
+          >
+            {inst.id ? "Save instrument" : "Add instrument"}
+          </button>
+          {inst.id && <button className="btn" type="button" onClick={() => setInst(blankInst)}>Cancel edit</button>}
+        </div>
+        {nErr && <ErrorNote>{nErr}</ErrorNote>}
+      </section>
+    </div>
+  );
+}

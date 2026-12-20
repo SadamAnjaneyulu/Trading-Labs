@@ -15,6 +15,7 @@ const NAV = [
     ],
   },
   { group: "Prop firm", items: [{ href: "/app/funded", label: "Funded lab" }] },
+  { group: "Data", items: [{ href: "/app/data", label: "Market data" }] },
   { group: "Account", items: [{ href: "/app/settings", label: "Settings and backup" }] },
 ];
 

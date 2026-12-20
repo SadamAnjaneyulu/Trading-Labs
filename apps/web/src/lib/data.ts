@@ -30,25 +30,29 @@ export type StrategyRow = {
   forward: DeskMetrics;
   validation: Validation;
   hasTrades: boolean;
+  tradeCount: number;
+  daysPerYear: number;
   updatedAt: Date;
 };
 
 const listSelect = {
   id: true, name: true, market: true, instrument: true, timeframe: true, stage: true, account: true,
   hypothesis: true, mechanism: true, rules: true, falsify: true, notes: true,
-  backtest: true, forward: true, validation: true, updatedAt: true, tradesCsv: true,
+  backtest: true, forward: true, validation: true, updatedAt: true, tradesCsv: true, daysPerYear: true,
+  _count: { select: { trades: true } },
 } as const;
 
 type Raw = { [K in keyof typeof listSelect]: unknown };
 
 function toRow(r: Raw): StrategyRow {
-  const { tradesCsv, ...rest } = r as Raw & { tradesCsv: string | null };
+  const { tradesCsv, _count, ...rest } = r as Raw & { tradesCsv: string | null; _count: { trades: number } };
   return {
     ...(rest as unknown as Omit<StrategyRow, "hasTrades">),
     backtest: (r.backtest ?? {}) as DeskMetrics,
     forward: (r.forward ?? {}) as DeskMetrics,
     validation: (r.validation ?? {}) as Validation,
-    hasTrades: !!tradesCsv,
+    hasTrades: _count.trades > 0 || !!tradesCsv,
+    tradeCount: _count.trades,
   };
 }
 
@@ -82,7 +86,7 @@ export async function listRuleSets() {
 export async function listTradeSources() {
   const userId = await requireUserId();
   return db.strategy.findMany({
-    where: { userId, tradesCsv: { not: null } },
+    where: { userId, OR: [{ trades: { some: {} } }, { tradesCsv: { not: null } }] },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });

@@ -79,7 +79,33 @@ export type FundedRun = {
   pool_days: number;
   pool_trading_days: number;
   capped_at_hard_limit: boolean;
+  used_trade_level?: boolean;
+  funded?: PayoutResult;
 };
+
+export type PayoutResult = {
+  n_accounts: number;
+  prob_any_payout: number;
+  prob_any_payout_ci_low: number;
+  prob_any_payout_ci_high: number;
+  mean_payouts: number;
+  mean_trader_total: number;
+  median_trader_total: number;
+  p90_trader_total: number;
+  mean_days_to_first_payout: number | null;
+  median_days_to_first_payout: number | null;
+  breached: number;
+  closed_after_max_payouts: number;
+  survived_horizon: number;
+  mean_days_alive: number;
+  net_per_funded: number | null;
+  net_per_eval_dollar: number | null;
+  payouts_hist: number[];
+};
+
+export type ParsedTrade = { ts: string; day: string; secs: number; pnl: number; mae: number | null; mfe: number | null };
+export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number };
+export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]> };
 
 export type PboResult = {
   pbo: number; n_splits: number; n_strategies: number; n_blocks: number;
@@ -92,7 +118,29 @@ export type RealityCheck = {
   sharpe_percentile: number; n_boot: number; n_strategies: number;
 };
 
+async function get<T>(path: string): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${ENGINE}${path}`, {
+      headers: process.env.ENGINE_TOKEN ? { authorization: `Bearer ${process.env.ENGINE_TOKEN}` } : {},
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch {
+    throw new EngineError("The quant engine is not reachable. Start services/engine and check ENGINE_URL.");
+  }
+  if (!res.ok) throw new EngineError(`Engine error ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
 export const engine = {
+  parseTrades: (b: { trades_csv: string }) =>
+    post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
+  lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
+  lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number }) =>
+    post<BarsResult>("/lake/bars", b),
+  lakeIngest: (b: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) =>
+    post<{ rows_by_year: Record<string, number>; rows_in: number }>("/lake/ingest", b),
   metrics: (b: { trades_csv: string; capital: number; days_per_year: 252 | 365; n_trials: number; trial_sharpe_sd_annual: number }) =>
     post<EngineMetrics>("/metrics", b),
   funded: (b: unknown) => post<{ runs: FundedRun[]; rejected_lines: Record<string, number> }>("/funded/simulate", b),

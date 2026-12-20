@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
-import { requireUserId } from "@/auth";
+import { auth, requireUserId } from "@/auth";
 import { db } from "@/lib/db";
 import { engine, EngineError } from "@/lib/engine";
 import { GATES, MARKETS, STAGE_IDS } from "@/lib/constants";
@@ -35,7 +35,7 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
     return { ok: true, data: await fn() };
   } catch (e) {
     if (e instanceof EngineError) return { ok: false, error: e.message };
-    if (e instanceof z.ZodError) return { ok: false, error: e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+    if (e instanceof z.ZodError) return { ok: false, error: e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ` : "") + i.message).join("; ") };
     console.error(e);
     return { ok: false, error: e instanceof Error && e.message === "Not signed in" ? "Your session ended. Sign in again." : "Something went wrong. Try again." };
   }
@@ -170,7 +170,20 @@ const labSaveSchema = z.object({
   dsr: finite.nullable().optional(),
   top5: finite.nullable().optional(),
   trials: z.number().int().min(1).optional(),
+  daysPerYear: z.union([z.literal(252), z.literal(365)]).optional(),
 });
+
+/** A strategy's stored trade list as `ts,pnl[,mae,mfe]` lines for the engine: Trade rows, else the legacy text. */
+async function storedTradesCsv(userId: string, strategyId: string): Promise<{ csv: string | null; daysPerYear: number }> {
+  const s = await db.strategy.findFirst({ where: { id: strategyId, userId }, select: { tradesCsv: true, daysPerYear: true } });
+  if (!s) return { csv: null, daysPerYear: 252 };
+  const rows = await db.trade.findMany({ where: { strategyId }, orderBy: [{ day: "asc" }, { secs: "asc" }, { seq: "asc" }], select: { tsText: true, pnl: true, mae: true, mfe: true } });
+  if (rows.length) {
+    const ex = rows.every((r) => r.mae != null && r.mfe != null);
+    return { csv: rows.map((r) => (ex ? `${r.tsText},${r.pnl},${r.mae},${r.mfe}` : `${r.tsText},${r.pnl}`)).join("\n"), daysPerYear: s.daysPerYear };
+  }
+  return { csv: s.tradesCsv, daysPerYear: s.daysPerYear };
+}
 
 export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
   return run(async () => {
@@ -189,10 +202,20 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
       v.dsr = d.dsr ?? null;
       v.top5 = d.top5 ?? null;
       v.trials = d.trials ?? null;
-      await db.strategy.update({
-        where: { id: s.id },
-        data: { backtest: m, validation: v as Prisma.InputJsonValue, tradesCsv: d.tradesCsv ?? null },
-      });
+      // Trades are stored one row per trade, normalised by the engine's parser (the same one the metrics used).
+      const parsed = d.tradesCsv ? await engine.parseTrades({ trades_csv: d.tradesCsv }) : null;
+      await db.$transaction([
+        db.trade.deleteMany({ where: { strategyId: s.id } }),
+        ...(parsed
+          ? [db.trade.createMany({
+              data: parsed.trades.map((t, i) => ({ strategyId: s.id, tsText: t.ts, day: new Date(`${t.day}T00:00:00Z`), secs: t.secs, seq: i, pnl: t.pnl, mae: t.mae, mfe: t.mfe })),
+            })]
+          : []),
+        db.strategy.update({
+          where: { id: s.id },
+          data: { backtest: m, validation: v as Prisma.InputJsonValue, tradesCsv: null, daysPerYear: d.daysPerYear ?? 252 },
+        }),
+      ]);
     }
     revalidatePath("/app", "layout");
     return { name: s.name };
@@ -204,7 +227,10 @@ const rulesSchema = z.object({
   size: finite.positive(),
   target: finite.positive(),
   max_drawdown: finite.positive(),
-  drawdown_type: z.enum(["eod", "static"]),
+  drawdown_type: z.enum(["eod", "intraday", "static"]),
+  check_open_pnl: z.boolean().default(false),
+  excursion_order: z.enum(["worst", "best"]).default("worst"),
+  consistency_pct: finite.gt(0).max(100).nullable().default(null),
   trailing_lock: finite.positive().nullable(),
   daily_loss_limit: finite.positive().nullable(),
   daily_loss_mode: z.enum(["cap", "fail"]),
@@ -214,6 +240,25 @@ const rulesSchema = z.object({
   activation_fee: finite.min(0),
 });
 export type RulesInput = z.input<typeof rulesSchema>;
+
+const payoutSchema = z.object({
+  size: finite.positive().nullable(),
+  max_drawdown: finite.positive().nullable(),
+  drawdown_type: z.enum(["eod", "intraday", "static"]).nullable(),
+  trailing_lock: finite.positive().nullable(),
+  daily_loss_limit: finite.positive().nullable(),
+  horizon_days: z.number().int().min(1).max(1000),
+  min_days_between: z.number().int().min(0).max(1000),
+  buffer: finite.min(0),
+  min_payout: finite.min(0),
+  max_payout: finite.positive().nullable(),
+  profit_split: finite.gt(0).max(1),
+  max_payouts: z.number().int().min(1).max(1000).nullable(),
+  close_after_max_payouts: z.boolean(),
+  consistency_pct: finite.gt(0).max(100).nullable(),
+  n_accounts: z.number().int().min(100).max(100_000),
+});
+export type PayoutInput = z.input<typeof payoutSchema>;
 
 const fundedSchema = z.object({
   lists: z
@@ -227,6 +272,7 @@ const fundedSchema = z.object({
   oos_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
   days_per_year: z.union([z.literal(252), z.literal(365)]),
   label: z.string().max(120).optional(),
+  payout: payoutSchema.nullable().optional(),
 });
 
 export async function runFundedLab(input: z.input<typeof fundedSchema>) {
@@ -234,10 +280,9 @@ export async function runFundedLab(input: z.input<typeof fundedSchema>) {
     const userId = await requireUserId();
     const { label, ...d } = fundedSchema.parse(input);
     // Lists that point at a saved strategy load its stored trade list server side.
-    const ids = d.lists.flatMap((l) => (l.strategyId ? [l.strategyId] : []));
-    const stored = ids.length
-      ? new Map((await db.strategy.findMany({ where: { userId, id: { in: ids } }, select: { id: true, tradesCsv: true } })).map((s) => [s.id, s.tradesCsv]))
-      : new Map<string, string | null>();
+    const ids = [...new Set(d.lists.flatMap((l) => (l.strategyId ? [l.strategyId] : [])))];
+    const stored = new Map<string, string | null>();
+    for (const id of ids) stored.set(id, (await storedTradesCsv(userId, id)).csv);
     const used = new Map<string, number>();
     const lists = d.lists.map((l) => {
       const csv = l.strategyId ? stored.get(l.strategyId) : l.trades_csv;
@@ -246,7 +291,8 @@ export async function runFundedLab(input: z.input<typeof fundedSchema>) {
       used.set(l.name, k);
       return { name: k > 1 ? `${l.name} (${k})` : l.name, contracts: l.contracts, trades_csv: csv };
     });
-    const res = await withEngineSlot(userId, () => engine.funded({ ...d, lists }));
+    const { payout, ...rest } = d;
+    const res = await withEngineSlot(userId, () => engine.funded({ ...rest, lists, ...(payout ? { payout } : {}) }));
     await db.fundedRun.create({
       data: {
         userId,
@@ -336,10 +382,10 @@ export async function runWalkForward(input: { folds: { is_return: number; is_day
 export async function runCostStress(input: { strategyId: string; capital: number; extra_costs: number[]; days_per_year: 252 | 365 }) {
   return run(async () => {
     const userId = await requireUserId();
-    const s = await db.strategy.findFirst({ where: { id: input.strategyId, userId }, select: { tradesCsv: true } });
-    if (!s?.tradesCsv) throw new EngineError("That strategy has no stored trade list. Save one from Metrics lab first.");
+    const s = await storedTradesCsv(userId, input.strategyId);
+    if (!s.csv) throw new EngineError("That strategy has no stored trade list. Save one from Metrics lab first.");
     const body = {
-      trades_csv: s.tradesCsv,
+      trades_csv: s.csv,
       capital: finite.positive().parse(input.capital),
       extra_costs: z.array(finite).min(1).max(20).parse(input.extra_costs),
       days_per_year: (input.days_per_year === 365 ? 365 : 252) as 252 | 365,
@@ -358,5 +404,100 @@ export async function exportData() {
       db.ruleSet.findMany({ where: { userId } }),
     ]);
     return { version: 1, exportedAt: new Date().toISOString(), strategies, gates: settings?.gates ?? null, ruleSets };
+  });
+}
+
+// ---------- market data ----------
+/** Market data in the lake is shared by every user, so only admins (ADMIN_EMAILS) may write to it. */
+async function requireAdmin(): Promise<string> {
+  const s = await auth();
+  const email = s?.user?.email?.toLowerCase();
+  if (!s?.user?.id) throw new Error("Not signed in");
+  const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!email || !admins.includes(email)) throw new EngineError("Only an admin can add market data. Set ADMIN_EMAILS on the server.");
+  return s.user.id;
+}
+
+const keySchema = z.string().trim().regex(/^[A-Za-z0-9._-]{1,64}$/, "Use letters, digits, dot, dash or underscore");
+const TF = ["1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
+
+export async function marketCoverage() {
+  return run(async () => {
+    await requireUserId();
+    return (await engine.lakeCoverage()).series;
+  });
+}
+
+export async function marketBars(input: { market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number | null }) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const body = {
+      market: keySchema.parse(input.market),
+      symbol: keySchema.parse(input.symbol),
+      timeframe: z.enum(TF).parse(input.timeframe),
+      start: input.start ? z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).parse(input.start) : undefined,
+      end: input.end ? z.string().datetime({ offset: true }).or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).parse(input.end) : undefined,
+      limit: 2000,
+      ...(input.resample_minutes ? { resample_minutes: z.number().int().min(1).max(1440).parse(input.resample_minutes) } : {}),
+    };
+    return withEngineSlot(userId, () => engine.lakeBars(body));
+  });
+}
+
+export async function marketIngest(input: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) {
+  return run(async () => {
+    const userId = await requireAdmin();
+    const body = {
+      market: keySchema.parse(input.market),
+      symbol: keySchema.parse(input.symbol),
+      timeframe: z.enum(TF).parse(input.timeframe),
+      tz: z.string().regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, "Use an IANA zone such as Asia/Kolkata").parse(input.tz),
+      ...(input.session_cutover ? { session_cutover: z.string().regex(/^\d{1,2}:\d{2}$/).parse(input.session_cutover) } : {}),
+      csv: z.string().min(1).max(20_000_000).parse(input.csv),
+    };
+    const r = await withEngineSlot(userId, () => engine.lakeIngest(body));
+    revalidatePath("/app/data");
+    return r;
+  });
+}
+
+const instrumentSchema = z.object({
+  id: z.string().cuid().optional(),
+  market: keySchema,
+  symbol: keySchema,
+  name: text(120),
+  assetClass: z.enum(["Index future", "Commodity future", "Equity", "Index option", "Stock option", "Crypto", "FX", "Other"]),
+  exchange: text(40),
+  currency: z.string().trim().regex(/^[A-Z]{3}$/, "Use a 3 letter currency code"),
+  timezone: z.string().regex(/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, "Use an IANA zone such as Asia/Kolkata"),
+  sessionCutover: z.string().regex(/^\d{1,2}:\d{2}$/).nullable(),
+  tickSize: finite.positive().nullable(),
+  pointValue: finite.positive().nullable(),
+  lotSize: finite.positive().nullable(),
+  notes: text(1000),
+});
+export type InstrumentInput = z.input<typeof instrumentSchema>;
+
+export async function saveInstrument(input: InstrumentInput) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const { id, ...d } = instrumentSchema.parse(input);
+    if (id) {
+      const r = await db.instrument.updateMany({ where: { id, userId }, data: d });
+      if (!r.count) throw new EngineError("Instrument not found");
+    } else {
+      await db.instrument.upsert({ where: { userId_market_symbol: { userId, market: d.market, symbol: d.symbol } }, create: { ...d, userId }, update: d });
+    }
+    revalidatePath("/app/data");
+    return null;
+  });
+}
+
+export async function deleteInstrument(id: string) {
+  return run(async () => {
+    const userId = await requireUserId();
+    await db.instrument.deleteMany({ where: { id, userId } });
+    revalidatePath("/app/data");
+    return null;
   });
 }

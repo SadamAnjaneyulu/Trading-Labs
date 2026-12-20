@@ -19,6 +19,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const [m, setM] = useState<EngineMetrics | null>(null);
   const [usedCsv, setUsedCsv] = useState("");
   const [usedTrials, setUsedTrials] = useState(1);
+  const [usedDpy, setUsedDpy] = useState<252 | 365>(252);
   const [err, setErr] = useState<string | null>(null);
   const [saveTo, setSaveTo] = useState(strategies[0]?.id ?? "");
   const [saveAs, setSaveAs] = useState<"backtest" | "forward">("backtest");
@@ -44,6 +45,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
       setM(r.data);
       setUsedCsv(csv);
       setUsedTrials(n);
+      setUsedDpy(dpy);
       log(`Metrics lab: ${r.data.total_trades} trades, Sharpe ${num(r.data.sharpe)}, PF ${pf(r.data.profit_factor, r.data.profit_factor_infinite)}, DSR ${num(r.data.dsr, 3)} with N=${n}`);
       if (r.data.rejected_lines > 0) log(`  ${r.data.rejected_lines} line(s) skipped as not date,pnl`);
     });
@@ -68,6 +70,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         dsr: m.dsr,
         top5: m.top5_share,
         trials: usedTrials,
+        daysPerYear: usedDpy,
       });
       if (!r.ok) return setErr(r.error);
       setSaved(`Saved to ${r.data.name}`);

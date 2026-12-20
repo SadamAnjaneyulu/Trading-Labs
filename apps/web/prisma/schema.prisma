@@ -9,16 +9,18 @@ datasource db {
 
 // ---------- Auth.js ----------
 model User {
-  id            String    @id @default(cuid())
+  id            String       @id @default(cuid())
   name          String?
-  email         String?   @unique
+  email         String?      @unique
   emailVerified DateTime?
   image         String?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime     @default(now())
   accounts      Account[]
   sessions      Session[]
   strategies    Strategy[]
   ruleSets      RuleSet[]
+  searchRuns    SearchRun[]
+  instruments   Instrument[]
   fundedRuns    FundedRun[]
   settings      Settings?
 }
@@ -68,31 +70,35 @@ enum Stage {
 }
 
 model Strategy {
-  id         String   @id @default(cuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name       String
-  market     String
-  instrument String   @default("")
-  timeframe  String   @default("")
-  stage      Stage    @default(idea)
-  account    String   @default("")
-  hypothesis String   @default("")
-  mechanism  String   @default("")
-  rules      String   @default("")
-  falsify    String   @default("")
-  notes      String   @default("")
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  market      String
+  instrument  String        @default("")
+  timeframe   String        @default("")
+  stage       Stage         @default(idea)
+  account     String        @default("")
+  hypothesis  String        @default("")
+  mechanism   String        @default("")
+  rules       String        @default("")
+  falsify     String        @default("")
+  notes       String        @default("")
   /// Backtest desk metrics: trades, win, pf, sharpe, ret, dd, tpd
-  backtest   Json     @default("{}")
+  backtest    Json          @default("{}")
   /// Forward (paper/live) desk metrics plus `since`
-  forward    Json     @default("{}")
+  forward     Json          @default("{}")
   /// Validation evidence: trials, dsr, pbo, wfe, null, top5, cost, cross, oos
-  validation Json     @default("{}")
-  /// Raw `date,pnl` trade list at 1 contract, after costs
-  tradesCsv  String?
-  ledger     LedgerEntry[]
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  validation  Json          @default("{}")
+  /// Legacy raw trade list. New saves write Trade rows; read only when a strategy has no Trade rows.
+  tradesCsv   String?
+  /// Calendar used for its metrics: 252 exchange days or 365 (crypto)
+  daysPerYear Int           @default(252)
+  ledger      LedgerEntry[]
+  trades      Trade[]
+  searchRuns  SearchRun[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
   @@index([userId, stage])
 }
@@ -140,4 +146,76 @@ model Settings {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Gate thresholds; null means the gate is off
   gates  Json   @default("{}")
+}
+
+/// One row per trade of a strategy's stored backtest trade list (P&L at 1 contract, after costs).
+model Trade {
+  id         BigInt   @id @default(autoincrement())
+  strategyId String
+  strategy   Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  /// Timestamp exactly as given in the source (local exchange time), kept for display and ordering ties
+  tsText     String
+  /// Trading date of the trade
+  day        DateTime @db.Date
+  /// Seconds after midnight of `day`, 0 when the source had no time
+  secs       Int      @default(0)
+  /// File order, keeps ties stable
+  seq        Int
+  pnl        Float
+  /// Worst open P&L during the trade (<= min(0, pnl)); needed for intraday drawdown
+  mae        Float?
+  /// Best open P&L during the trade (>= max(0, pnl))
+  mfe        Float?
+
+  @@index([strategyId, day, secs, seq])
+}
+
+/// A mass parameter search. Its per combination results and return matrix live in the data lake as Parquet;
+/// this row keeps the summary and where to find them.
+model SearchRun {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  strategyId   String?
+  strategy     Strategy? @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  label        String    @default("")
+  /// Parameter grid as given: { name: [values] }
+  grid         Json
+  combinations Int
+  /// Dataset description: instruments, timeframes, date range, session
+  dataset      Json
+  /// Lake paths of the results and returns Parquet files
+  resultsPath  String?
+  returnsPath  String?
+  /// Summary statistics: best metrics, PBO, Reality Check p-value
+  summary      Json      @default("{}")
+  createdAt    DateTime  @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Contract and instrument reference data (small, relational, edited by hand).
+model Instrument {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Lake keys: market and symbol as used in the bars folder names
+  market         String
+  symbol         String
+  name           String   @default("")
+  assetClass     String
+  exchange       String   @default("")
+  currency       String   @default("USD")
+  /// IANA time zone of the exchange, e.g. Asia/Kolkata, America/Chicago
+  timezone       String
+  /// Local time after which bars belong to the next session (CME style), e.g. "17:00"
+  sessionCutover String?
+  tickSize       Float?
+  /// Currency value of one point per contract (MNQ 2, MES 5, MGC 10); lot size for Indian F&O
+  pointValue     Float?
+  lotSize        Float?
+  notes          String   @default("")
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, market, symbol])
 }
