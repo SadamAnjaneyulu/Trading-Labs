@@ -22,6 +22,25 @@ For a list, the daily series covers every calendar day from the first trade date
 | Max drawdown | Largest (peak minus equity) / peak on the trade by trade equity curve starting at capital, where the starting capital is the first peak. Also reported in account currency |
 | Trades per day | Total trades / days in the daily series |
 
+## Template backtests (AI agent)
+
+`services/engine/engine/backtest.py` turns lake bars plus a template's rules into trades, then scores them with the desk metrics above. The research agent on the AI assistant page calls it; you can read every rule here without the code.
+
+- Templates: opening range breakout, gap (follow or fade), moving average cross, RSI reversion. Every parameter is required; nothing is defaulted.
+- Entries fill at the open of the bar after the signal bar closes (the gap template trades the session's first open). No look ahead.
+- One position at a time. Market fills (entry, stop, signal exit, session end) pay the slippage you set; targets are limit orders with no slippage, filled at the target or at a better open.
+- A bar that opens through the stop fills at that open. Stops and targets are checked from the entry bar.
+- When one bar touches both stop and target, the rule you choose decides: stop first, target first, or skip the trade. The count of such bars is reported.
+- Intraday runs close at the last bar of the session.
+- P&L = points x side x point value x contracts minus the round trip cost per contract.
+- Grids up to 500 combinations per run. Every combination is reported, and the DSR uses the number of combinations as the number of trials. Each agent run is saved as a search run.
+
+### AI written code
+
+When no template fits, the agent writes Python `strategy(bars, ex)` that returns trades, and it runs in a Vercel Sandbox: a throwaway virtual machine with numpy and pandas and no network access, stopped after 2 minutes. The code only produces trades; the engine computes every metric. The page marks these results as AI written and shows the code, because code can have silent bugs or look ahead that no check here catches. Trade days for code runs are the UTC date of the exit time.
+
+The agent refuses to run without point value, contracts, cost, slippage, the both hit rule and capital, and asks you for any that are missing.
+
 ## Selection bias
 
 **Probabilistic Sharpe Ratio** (Bailey and Lopez de Prado, 2012). With SR the per day Sharpe, T days, skew g3 and non excess kurtosis g4 of daily returns (population moments):

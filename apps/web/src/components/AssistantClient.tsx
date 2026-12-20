@@ -1,14 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import type { AgentStep } from "@/lib/ai";
+import type { BacktestResult } from "@/lib/engine";
+import { BacktestRunTable } from "./BacktestRunTable";
+import { CodeRunCard } from "./CodeRunCard";
+import type { CodeRunResult } from "@/lib/agentTools";
 import { ErrorNote } from "./ui";
 
-type Msg = { role: "user" | "assistant"; content: string; provider?: string };
+type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
+
+const STEP_NAMES: Record<string, string> = { list_market_data: "Read the market data list", list_instruments: "Read your instruments", run_backtest: "Ran a backtest", run_python_strategy: "Ran AI written code in a sandbox" };
 
 const STARTERS = [
-  "What 1 minute data do I need to test an opening range breakout on MNQ, and where can I get it free?",
-  "Write a pandas function that resamples 1 minute OHLCV bars to 5 minutes by session.",
-  "How should I handle bars where both stop and target are hit inside one bar?",
+  "What market data is in the lake right now?",
+  "Backtest a 15 minute opening range breakout on NIFTYFUT 5 minute bars, stop at the opposite side of the range, targets 1, 1.5 and 2 times risk.",
+  "Test a gap fade on MNQ: gaps of 0.2%, 0.3% and 0.5%, stop 20 points, exit at session end.",
 ];
 
 export function AssistantClient({ ready }: { ready: boolean }) {
@@ -32,7 +39,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
         body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })) }),
       });
       const j = await res.json().catch(() => null);
-      if (j?.ok) setMsgs([...next, { role: "assistant", content: j.text, provider: j.provider }]);
+      if (j?.ok) setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as string[] | undefined)?.at(-1), steps: j.steps }]);
       else setErr(j?.error ?? `The assistant did not answer (error ${res.status}).`);
     } catch {
       setErr("Could not reach the app. Check your connection and try again.");
@@ -61,6 +68,16 @@ export function AssistantClient({ ready }: { ready: boolean }) {
             <div className="mb-1 text-[12px] font-semibold text-mute">
               {m.role === "user" ? "You" : `Assistant${m.provider ? ` (${m.provider === "groq" ? "Groq" : "Cloudflare"})` : ""}`}
             </div>
+            {m.steps?.map((st, k) => (
+              <div key={k} className="mb-2">
+                <p className={`text-[12px] ${st.ok ? "text-mute" : "text-loss"}`}>
+                  {STEP_NAMES[st.tool] ?? st.tool}
+                  {st.ok ? "" : `: ${st.error}`}
+                </p>
+                {st.ok && st.tool === "run_backtest" && st.result ? <BacktestRunTable r={st.result as BacktestResult} /> : null}
+                {st.ok && st.tool === "run_python_strategy" && st.result ? <CodeRunCard r={st.result as CodeRunResult} /> : null}
+              </div>
+            ))}
             <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
             {m.role === "assistant" && (
               <button onClick={() => navigator.clipboard?.writeText(m.content)} className="mt-2 text-[12px] text-mute hover:text-text">
@@ -69,7 +86,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
             )}
           </div>
         ))}
-        {busy && <p className="text-[13px] text-mute">Thinking...</p>}
+        {busy && <p className="text-[13px] text-mute">Working on it. A backtest can take a minute.</p>}
         {err && <ErrorNote>{err}</ErrorNote>}
       </div>
       <form
@@ -86,7 +103,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(text);
           }}
           rows={4}
-          placeholder="Ask about market data, code or a research idea"
+          placeholder="Ask for a backtest, a data check or a research idea"
           className="input"
         />
         <div className="flex items-center gap-3">
@@ -98,7 +115,7 @@ export function AssistantClient({ ready }: { ready: boolean }) {
               New chat
             </button>
           )}
-          <span className="hint">Chats are not saved. Each question uses one of the free daily requests.</span>
+          <span className="hint">Chats are not saved, but every backtest run is recorded. One question can use up to 5 of the free daily requests.</span>
         </div>
       </form>
     </div>

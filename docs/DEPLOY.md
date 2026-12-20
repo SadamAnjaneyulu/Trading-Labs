@@ -126,7 +126,9 @@ The assistant page (Research > AI assistant) runs `gpt-oss-120b` with a fixed pr
 2. Backup, Cloudflare: sign up at cloudflare.com, no card needed. Copy the **Account ID** from the dashboard, then create an API token with the **Workers AI** read and edit permission. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to the web project.
 3. Redeploy the web project.
 
-Each question is one request. Groq's free plan takes about 8K tokens a minute, so the app sends at most the last 12 messages and about 12,000 characters.
+AI written code runs in Vercel Sandbox, which the Hobby plan includes free (5 active CPU hours and 5,000 sandboxes a month, then it pauses until the next month, no bill). The first code run builds a base sandbox named `tl-python-base` with numpy and pandas, which takes about 15 seconds; later runs fork it. The web project authenticates to Sandbox with its Vercel OIDC token, so no key is needed.
+
+Each model call is one request, and one question can use up to 5. Groq's free plan takes about 8K tokens a minute, so the app sends at most the last 12 messages and about 12,000 characters.
 
 ## Limits to keep in mind
 

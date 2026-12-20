@@ -27,6 +27,7 @@ from .trades import daily_map, daily_series_with_mask, date_range, has_excursion
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
+from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
 
 MAX_CSV_CHARS = 2_000_000
 MAX_LISTS = 10
@@ -428,3 +429,53 @@ def trades_parse(body: ParseIn):
                    for t in rep.trades],
         "rejected_lines": rep.rejected_lines, "rejected_examples": rep.rejected_examples,
     }
+
+
+# ---------------------------------------------------------------- template backtests
+MAX_BACKTEST_BARS = 2_000_000
+ParamValue = float | int | str | bool | list[float | int | str | bool]
+
+
+class ExecutionIn(Strict):
+    point_value: float = Field(gt=0, le=1e7)
+    contracts: float = Field(gt=0, le=10_000)
+    cost_per_contract: float = Field(ge=0, le=1e6)
+    slippage_points: float = Field(ge=0, le=1e6)
+    intrabar: Literal["stop_first", "target_first", "skip"]
+    capital: float = Field(gt=0)
+    days_per_year: Literal[252, 365] = 252
+
+
+class BacktestIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    template: Literal["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"]
+    params: dict[str, ParamValue] = Field(max_length=20)
+    execution: ExecutionIn
+
+
+@app.get("/backtest/templates")
+def backtest_templates():
+    return {"templates": {k: {"doc": v["doc"], "params": {p: t.__name__ for p, t in v["params"].items()}}
+                          for k, v in TEMPLATES.items()}}
+
+
+@app.post("/backtest/run")
+def backtest_run(body: BacktestIn):
+    if body.timeframe not in TIMEFRAMES:
+        raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
+    lake = Lake.from_env()
+    s = body.start.isoformat() if body.start else None
+    e = body.end.isoformat() if body.end else None
+    try:
+        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e) \
+            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1)
+        if t.num_rows > MAX_BACKTEST_BARS:
+            raise HTTPException(422, f"More than {MAX_BACKTEST_BARS:,} bars; narrow the dates or resample.")
+        return run_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()))
+    except (LakeError, BacktestError) as err:
+        raise HTTPException(422, str(err))
