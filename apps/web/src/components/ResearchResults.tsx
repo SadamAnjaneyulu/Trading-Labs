@@ -1,4 +1,4 @@
-import type { BacktestExecution, BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestExecution, BacktestResult, ScoreResult, ScoreSegment, Seven, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 
@@ -361,11 +361,46 @@ export function CodeRunCard({ r }: { r: CodeRunData }) {
 }
 
 /** Picks the right view for a tool's result inside a chat message. */
+const fmtPct = (v: number | null) => (v == null ? "n/a" : `${v.toFixed(1)}%`);
+const fmtIc = (v: number | null) => (v == null ? "n/a" : v.toFixed(3));
+
+/** ML run: how well each model setting predicted out of fold, then the usual validation table. */
+export function MlCard({ r }: { r: MlResult & { oos_looks_before?: number; prior_trials?: number } }) {
+  return (
+    <div className="mt-3">
+      <p className="hint mb-2">
+        {r.model} model, {r.mode} mode. Prediction quality out of fold (hit rate: share of calls on the right side; information coefficient: rank correlation of prediction and outcome, 0 means no skill).
+        {r.prior_trials ? ` ${r.prior_trials} earlier ML combinations on this series are counted in the deflated Sharpe.` : ""}
+      </p>
+      <div className="table-scroll mb-3 overflow-auto rounded-[10px] border border-line bg-panel">
+        <table className="table">
+          <thead>
+            <tr><th>Model setting</th><th>Hit rate IS</th><th>Hit rate OOS</th><th>IC IS</th><th>IC OOS</th></tr>
+          </thead>
+          <tbody>
+            {r.models.map((m, i) => (
+              <tr key={i}>
+                <td>{Object.entries(m.model_settings).map(([k, v]) => `${k} ${v}`).join(", ")}{m.intraday_label ? ", intraday" : ""}</td>
+                <td>{fmtPct(m.diagnostics.in_sample.hit_rate)}</td>
+                <td>{fmtPct(m.diagnostics.out_of_sample.hit_rate)}</td>
+                <td>{fmtIc(m.diagnostics.in_sample.information_coefficient)}</td>
+                <td>{fmtIc(m.diagnostics.out_of_sample.information_coefficient)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ValidationCard r={{ ...r, template: `ML ${r.model} (${r.mode})` }} />
+    </div>
+  );
+}
+
 export function ToolResultView({ tool, result }: { tool: string; result: unknown }) {
   if (!result || typeof result !== "object") return null;
   if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
   if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
+  if (tool === "train_ml_model") return <MlCard r={result as MlResult} />;
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;
