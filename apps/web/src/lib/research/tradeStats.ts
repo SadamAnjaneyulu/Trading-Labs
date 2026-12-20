@@ -1,5 +1,5 @@
 /** Statistics of one combination's trade list, for get_run_trades. Pure, unit tested. */
-export type ListedTrade = { entry_ts: string; exit_ts: string; side: string; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
+export type ListedTrade = { entry_ts: string; exit_ts: string; session?: string; side: string; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
 
 const median = (x: number[]) => {
   if (!x.length) return null;
