@@ -5,47 +5,60 @@ The look and voice of the web app, and the rules that keep every page consistent
 
 ## Direction
 
-An instrument panel at night. Traders trust tools that look engineered rather than decorated, so the
-interface is quiet: a deep slate blue canvas, thin borders instead of shadows, one brass accent for the
-brand and the main action on a page, and type built for numbers.
+A trading terminal. A desk tool is read for hours, so the screen is neutral and quiet: a near black
+canvas with no colour tint, grey text, thin borders instead of shadows, square corners and figures in
+a fixed width face. Colour carries information, never decoration.
 
 Three rules carry most of it:
 
-1. **Brass means "act here" or "this is the brand".** It marks the primary button, the active nav item,
-   the logo and the one headline figure on a result. Nothing else.
-2. **Green and red only ever mean an outcome.** Gains, losses, gate passes and failures. Never decoration,
-   never a button colour.
+1. **Green and red only ever mean P&L or pass and fail.** Gains, losses, gate passes and failures. Amber
+   means a warning. Nothing else on the screen has a hue.
+2. **White means "act here".** The primary button and the active nav item are white or light grey on
+   black. Secondary actions are grey outlines.
 3. **Numbers are set in a monospaced, tabular face** so columns line up and figures never jump as they change.
+   Section labels, nav groups and table headers use small monospaced capitals, like a terminal.
 
 ## Colour
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `ink` | `#0c111b` | Page background |
-| `desk` | `#0f1522` | Sidebar, activity log, inputs, inset areas |
-| `panel` | `#141b2a` | Cards and tables |
-| `raise` | `#1b2334` | Secondary buttons, hover rows, active nav |
-| `line` / `line-soft` / `line-strong` | `#253047` / `#1d2639` / `#36435f` | Borders: default, row dividers, hover |
-| `text` / `dim` / `mute` | `#e8ecf3` / `#a3adc0` / `#808ca3` | Primary, secondary and tertiary text |
-| `accent` / `accent-deep` | `#d4a85a` / `#b48b3f` | Brass: brand and primary actions |
-| `gain` / `loss` / `caution` | `#3fbf8a` / `#ec6a74` / `#ee9a55` | Outcomes only |
+| `ink` | `#0a0a0a` | Page background |
+| `desk` | `#0d0d0d` | Sidebar, activity log, inputs, inset areas |
+| `panel` | `#111111` | Cards and tables |
+| `raise` | `#191919` | Secondary buttons, hover rows, active nav |
+| `line` / `line-soft` / `line-strong` | `#262626` / `#1c1c1c` / `#3d3d3d` | Borders: default, row dividers, hover |
+| `text` / `dim` / `mute` | `#e6e6e6` / `#a3a3a3` / `#8a8a8a` | Primary, secondary and tertiary text |
+| `accent` / `accent-deep` | `#e6e6e6` / `#bdbdbd` | Primary action, active nav, focus outline |
+| `gain` / `loss` / `caution` | `#22c55e` / `#ef4444` / `#f59e0b` | Outcomes and warnings only |
 
-Every text colour passes WCAG AA (4.5 to 1) on every surface it sits on: `dim` on `panel` is 7.6 to 1,
-`mute` on `raise` 4.6 to 1, and dark text on the brass button 8.3 to 1. Keyboard focus shows a 2 px brass outline on every control.
+Every text colour passes WCAG AA (4.5 to 1) on every surface it sits on: `mute` on `raise` is 5.1 to 1,
+`dim` on `panel` 7.9 to 1, and near black text on the white button over 15 to 1. Keyboard focus shows a 2 px light outline on every control.
+
+Corners are 3 px on controls and 4 px on panels.
+
+## Names
+
+Pages use the plain word a desk would use: Desk, Live, Pipeline, Strategies, Agent, Performance,
+Robustness, Gates, Prop sim, Data. Groups: Trade, Research, Validate, Prop, Data.
+
+## Logo
+
+A plain square with the letters TL in the monospaced face. No gradient, no colour.
 
 ## Type
 
 - **IBM Plex Sans** for everything written. Loaded with `next/font`, so it is self hosted at build time.
-- **IBM Plex Mono** for every figure: tables (`td.num`), KPI values (`.figure`) and anything with `.num`.
+- **IBM Plex Mono** for every figure: tables (`td.num`), KPI values (`.figure`) and anything with `.num`,
+  plus section labels, nav group labels and table headers in small capitals.
 - Scale: page title 28 to 32 px semibold, section title 15 px semibold, body 15 px, labels 13 px medium,
   hints 12.5 px. Landing headlines go up to 52 px with tight tracking.
-- Sentence case everywhere. No all caps labels.
+- Sentence case for all written text. Small capitals only for the monospaced labels above.
 
 ## Components
 
 | Class or component | What it is |
 | --- | --- |
-| `btn-primary` | The one main action in a section. Brass. |
+| `btn-primary` | The one main action in a section. primary. |
 | `btn` | Secondary actions. |
 | `btn-ghost` | Quiet actions inside tables and confirmations: Edit, Remove, Keep, Cancel. |
 | `btn-danger` | Only the final, confirming click of a delete. |

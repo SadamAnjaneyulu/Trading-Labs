@@ -5,7 +5,7 @@ import { MarketDataClient } from "@/components/MarketDataClient";
 import { PageHeader } from "@/components/ui";
 import { directUploads } from "@/lib/storage";
 
-export const metadata = { title: "Market data" };
+export const metadata = { title: "Data" };
 
 export default async function MarketData() {
   const session = await auth();
@@ -22,7 +22,7 @@ export default async function MarketData() {
   const instruments = await db.instrument.findMany({ where: { userId }, orderBy: [{ market: "asc" }, { symbol: "asc" }] });
   return (
     <>
-      <PageHeader section="Data" title="Market data">
+      <PageHeader section="Data" title="Data">
         The bar history that backtests and the research agent run on. Bars are stored as compressed Parquet files and read with DuckDB,
         so years of minute data stay fast to query.
       </PageHeader>

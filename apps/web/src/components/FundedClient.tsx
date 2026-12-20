@@ -194,7 +194,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
         if (p.error || !p.payout) return setErr(p.error ?? "Check the payout rules");
         payout = p.payout;
       }
-      log(`Evaluation simulator: ${lists.length} list(s), ${n.toLocaleString("en-US")} evaluations each, seed ${seed}${oos ? `, days from ${oos}` : ""}`);
+      log(`Prop sim: ${lists.length} list(s), ${n.toLocaleString("en-US")} evaluations each, seed ${seed}${oos ? `, days from ${oos}` : ""}`);
       const t0 = performance.now();
       const r = await runFundedLab({
         lists, rules, n_sims: n, seed: Math.max(0, Math.floor(Number(seed) || 0)), block: Number(block),
@@ -228,7 +228,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
               const s = sources.find((x) => x.id === e.target.value);
               if (s) {
                 editRows((r) => [...r, { key: key(), name: s.name, contracts: "1", strategyId: s.id, csv: "" }]);
-                log(`Evaluation simulator: added ${s.name}`);
+                log(`Prop sim: added ${s.name}`);
               }
             }}
           >

@@ -10,10 +10,10 @@ type Item = { href: string; label: string; icon: IconName };
 
 export const NAV: { group: string; items: Item[] }[] = [
   {
-    group: "Desk",
+    group: "Trade",
     items: [
-      { href: "/app", label: "Overview", icon: "status" },
-      { href: "/app/live", label: "Paper and live", icon: "live" },
+      { href: "/app", label: "Desk", icon: "status" },
+      { href: "/app/live", label: "Live", icon: "live" },
     ],
   },
   {
@@ -21,19 +21,19 @@ export const NAV: { group: string; items: Item[] }[] = [
     items: [
       { href: "/app/pipeline", label: "Pipeline", icon: "pipeline" },
       { href: "/app/strategies", label: "Strategies", icon: "strategies" },
-      { href: "/app/assistant", label: "Research agent", icon: "assistant" },
+      { href: "/app/assistant", label: "Agent", icon: "assistant" },
     ],
   },
   {
-    group: "Validation",
+    group: "Validate",
     items: [
-      { href: "/app/lab", label: "Metrics lab", icon: "lab" },
-      { href: "/app/validate", label: "Overfitting tests", icon: "validate" },
+      { href: "/app/lab", label: "Performance", icon: "lab" },
+      { href: "/app/validate", label: "Robustness", icon: "validate" },
       { href: "/app/gates", label: "Gates", icon: "gates" },
     ],
   },
-  { group: "Prop firms", items: [{ href: "/app/funded", label: "Evaluation simulator", icon: "funded" }] },
-  { group: "Data", items: [{ href: "/app/data", label: "Market data", icon: "data" }] },
+  { group: "Prop", items: [{ href: "/app/funded", label: "Prop sim", icon: "funded" }] },
+  { group: "Data", items: [{ href: "/app/data", label: "Data", icon: "data" }] },
 ];
 
 const isActive = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
@@ -43,7 +43,7 @@ function NavList({ path, onNavigate }: { path: string; onNavigate?: () => void }
     <div className="flex flex-col gap-5">
       {NAV.map((g) => (
         <div key={g.group}>
-          <p className="px-2.5 pb-1.5 text-[12px] font-medium text-mute">{g.group}</p>
+          <p className="px-2.5 pb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{g.group}</p>
           <ul className="flex flex-col gap-0.5">
             {g.items.map((i) => {
               const on = isActive(path, i.href);
