@@ -1,11 +1,12 @@
 import "server-only";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { agentEnv } from "@/lib/agentEnv";
 import { runAgent } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
 
-// Up to 5 model calls plus backtests: allow the full 300 s of a Vercel Hobby function.
+// Model and research tool calls share the function runtime.
 export const maxDuration = 300;
 
 const Body = z.object({
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return Response.json({ ok: false, error: "That message could not be read." }, { status: 400 });
   const reply = await runAgent(
     parsed.data.messages,
-    { GROQ_API_KEY: process.env.GROQ_API_KEY, CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN },
+    agentEnv(),
     makeToolRunner(userId),
     fetch,
     parsed.data.page,

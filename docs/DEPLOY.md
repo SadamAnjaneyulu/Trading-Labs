@@ -118,17 +118,20 @@ To restore a backup: download it from the backups bucket, then `gpg -d file.sql.
 2. **Market data**: pick a CSV, fill market, symbol, timeframe and time zone, **Add to the lake**. The coverage table shows the bars and how much of the 10 GB is used.
 3. **Performance**: paste a trade list and save it to a strategy.
 
-### 8. AI assistant (optional)
+### 8. Research agent
 
-The assistant page (Research > AI assistant) runs `gpt-oss-120b` with a fixed prompt and fixed settings (see `apps/web/src/lib/ai.ts`). It asks Groq first and Cloudflare Workers AI if Groq fails or is out of free requests. Only emails in `ADMIN_EMAILS` can use it, so nobody else uses up the free quota. No free plan is unlimited.
+The in-desk agent is available to `ADMIN_EMAILS`. It answers questions about financial markets, quantitative research and Trading Labs. Obvious unrelated requests are declined before any model call. Brief confirmations can follow a market question. If the desk asks for context, include the instrument or research task in the request.
 
-1. Groq: sign in at groq.com (Start building), open **API Keys**, create a key. In the web project on Vercel add `GROQ_API_KEY` (Sensitive, Production and Preview).
-2. Backup, Cloudflare: sign up at cloudflare.com, no card needed. Copy the **Account ID** from the dashboard, then create an API token with the **Workers AI** read and edit permission. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` to the web project.
-3. Redeploy the web project.
+The desk uses GPT-OSS 120B and tries configured providers in order. Limits and costs depend on the account and plan attached to each key.
+
+1. Keep or add `GROQ_API_KEY` in the Vercel **trading-labs** web project. The model's free tier is published on [Groq's rate-limit page](https://console.groq.com/docs/rate-limits).
+2. Create a key from the [NVIDIA GPT-OSS 120B model page](https://build.nvidia.com/openai/gpt-oss-120b) using **Get API Key**. Add the key as a sensitive `NVIDIA_API_KEY` in the web project's Production environment. NVIDIA documents the [chat and tool-call API](https://docs.api.nvidia.com/nim/reference/openai-gpt-oss-120b-infer). If Groq reaches quota or fails, the desk tries NVIDIA.
+3. For an optional Cloudflare Workers AI fallback, add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers AI access.
+4. Redeploy the web project after changing environment variables. Open **Research → Agent** and test a market question. **Research demo → Ask the agent** exercises a backtest tool call. **Run backtest** in the demo runs the same test even if model providers are unavailable.
 
 AI written code runs in Vercel Sandbox, which the Hobby plan includes free (5 active CPU hours and 5,000 sandboxes a month, then it pauses until the next month, no bill). The first code run builds a base sandbox named `tl-python-base` with numpy and pandas, which takes about 15 seconds; later runs fork it. The web project authenticates to Sandbox with its Vercel OIDC token, so no key is needed.
 
-Each model call is one request, and one question can use up to 5. Groq's free plan takes about 8K tokens a minute, so the app sends at most the last 12 messages and about 12,000 characters.
+A single chat request can involve several model calls when the agent uses research tools. Simple explanations can skip tool calls. The desk keeps successful tool results visible if the provider stops before summarizing them.
 
 ## Limits to keep in mind
 

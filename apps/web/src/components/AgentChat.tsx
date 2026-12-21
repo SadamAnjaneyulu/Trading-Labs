@@ -3,7 +3,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { AgentStep } from "@/lib/ai";
+import type { AgentStep, Provider } from "@/lib/ai";
+import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
@@ -14,7 +15,7 @@ import { Icon } from "./Icon";
  * stored on the device, and every run the agent makes is saved in the research ledger.
  */
 
-export type Msg = { role: "user" | "assistant"; content: string; provider?: string; steps?: AgentStep[] };
+export type Msg = { role: "user" | "assistant"; content: string; provider?: Provider; steps?: AgentStep[] };
 
 type Chat = {
   msgs: Msg[];
@@ -68,8 +69,15 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })), page }),
         });
         const j = await res.json().catch(() => null);
-        if (j?.ok) setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as string[] | undefined)?.at(-1), steps: j.steps }]);
-        else setErr(j?.error ?? `The assistant did not answer (error ${res.status}).`);
+        if (j?.ok) {
+          setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as Provider[] | undefined)?.at(-1), steps: j.steps }]);
+        } else {
+          const completed = (j?.steps as AgentStep[] | undefined)?.filter(step => step.ok);
+          if (completed?.length) setMsgs([...next, {
+            role: "assistant", content: "Completed research steps are shown above. The model was unavailable to summarize them.", steps: completed,
+          }]);
+          setErr(j?.error ?? `The assistant did not answer (error ${res.status}).`);
+        }
       } catch {
         setErr("Could not reach the app. Check your connection and try again.");
       } finally {
@@ -163,7 +171,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           {msgs.map((m, i) => (
             <div key={i} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-[12px] font-medium text-mute">
-                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${m.provider === "groq" ? "Groq" : "Cloudflare"}` : ""}`}
+                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
               {m.steps?.map((st, k) => (
                 <div key={k} className="mb-2 min-w-0">

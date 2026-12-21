@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { loadDemoBars, monitorStrategy, runFundedLab, saveLabResult, type Result } from "./actions";
 import { agentReady, isAdminEmail } from "@/lib/admin";
+import { agentEnv } from "@/lib/agentEnv";
 import { runAgent } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { demoBacktest, demoDates, demoEvaluation, demoKey, demoName, demoPrompt, demoSeries } from "@/lib/demo";
@@ -94,7 +95,7 @@ export async function askDemoAgent() {
     let backtest: ReturnType<typeof runAndSave> | undefined;
     const reply = await runAgent(
       [{ role: "user", content: demoPrompt + "\nUse the built-in demo backtest tool settings. This guided exercise only runs the specified development backtest. Do not call validation or Python." }],
-      { GROQ_API_KEY: process.env.GROQ_API_KEY, CLOUDFLARE_ACCOUNT_ID: process.env.CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN: process.env.CLOUDFLARE_API_TOKEN },
+      agentEnv(),
       async (tool) => {
         if (tool === "list_market_data") return { forModel: `${demoKey}, 18,720 bars, 240 sessions, ${demoDates.first} through ${demoDates.last}. Holdout locked from ${demoDates.holdout}.` };
         if (tool === "list_instruments") return { forModel: JSON.stringify({ ...demoSeries, timezone: "America/Chicago", ...demoBacktest.execution }) };
