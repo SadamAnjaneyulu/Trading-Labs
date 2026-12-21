@@ -302,3 +302,11 @@ def test_contracts_of_next_year_come_from_the_instrument_list_because_groww_refu
     assert gh.contracts(lake, api, "nse", "NIFTY", "2027-01-28") == [
         "NSE-NIFTY-28Jan27-FUT", "NSE-NIFTY-28Jan27-24000-CE"]
     assert len(fake.calls) == before
+
+
+def test_a_live_future_comes_from_the_instrument_list_because_the_contract_list_leaves_it_out(lake, api, fake):
+    fake.expiries["NIFTY"] = ["2026-12-29"]
+    fake.contracts["NIFTY", "2026-12-29"] = ["NSE-NIFTY-29Dec26-24000-CE"]
+    api._instruments = (INSTRUMENTS + "NSE,11,NIFTY26DECFUT,NSE-NIFTY-29Dec26-FUT,Nifty,FUT,FNO,,,NIFTY,2026-12-29\n").encode()
+    assert gh.contracts(lake, api, "nse", "NIFTY", "2026-12-29") == [
+        "NSE-NIFTY-29Dec26-24000-CE", "NSE-NIFTY-29Dec26-FUT"]

@@ -267,9 +267,14 @@ def expiries(api: GrowwApi, underlying: str, start: date, end: date) -> list[str
 
 
 def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: str) -> list[str]:
-    """Every contract of one expiry. The list of an expired one cannot change, so it is kept."""
+    """Every contract of one expiry. The list of an expired one cannot change, so it is kept.
+
+    For an expiry that has not passed, today's instrument list is added: Groww's contract list left out the live
+    futures when tried.
+    """
+    live = listed_now(api.instruments(), underlying).get(expiry, []) if expiry >= str(api.today) else []
     if expiry[:4] > str(api.today.year):
-        return listed_now(api.instruments(), underlying).get(expiry, [])
+        return live
     key = f"{CONTRACTS}{market}/{underlying}/{expiry}.json"
     saved = lake.store.get(key)
     if saved:
@@ -279,7 +284,7 @@ def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: s
     out = (got or {}).get("contracts") or []
     if out and expiry < str(api.today):
         lake.store.put(key, json.dumps(out).encode())
-    return out
+    return out + [c for c in live if c not in out]
 
 
 def lake_name(symbol: str) -> str:
@@ -647,7 +652,7 @@ def sample(api: GrowwApi, shares: dict[str, str], end: date, stock: str = "RELIA
             lake = Lake(tmp)
             jobs = plan(["indices", "stocks"], lake, api, a, b, {stock: shares[stock]})
             for u, (market, _) in INDICES.items():
-                dates = expiries(api, u, a, b)
+                dates = [e for e in expiries(api, u, a, b) if e <= str(b + timedelta(days=40))]
                 if dates:
                     nearest = dates[0]
                     monthly = [e for e in dates if e[:7] == nearest[:7]][-1]

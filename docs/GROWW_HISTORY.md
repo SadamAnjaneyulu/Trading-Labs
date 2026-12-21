@@ -40,7 +40,9 @@ the private Hugging Face bucket the web app, bulk backtests and backups use. It 
   `groww/universe.json` with each year's list. To avoid hindsight, a backtest should use the list of the year before.
 - **Delisted stocks are missing,** because the instrument list holds current ones. Backtests look better than they were.
 - **Price adjustment for splits and bonuses is not verified.** Check a stock with a known split first.
-- **Sensex futures and options:** Groww listed no expiries for 2020 to 2022.
+- **Sensex has a shorter history.** Groww returned no Sensex index rows for 2020 to 2022 (it has them from January
+  2023) and listed no Sensex futures or options expiries for those years.
+- **Some rows arrive twice** (Bank Nifty in January 2020, identical copies). One is kept and `duplicates` counts it.
 - **Contracts are walked back from expiry** in 30 day steps until two steps in a row are empty. A strike that went more
   than 60 days without a trade would lose its older rows.
 - Contracts that expire next year are taken from today's instrument list, because Groww refuses to list a year that
