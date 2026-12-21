@@ -287,6 +287,16 @@ def check() -> None:
         lo = datetime.combine(past, datetime.min.time(), timezone.utc)
         b = _rest("BTCUSDT", "5m", lo, datetime.combine(_next_month(past), datetime.min.time(), timezone.utc), pool)
     print(f"archive equals live API for {past:%Y-%m} 5m: {a.combine_chunks().equals(b.combine_chunks())} ({a.num_rows:,} bars)")
+    from .backtest import Bars, Execution, run_backtest
+    from .lake import Lake
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory() as empty:            # the same path the desk's backtests take
+        bars = Lake(empty).resample_bars("binance-perp", "BTCUSDT", "1m", 15, five, None)
+    r = run_backtest("ma_cross", {"fast": [10, 20], "slow": [50, 100], "direction": "both", "stop_type": "none", "stop_value": 0,
+                                  "target_type": "none", "target_value": 0, "intraday": False},
+                     Bars.from_table(bars), Execution(1, 1, 0, 0, "stop_first", 100_000, 365))
+    print(f"backtest engine on 5 years of 15m perp bars built from 1m: {r['bars']:,} bars, {r['combinations']} combinations, "
+          f"{[x['metrics']['total_trades'] for x in r['rows']]} trades, {time.monotonic() - t0:.1f} s (plumbing check, no costs)")
     for bad in (("binance", "NOTACOIN"), ("binance-perp", "NOTACOIN")):
         try:
             read_bars(bad[0], bad[1], "1h", iso(this - timedelta(days=60)), None)

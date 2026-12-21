@@ -2,6 +2,7 @@
 
 import { baseCostFor } from "@/lib/baseCosts";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteInstrument, marketBars, marketIngest, marketIngestUpload, marketUploadUrl, saveInstrument, type InstrumentInput } from "@/app/actions";
@@ -103,6 +104,10 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
 
       <section id="bars" className="panel scroll-mt-6 space-y-4">
         <h2 className="panel-title">Look at bars</h2>
+        <p className="hint">
+          Crypto needs no loading: use market <span className="num">binance</span> (spot) or <span className="num">binance-perp</span>, a pair such as{" "}
+          <span className="num">BTCUSDT</span> and a From date. The live chart is on the <Link className="underline" href="/app/crypto">Crypto page</Link>.
+        </p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>
           <label className="field">Symbol<input className="input" value={q.symbol} onChange={(e) => setQ({ ...q, symbol: e.target.value })} /></label>
@@ -182,7 +187,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
           </p>
           </div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-            <label className="field">Market<input className="input" placeholder="nse, cme, binance" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
+            <label className="field">Market<input className="input" placeholder="nse, cme" value={ing.market} onChange={(e) => setIng({ ...ing, market: e.target.value })} /></label>
             <label className="field">Symbol<input className="input" placeholder="NIFTYFUT, MNQ" value={ing.symbol} onChange={(e) => setIng({ ...ing, symbol: e.target.value })} /></label>
             <label className="field">
               Timeframe

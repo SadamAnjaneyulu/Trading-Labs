@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk, gridSize } from "@/lib/bulk";
@@ -248,13 +249,14 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       parse(name, args);
       const { series } = await engine.lakeCoverage();
       const locks = new Map((await db.oosLock.findMany({ where: { userId: ctx.userId }, select: { series: true, oosStart: true } })).map((l) => [l.series, l.oosStart.toISOString().slice(0, 10)]));
+      const cryptoLocks = [...locks].filter(([k]) => isCryptoMarket(k.split("/")[0])).map(([k, d]) => `${k} from ${d}`);
       return {
-        summary: series.length
+        summary: `${series.length
           ? series.map((s) => {
               const l = locks.get(lockSeries(s));
               return `${s.market}/${s.symbol} ${s.timeframe}: ${s.rows} bars, ${s.first} to ${s.last}, ${s.sessions} sessions${l ? `, out of sample LOCKED from ${l}` : ""}`;
             }).join("\n")
-          : "The data lake is empty. No market data has been loaded yet.",
+          : "The data lake is empty. No market data has been loaded yet."}\n\n${CRYPTO_NOTE}${cryptoLocks.length ? `\nLocked crypto series: ${cryptoLocks.join("; ")}` : ""}`,
         data: series,
       };
     }
@@ -556,13 +558,18 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const req = a.tool === "run_python_strategy" ? needCode(parse(a.tool, await resolveCode(ctx.userId, a.args))) : parse(a.tool, a.args);
       const grid = (a.tool === "run_python_strategy" ? (req as PythonArgs).params : (req as { params: Record<string, unknown> }).params) ?? {};
       const combos = Object.values(grid).reduce<number>((n, v) => n * (Array.isArray(v) ? v.length : 1), 1);
-      const { series } = await engine.lakeCoverage();
-      const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);
-      if (!s) throw new ToolInputError("That series is not in the data lake.");
-      const t = (d?: string, f?: string) => Date.parse(d ?? f ?? "");
-      const lo = Math.max(t(req.start, s.first), t(s.first)), hi = Math.min(t(req.end, s.last), t(s.last));
-      const span = t(s.last) - t(s.first);
-      const bars = Math.round(span > 0 ? (s.rows * Math.max(0, hi - lo)) / span : s.rows);
+      const crypto = isCryptoMarket(req.market) ? expectedBars({ ...req, market: req.market }) : null;
+      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Binance data needs a start date and a timeframe of 1s (spot), 1m, 3m, 5m, 15m, 30m, 1h, 4h or 1d.");
+      const storedBars = async () => {
+        const { series } = await engine.lakeCoverage();
+        const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);
+        if (!s) throw new ToolInputError("That series is not in the data lake.");
+        const t = (d?: string, f?: string) => Date.parse(d ?? f ?? "");
+        const lo = Math.max(t(req.start, s.first), t(s.first)), hi = Math.min(t(req.end, s.last), t(s.last));
+        const span = t(s.last) - t(s.first);
+        return Math.round(span > 0 ? (s.rows * Math.max(0, hi - lo)) / span : s.rows);
+      };
+      const bars = crypto ?? (await storedBars());
       const limits: string[] = [];
       if (a.tool === "run_python_strategy") {
         if (combos > 200) limits.push(`${combos} combinations is above the code limit of 200`);
