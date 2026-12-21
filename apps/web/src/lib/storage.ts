@@ -31,7 +31,7 @@ function bucketConfig(): Bucket | null {
   // https only, except a local test server on this machine.
   const okScheme = endpoint.startsWith("https://") || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(endpoint);
   if (!bucket || !okScheme || !key || !secret) return null;
-  // B2 and AWS sign with a real region; only R2 accepts "auto".
+  // Hugging Face and AWS sign with a real region; only R2 accepts "auto".
   const region = process.env.S3_REGION || (endpoint.includes("r2.cloudflarestorage.com") ? "auto" : "");
   if (!region) return null;
   return { endpoint, bucket, prefix: rest.filter(Boolean).join("/"), region, key, secret };
@@ -72,6 +72,13 @@ export async function putDhanArchive(owner: string, id: string, csv: string): Pr
   }
 }
 
+/** Hugging Face serves downloads from its CDN. The link is signed already, so our credentials are not sent. */
+function fromCdn(location: string | null, signal: AbortSignal): Promise<Response> {
+  const url = new URL(location ?? "");
+  if (url.protocol !== "https:" || !url.hostname.endsWith(".hf.co")) throw new Error("unexpected redirect");
+  return fetch(url.toString(), { redirect: "error", signal });
+}
+
 /** Read and safely decompress a bounded CSV archive from the private bucket. */
 export async function getDhanArchive(owner: string, id: string): Promise<string> {
   const key = dhanKey(owner, id);
@@ -79,9 +86,9 @@ export async function getDhanArchive(owner: string, id: string): Promise<string>
   if (!b) throw new Error("Market data storage is unavailable");
   const client = new AwsClient({ accessKeyId: b.key, secretAccessKey: b.secret, service: "s3", region: b.region });
   try {
-    const response = await client.fetch(objectUrl(b, key).toString(), {
-      method: "GET", redirect: "error", signal: AbortSignal.timeout(10_000),
-    });
+    const signal = AbortSignal.timeout(10_000);
+    let response = await client.fetch(objectUrl(b, key).toString(), { method: "GET", redirect: "manual", signal });
+    if (response.status === 302) response = await fromCdn(response.headers.get("location"), signal);
     if (!response.ok) throw new Error("get failed");
     const length = Number(response.headers.get("content-length"));
     if (Number.isFinite(length) && length > MAX_DHAN_GZIP_BYTES) throw new Error("archive too large");

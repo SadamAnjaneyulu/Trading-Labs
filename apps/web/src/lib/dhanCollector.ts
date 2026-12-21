@@ -40,7 +40,7 @@ async function collect(c:DhanConnection, claim:string) {
     try { credentials=openSession(userId,c.encrypted); }
     catch { return stopRecording(userId,generation,"Server key changed. Reconnect Dhan."); }
     if (await db.dhanRecording.count({where:{userId,savedAt:null,sealed:true}}) >= 24) {
-      issue = "B2 uploads are behind. Sampling paused until pending recordings are saved.";
+      issue = "Storage uploads are behind. Sampling paused until pending recordings are saved.";
     } else {
       const reads:Promise<void>[] = [];
       if (depth) reads.push(dhanDepth(credentials,depth).then(d => { samples.push({...d,kind:"depth",symbol:depth}); }));

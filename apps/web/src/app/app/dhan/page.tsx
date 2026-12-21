@@ -16,7 +16,7 @@ export default async function DhanPage() {
   return (
     <>
       <PageHeader section="Data" title="Dhan recording">
-        Connect Dhan to collect market depth and options implied volatility (IV). The server records to Backblaze B2 while your browser is closed.
+        Connect Dhan to collect market depth and options implied volatility (IV). The server records to Hugging Face storage while your browser is closed.
       </PageHeader>
       <DhanDesk initialStatus={result.ok ? result.data : null} initialError={result.ok ? null : result.error} />
     </>

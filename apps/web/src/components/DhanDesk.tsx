@@ -123,7 +123,7 @@ export function DhanDesk({ initialStatus, initialError = null }: { initialStatus
                 <dt className="text-mute">Options IV</dt><dd className="break-words">{connection.underlying ? `${connection.underlying} · CE and PE` : "Off"}</dd>
                 <dt className="text-mute">Token expires</dt><dd><RecordingTime value={connection.expiresAt} /></dd>
                 <dt className="text-mute">Last sample</dt><dd><RecordingTime value={connection.lastSample} /></dd>
-                <dt className="text-mute">Last successful B2 upload</dt><dd><RecordingTime value={connection.lastArchive} /></dd>
+                <dt className="text-mute">Last successful storage upload</dt><dd><RecordingTime value={connection.lastArchive} /></dd>
                 <dt className="text-mute">Next scheduled sample</dt><dd><RecordingTime value={connection.next} fallback="Unscheduled" /></dd>
                 <dt className="text-mute">Samples pending upload</dt><dd className="num">{connection.pending}</dd>
               </dl>
@@ -163,7 +163,7 @@ export function DhanDesk({ initialStatus, initialError = null }: { initialStatus
             <p className="text-[14px] text-dim">With an active Data API plan, open <a className="underline" href="https://web.dhan.co" target="_blank" rel="noopener noreferrer">Dhan Web</a> → Profile → Trading &amp; Data APIs → Generate Access Token / API Key. Enter the 24-hour access token here.</p>
             <p className="hint mt-2">The desk only reads market data. Reconnect with a fresh token when it expires.</p>
           </div>
-          {status && !status.storage && <ErrorNote>Backblaze B2 storage needs to be configured before recording can start.</ErrorNote>}
+          {status && !status.storage && <ErrorNote>Hugging Face storage needs to be configured before recording can start.</ErrorNote>}
           {status && !status.secure && <ErrorNote>Server credential encryption needs to be configured before Dhan can connect.</ErrorNote>}
           <form aria-label="Dhan connection" onSubmit={submit} autoComplete="off">
             <fieldset className="space-y-3 disabled:opacity-60" disabled={!!pending || !canConnect}>

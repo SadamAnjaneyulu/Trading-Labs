@@ -209,7 +209,7 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!error && !frames.length && <h3 className="font-medium">{ready ? "Waiting for a feed" : "Checking for a feed…"}</h3>}
       <p className="hint">{kind === "iv" ? "Dhan option chains · one underlying and option side" : "Dhan or Zerodha · paired depth snapshots"}. Checks every 5 seconds.
-        {admin && <>{" "}<Link className="underline" href="/app/dhan">Connect Dhan and record to B2</Link></>}</p>
+        {admin && <>{" "}<Link className="underline" href="/app/dhan">Connect Dhan and record to storage</Link></>}</p>
       {ready && !source && <p className="hint">To try the charts without a feed, select Historical replay and then Try sample replay.</p>}
       {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Dhan cloud recordings appear under Historical replay.</p>}
     </div>

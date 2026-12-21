@@ -63,7 +63,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
       for (let i=0;i<clips.length;i+=4) {
         const group=await Promise.all(clips.slice(i,i+4).map(async clip=>{
           const r=await fetch(link(clip),{cache:"no-store",signal});
-          if (!r.ok) throw Error("Could not verify this B2 recording. Try again.");
+          if (!r.ok) throw Error("Could not verify this recording. Try again.");
           return r.text();
         }));
         if(signal.aborted) return;
@@ -81,7 +81,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
     }
   }
   return <fieldset className="panel space-y-3" disabled={busy}>
-    <h3 className="font-medium">Dhan recordings · Backblaze B2</h3>
+    <h3 className="font-medium">Dhan recordings · Cloud storage</h3>
     <div className="flex flex-wrap items-end gap-3">
       <label className="field">Session date · IST<input className="input" type="date" value={date} onChange={e=>{setDate(e.target.value);setParts([]);}} /></label>
       {part && <>

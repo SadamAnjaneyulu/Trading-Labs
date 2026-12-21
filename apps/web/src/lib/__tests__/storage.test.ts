@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 vi.mock("server-only", () => ({}));
 vi.mock("aws4fetch", () => ({ AwsClient: class { fetch(url: RequestInfo | URL, init?: RequestInit) { return globalThis.fetch(url, init); } } }));
@@ -7,8 +7,8 @@ import { getDhanArchive, putDhanArchive } from "../storage";
 
 const env = {
   LAKE_ROOT: "s3://private-bucket/lake",
-  S3_ENDPOINT: "https://s3.us-west-004.backblazeb2.com",
-  S3_REGION: "us-west-004",
+  S3_ENDPOINT: "https://someone.s3.hf.co",
+  S3_REGION: "us-east-1",
   S3_ACCESS_KEY_ID: "test-key",
   S3_SECRET_ACCESS_KEY: "test-secret",
 };
@@ -64,5 +64,30 @@ describe("Dhan archive storage", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("secret bucket detail", { status: 500 })));
     await expect(putDhanArchive("owner", "id", "private csv")).rejects.toThrow("Could not store Dhan archive");
     await expect(getDhanArchive("owner", "id")).rejects.toThrow("Could not read Dhan archive");
+  });
+
+  // Hugging Face answers a download with a 302 to its CDN; the signature must not travel there.
+  it("follows one redirect to the Hugging Face CDN without credentials", async () => {
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("cdn.hf.co")) {
+        expect(new Headers(init?.headers).has("authorization")).toBe(false);
+        return new Response(gzipSync("a,b\n"), { status: 200 });
+      }
+      return new Response(null, { status: 302, headers: { location: "https://us.aws.cdn.hf.co/x?sig=1" } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await getDhanArchive("owner", "id")).toBe("a,b\n");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a redirect to any other host or protocol", async () => {
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    for (const location of ["https://evil.example/x", "http://us.aws.cdn.hf.co/x", "https://hf.co.evil.example/x", "https://evilhf.co/x"]) {
+      const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location } }));
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(getDhanArchive("owner", "id")).rejects.toThrow("Could not read Dhan archive");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    }
   });
 });

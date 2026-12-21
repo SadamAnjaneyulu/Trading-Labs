@@ -40,7 +40,7 @@ it.skipIf(!local)("collects three streams once, verifies uploads, isolates playb
     vi.useFakeTimers({toFake:["Date"]});
     vi.setSystemTime(new Date("2026-01-06T04:00:00Z"));
     for(const [k,v] of Object.entries({ADMIN_EMAILS:fixtures.email,AUTH_SECRET:"fixture",
-      LAKE_ROOT:"s3://private-bucket/lake",S3_ENDPOINT:endpoint,S3_REGION:"us-west-004",
+      LAKE_ROOT:"s3://private-bucket/lake",S3_ENDPOINT:endpoint,S3_REGION:"us-east-1",
       S3_ACCESS_KEY_ID:"fixture",S3_SECRET_ACCESS_KEY:"fixture"})) vi.stubEnv(k,v);
     const strike={ce:{implied_volatility:18},pe:{implied_volatility:22}};
     vi.stubGlobal("fetch",async(input:RequestInfo|URL,init?:RequestInit)=>{

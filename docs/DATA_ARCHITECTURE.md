@@ -11,7 +11,7 @@ The rule: if a dataset grows with time and is read in bulk by symbol and date ra
 
 ## Market data lake
 
-Root: `LAKE_ROOT`, either a local folder (`/data/lake` in docker compose) or a bucket (`s3://bucket/lake` on Backblaze B2 or Cloudflare R2, see [DEPLOY.md](DEPLOY.md)). Layout, one folder level per key so a query only opens the files it needs:
+Root: `LAKE_ROOT`, either a local folder (`/data/lake` in docker compose) or a bucket (`s3://bucket/lake` on Hugging Face, see [DEPLOY.md](DEPLOY.md)). Layout, one folder level per key so a query only opens the files it needs:
 
 ```
 bars/market=cme/symbol=MNQ/timeframe=1m/year=2025/data.parquet
@@ -87,11 +87,11 @@ Trades moved out of a text column into the `Trade` table, so each trade is typed
 
 ## Free hosting
 
-The full free setup, with the limits of each service and what happens when one is reached, is in [DEPLOY.md](DEPLOY.md): Vercel for the web app and the engine, Neon for Postgres, Backblaze B2 for the lake, GitHub Actions for backups.
+The full free setup, with the limits of each service and what happens when one is reached, is in [DEPLOY.md](DEPLOY.md): Vercel for the web app and the engine, Neon for Postgres, a Hugging Face bucket for the lake, GitHub Actions for backups.
 
 | Need | Free option | Limit to know |
 | --- | --- | --- |
-| Lake in the cloud | Backblaze B2 | 10 GB free with no card; free reads up to 3 times what is stored |
+| Lake in the cloud | Hugging Face bucket | 100 GB private storage free with no card |
 | Lake in the cloud, many reads | Cloudflare R2 | 10 GB free and free downloads, but turning R2 on asks for a card |
 | Lake on one machine | Local disk or a mounted volume | Your disk size |
 | Postgres | Neon Free | 1 GB per project, 100 compute hours a month |

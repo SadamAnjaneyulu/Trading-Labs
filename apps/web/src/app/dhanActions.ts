@@ -36,7 +36,7 @@ async function status(userId:string):Promise<DhanStatus> {
   const noSession=row.nextAt && row.nextAt.getTime()===row.expiresAt.getTime();
   const state=lag || stale ? "error" : stopped ? "stopped" : row.message ? "error" :
     !row.lastSample || (row.nextAt && row.nextAt.getTime()>now+30000) ? "scheduled" : "running";
-  const message=lag ? "B2 uploads are delayed. Pending data is buffered in Neon. Check bucket access and resume." :
+  const message=lag ? "Storage uploads are delayed. Pending data is buffered in Neon. Check bucket access and resume." :
     stale ? "The collector is overdue. Resume recording to restart delivery." :
     row.message || (stopped ? "Token expired. Reconnect with a fresh token." : noSession ?
       "The token expires before the next session. Reconnect closer to market open." :
@@ -63,7 +63,7 @@ export async function connectDhan(input:DhanInput) {
   return operate(async userId => {
     const parsed=config.safeParse(input);
     if (!parsed.success) throw new DhanError("Check the Dhan client ID, access token and instrument IDs. Use a tradable security for depth.");
-    if (!directUploads() || !secureDhan()) throw new DhanError("Configure the private B2 bucket and server secret first.");
+    if (!directUploads() || !secureDhan()) throw new DhanError("Configure the private storage bucket and server secret first.");
     const {clientId,token,depth,underlying}=parsed.data;
     const credentials={clientId,token};
     const {expiresAt}=await verifyDhan(credentials);
