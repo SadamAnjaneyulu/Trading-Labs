@@ -113,6 +113,8 @@ class GrowwApi:
         self._lock, self._login = threading.Lock(), threading.Lock()
         self._deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
         self.token: str | None = None
+        self.today: date = datetime.now(IST).date()
+        self._instruments: bytes | None = None
         self.calls = 0
 
     @classmethod
@@ -123,10 +125,12 @@ class GrowwApi:
         return cls(key, secret, **kw)
 
     def instruments(self) -> bytes:
-        status, _, raw = self._send("GET", INSTRUMENTS_URL, {}, None)
-        if status != 200:
-            raise GrowwError(f"Groww's instrument list could not be downloaded (HTTP {status})")
-        return raw
+        if self._instruments is None:
+            status, _, raw = self._send("GET", INSTRUMENTS_URL, {}, None)
+            if status != 200:
+                raise GrowwError(f"Groww's instrument list could not be downloaded (HTTP {status})")
+            self._instruments = raw
+        return self._instruments
 
     def _token(self, stale: str | None) -> str:
         with self._login:
@@ -238,20 +242,34 @@ def parse_instruments(raw: bytes) -> dict[str, str]:
     return out
 
 
+def listed_now(raw: bytes, underlying: str) -> dict[str, list[str]]:
+    """{expiry: contracts} of the index futures and options in today's instrument list."""
+    exchange, out = INDICES[underlying][1], {}
+    for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))):
+        if (r.get("exchange"), r.get("segment"), r.get("underlying_symbol")) == (exchange, "FNO", underlying):
+            out.setdefault(r.get("expiry_date") or "", []).append(r["groww_symbol"])
+    return out
+
+
 def expiries(api: GrowwApi, underlying: str, start: date, end: date) -> list[str]:
-    """Every expiry from `start` to the end of the year after `end`. A month that cannot be listed stops the run."""
+    """Every expiry from `start`. A month that cannot be listed stops the run.
+
+    Groww refuses to list the expiries of a year that has not begun, so those come from today's instrument list.
+    """
     exchange, out = INDICES[underlying][1], set()
-    for year in range(start.year, end.year + 2):
+    for year in range(start.year, min(end.year + 1, api.today.year) + 1):
         for month in range(1, 13):
             got = api.get("historical/expiries", {
                 "exchange": exchange, "underlying_symbol": underlying, "year": year, "month": month})
             out.update((got or {}).get("expiries") or [])
+    out.update(e for e in listed_now(api.instruments(), underlying) if e[:4] > str(api.today.year))
     return sorted(e for e in out if e >= str(start))
 
 
-def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: str,
-              today: date | None = None) -> list[str]:
+def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: str) -> list[str]:
     """Every contract of one expiry. The list of an expired one cannot change, so it is kept."""
+    if expiry[:4] > str(api.today.year):
+        return listed_now(api.instruments(), underlying).get(expiry, [])
     key = f"{CONTRACTS}{market}/{underlying}/{expiry}.json"
     saved = lake.store.get(key)
     if saved:
@@ -259,7 +277,7 @@ def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: s
     got = api.get("historical/contracts", {
         "exchange": INDICES[underlying][1], "underlying_symbol": underlying, "expiry_date": expiry})
     out = (got or {}).get("contracts") or []
-    if out and expiry < str(today or datetime.now(IST).date()):
+    if out and expiry < str(api.today):
         lake.store.put(key, json.dumps(out).encode())
     return out
 
@@ -643,14 +661,14 @@ def sample(api: GrowwApi, shares: dict[str, str], end: date, stock: str = "RELIA
 
 def estimate(lake: Lake, api: GrowwApi, jobs: list[Job], start: date, end: date) -> dict:
     """Rough calls per dataset. Options assume 4 calls a contract: two with rows and two empty."""
-    calls, today = Counter(), datetime.now(IST).date()
+    calls = Counter()
     for j in jobs:
         if j.dataset in ("indices", "stocks"):
             calls[j.dataset] += len(windows(start, end, WINDOW_DAYS)) + len(windows(start, end, DAILY_DAYS))
         elif j.dataset == "futures":
             calls[j.dataset] += 6
         else:
-            listed = contracts(lake, api, j.market, j.groww, j.expiry, today)
+            listed = contracts(lake, api, j.market, j.groww, j.expiry)
             calls[j.dataset] += 4 * sum(c.endswith(("CE", "PE")) for c in listed)
     return dict(calls)
 

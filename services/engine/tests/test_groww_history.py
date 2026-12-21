@@ -17,15 +17,17 @@ import pytest
 from engine import groww_history as gh
 from engine.lake import Lake
 
-INSTRUMENTS = """exchange,exchange_token,trading_symbol,groww_symbol,name,instrument_type,segment,series,isin,underlying_symbol
-NSE,1,RELIANCE,NSE-RELIANCE,Reliance,EQ,CASH,EQ,INE002A01018,
-NSE,2,M&M,NSE-M&M,Mahindra,EQ,CASH,EQ,INE101A01026,
-NSE,3,TINY,NSE-TINY,Tiny,EQ,CASH,BE,INE000000001,
-NSE,4,NIFTYBEES,NSE-NIFTYBEES,Nifty ETF,EQ,CASH,EQ,INF204KB14I2,
-NSE,5,SMALLCO,NSE-SMALLCO,SME,EQ,CASH,SM,INE000000002,
-BSE,6,RELIANCE,BSE-RELIANCE,Reliance,EQ,CASH,A,INE002A01018,
-NSE,7,NIFTY,NSE-NIFTY,Nifty 50,IDX,CASH,,NIFTY,
-NSE,8,RELIANCE26DECFUT,NSE-RELIANCE-29Dec26-FUT,Reliance,FUT,FNO,,,RELIANCE
+INSTRUMENTS = """exchange,exchange_token,trading_symbol,groww_symbol,name,instrument_type,segment,series,isin,underlying_symbol,expiry_date
+NSE,1,RELIANCE,NSE-RELIANCE,Reliance,EQ,CASH,EQ,INE002A01018,,
+NSE,2,M&M,NSE-M&M,Mahindra,EQ,CASH,EQ,INE101A01026,,
+NSE,3,TINY,NSE-TINY,Tiny,EQ,CASH,BE,INE000000001,,
+NSE,4,NIFTYBEES,NSE-NIFTYBEES,Nifty ETF,EQ,CASH,EQ,INF204KB14I2,,
+NSE,5,SMALLCO,NSE-SMALLCO,SME,EQ,CASH,SM,INE000000002,,
+BSE,6,RELIANCE,BSE-RELIANCE,Reliance,EQ,CASH,A,INE002A01018,,
+NSE,7,NIFTY,NSE-NIFTY,Nifty 50,IDX,CASH,,NIFTY,,
+NSE,8,RELIANCE26DECFUT,NSE-RELIANCE-29Dec26-FUT,Reliance,FUT,FNO,,,RELIANCE,2026-12-29
+NSE,9,NIFTY27JANFUT,NSE-NIFTY-28Jan27-FUT,Nifty,FUT,FNO,,,NIFTY,2027-01-28
+NSE,10,NIFTY27JAN24000CE,NSE-NIFTY-28Jan27-24000-CE,Nifty,CE,FNO,,,NIFTY,2027-01-28
 """
 
 
@@ -63,6 +65,7 @@ class FakeGroww:
 
     def payload(self, kind, q):
         if kind == "expiries":
+            assert int(q["year"]) <= 2026, "Groww refuses a year in the future"
             month = f"{q['year']}-{int(q['month']):02d}"
             return {"expiries": [e for e in self.expiries.get(q["underlying_symbol"], []) if e.startswith(month)]}
         if kind == "contracts":
@@ -96,7 +99,9 @@ def fake():
 
 @pytest.fixture
 def api(fake):
-    return gh.GrowwApi("key", "secret", send=fake, per_second=1e9, sleep=lambda s: None)
+    api = gh.GrowwApi("key", "secret", send=fake, per_second=1e9, sleep=lambda s: None)
+    api.today = date(2026, 12, 21)
+    return api
 
 
 @pytest.fixture
@@ -192,7 +197,8 @@ def test_plan_lists_one_job_per_index_future_and_option_expiry(lake, api):
                    {"M&M": "NSE-M&M"})
     assert [j.key for j in jobs] == [
         "indices/nse/NIFTY", "indices/nse/BANKNIFTY", "indices/bse/SENSEX", "futures/nse/NIFTY_FUT_2026-01-29",
-        "stocks/nse/M_M", "options/nse/NIFTY/2026-01-29"]
+        "futures/nse/NIFTY_FUT_2027-01-28", "stocks/nse/M_M", "options/nse/NIFTY/2026-01-29",
+        "options/nse/NIFTY/2027-01-28"]
 
 
 # ---------------------------------------------------------------- what is stored
@@ -243,8 +249,8 @@ def test_options_of_one_expiry_go_into_one_file_with_strike_and_side(lake, api, 
 
 
 def test_the_contract_list_of_an_expired_expiry_is_asked_for_once(lake, api, fake):
-    gh.contracts(lake, api, "nse", "NIFTY", "2026-01-29", today=date(2026, 3, 1))
-    gh.contracts(lake, api, "nse", "NIFTY", "2026-01-29", today=date(2026, 3, 1))
+    gh.contracts(lake, api, "nse", "NIFTY", "2026-01-29")
+    gh.contracts(lake, api, "nse", "NIFTY", "2026-01-29")
     assert [k for k, _ in fake.calls] == ["contracts"]
 
 
@@ -288,3 +294,11 @@ def test_the_sample_writes_nothing_to_the_bucket(lake, api, fake):
     fake.contracts["NIFTY", "2020-01-30"] = ["NSE-NIFTY-30Jan20-FUT", "NSE-NIFTY-30Jan20-12000-CE"]
     out = gh.sample(api, gh.parse_instruments(api.instruments()), date(2026, 1, 16), log=lambda *_: None)
     assert out["recent"]["failed"] == 0 and out["2020"]["rows"] > 0 and lake.store.list("") == []
+
+
+def test_contracts_of_next_year_come_from_the_instrument_list_because_groww_refuses_the_year(lake, api, fake):
+    assert gh.expiries(api, "NIFTY", date(2026, 1, 1), date(2026, 12, 20)) == ["2026-01-29", "2027-01-28"]
+    before = len(fake.calls)
+    assert gh.contracts(lake, api, "nse", "NIFTY", "2027-01-28") == [
+        "NSE-NIFTY-28Jan27-FUT", "NSE-NIFTY-28Jan27-24000-CE"]
+    assert len(fake.calls) == before

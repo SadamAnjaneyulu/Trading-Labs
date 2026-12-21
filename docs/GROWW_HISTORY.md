@@ -43,7 +43,8 @@ the private Hugging Face bucket the web app, bulk backtests and backups use. It 
 - **Sensex futures and options:** Groww listed no expiries for 2020 to 2022.
 - **Contracts are walked back from expiry** in 30 day steps until two steps in a row are empty. A strike that went more
   than 60 days without a trade would lose its older rows.
-- Expiries after the end of next year are not downloaded.
+- Contracts that expire next year are taken from today's instrument list, because Groww refuses to list a year that
+  has not begun.
 - Rows with impossible prices are left out, never repaired, and counted as `bad_bars`.
 
 ## Quality flags
