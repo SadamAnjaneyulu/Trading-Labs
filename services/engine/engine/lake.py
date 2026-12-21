@@ -11,6 +11,7 @@ Layout (one dataset per folder; partition keys are folder names):
   bars/market=<m>/symbol=<s>/timeframe=<tf>/year=<yyyy>/data.parquet
   options/underlying=<u>/date=<yyyy-mm-dd>/data.parquet
   ticks/market=<m>/symbol=<s>/date=<yyyy-mm-dd>/data.parquet
+  options_rolling/...                      Dhan strike-offset series, see dhan_history.py
 
 Writes are idempotent: rows are merged into the existing partition, deduplicated on the key (the
 newest write wins), sorted, validated, and the partition object is replaced in one write.
