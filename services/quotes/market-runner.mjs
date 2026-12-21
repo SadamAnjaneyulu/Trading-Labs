@@ -1,0 +1,90 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { dhanCredentials, json, need } from "./adapters.mjs";
+import { dhanInstrument, maxAge, readMarket, validExpiry } from "./market-adapters.mjs";
+import { createRecording } from "./market-recording.mjs";
+
+function integerSetting(key, fallback, min, max) {
+  const value = Number(process.env[key] ?? fallback);
+  if (!Number.isInteger(value) || value < min || value > max) throw new Error(`Use ${min}–${max} for ${key}`);
+  return value;
+}
+
+function settings() {
+  const kind = need("MARKET_KIND");
+  const symbol = need("MARKET_SYMBOL");
+  if (kind !== "depth" && kind !== "iv") throw new Error("Use depth or iv for MARKET_KIND");
+  const provider = process.env.MARKET_PROVIDER || (kind === "iv" ? "Dhan" : need("MARKET_PROVIDER"));
+  if (kind === "iv" && provider !== "Dhan") throw new Error("Use Dhan for live IV");
+  if (symbol.length > 150) throw new Error("Use a market symbol of at most 150 characters");
+  let expiries;
+  if (provider === "Dhan") {
+    const { side } = dhanInstrument(symbol);
+    if (kind === "iv") {
+      if (!side) throw new Error("Add :CE or :PE to the Dhan IV symbol");
+      expiries = need("MARKET_EXPIRIES").split(",").map(expiry => expiry.trim());
+      if (expiries.length < 2 || expiries.length > 60 || new Set(expiries).size !== expiries.length || !expiries.every(validExpiry)) {
+        throw new Error("Use 2–60 distinct YYYY-MM-DD dates for MARKET_EXPIRIES");
+      }
+    } else if (side) throw new Error("Use SEGMENT:SECURITY_ID for Dhan depth");
+    dhanCredentials();
+  } else if (provider === "Zerodha") {
+    if (!/^[A-Z]+:[A-Za-z0-9|_./&+-]+$/.test(symbol)) throw new Error("Use EXCHANGE:TRADINGSYMBOL for Zerodha depth");
+    need("KITE_API_KEY");
+    need("KITE_ACCESS_TOKEN");
+  } else throw new Error("Use Dhan or Zerodha for MARKET_PROVIDER");
+
+  const levels = kind === "depth" ? integerSetting("MARKET_LEVELS", 5, 1, 50) : undefined;
+  const interval = integerSetting("MARKET_INTERVAL_MS", kind === "iv" ? 15_000 : 5_000, kind === "iv" ? 3_000 : 1_000, 2_147_483_647);
+  const maxAgeMs = integerSetting("MARKET_MAX_AGE_MS", maxAge[kind], 1, maxAge[kind]);
+  const origin = need("LAB_ORIGIN");
+  const key = need("LAB_KEY");
+  let url;
+  try { url = new URL("/api/v1/market", origin); } catch { throw new Error("Use a valid LAB_ORIGIN"); }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1")) {
+    throw new Error("Use an HTTPS Trading Labs origin");
+  }
+  return { kind, provider, symbol, expiries, levels, interval, maxAgeMs, url, key, csv: process.env.MARKET_CSV };
+}
+
+async function run(config) {
+  const headers = { Authorization: "Bearer " + config.key };
+  const record = config.csv ? createRecording(config.csv) : null;
+  console.log("Live market feed", config.kind, config.provider);
+  let latest;
+  let failures = 0;
+  while (failures < 5) {
+    let writing = false;
+    try {
+      const snapshot = await readMarket(config);
+      if (!latest || snapshot.at > latest) {
+        writing = true;
+        await json(config.url, headers, JSON.stringify(snapshot), "POST");
+        latest = snapshot.at;
+        if (record) {
+          try { await record(snapshot); }
+          catch {
+            console.error("Snapshot published, but writing the replay file failed.");
+            process.exitCode = 1;
+            return;
+          }
+        }
+        console.log(snapshot.at, `${snapshot.rows.length} rows`, snapshot.clock);
+      }
+      failures = 0;
+    } catch {
+      console.error(writing ? "Trading Labs rejected the snapshot or is unreachable. Verify the origin, key and clock."
+        : "Market snapshot unavailable. Verify the data subscription, instrument, trading hours and clock.");
+      failures++;
+    }
+    if (failures < 5) await delay(config.interval);
+  }
+  process.exitCode = 1;
+}
+
+let config;
+try { config = settings(); }
+catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
+if (config) await run(config);

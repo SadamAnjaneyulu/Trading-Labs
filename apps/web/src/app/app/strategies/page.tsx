@@ -38,7 +38,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
             <Icon name="plus" size={16} />
-            New strategy
+            Test an idea
           </Link>
         }
       >
@@ -102,8 +102,8 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
               Try another market or stage, or search for part of the name.
             </Empty>
           ) : (
-            <Empty title="No strategies yet" action={<Link href="/app/strategies/new" className="btn-primary">New strategy</Link>}>
-              Start with the hypothesis and the result that would prove it wrong. Metrics come later, from Performance.
+            <Empty title="No strategies yet" action={<Link href="/app/strategies/new" className="btn-primary">Test an idea</Link>}>
+              Start with the agent or record your hypothesis and trading rules manually.
             </Empty>
           )}
         </div>

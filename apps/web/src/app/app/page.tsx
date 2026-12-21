@@ -26,7 +26,7 @@ function Bars({ items }: { items: { label: string; n: number }[] }) {
 
 const START = [
   { href: "/app/gates", title: "Set your gates", body: "Choose the pass marks a strategy must clear: deflated Sharpe, overfitting, walk forward and trade concentration." },
-  { href: "/app/strategies/new", title: "Write your first idea", body: "Record the hypothesis, the mechanism and the result that would prove it wrong, before you look at a backtest." },
+  { href: "/app/strategies/new", title: "Test your first idea", body: "Describe what you want to backtest and save the idea to your strategies when you want to keep it." },
   { href: "/app/lab", title: "Measure a trade list", body: "Paste date and P&L lines to get the seven desk metrics and the selection bias checks, then save them to the strategy." },
 ];
 
@@ -41,7 +41,7 @@ export default async function Overview() {
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
             <Icon name="plus" size={16} />
-            New strategy
+            Test an idea
           </Link>
         }
       >

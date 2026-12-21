@@ -698,33 +698,6 @@ export async function chartRegime(input: { market: string; symbol: string; timef
   });
 }
 
-function numericRows(input: string, cols: number, limit: number) {
-  const lines = z.string().trim().max(200000).parse(input).split(/\r?\n/);
-  if (lines.length > limit) throw new EngineError(`Use at most ${limit} rows.`);
-  return lines.map((line, i) => {
-    const cells = line.split(/[,\t;]/);
-    if (cells.length !== cols || cells.some(c => !c.trim() || !Number.isFinite(Number(c))))
-      throw new EngineError(`Line ${i + 1} needs ${cols} numeric fields without a header.`);
-    return cells.map(Number);
-  });
-}
-export async function chartIV(input: string) {
-  return run(async () => {
-    const userId = await requireUserId();
-    const rows = numericRows(input, 3, 3600).map(([days, strike, iv]) => ({ days, strike, iv }));
-    return withEngineSlot(userId, () => engine.ivChart({ rows }));
-  });
-}
-export async function chartDepth(input: string) {
-  return run(async () => {
-    const userId = await requireUserId();
-    const rows = numericRows(input, 4, 50);
-    return withEngineSlot(userId, () => engine.depthChart({
-      bids: rows.map(([price, qty]) => ({ price, qty })), asks: rows.map(([, , price, qty]) => ({ price, qty })),
-    }));
-  });
-}
-
 const compareInput = z.object({
   plans: z.array(z.string().max(120)).min(1).max(4),
   choices: z.array(z.object({ id: z.string().cuid(), units: z.number().int().min(1).max(1000) })).min(1).max(8),

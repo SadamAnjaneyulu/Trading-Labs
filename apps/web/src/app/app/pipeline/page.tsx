@@ -18,7 +18,7 @@ export default async function Pipeline() {
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
             <Icon name="plus" size={16} />
-            New strategy
+            Test an idea
           </Link>
         }
       >

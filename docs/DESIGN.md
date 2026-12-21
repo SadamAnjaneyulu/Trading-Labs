@@ -12,7 +12,7 @@ a fixed width face. Colour carries information, never decoration.
 Three rules carry most of it:
 
 1. **Green and red only ever mean P&L or pass and fail.** Gains, losses, gate passes and failures. Amber
-   means a warning. Nothing else on the screen has a hue.
+   means a warning. Research plots use labeled color scales for numeric values. Cyan and orange distinguish bid and ask depth.
 2. **White means "act here".** The primary button and the active nav item are white or light grey on
    black. Secondary actions are grey outlines.
 3. **Numbers are set in a monospaced, tabular face** so columns line up and figures never jump as they change.

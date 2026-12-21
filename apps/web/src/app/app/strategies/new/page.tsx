@@ -1,33 +1,21 @@
-import { StrategyForm } from "@/components/StrategyForm";
+import { auth } from "@/auth";
+import { NewStrategyClient } from "@/components/NewStrategyClient";
 import { PageHeader } from "@/components/ui";
+import { agentReady, isAdminEmail } from "@/lib/admin";
 
 export const metadata = { title: "New strategy" };
 
-export default function NewStrategy() {
+export default async function NewStrategy() {
+  const session = await auth();
+  const agent = isAdminEmail(session?.user?.email) ? (agentReady() ? "ready" : "unconfigured") : "restricted";
   return (
     <>
       <PageHeader section="Research / Strategies" title="New strategy">
-        Write the hypothesis and the result that would prove it wrong before you look at any backtest. Everything else can be
-        filled in later.
+        {agent === "ready"
+          ? "Describe what you want to backtest in plain language. Use Save as strategy on your message when you want to keep the idea."
+          : "Record your hypothesis, trading rules and what result would disprove the idea."}
       </PageHeader>
-      <StrategyForm
-        init={{
-          name: "",
-          market: "US futures prop",
-          stage: "idea",
-          instrument: "",
-          timeframe: "",
-          account: "",
-          hypothesis: "",
-          mechanism: "",
-          rules: "",
-          falsify: "",
-          notes: "",
-          backtest: {},
-          forward: {},
-          validation: {},
-        }}
-      />
+      <NewStrategyClient agent={agent} />
     </>
   );
 }

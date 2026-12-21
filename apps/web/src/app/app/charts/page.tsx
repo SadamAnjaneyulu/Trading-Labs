@@ -1,13 +1,16 @@
+import { auth } from "@/auth";
+import { agentReady, isAdminEmail } from "@/lib/admin";
 import { listDeskSources } from "@/lib/data";
 import { PageHeader } from "@/components/ui";
 import { ResearchCharts } from "@/components/ResearchCharts";
 
 export const metadata = { title: "Research charts" };
 export default async function Charts() {
+  const agent = agentReady() && isAdminEmail((await auth())?.user?.email);
   return <>
     <PageHeader section="Research" title="Research charts">
-      Inspect a strategy, market or snapshot. Each view explains how to read the numbers and what the evidence can support.
+      Review a backtest, follow a market feed or replay a recorded session.
     </PageHeader>
-    <ResearchCharts sources={await listDeskSources()} />
+    <ResearchCharts agent={agent} sources={await listDeskSources()} />
   </>;
 }

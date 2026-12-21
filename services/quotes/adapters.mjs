@@ -27,7 +27,7 @@ export function json(url, headers, body = "", method = "GET") {
   });
 }
 
-function indiaTime(value) {
+export function indiaTime(value) {
   const match = /^(\d\d)-(\w{3})-(\d{4}) (\d\d:\d\d:\d\d)$/.exec(value);
   if (match) {
     const month = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(match[2].toLowerCase()) + 1;
@@ -36,6 +36,31 @@ function indiaTime(value) {
   if (!/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)) throw new Error("Unrecognized exchange time");
   return new Date(value.replace(" ", "T") + "+05:30").toISOString();
 }
+
+export function dhanCredentials() {
+  return { "client-id": need("DHAN_CLIENT_ID"), "access-token": need("DHAN_ACCESS_TOKEN") };
+}
+
+export function depthQuoteRow(provider, symbol, packet) {
+  if (provider === "Zerodha") return packet?.data?.[symbol];
+  const [segment, id] = symbol.split(":");
+  return packet?.data?.[segment]?.[id];
+}
+
+export function requestDepthQuote(provider, symbol, call = json) {
+  if (provider === "Dhan") {
+    if (!/^[A-Z_]+:\d+$/.test(symbol)) throw new Error("Use SEGMENT:SECURITY_ID");
+    const [segment, id] = symbol.split(":");
+    return call("https://api.dhan.co/v2/marketfeed/quote",
+      dhanCredentials(), JSON.stringify({ [segment]: [Number(id)] }), "POST");
+  }
+  if (provider === "Zerodha") {
+    return call("https://api.kite.trade/quote?i=" + encodeURIComponent(symbol),
+      { "X-Kite-Version": "3", Authorization: "token " + need("KITE_API_KEY") + ":" + need("KITE_ACCESS_TOKEN") });
+  }
+  throw new Error("Unknown depth provider");
+}
+
 export function normalize(provider, symbol, packet) {
   let bid, ask, at;
   if (provider === "ProjectX") {
@@ -51,8 +76,7 @@ export function normalize(provider, symbol, packet) {
     if (row.stock_code !== code || row.exchange_code !== exchange) throw new Error("Instrument mismatch");
     bid = row.best_bid_price; ask = row.best_offer_price; at = indiaTime(row.ltt);
   } else {
-    const [segment, id] = symbol.split(":");
-    const row = provider === "Zerodha" ? packet.data[symbol] : packet.data[segment][id];
+    const row = depthQuoteRow(provider, symbol, packet);
     bid = row.depth.buy[0].price;
     ask = row.depth.sell[0].price;
     at = indiaTime(provider === "Zerodha" ? row.timestamp : row.last_trade_time);
@@ -64,14 +88,8 @@ export function normalize(provider, symbol, packet) {
 
 export async function poll(provider, symbol, call = json) {
   let packet;
-  if (provider === "Dhan") {
-    if (!/^[A-Z_]+:\d+$/.test(symbol)) throw new Error("Use SEGMENT:SECURITY_ID");
-    const [segment, id] = symbol.split(":");
-    packet = await call("https://api.dhan.co/v2/marketfeed/quote",
-      { "client-id": need("DHAN_CLIENT_ID"), "access-token": need("DHAN_ACCESS_TOKEN") }, JSON.stringify({ [segment]: [Number(id)] }), "POST");
-  } else if (provider === "Zerodha") {
-    packet = await call("https://api.kite.trade/quote?i=" + encodeURIComponent(symbol),
-      { "X-Kite-Version": "3", Authorization: "token " + need("KITE_API_KEY") + ":" + need("KITE_ACCESS_TOKEN") });
+  if (provider === "Dhan" || provider === "Zerodha") {
+    packet = await requestDepthQuote(provider, symbol, call);
   } else if (provider === "ICICI Direct") {
     const [exchange_code, stock_code, product_type, expiry_date, right, strike_price] = symbol.split("|");
     if (!exchange_code || !stock_code || !product_type) throw new Error("Missing Breeze instrument fields");

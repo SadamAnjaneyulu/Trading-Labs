@@ -30,6 +30,7 @@ model User {
   oosLocks      OosLock[]
   jobs          Job[]
   strategyCode  StrategyCode[]
+  marketFrames  MarketFrame[]
 }
 
 model Account {
@@ -381,4 +382,18 @@ model PaperEvent {
   createdAt DateTime  @default(now())
 
   @@unique([bookId, version])
+}
+
+/// Latest observed snapshot only. Historical recordings stay with the data owner.
+model MarketFrame {
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind     String
+  provider String
+  symbol   String
+  at       DateTime @db.Timestamptz(3)
+  clock    String
+  rows     Json
+
+  @@id([userId, kind, provider, symbol])
 }
