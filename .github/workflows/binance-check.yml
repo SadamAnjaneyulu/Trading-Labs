@@ -6,8 +6,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-2so95m]   # temporary, removed before merge
 
 jobs:
   check:
