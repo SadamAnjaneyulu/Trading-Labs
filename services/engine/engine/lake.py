@@ -24,6 +24,7 @@ import json
 import os
 import re
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -293,17 +294,18 @@ class Lake:
         """
         saved = self.store.get(CATALOG_KEY)
         old = json.loads(saved) if saved else {}
-        out = {}
-        for key, size in self.store.list("bars/"):
-            if not _PART_KEY.match(key):
-                continue
+
+        def entry_for(item: tuple[str, int]) -> tuple[str, dict | None]:
+            key, size = item
             entry = old.get(key)
-            if not entry or entry["bytes"] != size:
-                raw = self.store.get(key.replace("data.parquet", "stats.json"))
-                if raw is None:
-                    continue
-                entry = {**json.loads(raw), "bytes": size}
-            out[key] = entry
+            if entry and entry["bytes"] == size:
+                return key, entry
+            raw = self.store.get(key.replace("data.parquet", "stats.json"))
+            return key, None if raw is None else {**json.loads(raw), "bytes": size}
+
+        parts = [x for x in self.store.list("bars/") if _PART_KEY.match(x[0])]
+        with ThreadPoolExecutor(8) as pool:     # thousands of small reads on the first build
+            out = {k: v for k, v in pool.map(entry_for, parts) if v is not None}
         self.store.put(CATALOG_KEY, json.dumps(out, sort_keys=True).encode())
         return len(out)
 
