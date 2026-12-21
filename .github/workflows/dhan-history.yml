@@ -10,6 +10,10 @@ permissions:
   contents: read
 
 on:
+  # Temporary: check the bucket from the branch, before the workflow is on main and has a Run button.
+  push:
+    branches: [claude/project-thread-09kxus]
+    paths: [".github/workflows/dhan-history.yml"]
   workflow_dispatch:
     inputs:
       action:
@@ -19,10 +23,7 @@ on:
         default: check-storage
       datasets:
         description: "all, or some of indices,futures,stocks,options"
-        default: "indices,futures,options"
-      stocks_file:
-        description: "List of NSE symbols in this repository (needed for stocks)"
-        default: "services/engine/data/dhan_stocks.txt"
+        default: "all"
 
 # The ledger has one writer, so runs wait for each other.
 concurrency:
@@ -45,15 +46,14 @@ jobs:
       PYTHONUNBUFFERED: "1"
       ACTION: ${{ inputs.action }}
       DATASETS: ${{ inputs.datasets }}
-      STOCKS_FILE: ${{ inputs.stocks_file }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
       - run: pip install -r services/engine/requirements.txt
       - name: Check the bucket
-        if: inputs.action == 'check-storage' || inputs.action == 'download'
+        if: github.event_name == 'push' || inputs.action == 'check-storage' || inputs.action == 'download'
         run: python -m engine.dhan_history check-storage
       - name: Run
-        if: inputs.action != 'check-storage'
-        run: python -m engine.dhan_history "$ACTION" --datasets "$DATASETS" --stocks-file "$STOCKS_FILE" --max-minutes 330
+        if: github.event_name == 'workflow_dispatch' && inputs.action != 'check-storage'
+        run: python -m engine.dhan_history "$ACTION" --datasets "$DATASETS" --max-minutes 330

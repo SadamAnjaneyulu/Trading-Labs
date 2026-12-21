@@ -46,6 +46,8 @@ from .lake import BARS_SCHEMA, Lake, _parquet_bytes
 API = "https://api.dhan.co/v2"
 MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
 LEDGER_KEY = "dhan/ledger.json"
+UNIVERSE_KEY = "dhan/universe.json"
+TOP_STOCKS = 1000
 IST = timezone(timedelta(hours=5, minutes=30))
 DATASETS = ("indices", "futures", "stocks", "options")
 INTRADAY_DAYS, OPTION_DAYS = 90, 30
@@ -209,17 +211,19 @@ def windows(start: date, end: date, days: int) -> list[tuple[date, date]]:
 
 def parse_master(raw: bytes) -> dict:
     """Security ids by kind. Ids repeat across segments, so exchange, segment and type must all match."""
-    out: dict = {"stocks": {}, "indices": set(), "futures": []}
+    out: dict = {"stocks": {}, "shares": set(), "indices": set(), "futures": []}
     for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))):
         try:
             exch, seg, sid, kind, sym = (r[k].strip() for k in (
                 "SEM_EXM_EXCH_ID", "SEM_SEGMENT", "SEM_SMST_SECURITY_ID", "SEM_INSTRUMENT_NAME", "SEM_TRADING_SYMBOL"))
-            series, expiry = r["SEM_SERIES"], r["SEM_EXPIRY_DATE"]
+            series, expiry, sub = r["SEM_SERIES"], r["SEM_EXPIRY_DATE"], r["SEM_EXCH_INSTRUMENT_TYPE"]
         except (KeyError, AttributeError) as e:
             raise DhanError(f"Dhan's instrument list has changed its columns ({e})") from e
         if (exch, seg, kind) == ("NSE", "E", "EQUITY") and (series or "").strip() == "EQ":
             if out["stocks"].setdefault(sym, sid) != sid:
                 raise DhanError(f"Dhan lists {sym} twice in the EQ series")
+            if (sub or "").strip() == "ES":         # equity shares; funds such as NIFTYBEES carry another type
+                out["shares"].add(sym)
         elif seg == "I" and kind == "INDEX":
             out["indices"].add((exch, sid))
         elif seg == "D" and kind == "FUTIDX" and sym.split("-")[0] in INDICES:
@@ -240,7 +244,7 @@ def plan(datasets, master: dict, start: date, end: date, stocks=()) -> list[Job]
             jobs.append(Job("futures", mkt, f"{sym}_FUT_{exp}", sid, seg, "FUTIDX"))
     if "stocks" in datasets:
         if not stocks:
-            raise DhanError("give the list of stocks to download (--stocks-file)")
+            raise DhanError("no stocks were given")
         missing = [s for s in stocks if s not in master["stocks"]]
         if missing:
             raise DhanError(f"{len(missing)} stocks are not in Dhan's NSE EQ list: {', '.join(missing[:20])}")
@@ -465,6 +469,64 @@ class Runner:
         return entry["status"], f"{rows:,} rows" + (f", {bad} bad bars left out" if bad else "")
 
 
+def universe(lake: Lake, api: DhanApi, master: dict, start: date, end: date, top: int = TOP_STOCKS,
+             workers: int = 6, log=print) -> dict:
+    """Every stock that was among the `top` by traded value in any 12 months of start..end.
+
+    Traded value is close x volume added over the days of the year, from Dhan's daily bars. The choice is saved the
+    first time and reused, so later runs keep the same stocks. Companies that Dhan no longer lists cannot be ranked.
+    """
+    saved = lake.store.get(UNIVERSE_KEY)
+    if saved:
+        return json.loads(saved)
+    shares = sorted(master["shares"])
+    if len(shares) < top:
+        raise DhanError(f"only {len(shares)} company shares were found in Dhan's list, fewer than the {top} to choose")
+    years, stop = [], end
+    while stop >= start:
+        try:
+            prev = stop.replace(year=stop.year - 1)
+        except ValueError:                  # 29 February
+            prev = stop.replace(year=stop.year - 1, day=28)
+        if prev < start - timedelta(days=2) and years:
+            break                           # a leftover of a few days is not a year
+        years.insert(0, (max(prev + timedelta(days=1), start), stop))
+        stop = prev
+    log(f"ranking {len(shares)} stocks by traded value")
+
+    def value(sym: str):
+        try:
+            raw = api.post("charts/historical", {
+                "securityId": master["stocks"][sym], "exchangeSegment": "NSE_EQ", "instrument": "EQUITY",
+                "expiryCode": 0, "oi": False, "fromDate": str(years[0][0]), "toDate": str(end + timedelta(days=1))})
+            out = [0.0] * len(years)
+            if raw is None:
+                return sym, out
+            c = _columns(raw, ["close", "volume"])
+            for day, px, vol in zip(_times(c["timestamp"])[1].to_pylist(), c["close"], c["volume"]):
+                for i, (a, b) in enumerate(years):
+                    if a <= day <= b:
+                        out[i] += float(px or 0) * float(vol or 0)
+            return sym, out
+        except (OutOfBudget, DhanAuthError):
+            raise
+        except DhanError:
+            return sym, None
+
+    with ThreadPoolExecutor(workers) as pool:
+        got = dict(pool.map(value, shares))
+    bad = sorted(s for s, v in got.items() if v is None)
+    if len(bad) > len(shares) * 0.02:
+        raise DhanError(f"{len(bad)} of {len(shares)} stocks could not be ranked, so no list was saved. Run again")
+    out = {"rule": f"top {top} by close x volume in each 12 months", "unranked": bad, "years": []}
+    for i, (a, b) in enumerate(years):
+        ranked = sorted((s for s, v in got.items() if v and v[i] > 0), key=lambda s: (-got[s][i], s))[:top]
+        out["years"].append({"from": str(a), "to": str(b), "symbols": ranked})
+    out["symbols"] = sorted({s for y in out["years"] for s in y["symbols"]})
+    lake.store.put(UNIVERSE_KEY, json.dumps(out).encode())
+    return out
+
+
 def check_storage(lake: Lake) -> dict:
     """Prove that the bucket takes a write, a read, a listing and a delete, and say how full it is."""
     key, data = "dhan/storage-check.txt", b"Trading Labs storage check"
@@ -511,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--datasets", default="all", help="all, or some of " + ",".join(DATASETS))
     ap.add_argument("--start", type=date.fromisoformat, help="default: 5 years before the end")
     ap.add_argument("--end", type=date.fromisoformat, help="default: yesterday in India")
-    ap.add_argument("--stocks-file", help="NSE symbols, one per line; # starts a comment")
+    ap.add_argument("--stocks-file", help="NSE symbols, one per line, in place of the 1,000 most traded in each year")
     ap.add_argument("--max-minutes", type=float, default=330)
     ap.add_argument("--retry-empty", action="store_true", help="ask again where Dhan had no data before")
     a = ap.parse_args(argv)
@@ -536,6 +598,19 @@ def main(argv: list[str] | None = None) -> int:
         if a.stocks_file and "stocks" in sets:
             with open(a.stocks_file, encoding="utf-8") as f:
                 stocks = [s for s in (line.split("#")[0].strip().upper() for line in f) if s]
+        lake = Lake.from_env() if a.cmd == "download" else None
+        if "stocks" in sets and not stocks:
+            if lake is None:
+                print(f"{len(master['shares'])} stocks can be ranked. The choice is made when the download starts, "
+                      "so stocks are not counted here.")
+                sets = tuple(x for x in sets if x != "stocks")
+            else:
+                u = universe(lake, api, master, start, end)
+                gone = [s for s in u["symbols"] if s not in master["stocks"]]
+                stocks = [s for s in u["symbols"] if s in master["stocks"]]
+                print(f"{len(stocks)} stocks chosen; {len(u['unranked'])} could not be ranked: {u['unranked']}")
+                if gone:
+                    print(f"warning: no longer in Dhan's list, so not updated: {', '.join(gone)}")
         jobs = plan(sets, master, start, end, stocks)
         if a.cmd == "plan":
             calls = Counter()
@@ -544,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"from": str(start), "to": str(end), "jobs": len(jobs), "calls": dict(calls),
                               "hours_at_4_a_second": round(sum(calls.values()) / 4 / 3600, 1)}, indent=2))
             return 0
-        rep = Runner(Lake.from_env(), api, start, end, retry_empty=a.retry_empty).run(jobs)
+        rep = Runner(lake, api, start, end, retry_empty=a.retry_empty).run(jobs)
         print(json.dumps(rep, indent=2))
         if rep["unfinished"]:
             print(f"{rep['unfinished']} jobs are left. Run the download again to continue.")
