@@ -51,6 +51,30 @@ def test_deadline_and_profitable_day_gate():
     assert client.post("/desk/compare", json=body).status_code == 422
 
 
+def test_compare_honors_min_days_and_plan_max_days():
+    start = date(2025, 1, 1)
+    wins = "\n".join(f"{start+timedelta(days=i)},100" for i in range(60))
+    losses = "\n".join(f"{start+timedelta(days=i)},-200" for i in range(60))
+    rules = dict(size=10000, target=300, max_drawdown=500)
+    body = dict(lists=[dict(name="wins", trades_csv=wins), dict(name="losses", trades_csv=losses)],
+                plans=[dict(name="too late", rules=dict(rules, min_days=4)),
+                       dict(name="on time", rules=dict(rules, min_days=3))],
+                cutoff="2025-01-01", horizon=3, block=1, days_per_year=365)
+    runs = client.post("/desk/compare", json=body).raise_for_status().json()["runs"]
+    late, on_time = runs
+    assert late["horizon"] == 3 and late["rows"][0]["curve"] == [0, 0, 0]
+    assert all(row["low"] == row["high"] == 0 for row in late["rows"])
+    assert next(row for row in late["rows"] if row["name"] == "losses")["breach"] > 0
+    assert on_time["rows"][0]["curve"] == [0, 0, 1]
+    assert next(row for row in on_time["rows"] if row["name"] == "losses")["breach"] > 0
+
+    body["horizon"] = 5
+    body["plans"] = [dict(name="short plan", rules=dict(rules, max_days=2))]
+    short = client.post("/desk/compare", json=body).raise_for_status().json()["runs"][0]
+    assert short["horizon"] == 2
+    assert all(len(row["curve"]) == 2 for row in short["rows"])
+
+
 def test_factor_panel_uses_future_prices_and_both_legs():
     lines = [f"{date(2024,1,1)+timedelta(days=i)},S{j},{j},{100*(1+j*.01)**i}" for i in range(25) for j in range(5)]
     result = client.post("/charts/factors", json=dict(csv="\n".join(lines), cost=10)).raise_for_status().json()

@@ -117,7 +117,7 @@ def compare(lists, plans, cutoff, horizon, block, annual):
     for plan in plans:
         r = EvalRules(**plan.rules.model_dump())
         r.validate()
-        r.max_days = min(horizon, r.max_days or horizon)
+        deadline = min(horizon, r.max_days or horizon)
         group = []
         for (name, ts, units), m in zip(lists, maps):
             if r.needs_trades:
@@ -134,14 +134,15 @@ def compare(lists, plans, cutoff, horizon, block, annual):
                 raise ValueError(f"{name} has fewer than 10 active days in the shared window")
             n = 3000
             out, elapsed = simulate_attempts(pool, r, n, np.random.default_rng(1), block,
-                                             min_day_profit=plan.min_day_profit)
+                                             min_day_profit=plan.min_day_profit, horizon=deadline)
             won = elapsed[out == PASS]
             prob = len(won) / n
-            lo, hi = wilson(prob, n)
+            # A structural zero has no Monte Carlo uncertainty.
+            lo, hi = (0., 0.) if deadline < r.min_days else wilson(prob, n)
             group.append(dict(name=name, units=units, active=int(pool.traded.sum()), probability=prob, low=lo, high=hi,
                               breach=float(np.mean((out == DD) | (out == DLL))), median=float(np.median(won)) if len(won) else None,
-                              curve=[float(np.sum(won <= d) / n) for d in range(1, r.max_days+1)]))
-        runs.append(dict(name=plan.name, horizon=r.max_days, rows=sorted(group, key=lambda x: (-x["low"], x["breach"]))))
+                              curve=[float(np.sum(won <= d) / n) for d in range(1, deadline+1)]))
+        runs.append(dict(name=plan.name, horizon=deadline, rows=sorted(group, key=lambda x: (-x["low"], x["breach"]))))
     return dict(start=days[0].isoformat(), end=days[-1].isoformat(), days=len(days), runs=runs, n=3000, seed=1)
 
 
