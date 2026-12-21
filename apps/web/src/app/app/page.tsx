@@ -39,10 +39,13 @@ export default async function Overview() {
         section="Trade"
         title="Desk"
         actions={
-          <Link href="/app/strategies/new" className="btn-primary">
-            <Icon name="plus" size={16} />
-            Test an idea
-          </Link>
+          <>
+            <Link href="/app/demo" className="btn">Try the research demo</Link>
+            <Link href="/app/strategies/new" className="btn-primary">
+              <Icon name="plus" size={16} />
+              Test an idea
+            </Link>
+          </>
         }
       >
         Every strategy you store and where it stands in the pipeline.
