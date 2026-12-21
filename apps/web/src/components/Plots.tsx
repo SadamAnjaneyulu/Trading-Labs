@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Grid } from "@/lib/charts";
 import { num, pct01 } from "@/lib/format";
 
@@ -50,18 +50,27 @@ export function LinePlot({ title, labels, values, percent, hint }: {
   </figure>;
 }
 
-export function Matrix({ grid, title, xName, yName, unit = "" }: {
-  grid: Grid; title: string; xName: string; yName: string; unit?: string;
+export function Matrix({ grid, title, xName, yName, unit = "", domain }: {
+  grid: Grid; title: string; xName: string; yName: string; unit?: string; domain?: [number, number];
 }) {
   const [view, setView] = useState(false);
   const [angle, setAngle] = useState(32);
   const [spot, setSpot] = useState("");
   const { x, y, z } = grid;
+  const dataKey = JSON.stringify([x, y, z, domain]);
+  useEffect(() => { setSpot(""); }, [dataKey]);
   const values = z.flat().filter((v): v is number => v != null && Number.isFinite(v));
   if (!values.length) return <p className="hint">No finite values for {title}.</p>;
-  const min = Math.min(...values), max = Math.max(...values);
-  const scale = (v: number) => (v-min)/(max-min || 1);
-  const light = (v: number) => 14 + scale(v)*65;
+  const actualMin = Math.min(...values), actualMax = Math.max(...values);
+  const min = domain?.[0] ?? actualMin, max = domain?.[1] ?? actualMax;
+  const scale = (v: number) => max === min ? .5 : Math.max(0, Math.min(1, (v-min)/(max-min)));
+  const palette = [[31,41,110],[37,99,235],[13,148,136],[234,179,8],[249,115,22]];
+  const color = (v: number) => {
+    const t = scale(v) * (palette.length-1), i = Math.min(palette.length-2, Math.floor(t)), f = t-i;
+    const rgb = palette[i].map((n,k) => Math.round(n+(palette[i+1][k]-n)*f));
+    return `rgb(${rgb.join(" ")})`;
+  };
+  const textColor = (v: number) => scale(v) >= .5 ? "#05080d" : "#fff";
   const label = (i: number, j: number) => `${xName} ${x[j]} · ${yName} ${y[i]} · ${num(z[i][j])}${z[i][j] == null ? "" : unit}`;
   const a = angle * Math.PI / 180;
   const project = (i: number, j: number) => {
@@ -74,7 +83,14 @@ export function Matrix({ grid, title, xName, yName, unit = "" }: {
     const p = project(i,j);
     return [p.x, p.y-150*scale(z[i][j]!)].join(",");
   };
-  const vertices = view ? z.flatMap((row, i) => row.flatMap((v, j) => v == null ? [] : [{ i, j, v, ...project(i, j) }])).sort((b, c) => b.d-c.d) : [];
+  const vertices = view ? z.flatMap((row, i) => row.flatMap((v, j) => v == null ? [] : [{ i, j, v, ...project(i, j) }])) : [];
+  const faces = view ? z.flatMap((row, i) => row.flatMap((v, j) =>
+    i+1 < z.length && j+1 < row.length && v != null && z[i+1][j] != null && z[i+1][j+1] != null && z[i][j+1] != null
+      ? [{ i, j, d: (project(i,j).d+project(i+1,j).d+project(i+1,j+1).d+project(i,j+1).d)/4,
+        v: (v+z[i+1][j]!+z[i+1][j+1]!+z[i][j+1]!)/4 }] : [])).sort((a,b) => a.d-b.d) : [];
+  const clippedLow = domain != null && actualMin < min, clippedHigh = domain != null && actualMax > max;
+  const legend = (v: number, low: boolean) => `${low && clippedLow ? "≤" : !low && clippedHigh ? "≥" : ""}${num(v)}${unit}`;
+  const isIv = /implied volatility|\biv\b/i.test(title);
   return <section className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{title}</h3>
@@ -83,17 +99,21 @@ export function Matrix({ grid, title, xName, yName, unit = "" }: {
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
       <span>{yName} ↓ · {xName} → · {unit || title} ↑</span>
-      <span className="num flex items-center gap-2">{num(min)}{unit}<span className="h-2 w-24 bg-linear-to-r from-neutral-800 to-neutral-300" />{num(max)}{unit}</span>
+      <span className="num flex items-center gap-2" aria-label={`Color scale ${legend(min,true)} to ${legend(max,false)}`}>
+        <span className="grid min-w-48 gap-1">
+          <span className="h-2 rounded" style={{background:min === max ? color(min) : "linear-gradient(to right,"+palette.map(c => "rgb("+c.join(" ")+")").join(",")+")"}} />
+          <span className="flex justify-between gap-3"><span>{legend(min,true)}</span><span>{num(min+(max-min)/2)}{unit}</span><span>{legend(max,false)}</span></span>
+        </span>
+      </span>
     </div>
     {view && <>
       <svg className="mx-auto w-full max-w-3xl" viewBox="0 -40 760 455" role="img" aria-label={title + " surface"}>
         {y.map((_, i) => <line key={i} x1={project(i,0).x} y1={project(i,0).y} x2={project(i,x.length-1).x} y2={project(i,x.length-1).y} className="stroke-line-strong" />)}
         {x.map((_, j) => <line key={j} x1={project(0,j).x} y1={project(0,j).y} x2={project(y.length-1,j).x} y2={project(y.length-1,j).y} className="stroke-line-strong" />)}
+        {faces.map(({i,j,v}) => <polygon key={`face-${i}-${j}`} points={[point(i,j), point(i+1,j), point(i+1,j+1), point(i,j+1)].join(" ")}
+          stroke="#172033" strokeOpacity=".52" strokeWidth=".8" fill={color(v)} onPointerMove={() => setSpot(label(i,j))} />)}
         {vertices.map(({ i, j, v, x: cx, y: cy }) => <g key={i+"-"+j}>
-          {z[i+1]?.[j] != null && z[i+1]?.[j+1] != null && z[i][j+1] != null &&
-            <polygon points={[point(i,j), point(i+1,j), point(i+1,j+1), point(i,j+1)].join(" ")}
-              stroke="#aaa" strokeWidth=".6" fill={`hsl(0 0% ${light(v)}%)`} onPointerMove={() => setSpot(label(i,j))} />}
-          <circle cx={cx} cy={cy-150*scale(v)} r="3.5" className="fill-white stroke-ink" onPointerMove={() => setSpot(label(i,j))} onClick={() => setSpot(label(i,j))}>
+          <circle cx={cx} cy={cy-150*scale(v)} r="3.5" fill={color(v)} stroke="#fff" strokeWidth="1.4" onPointerMove={() => setSpot(label(i,j))} onClick={() => setSpot(label(i,j))}>
             <title>{label(i,j)}</title></circle>
         </g>)}
         {[[0,0],[0,x.length-1],[y.length-1,0],[y.length-1,x.length-1]].map(([i,j]) =>
@@ -109,9 +129,10 @@ export function Matrix({ grid, title, xName, yName, unit = "" }: {
       <table className="table"><thead><tr><th>{yName} / {xName}</th>{x.map(v => <th key={v} className="text-right">{v}</th>)}</tr></thead>
         <tbody>{z.map((row,i) => <tr key={y[i]}><td className="sticky left-0 bg-panel">{y[i]}</td>{row.map((v,j) =>
           <td key={x[j]} className="num" title={label(i,j)} onPointerMove={() => setSpot(label(i,j))} onClick={() => setSpot(label(i,j))}
-            style={v == null ? {} : { background: `hsl(0 0% ${light(v)}%)`, color: light(v)>47 ? "#090909" : "#fff" }}>{v == null ? "—" : num(v)+unit}</td>)}</tr>)}</tbody>
+            style={v == null ? {} : { background: color(v), color: textColor(v) }}>{v == null ? "—" : `${num(v)}${unit}`}</td>)}</tr>)}</tbody>
       </table>
     </div>
+    {isIv && <p className="hint">Higher implied volatility means options price in larger moves. Blue shows lower IV and orange shows higher IV on this scale. Blank cells have no quote.</p>}
   </section>;
 }
 

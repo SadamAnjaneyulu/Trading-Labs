@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep } from "@/lib/ai";
 import { ToolResultView } from "./ResearchResults";
@@ -24,14 +25,19 @@ type Chat = {
   setErr: (e: string | null) => void;
   dockOpen: boolean;
   setDockOpen: (open: boolean) => void;
+  strategyIdea: string | null;
+  setStrategyIdea: (idea: string | null) => void;
 };
 
 const Ctx = createContext<Chat | null>(null);
+
+export const NEW_STRATEGY_PATH = "/app/strategies/new";
 
 const PAGE_NAMES: Record<string, string> = {
   "/app": "desk status", "/app/pipeline": "pipeline", "/app/strategies": "strategy registry", "/app/lab": "metrics lab",
   "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
   "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
+  [NEW_STRATEGY_PATH]: "new strategy", "/app/charts": "research charts",
 };
 
 export function AgentChatProvider({ children }: { children: React.ReactNode }) {
@@ -39,6 +45,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [dockOpen, setDockOpen] = useState(false);
+  const [strategyIdea, setStrategyIdea] = useState<string | null>(null);
   const path = usePathname();
   const msgsRef = useRef(msgs);
   msgsRef.current = msgs;
@@ -75,11 +82,12 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
 
   const reset = useCallback(() => {
     if (busyRef.current) return;
+    setStrategyIdea(null);
     setMsgs([]);
     setErr(null);
   }, []);
 
-  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr, dockOpen, setDockOpen }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea }}>{children}</Ctx.Provider>;
 }
 
 export function useAgentChat(): Chat {
@@ -109,8 +117,8 @@ export const STARTERS = [
 ];
 
 /** The conversation and the message box. compact fits the side panel. */
-export function ChatThread({ compact = false }: { compact?: boolean }) {
-  const { msgs, busy, err, send, reset, setErr } = useAgentChat();
+export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
+  const { msgs, busy, err, send, reset, setErr, setStrategyIdea, setDockOpen } = useAgentChat();
   const [text, setText] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -125,10 +133,15 @@ export function ChatThread({ compact = false }: { compact?: boolean }) {
     void send(q);
   };
 
+  const chooseIdea = (idea: string) => {
+    setStrategyIdea(idea);
+    setDockOpen(false);
+  };
+
   return (
     <div className={compact ? "flex min-h-0 flex-1 flex-col" : ""}>
       <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
-        {msgs.length === 0 && (
+        {msgs.length === 0 && !ideaExample && (
           <div className="mb-6">
             <p className="mb-2.5 text-[13px] text-mute">Describe an idea in plain words, or try one of these</p>
             <div className="flex flex-col gap-2">
@@ -162,6 +175,15 @@ export function ChatThread({ compact = false }: { compact?: boolean }) {
                 </div>
               ))}
               <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
+              {m.role === "user" && (ideaExample ? (
+                <button type="button" onClick={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
+                  Save as strategy
+                </button>
+              ) : (
+                <Link href={NEW_STRATEGY_PATH} onNavigate={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
+                  Save as strategy
+                </Link>
+              ))}
               {m.role === "assistant" && (
                 <button
                   type="button"
@@ -205,15 +227,20 @@ export function ChatThread({ compact = false }: { compact?: boolean }) {
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(text);
           }}
-          rows={compact ? 3 : 4}
+          rows={compact ? 3 : ideaExample ? 6 : 4}
           aria-label="Message to the research agent"
-          placeholder="Paste an idea: instrument, timeframe and what to test"
+          placeholder={ideaExample ? "Describe the idea, instrument, bar timeframe, date range and in-sample split." : "Paste an idea: instrument, timeframe and what to test"}
           className="input"
         />
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" disabled={busy || !text.trim()} className="btn-primary">
-            {busy ? "Working" : "Send"}
+            {busy ? "Working" : ideaExample ? "Ask the agent" : "Send"}
           </button>
+          {ideaExample && !text && (
+            <button type="button" onClick={() => setText(ideaExample)} className="btn">
+              Load example
+            </button>
+          )}
           {msgs.length > 0 && (
             <button type="button" onClick={reset} disabled={busy} className="btn btn-sm">
               New chat

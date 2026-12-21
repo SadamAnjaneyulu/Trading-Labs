@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { ChatThread, useAgentChat } from "./AgentChat";
+import { ChatThread, NEW_STRATEGY_PATH, useAgentChat } from "./AgentChat";
 import { Icon } from "./Icon";
 
 /** The research agent docked beside every app page: a button at the bottom right opens it as a side panel. */
@@ -18,12 +18,12 @@ export function AgentDock() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, setOpen]);
 
-  // The full agent page shows the same conversation, so the dock stays out of the way there.
-  if (path === "/app/assistant") return null;
+  // These pages show the shared conversation directly.
+  if (path === "/app/assistant" || path === NEW_STRATEGY_PATH) return null;
 
   return (
     <>
-      {!open && (
+      {!open && path !== "/app/charts" && (
         <button
           type="button"
           onClick={() => setOpen(true)}

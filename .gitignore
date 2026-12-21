@@ -11,3 +11,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
+# Local licensed market recordings
+services/quotes/*.csv

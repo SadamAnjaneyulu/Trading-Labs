@@ -1,0 +1,28 @@
+# Live market runner
+
+Run `npm ci` in this directory with Node.js 22 or later, then start the feed with `npm run market`. The runner uses read-only market data endpoints and writes snapshots to your Trading Labs account for the live Order book and IV surface views. Run one process per configured stream. Paper trading uses its own runner.
+
+| Environment variable | Value |
+| --- | --- |
+| `LAB_ORIGIN` | Trusted HTTPS Trading Labs origin. Local development also accepts HTTP on `127.0.0.1`. |
+| `LAB_KEY` | Trading Labs admin API key from Settings. Supply it and the broker credentials through your local secret manager. |
+| `MARKET_KIND` | `depth` or `iv`. |
+| `MARKET_PROVIDER` | `Dhan` or `Zerodha` for depth. IV uses `Dhan` by default. |
+| `MARKET_SYMBOL` | Exact stream key. Examples are `NSE_EQ:1333` for Dhan depth, `NSE:INFY` for Kite depth and `IDX_I:13:CE` for Dhan NIFTY call IV. Use `:PE` for a separate put stream. |
+| `DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN` | Dhan credentials with access to the data endpoints. |
+| `KITE_API_KEY`, `KITE_ACCESS_TOKEN` | Zerodha credentials with access to full Kite quotes. |
+| `MARKET_EXPIRIES` | IV only. A comma-separated list of 2–60 distinct active expiries in `YYYY-MM-DD` format from Dhan's expiry list. |
+| `MARKET_LEVELS` | Depth only. Maximum paired levels, 1–50. Both snapshot vendors provide up to 5 and the default is 5. |
+| `MARKET_INTERVAL_MS` | Delay after each poll, default 5,000 ms for depth and 15,000 ms for IV. Minimum 1,000 ms for depth and 3,000 ms for IV. |
+| `MARKET_MAX_AGE_MS` | Optional stricter freshness window in milliseconds. Defaults and maximums are 30,000 ms for depth and 90,000 ms for IV. |
+| `MARKET_CSV` | Optional local output path such as `nifty-ce.csv`. Use a separate path per stream. |
+
+Set active expiries for your underlying and update the list as contracts roll. Expiry is measured in India calendar days, and same-day expiries are omitted. Dhan supplies annual IV in percent, so `20` means 20%. The surface uses up to 60 strikes across the selected expiries. When there are more, it prioritizes strikes covered across more expiries and then strikes closer to a reported underlying price. Missing values are left empty. Depth uses the available paired bid and ask levels with their market quantities, starting at the inside market.
+
+The runner uses a provider's quote timestamp when supplied, and local receipt time otherwise. A Dhan quote's last-trade time may differ from when its depth was observed. IV expiries are requested in concurrent batches of up to eight and an assembled snapshot uses the oldest observation in the batch set. A local observation cannot determine the age of the vendor data behind it. Keep your clock synchronized and run during the instrument's trading session. Five consecutive failures stop the runner. If other processes share your provider credentials, coordinate them against the provider's account-wide rate limits. [Dhan quote API](https://docs.dhanhq.co/api/v2/market-quote/get-quote) · [Dhan option chain API](https://docs.dhanhq.co/api/v2/option-chain/get-option-chain) · [Kite quote API](https://kite.trade/docs/connect/v3/market-quotes/)
+
+## CSV replay
+
+`MARKET_CSV` records snapshots after Trading Labs accepts them. There is one UTC timestamp followed by the numeric fields on each row, with no header. Rows with the same timestamp form one snapshot. Depth rows use `timestamp,bid,quantity,ask,quantity`. IV rows use `timestamp,days,strike,annualIvPercent`. Open an individual file in the matching replay view.
+
+The recorder adds a numbered suffix when a file already exists, the UTC date changes, the depth level count changes, or a segment reaches the replay limits for size, rows, snapshots, strikes or expiries. Earlier files remain available for replay. The fixtures can be run with `npm test` without making broker requests.
