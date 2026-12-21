@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { dhanCredentials, json, need } from "./adapters.mjs";
 import { dhanInstrument, maxAge, readMarket, validExpiry } from "./market-adapters.mjs";
+import { breezeFeed, breezeStream } from "./breeze-feed.mjs";
 import { createRecording } from "./market-recording.mjs";
 
 function integerSetting(key, fallback, min, max) {
@@ -31,7 +32,11 @@ function settings() {
     if (!/^[A-Z]+:[A-Za-z0-9|_./&+-]+$/.test(symbol)) throw new Error("Use EXCHANGE:TRADINGSYMBOL for Zerodha depth");
     need("KITE_API_KEY");
     need("KITE_ACCESS_TOKEN");
-  } else throw new Error("Use Dhan or Zerodha for MARKET_PROVIDER");
+  } else if (provider === "ICICI Direct") {
+    breezeStream(symbol);
+    need("BREEZE_KEY");
+    if (!process.env.BREEZE_SESSION) need("BREEZE_API_SESSION");
+  } else throw new Error("Use Dhan, Zerodha or ICICI Direct for MARKET_PROVIDER");
 
   const levels = kind === "depth" ? integerSetting("MARKET_LEVELS", 5, 1, 50) : undefined;
   const interval = integerSetting("MARKET_INTERVAL_MS", kind === "iv" ? 15_000 : 5_000, kind === "iv" ? 3_000 : 1_000, 2_147_483_647);
@@ -50,9 +55,19 @@ async function run(config) {
   const headers = { Authorization: "Bearer " + config.key };
   const record = config.csv ? createRecording(config.csv) : null;
   console.log("Live market feed", config.kind, config.provider);
+  if (config.provider === "ICICI Direct") {
+    try { config.feed = await breezeFeed(config.symbol); }
+    catch (error) { console.error(error.message); process.exitCode = 1; return; }
+  }
   let latest;
   let failures = 0;
   while (failures < 5) {
+    // Breeze sends a book only when it changes, so silence on an open stream is not a failure.
+    const book = config.feed?.();
+    if (config.feed?.connected() && (!book || Date.now() - book[1] * 1000 > config.maxAgeMs)) {
+      await delay(config.interval);
+      continue;
+    }
     let writing = false;
     try {
       const snapshot = await readMarket(config);
@@ -81,6 +96,9 @@ async function run(config) {
   process.exitCode = 1;
 }
 
+// The Breeze socket would otherwise keep a stopped runner alive.
+const stop = () => { if (process.exitCode) process.exit(); };
+
 let config;
 try { config = settings(); }
 catch (error) {
@@ -88,3 +106,4 @@ catch (error) {
   process.exitCode = 1;
 }
 if (config) await run(config);
+stop();

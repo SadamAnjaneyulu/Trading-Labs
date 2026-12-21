@@ -7,7 +7,7 @@ import { maxAge, validateRows } from "@/lib/market";
 const kind = z.enum(["depth","iv"]);
 const input = z.object({
   kind, symbol: z.string().trim().min(1).max(150).regex(/^[A-Za-z0-9|:_./ &+-]+$/),
-  provider: z.enum(["Dhan","Zerodha"]), clock: z.enum(["exchange","observed"]).default("observed"),
+  provider: z.enum(["Dhan","Zerodha","ICICI Direct"]), clock: z.enum(["exchange","observed"]).default("observed"),
   at: z.iso.datetime({offset:true}), rows: z.array(z.array(z.number()).max(4)).max(3600),
 }).strict();
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });

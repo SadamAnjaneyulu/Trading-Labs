@@ -1,3 +1,4 @@
+import { breezeBook } from "./breeze-feed.mjs";
 import { depthQuoteRow, dhanCredentials, indiaTime, json, requestDepthQuote } from "./adapters.mjs";
 
 export const maxAge = { depth: 30_000, iv: 90_000 };
@@ -42,11 +43,23 @@ function bookSide(levels, direction) {
   return order;
 }
 
-async function readDepth({ provider, symbol, levels }, call, now) {
-  const packet = await requestDepthQuote(provider, symbol, call);
+// Breeze pushes its book over a stream, so there is nothing to request.
+function pushedBook(feed) {
+  const message = feed();
+  if (!message) throw new Error("No Breeze depth received yet");
+  const { buy, sell, timestamp } = breezeBook(message);
+  return { depth: { buy, sell }, timestamp };
+}
+
+async function readDepth({ provider, symbol, levels, feed }, call, now) {
+  let quote;
+  if (provider === "ICICI Direct") quote = pushedBook(feed);
+  else {
+    const packet = await requestDepthQuote(provider, symbol, call);
+    validPacket(packet);
+    quote = depthQuoteRow(provider, symbol, packet);
+  }
   const receivedAt = now();
-  validPacket(packet);
-  const quote = depthQuoteRow(provider, symbol, packet);
   const buy = bookSide(quote?.depth?.buy, -1);
   const sell = bookSide(quote?.depth?.sell, 1);
   if (!buy.length || !sell.length || buy[0].price >= sell[0].price) throw new Error("Missing positive two-sided spread");

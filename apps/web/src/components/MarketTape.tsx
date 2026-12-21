@@ -156,7 +156,7 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
   const [error,setError] = useState("");
   const [ready,setReady] = useState(false);
   const [now,setNow] = useState(0);
-  const key = (s: Source) => s.provider+" "+s.symbol;
+  const key = (s: Source) => s.provider+"|"+s.symbol;
   const source = sources.find(s => key(s) === choice);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()),1000);
@@ -170,8 +170,8 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
       try {
         const params = new URLSearchParams({kind});
         if (choice) {
-          const [provider,...parts] = choice.split(" ");
-          params.set("provider",provider); params.set("symbol",parts.join(" "));
+          const [provider,...parts] = choice.split("|");
+          params.set("provider",provider); params.set("symbol",parts.join("|"));
         }
         const res = await fetch("/api/v1/market?"+params,{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(10000)])});
         if (!res.ok) throw Error(res.status === 401 ? "Sign in again to view the feed." : "Feed unavailable. Retrying…");
@@ -200,7 +200,7 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
           setChoice(e.target.value); setFrames([]); setReady(false);
         }}>
           {!source && <option value="">Choose an instrument</option>}
-          {sources.map(s => <option key={key(s)} value={key(s)}>{key(s)}</option>)}
+          {sources.map(s => <option key={key(s)} value={key(s)}>{s.provider} {s.symbol}</option>)}
         </select>
         {age != null && <span className={error || age < -2000 || age > maxAge(kind) ? "text-caution" : "text-cyan-300"}>
           {error ? "Disconnected" : age < -2000 ? "Check device clock" : age > maxAge(kind) ? "Stale" : "Receiving"} · {Math.max(0,Math.floor(age/1000))}s old
@@ -208,12 +208,12 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
       </div>}
       {error && <ErrorNote>{error}</ErrorNote>}
       {!error && !frames.length && <h3 className="font-medium">{ready ? "Waiting for a feed" : "Checking for a feed…"}</h3>}
-      <p className="hint">{kind === "iv" ? "Dhan option chains · one underlying and option side" : "Dhan or Zerodha · paired depth snapshots"}. Checks every 5 seconds.
+      <p className="hint">{kind === "iv" ? "Dhan option chains · one underlying and option side" : "Dhan, Zerodha or ICICI Direct · paired depth snapshots"}. Checks every 5 seconds.
         {admin && <>{" "}<Link className="underline" href="/app/dhan">Connect Dhan and record to storage</Link></>}</p>
       {ready && !source && <p className="hint">To try the charts without a feed, select Historical replay and then Try sample replay.</p>}
       {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Dhan cloud recordings appear under Historical replay.</p>}
     </div>
-    {source && frames.length > 0 && <Tape kind={kind} frames={frames} source={choice} live />}
+    {source && frames.length > 0 && <Tape kind={kind} frames={frames} source={source.provider+" "+source.symbol} live />}
   </>;
 }
 
