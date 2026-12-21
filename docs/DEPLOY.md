@@ -139,3 +139,7 @@ Each model call is one request, and one question can use up to 5. Groq's free pl
 - **B2: 10 GB.** One year of 1 minute bars for one futures contract is about 5 to 8 MB.
 - **Cold starts**: the first request after a quiet spell takes a few seconds while Neon and the engine wake up.
 - **Market data ingests are serialised by the web app.** Do not write to the bucket lake from the command line while someone uploads from the web.
+
+## Dhan cloud recording
+
+See [Dhan setup and operations](DHAN_CLOUD.md) for the admin connection, Vercel queue, private B2 archive and session replay.

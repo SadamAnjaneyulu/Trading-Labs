@@ -76,9 +76,9 @@ function RegimeView({ data }: { data: RegimeChart }) {
   </div>;
 }
 
-export function ResearchCharts({ sources, agent }: { sources: DeskSource[]; agent: boolean }) {
+export function ResearchCharts({ sources, agent, admin, initialKind, history }: { sources: DeskSource[]; agent: boolean; admin:boolean; initialKind?:string; history:boolean }) {
   const { setDockOpen } = useAgentChat();
-  const [mode, setMode] = useState<Mode>("Performance");
+  const [mode, setMode] = useState<Mode>(initialKind==="iv"?"IV surface":initialKind==="depth"?"Order book":"Performance");
   const [pending,start] = useTransition();
   const [error,setError] = useState("");
   const [series,setSeries] = useState<LakeSeries[]>([]);
@@ -115,7 +115,7 @@ export function ResearchCharts({ sources, agent }: { sources: DeskSource[]; agen
       {agent && <button className="btn ml-auto" onClick={() => setDockOpen(true)}>Ask the agent</button>}
     </div>
     {mode === "Factors" ? <FactorPanel /> : mode === "IV surface" || mode === "Order book" ?
-      <MarketTape key={mode} kind={mode === "IV surface" ? "iv" : "depth"} /> : <form key={mode} onChange={reset} onSubmit={e => {e.preventDefault(); generate(new FormData(e.currentTarget));}}>
+      <MarketTape key={mode} admin={admin} history={history} kind={mode === "IV surface" ? "iv" : "depth"} /> : <form key={mode} onChange={reset} onSubmit={e => {e.preventDefault(); generate(new FormData(e.currentTarget));}}>
       <fieldset disabled={pending} className="panel flex min-w-0 flex-wrap items-end gap-4">
         {mode === "Performance" && (source ? <>
           <label className="field grow">Saved backtest<select name="strategyId" value={id} className="input" onChange={e => setId(e.target.value)}>

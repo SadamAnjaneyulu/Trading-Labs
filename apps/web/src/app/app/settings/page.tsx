@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { auth, signOut } from "@/auth";
 import { SettingsClient } from "@/components/SettingsClient";
 import { PageHeader } from "@/components/ui";
@@ -24,6 +25,11 @@ export default async function Settings() {
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <ApiKeysPanel />
           <ConventionsPanel template={conventionsFile()} />
+          <section className="panel">
+            <h2 className="panel-title">Dhan recording</h2>
+            <p className="mb-4 leading-relaxed text-dim">Connect Dhan and manage cloud recording for market depth and options IV.</p>
+            <Link href="/app/dhan" className="btn">Manage Dhan recording</Link>
+          </section>
         </div>
       )}
     </>
