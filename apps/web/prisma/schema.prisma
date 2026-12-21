@@ -31,6 +31,8 @@ model User {
   jobs          Job[]
   strategyCode  StrategyCode[]
   marketFrames  MarketFrame[]
+  dhan          DhanConnection?
+  recordings    DhanRecording[]
 }
 
 model Account {
@@ -396,4 +398,45 @@ model MarketFrame {
   rows     Json
 
   @@id([userId, kind, provider, symbol])
+}
+
+model DhanConnection {
+  userId       String    @id
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation   String    @unique
+  encrypted    String?
+  masked       String
+  expiresAt    DateTime  @db.Timestamptz(3)
+  depth        String?
+  underlying   String?
+  expiries     String[]
+  expiryDay    String
+  nextAt       DateTime? @db.Timestamptz(3)
+  claim        String?
+  leaseUntil   DateTime? @db.Timestamptz(3)
+  lastSample   DateTime? @db.Timestamptz(3)
+  failures     Int       @default(0)
+  message      String    @default("")
+}
+
+// While awaiting B2, keep each bounded, replayable segment in a durable outbox.
+// Once verified, only the archive index and digest remain in Postgres.
+model DhanRecording {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation  String
+  symbol      String
+  kind        String
+  clock       String
+  first       DateTime  @db.Timestamptz(3)
+  last        DateTime  @db.Timestamptz(3)
+  samples     Int
+  csv         String?
+  digest      String?
+  sealed      Boolean   @default(false)
+  savedAt     DateTime? @db.Timestamptz(3)
+
+  @@index([userId, kind, first])
+  @@index([userId, savedAt])
 }

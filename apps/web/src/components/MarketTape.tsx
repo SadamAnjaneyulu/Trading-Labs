@@ -5,6 +5,8 @@ import { demoFrames, depthStats, depthStudy, ivAxes, ivGrid, maxAge, parseRecord
   type Frame, type Kind, type MarketResponse, type Source } from "@/lib/market";
 import { num, pct01 } from "@/lib/format";
 import { Matrix, Snapshot } from "./Plots";
+import Link from "next/link";
+import { DhanHistory } from "./DhanHistory";
 import { ErrorNote, Kpi } from "./ui";
 
 const time = (at: string) => at ? at.slice(0,10)+" "+at.slice(11,23)+" UTC" : "Undated snapshot";
@@ -147,7 +149,7 @@ function append(kind: Kind, history: Frame[], next: Frame) {
   return frames;
 }
 
-function Live({kind}: {kind: Kind}) {
+function Live({kind,admin}: {kind: Kind;admin:boolean}) {
   const [sources,setSources] = useState<Source[]>([]);
   const [choice,setChoice] = useState("");
   const [frames,setFrames] = useState<Frame[]>([]);
@@ -207,16 +209,15 @@ function Live({kind}: {kind: Kind}) {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!error && !frames.length && <h3 className="font-medium">{ready ? "Waiting for a feed" : "Checking for a feed…"}</h3>}
       <p className="hint">{kind === "iv" ? "Dhan option chains · one underlying and option side" : "Dhan or Zerodha · paired depth snapshots"}. Checks every 5 seconds.
-        {" "}Start <code>npm run market</code> in services/quotes using an authorized data subscription.
-        {" "}<a className="underline" href="https://github.com/SadamAnjaneyulu/Trading-Labs/blob/main/services/quotes/MARKET.md" target="_blank" rel="noreferrer">Setup guide</a></p>
+        {admin && <>{" "}<Link className="underline" href="/app/dhan">Connect Dhan and record to B2</Link></>}</p>
       {ready && !source && <p className="hint">To try the charts without a feed, select Historical replay and then Try sample replay.</p>}
-      {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Save the recent samples before leaving or switching feeds.</p>}
+      {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Dhan cloud recordings appear under Historical replay.</p>}
     </div>
     {source && frames.length > 0 && <Tape kind={kind} frames={frames} source={choice} live />}
   </>;
 }
 
-function Recording({kind}: {kind: Kind}) {
+function Recording({kind,admin}: {kind: Kind;admin:boolean}) {
   const [tape,setTape] = useState<{name:string;frames:Frame[];key:number}>();
   const [error,setError] = useState("");
   const [loading,setLoading] = useState(false);
@@ -227,6 +228,9 @@ function Recording({kind}: {kind: Kind}) {
     catch (e) { setTape(undefined); setError(e instanceof Error ? e.message : "Check the file."); }
   }
   return <>
+    {admin && <DhanHistory kind={kind} read={read} />}
+    {tape && <Tape key={tape.key} kind={kind} frames={tape.frames} source={tape.name} />}
+    {error && <ErrorNote>{error}</ErrorNote>}
     <div className="panel space-y-3">
       <h3 className="font-medium">{kind === "iv" ? "Which strikes repriced?" : "What happened after liquidity shifted?"}</h3>
       <p className="hint">{kind === "iv" ? "Use one underlying and option side. Each timestamp needs at least two expiries and two strikes. Enter 20 for 20% IV." :
@@ -253,20 +257,18 @@ function Recording({kind}: {kind: Kind}) {
         <textarea aria-label="Market rows" className="input num" rows={4} value={raw} maxLength={8000000} onChange={e=>setRaw(e.target.value)} />
         <button className="btn btn-sm" disabled={loading || !raw.trim()} onClick={() => read(raw,"Pasted data")}>Inspect rows</button>
       </details>
-      {error && <ErrorNote>{error}</ErrorNote>}
     </div>
-    {tape && <Tape key={tape.key} kind={kind} frames={tape.frames} source={tape.name} />}
   </>;
 }
 
-export function MarketTape({kind}: {kind: Kind}) {
-  const [live,setLive] = useState(true);
+export function MarketTape({kind,admin=false,history=false}: {kind: Kind;admin?:boolean;history?:boolean}) {
+  const [live,setLive] = useState(!history);
   return <>
     <div className="flex flex-wrap items-center gap-2">
       <span className="mr-2 text-xs uppercase tracking-wider text-mute">Source</span>
       {["Live feed","Historical replay"].map((label,i) => <button key={label} className={live === !i ? "btn" : "btn-ghost"}
         aria-pressed={live === !i} onClick={() => setLive(!i)}>{label}</button>)}
     </div>
-    {live ? <Live kind={kind} /> : <Recording kind={kind} />}
+    {live ? <Live kind={kind} admin={admin} /> : <Recording kind={kind} admin={admin} />}
   </>;
 }

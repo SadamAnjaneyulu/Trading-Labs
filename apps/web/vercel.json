@@ -2,5 +2,17 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "npm run vercel-build",
-  "regions": ["iad1"]
+  "regions": [
+    "iad1"
+  ],
+  "functions": {
+    "src/app/api/queues/dhan/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "dhan-market"
+        }
+      ]
+    }
+  }
 }

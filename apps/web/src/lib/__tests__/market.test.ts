@@ -22,6 +22,12 @@ describe("market replay", () => {
     expect(grid.flags[0].offset).toBe(10);
   });
 
+  it("keeps a moving strike range on one bounded grid", () => {
+    const frame=(first:number)=>({at:"",rows:Array.from({length:60},(_,i)=>[7,first+i,25])});
+    expect(ivAxes([frame(1),frame(2)]).x).toHaveLength(61);
+    expect(()=>ivAxes([frame(1),frame(61),frame(121)])).toThrow(/shorter replay/);
+  });
+
   it("reports replay gaps without changing earlier observations", () => {
     const frame = (at: string, bid: number): { at: string; rows: number[][] } => ({ at, rows: [[bid, 2, bid + 2, 1]] });
     const frames = [frame("2025-01-01T10:00:00Z", 100), frame("2025-01-01T10:00:01Z", 101),

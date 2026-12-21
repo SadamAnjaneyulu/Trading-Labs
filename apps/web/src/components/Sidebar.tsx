@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Mark } from "./Brand";
 import { Icon, type IconName } from "./Icon";
 
-type Item = { href: string; label: string; icon: IconName };
+type Item = { href: string; label: string; icon: IconName; admin?: boolean };
 
 export const NAV: { group: string; items: Item[] }[] = [
   {
@@ -35,19 +35,25 @@ export const NAV: { group: string; items: Item[] }[] = [
     ],
   },
   { group: "Prop", items: [{ href: "/app/prop", label: "Prop desk", icon: "prop" }, { href: "/app/funded", label: "Prop sim", icon: "funded" }] },
-  { group: "Data", items: [{ href: "/app/data", label: "Data", icon: "data" }] },
+  {
+    group: "Data",
+    items: [
+      { href: "/app/data", label: "Data", icon: "data" },
+      { href: "/app/dhan", label: "Dhan recording", icon: "live", admin: true },
+    ],
+  },
 ];
 
 const isActive = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
 
-function NavList({ path, onNavigate }: { path: string; onNavigate?: () => void }) {
+function NavList({ path, showDhan, onNavigate }: { path: string; showDhan: boolean; onNavigate?: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       {NAV.map((g) => (
         <div key={g.group}>
           <p className="px-2.5 pb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{g.group}</p>
           <ul className="flex flex-col gap-0.5">
-            {g.items.map((i) => {
+            {g.items.filter((i) => !i.admin || showDhan).map((i) => {
               const on = isActive(path, i.href);
               return (
                 <li key={i.href}>
@@ -102,7 +108,7 @@ function Account({ user, signOutAction, path, onNavigate }: { user: { name: stri
   );
 }
 
-export function Sidebar({ user, signOutAction }: { user: { name: string; email: string }; signOutAction: () => Promise<void> }) {
+export function Sidebar({ user, signOutAction, showDhan = false }: { user: { name: string; email: string }; signOutAction: () => Promise<void>; showDhan?: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -133,7 +139,7 @@ export function Sidebar({ user, signOutAction }: { user: { name: string; email: 
               <Mark size={22} />
               Trading Labs
             </span>
-            <NavList path={path} onNavigate={() => setOpen(false)} />
+            <NavList path={path} showDhan={showDhan} onNavigate={() => setOpen(false)} />
             <div className="mt-auto">
               <Account user={user} signOutAction={signOutAction} path={path} onNavigate={() => setOpen(false)} />
             </div>
@@ -147,7 +153,7 @@ export function Sidebar({ user, signOutAction }: { user: { name: string; email: 
           <Mark size={22} />
           Trading Labs
         </Link>
-        <NavList path={path} />
+        <NavList path={path} showDhan={showDhan} />
         <div className="mt-auto">
           <Account user={user} signOutAction={signOutAction} path={path} />
         </div>

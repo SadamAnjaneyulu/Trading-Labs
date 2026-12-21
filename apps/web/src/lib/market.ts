@@ -68,7 +68,9 @@ export function ivAxes(frames: Frame[]) {
   for (const {rows} of frames) for (const [day,strike,value] of rows) {
     x.add(strike); y.add(day); low = Math.min(low,value); high = Math.max(high,value);
   }
-  if (Math.max(x.size,y.size) > 60) throw Error("Select a window with at most 60 distinct strikes and 60 expiries.");
+  // Each frame is capped at 60 strikes. Allow a moving strike range during replay.
+  if (x.size > 120 || y.size > 60 || x.size*y.size > 3600)
+    throw Error("Choose a shorter replay window. The combined IV grid allows 120 strikes, 60 expiries and 3,600 cells.");
   const sorted = (s: Set<number>) => [...s].sort((a,b) => a-b);
   return {x:sorted(x), y:sorted(y), domain:[low,high] as [number,number]};
 }
