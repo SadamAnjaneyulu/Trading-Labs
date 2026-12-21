@@ -1,3 +1,4 @@
+import { ParameterPlot } from "./Plots";
 import type { BacktestResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 
@@ -56,6 +57,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
   const ex = r.execution;
   return (
     <div className="mt-3">
+      <ParameterPlot rows={r.rows.map(x => ({ params: x.params, score: x.metrics.sharpe }))} />
       <p className="hint mb-2">
         {TEMPLATE_NAMES[r.template] ?? r.template}: {r.combinations} combination{r.combinations === 1 ? "" : "s"}, {r.bars.toLocaleString("en-US")} bars, {r.sessions} sessions, {r.first_session} to {r.last_session}.
         {" "}Fixed: {[...fixed.map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`), ...(stopVaries ? [] : [`Stop ${stop(p0)}`]), ...(targetVaries ? [] : [`Target ${target(p0)}`])].join(", ")}.

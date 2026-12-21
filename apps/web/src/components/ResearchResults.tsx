@@ -1,3 +1,4 @@
+import { ParameterPlot, LinePlot } from "./Plots";
 import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
@@ -80,6 +81,8 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
         {l.fixed.length ? ` Fixed: ${l.fixed.join(", ")}.` : ""} <ExecutionLine ex={r.execution} />
       </p>
       <OosBadge looks={r.oos_looks_before} />
+      <ParameterPlot rows={r.rows.map(x => ({ params: x.params, score: x.in_sample.sharpe }))} />
+      {wf?.folds?.length ? <LinePlot title="Walk-forward test return (%)" labels={wf.folds.map(f => f.test[1])} values={wf.folds.map(f => f.test_metrics?.return_pct ?? null)} hint="Each point is a held-out fold. Check whether one period explains most of the gains." /> : null}
       <div className="mb-3 grid gap-2 text-[13px] sm:grid-cols-3">
         <div className="rounded-[8px] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Probability of overfitting (PBO)</div>

@@ -1,5 +1,6 @@
 "use server";
 
+import { checkLock } from "@/lib/research/oosLock";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -662,5 +663,115 @@ export async function revokeApiKey(id: string) {
     const r = await db.apiKey.updateMany({ where: { id, userId, revokedAt: null }, data: { revokedAt: new Date() } });
     if (!r.count) throw new EngineError("That key was not found or is already revoked.");
     return { id };
+  });
+}
+
+const roll = z.number().int().min(5).max(252);
+const perfInput = z.object({
+  strategyId: z.string().cuid().optional(), csv: z.string().max(2_000_000).optional(),
+  capital: finite.min(.01), window: roll, extra: finite.nonnegative(), annual: z.union([z.literal(252), z.literal(365)]),
+});
+
+export async function chartPerformance(input: z.input<typeof perfInput>) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const d = perfInput.parse(input);
+    const stored = d.strategyId ? await storedTradesCsv(userId, d.strategyId) : null;
+    const trades_csv = stored ? stored.csv : d.csv;
+    if (!trades_csv) throw new EngineError("Choose an available trade list.");
+    return withEngineSlot(userId, () => engine.performanceChart({ trades_csv, capital: d.capital,
+      window: d.window, extra: d.extra, days_per_year: stored?.daysPerYear ?? d.annual }));
+  });
+}
+
+export async function chartRegime(input: { market: string; symbol: string; timeframe: string; start: string; end: string; window: number; days_per_year: number }) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const d = z.object({ market: keySchema, symbol: keySchema, timeframe: z.enum(TF), start: splitDate, end: splitDate,
+      window: roll, days_per_year: z.union([z.literal(252), z.literal(365)]) }).parse(input);
+    if (d.start >= d.end) throw new EngineError("End must be after start.");
+    const series = [d.market, d.symbol, d.timeframe].join("/");
+    const lock = await db.oosLock.findUnique({ where: { userId_series: { userId, series } } });
+    const check = checkLock(lock?.oosStart.toISOString().slice(0, 10) ?? null, d, series);
+    if (!check.ok) throw new EngineError(check.message);
+    return withEngineSlot(userId, () => engine.regimeChart(d));
+  });
+}
+
+function numericRows(input: string, cols: number, limit: number) {
+  const lines = z.string().trim().max(200000).parse(input).split(/\r?\n/);
+  if (lines.length > limit) throw new EngineError(`Use at most ${limit} rows.`);
+  return lines.map((line, i) => {
+    const cells = line.split(/[,\t;]/);
+    if (cells.length !== cols || cells.some(c => !c.trim() || !Number.isFinite(Number(c))))
+      throw new EngineError(`Line ${i + 1} needs ${cols} numeric fields without a header.`);
+    return cells.map(Number);
+  });
+}
+export async function chartIV(input: string) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const rows = numericRows(input, 3, 3600).map(([days, strike, iv]) => ({ days, strike, iv }));
+    return withEngineSlot(userId, () => engine.ivChart({ rows }));
+  });
+}
+export async function chartDepth(input: string) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const rows = numericRows(input, 4, 50);
+    return withEngineSlot(userId, () => engine.depthChart({
+      bids: rows.map(([price, qty]) => ({ price, qty })), asks: rows.map(([, , price, qty]) => ({ price, qty })),
+    }));
+  });
+}
+
+const compareInput = z.object({
+  plans: z.array(z.string().max(120)).min(1).max(4),
+  choices: z.array(z.object({ id: z.string().cuid(), units: z.number().int().min(1).max(1000) })).min(1).max(8),
+  cutoff: splitDate, horizon: z.number().int().min(1).max(90), block: z.number().int().min(1).max(10),
+  size: finite.positive().max(1e9),
+});
+export async function compareProp(input: z.input<typeof compareInput>) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const d = compareInput.parse(input);
+    const rows = await db.strategy.findMany({
+      where: { userId, id: { in: d.choices.map(c => c.id) } }, select: { id: true, name: true, market: true, daysPerYear: true },
+    });
+    if (rows.length !== d.choices.length || rows.some(s => currencyFor(s.market) !== "USD" || s.daysPerYear !== 252))
+      throw new EngineError("Select distinct USD strategies using exchange days.");
+    const saved = await db.ruleSet.findMany({ where: { userId, id: { in: d.plans } } });
+    const plans = d.plans.map(id => {
+      const item = saved.find(s => s.id === id);
+      if (item) return { name: item.name, rules: rulesSchema.parse(item.rules), min_day_profit: 0 };
+      if (!["ftmo1", "ftmo2", "five1", "five2"].includes(id)) throw new EngineError("Unknown rules.");
+      const five = id.startsWith("five");
+      const phase = id.slice(-1);
+      return { name: (five ? "The5ers High Stakes New" : "FTMO 2-Step Standard") + " · Phase " + phase,
+        min_day_profit: five ? .005 * d.size : 0,
+        rules: rulesSchema.parse({ size: d.size, target: d.size * (phase === "1" ? .10 : .05), max_drawdown: d.size * .10,
+          daily_loss_limit: d.size * .05, drawdown_type: "static", daily_loss_mode: "fail", trailing_lock: null,
+          min_days: five ? 3 : 4, max_days: null, eval_fee: 0, activation_fee: 0 }) };
+    });
+    const lists = [];
+    for (const c of d.choices) {
+      const csv = (await storedTradesCsv(userId, c.id)).csv;
+      if (!csv) throw new EngineError("Missing trade list.");
+      lists.push({ name: c.id, trades_csv: csv, contracts: c.units });
+    }
+    const body = { plans, lists, cutoff: d.cutoff, horizon: d.horizon, block: d.block, days_per_year: 252 };
+    checkDeskSize(body);
+    const result = await withEngineSlot(userId, () => engine.compare(body));
+    return { ...result, plans, strategies: rows, input: d };
+  });
+}
+
+export async function chartFactors(input: string, cost: number) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const csv = z.string().trim().min(1).max(2_000_000).parse(input);
+    const body = { csv, cost: finite.min(0).max(5000).parse(cost) };
+    checkDeskSize(body);
+    return withEngineSlot(userId, () => engine.factors(body));
   });
 }

@@ -1,0 +1,9 @@
+{
+  "name": "@trading-lab/paper-quotes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node runner.mjs", "test": "node --test *.test.mjs" },
+  "dependencies": { "@microsoft/signalr": "^8.0.7" }
+}

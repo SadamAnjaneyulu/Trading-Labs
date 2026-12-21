@@ -104,6 +104,7 @@ model Strategy {
   ledger      LedgerEntry[]
   trades      Trade[]
   forwardSnapshot ForwardSnapshot?
+  paperBooks PaperBook[]
   searchRuns  SearchRun[]
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -353,4 +354,31 @@ model ForwardSnapshot {
   tradesCsv  String
   count      Int
   updatedAt  DateTime @updatedAt
+}
+
+/// One simulated account per strategy and feed mapping. No broker credentials or live order IDs.
+model PaperBook {
+  id          String   @id @default(cuid())
+  strategyId  String
+  strategy    Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  provider    String
+  symbol      String
+  settings    Json
+  state       Json
+  version     Int      @default(0)
+  createdAt   DateTime @default(now())
+  events      PaperEvent[]
+
+  @@unique([strategyId, provider, symbol])
+}
+
+model PaperEvent {
+  id        String    @id @default(cuid())
+  bookId    String
+  book      PaperBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  version   Int
+  detail    Json
+  createdAt DateTime  @default(now())
+
+  @@unique([bookId, version])
 }

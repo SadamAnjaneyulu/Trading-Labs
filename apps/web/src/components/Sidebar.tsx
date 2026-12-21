@@ -14,12 +14,14 @@ export const NAV: { group: string; items: Item[] }[] = [
     items: [
       { href: "/app", label: "Desk", icon: "status" },
       { href: "/app/live", label: "Live", icon: "live" },
+      { href: "/app/paper", label: "Paper trading", icon: "funded" },
     ],
   },
   {
     group: "Research",
     items: [
       { href: "/app/pipeline", label: "Pipeline", icon: "pipeline" },
+      { href: "/app/charts", label: "Research charts", icon: "live" },
       { href: "/app/strategies", label: "Strategies", icon: "strategies" },
       { href: "/app/assistant", label: "Agent", icon: "assistant" },
     ],

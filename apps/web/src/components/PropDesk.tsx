@@ -5,6 +5,8 @@ import { monitorStrategy, sizePortfolio } from "@/app/actions";
 import { stageName } from "@/lib/constants";
 import { num, pct01 } from "@/lib/format";
 import { cash, currencyFor, type Allocation, type DeskSource, type Monitor } from "@/lib/propDesk";
+import { PropCompare } from "./PropCompare";
+import type { GateVerdict } from "@/lib/gates";
 import { FundedClient } from "./FundedClient";
 import { useOutput } from "./Output";
 import { Status, StrategyHealth } from "./StrategyHealth";
@@ -12,7 +14,7 @@ import { ErrorNote, Kpi } from "./ui";
 
 type Props = { sources: DeskSource[]; ruleSets: { id: string; name: string; rules: unknown }[] };
 
-export function PropDesk({ sources, ruleSets }: Props) {
+export function PropDesk({ sources, ruleSets, gates }: Props & { gates?: Record<string, GateVerdict> }) {
   const { log } = useOutput();
   const [replay, setReplay] = useState(!sources.some(s => s.forwardSnapshot));
   const [cutoff, setCutoff] = useState("");
@@ -20,6 +22,7 @@ export function PropDesk({ sources, ruleSets }: Props) {
   const [selected, setSelected] = useState("");
   const [err, setErr] = useState("");
   const [pending, start] = useTransition();
+  const [compare, setCompare] = useState(false);
   const [portfolio, setPortfolio] = useState(false);
   const [filter, setFilter] = useState("");
   const active = sources.find(s => s.id === selected);
@@ -48,11 +51,13 @@ export function PropDesk({ sources, ruleSets }: Props) {
   }
   return (
     <div className="space-y-5">
-      <div className="flex gap-2">
-        <button className={portfolio ? "btn-ghost" : "btn"} aria-pressed={!portfolio} onClick={() => setPortfolio(false)}>Strategy health</button>
-        <button className={portfolio ? "btn" : "btn-ghost"} aria-pressed={portfolio} onClick={() => setPortfolio(true)}>Portfolio sizing</button>
+      <div className="flex flex-wrap gap-2">
+        <button className={portfolio || compare ? "btn-ghost" : "btn"} aria-pressed={!portfolio && !compare} onClick={() => { setCompare(false); setPortfolio(false); }}>Strategy health</button>
+        <button className={portfolio ? "btn" : "btn-ghost"} aria-pressed={portfolio} onClick={() => { setCompare(false); setPortfolio(true); }}>Portfolio sizing</button>
+        <button className={compare ? "btn" : "btn-ghost"} aria-pressed={compare} onClick={() => { setCompare(true); setPortfolio(false); }}>Compare rules</button>
       </div>
-      <div hidden={portfolio} className="space-y-5">
+      {compare && gates && <PropCompare sources={sources} rules={ruleSets} gates={gates} />}
+      <div hidden={portfolio || compare} className="space-y-5">
         <fieldset disabled={pending} className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-end gap-3">
             <label className="field">Monitor

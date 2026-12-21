@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__, desk
+from . import lab
 from .funded import HARD_CAP_DAYS, EvalRules, PayoutRules, pool_from_days, pool_from_trade_days, simulate_evaluation, simulate_funded
 from .metrics import compute_metrics
 from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
@@ -721,3 +722,122 @@ class CodeCheckIn(Strict):
 def code_check(body: CodeCheckIn):
     """Static checks on strategy code. Parses only; the code is never run here."""
     return check_code(body.code)
+
+
+# Interactive research views
+class DiagnosticIn(Strict):
+    trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+    capital: float = Field(ge=0.01, le=1e14)
+    days_per_year: Literal[252, 365]
+    window: int = Field(ge=5, le=252)
+    extra: float = Field(ge=0, le=1e7)
+
+
+@app.post("/charts/performance")
+def diagnostics(body: DiagnosticIn):
+    try:
+        report = _parse(body.trades_csv)
+        if any(abs(t.pnl) > 1e12 for t in report.trades):
+            raise ValueError("Check trade size and currency")
+        data = lab.diagnostic(report.trades, body.capital, body.days_per_year, body.window, body.extra)
+        return {**data, "version": lab.version(body.trades_csv), "skipped": report.rejected_lines}
+    except ValueError as err:
+        raise HTTPException(422, str(err))
+
+
+class RegimeIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: None = None
+    window: int = Field(ge=5, le=252)
+    days_per_year: Literal[252, 365]
+
+
+@app.post("/charts/regime")
+def regimes(body: RegimeIn):
+    from .deepstats import session_closes
+    t = _load_bars(body)
+    try:
+        days, prices = session_closes(Bars.from_table(t))
+        return {**lab.regime(days, prices, body.window, body.days_per_year), "fingerprint": run_fingerprint(t)}
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+
+
+class IvPoint(Strict):
+    days: int = Field(ge=1, le=3650)
+    strike: float = Field(gt=0, le=1e10)
+    iv: float = Field(gt=0, le=1000)
+
+
+class SurfaceIn(Strict):
+    rows: list[IvPoint] = Field(min_length=4, max_length=3600)
+
+
+@app.post("/charts/iv")
+def iv_surface(body: SurfaceIn):
+    try:
+        return {**lab.surface(body.rows), "version": lab.version(body.model_dump_json())}
+    except ValueError as err:
+        raise HTTPException(422, str(err))
+
+
+class Level(Strict):
+    price: float = Field(gt=0, le=1e10)
+    qty: float = Field(gt=0, le=1e12)
+
+
+class DepthIn(Strict):
+    bids: list[Level] = Field(min_length=1, max_length=50)
+    asks: list[Level] = Field(min_length=1, max_length=50)
+
+
+@app.post("/charts/depth")
+def depth(body: DepthIn):
+    try:
+        return {**lab.book_depth(body.bids, body.asks), "version": lab.version(body.model_dump_json())}
+    except ValueError as err:
+        raise HTTPException(422, str(err))
+
+
+class Plan(Strict):
+    name: str = Field(min_length=1, max_length=120)
+    rules: RulesIn
+    min_day_profit: float = Field(0, ge=0, le=1e9)
+
+
+class CompareIn(Strict):
+    lists: list[TradeList] = Field(min_length=1, max_length=8)
+    plans: list[Plan] = Field(min_length=1, max_length=4)
+    cutoff: date
+    horizon: int = Field(ge=1, le=90)
+    block: int = Field(ge=1, le=10)
+    days_per_year: Literal[252, 365]
+
+
+@app.post("/desk/compare")
+def compare_plans(body: CompareIn):
+    if sum(p.rules.check_open_pnl or p.rules.drawdown_type == "intraday" for p in body.plans) * len(body.lists) > 8:
+        raise HTTPException(422, "Compare up to eight strategy and intraday rule pairs.")
+    lists = [(x.name, _desk_trades(x.trades_csv), x.contracts) for x in body.lists]
+    try:
+        return {**lab.compare(lists, body.plans, body.cutoff, body.horizon, body.block, body.days_per_year),
+                "version": lab.version(body.model_dump_json())}
+    except ValueError as err:
+        raise HTTPException(422, str(err))
+
+
+class FactorsIn(Strict):
+    csv: str = Field(max_length=2_000_000)
+    cost: float = Field(ge=0, le=5000)
+
+
+@app.post("/charts/factors")
+def factor_panel(body: FactorsIn):
+    try:
+        return lab.factors(body.csv, body.cost)
+    except ValueError as err:
+        raise HTTPException(422, str(err))
