@@ -8,6 +8,7 @@ import { num, pct01 } from "@/lib/format";
 import { ErrorNote, GateBadge } from "./ui";
 import { LinePlot, Snapshot } from "./Plots";
 import type { GateVerdict } from "@/lib/gates";
+import type { Comparison } from "@/lib/charts";
 
 const examples = [
   { id: "ftmo1", name: "FTMO 2-Step Standard · Phase 1" }, { id: "ftmo2", name: "FTMO 2-Step Standard · Phase 2" },
@@ -73,9 +74,29 @@ export function PropCompare({ sources, rules, gates }: {
             <td className="num" style={{background:`linear-gradient(to right,#22c55e35 ${pct01(r.probability)},transparent 0)`}}>{pct01(r.probability)}</td>
             <td className="num">{pct01(r.low)} – {pct01(r.high)}</td><td className="num text-loss">{pct01(r.breach)}</td><td className="num">{num(r.median,1)}</td>
           </tr>)}</tbody></table></div>
-        <LinePlot title={lookup(group.rows[0].name)+" · cumulative pass probability"} percent labels={group.rows[0].curve.map((_,j) => "Day "+(j+1))} values={group.rows[0].curve}
-          hint="Each point counts all attempts that passed by that day. The remaining attempts breached or had yet to pass." />
+        <PassCurve group={group} minDays={result.data.plans[i].rules.min_days} lookup={lookup} />
       </section>)}
     </>}
   </div>;
+}
+
+export function PassCurve({ group, minDays, lookup }: {
+  group: Comparison["runs"][number]; minDays: number; lookup: (id: string) => string;
+}) {
+  const [selected, setSelected] = useState("");
+  if (group.horizon < minDays) return <p className="hint">
+    Passing by day {group.horizon} is impossible. This plan requires at least {minDays} qualifying days.
+    Breach rates still cover the selected deadline. Increase the deadline to compare pass times.
+  </p>;
+  const row = group.rows.find(r => r.name === selected) ?? group.rows[0];
+  return <>
+    {group.rows.length > 1 && <label className="field">Strategy to inspect
+      <select className="input" value={row.name} onChange={e => setSelected(e.target.value)}>
+        {group.rows.map(r => <option key={r.name} value={r.name}>{lookup(r.name)}</option>)}
+      </select>
+    </label>}
+    <LinePlot title={lookup(row.name)+" · cumulative pass probability"} percent
+      labels={row.curve.map((_,j) => "Day "+(j+1))} values={row.curve}
+      hint="Each point counts all attempts that passed by that day. The remaining attempts breached or had yet to pass." />
+  </>;
 }

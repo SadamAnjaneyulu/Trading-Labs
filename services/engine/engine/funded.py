@@ -312,8 +312,9 @@ def _consistent(s: _State, idx: np.ndarray, pct: float | None) -> np.ndarray:
 
 
 def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.random.Generator, block: int = 1,
-                      traded: np.ndarray | None = None, *, min_day_profit: float = 0) -> tuple[np.ndarray, np.ndarray]:
-    """Evaluations only. Returns (outcome, days_used) arrays of length n."""
+                      traded: np.ndarray | None = None, *, min_day_profit: float = 0,
+                      horizon: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """Return outcomes and days used. A research horizon may end before a pass is possible."""
     r.validate()
     if not isinstance(pool, DayPool):
         pool = pool_from_days(pool, traded)
@@ -322,6 +323,10 @@ def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.
     if r.needs_trades and not pool.has_trades:
         raise ValueError("intraday drawdown or open P&L checks need MAE and MFE on every trade")
     cap = min(int(r.max_days), HARD_CAP_DAYS) if r.max_days else HARD_CAP_DAYS
+    if horizon is not None:
+        if horizon < 1:
+            raise ValueError("horizon must be at least one day")
+        cap = min(cap, horizon)
     block = max(1, int(block))
     s = _State.new(n, r)
     qualifying = np.zeros(n, dtype=np.int32) if min_day_profit else None

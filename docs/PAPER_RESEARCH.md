@@ -65,6 +65,8 @@ The built-in [FTMO 2-Step](https://ftmo.com/en/trading-objectives/) and [The5ers
 
 The engine aligns calendar days, includes flat days, requires 30 shared days and 10 active days per candidate and simulates 3,000 paths per pair with seed 1. It uses circular day blocks, the shorter of the user's deadline and any rule limit, and one attempt per path. It sorts by the lower 95% Wilson bound for passing, then by breach rate. This interval covers Monte Carlo noise only. Check the validation badge and test a frozen choice on fresh evidence. A high simulated probability does not validate a strategy.
 
+Select **Strategy to inspect** under a result table to compare different strategies at the same day on the curve. If the deadline is shorter than the required number of qualifying days, the pass probability and both bounds are exactly zero. The desk still measures breaches through that deadline. For example, a three-day deadline rules out the four-day FTMO example regardless of strategy returns. An eligible plan can also show zero simulated passes, but its upper bound may be positive.
+
 ## Release
 
 The migration `20261221020000_paper` adds PaperBook and PaperEvent tables with cascading strategy ownership. Apply it to an isolated preview DB, point the web preview at the matching engine, then verify manual fills, role isolation and exports. The production web build runs Prisma migrations automatically. The quote runner is a separate, optional process. No new B2 permissions or credentials are required.
