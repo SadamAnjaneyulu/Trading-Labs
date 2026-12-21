@@ -2,7 +2,7 @@ name: Dhan history
 run-name: "Dhan history: ${{ inputs.action }}"
 
 # Downloads Dhan's minute history into the private Hugging Face bucket. Started by hand from the Actions tab.
-# See docs/DHAN_HISTORY.md. Backblaze is not touched: this job has its own storage secrets.
+# See docs/DHAN_HISTORY.md.
 # Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY, and for
 # everything except check-storage also DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN (the token lasts 24 hours).
 

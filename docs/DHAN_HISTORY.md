@@ -1,7 +1,7 @@
 # Dhan minute history
 
 `services/engine/engine/dhan_history.py` downloads 1 minute history from Dhan's Data API into a private Hugging Face
-bucket (100 GB free). Backblaze keeps the database backups, live recordings and bulk run results.
+bucket (100 GB free), the same bucket the web app, bulk backtests and backups use.
 
 **Not tested live yet.** It was built from Dhan's documentation and tested against a simulated Dhan. The `sample`
 action is the first real test, so run it before the full download.
@@ -40,4 +40,3 @@ action is the first real test, so run it before the full download.
   stock with a known split before using the data across that date.
 - Bars with impossible prices are left out, never repaired. The count is in `dhan/ledger.json`.
 - S&P and Nasdaq futures and expired index futures are not in Dhan and need other sources.
-- The web app and the bulk backtests still read the older bucket. Pointing them here is a separate change.

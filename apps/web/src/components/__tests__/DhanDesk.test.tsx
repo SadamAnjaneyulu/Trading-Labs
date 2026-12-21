@@ -54,7 +54,7 @@ describe("Dhan recording", () => {
     });
     expect(await screen.findByText("••••4829")).toBeTruthy();
     expect(screen.getByText("IDX_I:25 · CE and PE")).toBeTruthy();
-    expect(screen.getByText("Last successful B2 upload").nextElementSibling?.querySelector("time")?.dateTime).toBe(connection.lastArchive);
+    expect(screen.getByText("Last successful storage upload").nextElementSibling?.querySelector("time")?.dateTime).toBe(connection.lastArchive);
     expect(screen.getByRole("link", { name: "IV chart" }).getAttribute("href")).toBe("/app/charts?kind=iv");
     expect(screen.getByRole("link", { name: "Depth chart" }).getAttribute("href")).toBe("/app/charts?kind=depth");
     expect(screen.getByRole("link", { name: "Replay IV archive" }).getAttribute("href")).toBe("/app/charts?kind=iv&history=1");
@@ -99,10 +99,10 @@ describe("Dhan recording", () => {
     disconnectDhan.mockResolvedValue(success(disconnected));
     render(<DhanDesk initialStatus={{
       ...disconnected,
-      connection: { ...connection, state: "error", message: "The last B2 upload failed." },
+      connection: { ...connection, state: "error", message: "The last storage upload failed." },
     }} />);
     expect(screen.getByText("Recording error")).toBeTruthy();
-    expect(screen.getByText("The last B2 upload failed.")).toBeTruthy();
+    expect(screen.getByText("The last storage upload failed.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Resume recording" }));
     await waitFor(() => expect(screen.getByText("Recording")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
@@ -112,21 +112,21 @@ describe("Dhan recording", () => {
 
   it("polls while connected and stops polling after disconnect", async () => {
     vi.useFakeTimers();
-    dhanStatus.mockResolvedValue(success({ ...running, connection: { ...connection, message: "Sample written to B2." } }));
+    dhanStatus.mockResolvedValue(success({ ...running, connection: { ...connection, message: "Sample written to storage." } }));
     disconnectDhan.mockResolvedValue(success(disconnected));
     render(<DhanDesk initialStatus={running} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(dhanStatus).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("Sample written to B2.")).toBeTruthy();
+    expect(screen.getByText("Sample written to storage.")).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect(dhanStatus).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Disconnected")).toBeTruthy();
   });
 
-  it("disables connecting when B2 or credential encryption is unavailable", () => {
+  it("disables connecting when storage or credential encryption is unavailable", () => {
     render(<DhanDesk initialStatus={{ ...disconnected, storage: false, secure: false }} />);
-    expect(screen.getByText(/Backblaze B2 storage needs to be configured/)).toBeTruthy();
+    expect(screen.getByText(/Hugging Face storage needs to be configured/)).toBeTruthy();
     expect(screen.getByText(/Server credential encryption needs to be configured/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Connect Dhan" }).closest("fieldset")?.disabled).toBe(true);
   });

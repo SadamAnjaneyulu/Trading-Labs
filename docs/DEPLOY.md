@@ -9,7 +9,7 @@ Everything runs on free plans and is set up from a browser, so you can use Tradi
 | Web app (Next.js) | Vercel Hobby | 1M function calls, 4 hours of active CPU, 360 GB-hours of memory a month (shared by both Vercel projects), 300 s per request | Vercel pauses the projects; no bill |
 | Quant engine (FastAPI) | Vercel Hobby, second project | same pool as above, 2 GB memory, 1 vCPU | same |
 | Database (strategies, trades, users) | Neon Free | 1 GB per project, 100 compute hours a month, sleeps after 5 idle minutes | compute pauses or writes stop; no bill |
-| Market data lake (Parquet) | Backblaze B2 | 10 GB stored, free reads up to 3 times what is stored | uploads stop past 10 GB without a card |
+| Market data lake (Parquet) | Hugging Face bucket | 100 GB private storage | uploads are refused; no bill without a card |
 | Backups and setup jobs | GitHub Actions (private repo) | 2,000 Linux minutes a month | jobs stop |
 | Sign in | GitHub OAuth | free | |
 | AI assistant | Groq free plan, Cloudflare Workers AI free plan as backup | Groq: 100 requests a day, 10 a minute, 8K tokens a minute. Cloudflare: 10,000 neurons a day, about 150 short questions | requests are refused until the next day; no bill |
@@ -20,7 +20,7 @@ Cloudflare R2 works too (10 GB free, no fees for downloads), but turning R2 on a
 
 Vercel's Hobby plan is for personal, non commercial use. When you start charging other people for Trading Labs, move the two Vercel projects to the Pro plan ($20 a month).
 
-Put the three services in the same area so server to server calls stay fast: Vercel `iad1` (set in `vercel.json`), Neon `AWS US East 1`, and B2 `US East`. Pages still load from Vercel's network close to you.
+Put the three services in the same area so server to server calls stay fast: Vercel `iad1` (set in `vercel.json`) and Neon `AWS US East 1`. Hugging Face stores free accounts' data in the US. Pages still load from Vercel's network close to you.
 
 ## What runs where
 
@@ -31,10 +31,10 @@ phone / laptop browser
 Vercel: web (apps/web) ──── Neon Postgres (strategies, trades, users, locks)
    │  bearer token          
    ▼                        
-Vercel: engine (services/engine) ── Backblaze B2 bucket: lake/ (Parquet bars)
+Vercel: engine (services/engine) ── Hugging Face bucket: lake/ (Parquet bars)
    ▲                                   ▲
    └──── browser uploads CSV files straight to the bucket's inbox/ with a 10 minute signed link
-GitHub Actions: weekly encrypted database backup into a second bucket
+GitHub Actions: weekly encrypted database backup into backups/ of the same bucket
 ```
 
 Request bodies on Vercel are capped at 4.5 MB, so market data files never pass through the web app: the browser uploads them straight to the bucket, and the engine merges them into the lake. Trade lists pasted into the Performance must stay under about 4 MB (roughly 80,000 trades).
@@ -50,17 +50,18 @@ Use a password manager to make and keep the secrets below. Every secret marked "
    - with **Connection pooling** on: this is `DATABASE_URL`
    - with it off: this is `DIRECT_URL`
 
-### 2. Market data storage: Backblaze B2
+### 2. Market data storage: Hugging Face
 
-1. Sign up at backblaze.com, choose B2 Cloud Storage and region US East. No card is needed.
-2. **Buckets > Create a Bucket**: name it, for example, `yourname-tl-lake`, Private, default encryption on. Make a second private bucket for backups, for example `yourname-tl-backups`.
-3. On each bucket, **Lifecycle Settings**: choose "Keep only the last version of the file". B2 keeps old versions otherwise, and they count against the 10 GB.
-4. On the lake bucket also add a custom lifecycle rule for the prefix `inbox/`: hide after 1 day, delete 1 day after hiding. That clears any upload that was never merged.
-5. **Application Keys > Add a New Application Key**: one key with read and write access to the lake bucket only, and a second one for the backups bucket only. Copy each `keyID` and `applicationKey` when shown; B2 shows the key once.
-6. The bucket list shows the endpoint, for example `s3.us-east-005.backblazeb2.com`. Your settings are:
-   - `S3_ENDPOINT` = `https://s3.us-east-005.backblazeb2.com`
-   - `S3_REGION` = `us-east-005` (the part after `s3.`)
-   - `LAKE_ROOT` = `s3://yourname-tl-lake/lake`
+1. Sign up at huggingface.co. Do not add a card. A free account has 100 GB of private storage.
+2. Create a **bucket** (huggingface.co/new-bucket), for example `trading-labs`, and set it to **Private**.
+3. In **Settings > Access Tokens**, create a **Write** token, then choose **Generate S3 credentials** from its menu. The secret key is shown once.
+4. Your settings are:
+   - `S3_ENDPOINT` = `https://<your-username>.s3.hf.co`
+   - `S3_REGION` = `us-east-1`
+   - `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`: the S3 credentials
+   - `LAKE_ROOT` = `s3://trading-labs/lake`
+
+One bucket holds everything: `lake/` for market data and `backups/` for encrypted database dumps. Browser uploads need no CORS setup. Hugging Face has no lifecycle rules, so an upload that is never merged stays in `lake/inbox/` until you delete it.
 
 ### 3. Engine: Vercel project 1
 
@@ -91,31 +92,25 @@ Use a password manager to make and keep the secrets below. Every secret marked "
 2. Homepage URL `https://<web>.vercel.app`, callback URL `https://<web>.vercel.app/api/auth/callback/github`.
 3. Copy the Client ID and a new client secret into the web project's `AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET`, then **Redeploy**.
 
-### 6. Repository secrets and the two jobs
+### 6. Repository secrets and the backup job
 
 In the GitHub repository, **Settings > Secrets and variables > Actions**, add:
 
 | Secret | Value |
 | --- | --- |
-| `S3_ENDPOINT`, `S3_REGION` | from step 2 |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | the backups bucket key |
-| `BACKUP_BUCKET` | `yourname-tl-backups` |
+| `HF_NAMESPACE`, `HF_BUCKET` | your Hugging Face username and the bucket name |
+| `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY` | the S3 credentials from step 2 |
 | `BACKUP_PASSPHRASE` | random; keep it, it is the only way to read a backup |
 | `DIRECT_URL` | from step 1 |
-| `LAKE_BUCKET` | `yourname-tl-lake` |
-| `LAKE_S3_ACCESS_KEY_ID`, `LAKE_S3_SECRET_ACCESS_KEY` | the lake bucket key (used only by Bucket setup) |
 
-Then run the two jobs:
+Then **Actions > Database backup > Run workflow** once to check it. After that it runs every Sunday and keeps the newest 8.
 
-1. **Actions > Bucket setup > Run workflow**, origin `https://<web>.vercel.app`. This lets your browser upload files to the lake bucket.
-2. **Actions > Database backup > Run workflow** once to check it. After that it runs every Sunday and keeps the newest 8.
-
-To restore a backup: download it from the backups bucket, then `gpg -d file.sql.gz.gpg | gunzip | psql "$DIRECT_URL"` on any machine with gpg and psql.
+To restore a backup: download it from `backups/` in the bucket, then `gpg -d file.sql.gz.gpg | gunzip | psql "$DIRECT_URL"` on any machine with gpg and psql.
 
 ### 7. Check it
 
 1. Open `https://<web>.vercel.app` on your phone and sign in with GitHub.
-2. **Market data**: pick a CSV, fill market, symbol, timeframe and time zone, **Add to the lake**. The coverage table shows the bars and how much of the 10 GB is used.
+2. **Market data**: pick a CSV, fill market, symbol, timeframe and time zone, **Add to the lake**. The coverage table shows the bars and how much storage is used.
 3. **Performance**: paste a trade list and save it to a strategy.
 
 ### 8. Research agent
@@ -139,10 +134,10 @@ A single chat request can involve several model calls when the agent uses resear
 - **One request runs at most 300 s.** The engine refuses work it cannot finish in time (the Funded lab work budget, the PBO budget).
 - **Uploads up to 100 MB per file.** Split larger files by year.
 - **Neon: 1 GB.** A trade row takes about 200 bytes with its index, so about 5 million trades.
-- **B2: 10 GB.** One year of 1 minute bars for one futures contract is about 5 to 8 MB.
+- **Hugging Face: 100 GB.** One year of 1 minute bars for one futures contract is about 5 to 8 MB.
 - **Cold starts**: the first request after a quiet spell takes a few seconds while Neon and the engine wake up.
 - **Market data ingests are serialised by the web app.** Do not write to the bucket lake from the command line while someone uploads from the web.
 
 ## Dhan cloud recording
 
-See [Dhan setup and operations](DHAN_CLOUD.md) for the admin connection, Vercel queue, private B2 archive and session replay.
+See [Dhan setup and operations](DHAN_CLOUD.md) for the admin connection, Vercel queue, private storage archive and session replay.

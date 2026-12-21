@@ -2,9 +2,9 @@
 
 LAKE_ROOT picks the backend:
   /data/lake                      a local folder (development, docker compose)
-  s3://bucket/optional/prefix     Backblaze B2, Cloudflare R2, MinIO or AWS S3
+  s3://bucket/optional/prefix     Hugging Face, or any S3 compatible service
 
-For a bucket set S3_ENDPOINT (for example https://s3.us-east-005.backblazeb2.com), S3_REGION,
+For a bucket set S3_ENDPOINT (for Hugging Face https://<username>.s3.hf.co), S3_REGION (us-east-1),
 S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY. Keys are always relative to the root, with forward slashes.
 """
 from __future__ import annotations
@@ -173,12 +173,12 @@ def _client():
         if endpoint and "r2.cloudflarestorage.com" in endpoint:
             region = "auto"
         else:
-            raise StoreError("set S3_REGION (for Backblaze B2 the part of the endpoint after s3., such as us-east-005)")
+            raise StoreError("set S3_REGION (us-east-1 for Hugging Face)")
     sig = (endpoint, region, os.environ.get("S3_ACCESS_KEY_ID"), os.environ.get("S3_SECRET_ACCESS_KEY"))
     with _lock:
         if sig not in _cached:
-            # Only send checksums when an operation requires them: some S3 compatible services (B2, R2,
-            # MinIO) reject the newer default checksum headers.
+            # Only send checksums when an operation requires them: some S3 compatible services (Hugging
+            # Face, MinIO) reject the newer default checksum headers.
             cfg = Config(signature_version="s3v4", s3={"addressing_style": "path"},
                          request_checksum_calculation="when_required", response_checksum_validation="when_required",
                          retries={"max_attempts": 4, "mode": "standard"}, connect_timeout=10, read_timeout=120)

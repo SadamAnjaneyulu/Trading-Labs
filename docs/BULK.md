@@ -37,4 +37,4 @@ A run costs about 1.5 minutes of setup per job (plan, each shard, combine) plus 
 1. GitHub, Settings, Developer settings, Fine grained tokens: make a token for the Trading-Labs repository only, with **Actions: Read and write**.
 2. Vercel project `trading-labs`: add `GITHUB_ACTIONS_TOKEN` (the token, marked Sensitive) and `GITHUB_REPO` = `SadamAnjaneyulu/Trading-Labs`, then redeploy.
 
-The workflow uses the lake secrets that already exist: `S3_ENDPOINT`, `S3_REGION`, `LAKE_BUCKET`, `LAKE_S3_ACCESS_KEY_ID`, `LAKE_S3_SECRET_ACCESS_KEY`. Results are stored in the bucket under `bulk/<run id>/` and in the research ledger.
+The workflow uses the lake secrets that already exist: `HF_NAMESPACE`, `HF_BUCKET`, `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY`. Results are stored in the bucket under `bulk/<run id>/` and in the research ledger.

@@ -419,7 +419,7 @@ model DhanConnection {
   message      String    @default("")
 }
 
-// While awaiting B2, keep each bounded, replayable segment in a durable outbox.
+// While awaiting storage, keep each bounded, replayable segment in a durable outbox.
 // Once verified, only the archive index and digest remain in Postgres.
 model DhanRecording {
   id          String    @id @default(cuid())

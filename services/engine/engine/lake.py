@@ -3,7 +3,7 @@
 Why Parquet + DuckDB: market data is append mostly, read by column and by time range, and runs to
 many GB. Parquet stores it columnar and compressed (zstd), DuckDB scans it in place with filter and
 partition pruning, and both are free with no server to run. The root can be a local folder or an
-S3 compatible bucket (for example Backblaze B2 or Cloudflare R2) by setting LAKE_ROOT to s3://...;
+S3 compatible bucket (Hugging Face in production) by setting LAKE_ROOT to s3://...;
 files are read into memory and queried with DuckDB, so no DuckDB extension is needed.
 
 Layout (one dataset per folder; partition keys are folder names):

@@ -1,4 +1,4 @@
-"""The lake on an S3 compatible bucket (moto stands in for Backblaze B2 or Cloudflare R2)."""
+"""The lake on an S3 compatible bucket (moto stands in for the Hugging Face bucket)."""
 import io
 
 import pytest
