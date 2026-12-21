@@ -83,11 +83,21 @@ export async function listRuleSets() {
   return db.ruleSet.findMany({ where: { userId }, orderBy: { name: "asc" } });
 }
 
+export async function listDeskSources() {
+  const userId = await requireUserId();
+  return db.strategy.findMany({
+    where: { userId, OR: [{ trades: { some: {} } }, { tradesCsv: { not: null } }] },
+    select: { id: true, name: true, market: true, stage: true, instrument: true, daysPerYear: true,
+      forwardSnapshot: { select: { source: true, mode: true, count: true, updatedAt: true } } },
+    orderBy: { name: "asc" },
+  });
+}
+
 export async function listTradeSources() {
   const userId = await requireUserId();
   return db.strategy.findMany({
     where: { userId, OR: [{ trades: { some: {} } }, { tradesCsv: { not: null } }] },
-    select: { id: true, name: true },
+    select: { id: true, name: true, market: true },
     orderBy: { name: "asc" },
   });
 }

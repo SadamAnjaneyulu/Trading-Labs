@@ -54,3 +54,26 @@ def test_example_passes_the_check(name, code):
     assert r["ok"], r["errors"]
     assert not r["warnings"], r["warnings"]
     assert r["params"], "examples declare PARAMS so they run as a grid"
+
+
+@pytest.mark.skipif(not EXAMPLES_TS.exists(), reason="web app not checked out")
+def test_overnight_thirds_bias_atr_costs_and_intrabar_order():
+    pd = pytest.importorskip("pandas")
+    example = dict(_examples())["overnight_thirds"]
+    scope = {}
+    exec(example, scope)
+    ex = dict(params=scope["PARAMS"], point_value=2, contracts=1,
+              cost_per_contract=1, slippage_points=0.25, intrabar="stop_first")
+    # Cross the Chicago daylight saving boundary. 16 previous sessions establish 15 true ranges of 10.
+    dates = pd.bdate_range("2025-02-20", periods=17)
+    ts = [t for d in dates for t in pd.date_range(d, periods=60, freq="15min", tz="America/Chicago")]
+    bars = pd.DataFrame(dict(ts=pd.to_datetime(ts, utc=True), open=100., high=105., low=95., close=100.))
+    bars.loc[16*60+35, ["high", "close"]] = [107., 106.]
+    bars.loc[16*60+36, ["open", "high", "low"]] = [107., 119., 99.]
+    assert scope["strategy"](bars, ex) == []  # middle third
+    bars.loc[16*60+34, "open"] = 104.
+    assert scope["strategy"](bars, ex)[0]["pnl"] == (102.75 - 107.25)*2 - 1
+    ex["intrabar"] = "target_first"
+    assert scope["strategy"](bars, ex)[0]["pnl"] == (115 - 107.25)*2 - 1
+    ex["intrabar"] = "skip"
+    assert scope["strategy"](bars, ex) == []

@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { GATES, MARKETS, STAGE_IDS } from "@/lib/constants";
 import { withEngineSlot } from "@/lib/slots";
 import { isAdminEmail } from "@/lib/admin";
+import { currencyFor, SOURCES } from "@/lib/propDesk";
 import { newKey } from "@/lib/apiKeys";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -175,6 +176,8 @@ export async function computeMetrics(input: z.input<typeof metricsSchema>) {
 const labSaveSchema = z.object({
   strategyId: z.string().cuid(),
   as: z.enum(["backtest", "forward"]),
+  mode: z.enum(["paper", "live"]).optional(),
+  source: z.enum(SOURCES).optional(),
   metrics: deskSchema,
   tradesCsv: z.string().max(2_000_000).optional(),
   dsr: finite.nullable().optional(),
@@ -203,8 +206,19 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
     if (!s) throw new EngineError("Strategy not found");
     const m = d.metrics;
     if (d.as === "forward") {
-      const prev = (s.forward ?? {}) as { since?: string };
-      await db.strategy.update({ where: { id: s.id }, data: { forward: { ...m, since: prev.since ?? m.since } } });
+      if (!d.tradesCsv || !d.mode || !d.source) throw new EngineError("Select a source and supply the full forward trade list.");
+      const csv = d.tradesCsv;
+      const { trades, rejected_lines } = await withEngineSlot(userId, () => engine.parseTrades({ trades_csv: csv }));
+      const header = /^\s*"?date"?\s*[,;\t]\s*"?pnl"?\s*(?:[,;\t]|$)/im.test(csv.trimStart().split("\n", 1)[0]);
+      if (rejected_lines > (header ? 1 : 0)) throw new EngineError("Remove invalid forward rows before replacing history. Use date,pnl with an optional header.");
+      if (trades.length !== m.trades) throw new EngineError("Trade count changed. Recompute before saving.");
+      // Keep sorted close days and net outcomes only. Broker identifiers and free text stay out of storage.
+      const snapshot = { source: d.source, mode: d.mode, count: trades.length,
+        tradesCsv: trades.map((t) => `${t.day},${t.pnl}`).join("\n") };
+      await db.strategy.update({ where: { id: s.id }, data: {
+        forward: { ...m, since: trades[0].day },
+        forwardSnapshot: { upsert: { create: snapshot, update: snapshot } },
+      } });
     } else {
       // A new backtest replaces the evidence that was computed from the old trade list, even when the
       // new value is empty, so the gates never grade a new backtest on old numbers.
@@ -229,6 +243,57 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
     }
     revalidatePath("/app", "layout");
     return { name: s.name };
+  });
+}
+
+// ---------- prop desk ----------
+const splitDate = z.iso.date();
+
+function checkDeskSize(input: unknown) {
+  if (Buffer.byteLength(JSON.stringify(input)) > 4_400_000)
+    throw new EngineError("Trade lists exceed the hosted engine request limit. Use shorter histories or fewer strategies.");
+}
+
+export async function monitorStrategy(input: { strategyId: string; cutoff: string | null }) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const { strategyId, cutoff } = z.object({ strategyId: z.string().cuid(), cutoff: splitDate.nullable() }).parse(input);
+    const { csv } = await storedTradesCsv(userId, strategyId);
+    if (!csv) throw new EngineError("Save a backtest trade list in Performance first.");
+    const forward = cutoff ? null : await db.forwardSnapshot.findFirst({
+      where: { strategyId, strategy: { userId } }, select: { tradesCsv: true },
+    });
+    if (!cutoff && !forward) throw new EngineError("Save a forward trade list in Performance first.");
+    const body = { trades_csv: csv, ...(cutoff ? { cutoff } : { forward_csv: forward!.tradesCsv }) };
+    checkDeskSize(body);
+    return withEngineSlot(userId, () => engine.monitor(body));
+  });
+}
+
+const allocationSchema = z.object({
+  cutoff: splitDate, budget: finite.positive().max(1e9),
+  lists: z.array(z.object({ strategyId: z.string().cuid(), weight: finite.positive().max(100) })).min(1).max(10),
+});
+
+export async function sizePortfolio(input: z.input<typeof allocationSchema>) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const { cutoff, lists, budget } = allocationSchema.parse(input);
+    const strategies = await db.strategy.findMany({
+      where: { userId, id: { in: lists.map((l) => l.strategyId) } }, select: { market: true, daysPerYear: true },
+    });
+    if (strategies.length !== lists.length) throw new EngineError("Select each available strategy only once.");
+    const first = strategies[0];
+    if (strategies.some((s) => currencyFor(s.market) !== currencyFor(first.market) || s.daysPerYear !== first.daysPerYear))
+      throw new EngineError("Use one currency and one trading calendar per portfolio.");
+    const body = { cutoff, budget, days_per_year: first.daysPerYear, lists: [] as { trades_csv: string; weight: number }[] };
+    for (const item of lists) {
+      const { csv } = await storedTradesCsv(userId, item.strategyId);
+      if (!csv) throw new EngineError("Missing backtest trade list.");
+      body.lists.push({ weight: item.weight, trades_csv: csv });
+      checkDeskSize(body);
+    }
+    return withEngineSlot(userId, () => engine.allocate(body));
   });
 }
 
@@ -291,6 +356,9 @@ export async function runFundedLab(input: z.input<typeof fundedSchema>) {
     const { label, ...d } = fundedSchema.parse(input);
     // Lists that point at a saved strategy load its stored trade list server side.
     const ids = [...new Set(d.lists.flatMap((l) => (l.strategyId ? [l.strategyId] : [])))];
+    const markets = await db.strategy.findMany({ where: { userId, id: { in: ids } }, select: { market: true } });
+    if (new Set(markets.map((s) => currencyFor(s.market))).size > 1)
+      throw new EngineError("Use one currency per simulation.");
     const stored = new Map<string, string | null>();
     for (const id of ids) stored.set(id, (await storedTradesCsv(userId, id)).csv);
     const used = new Map<string, number>();
@@ -302,12 +370,14 @@ export async function runFundedLab(input: z.input<typeof fundedSchema>) {
       return { name: k > 1 ? `${l.name} (${k})` : l.name, contracts: l.contracts, trades_csv: csv };
     });
     const { payout, ...rest } = d;
-    const res = await withEngineSlot(userId, () => engine.funded({ ...rest, lists, ...(payout ? { payout } : {}) }));
+    const body = { ...rest, lists, ...(payout ? { payout } : {}) };
+    checkDeskSize(body);
+    const res = await withEngineSlot(userId, () => engine.funded(body));
     await db.fundedRun.create({
       data: {
         userId,
         label: label ?? "",
-        input: { rules: d.rules, n_sims: d.n_sims, seed: d.seed, block: d.block, oos_start: d.oos_start, lists: lists.map((l) => ({ name: l.name, contracts: l.contracts })) },
+        input: { currency: currencyFor(markets[0]?.market ?? ""), days_per_year: d.days_per_year, payout: payout ?? null, rules: d.rules, n_sims: d.n_sims, seed: d.seed, block: d.block, oos_start: d.oos_start, lists: lists.map((l) => ({ name: l.name, contracts: l.contracts })) },
         result: res as unknown as Prisma.InputJsonValue,
       },
     });
@@ -409,7 +479,7 @@ export async function exportData() {
   return run(async () => {
     const userId = await requireUserId();
     const [strategies, settings, ruleSets] = await Promise.all([
-      db.strategy.findMany({ where: { userId }, include: { ledger: true } }),
+      db.strategy.findMany({ where: { userId }, include: { ledger: true, forwardSnapshot: true } }),
       db.settings.findUnique({ where: { userId } }),
       db.ruleSet.findMany({ where: { userId } }),
     ]);

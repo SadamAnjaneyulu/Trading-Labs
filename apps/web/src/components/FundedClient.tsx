@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteRuleSet, runFundedLab, saveRuleSet, type PayoutInput, type RulesInput } from "@/app/actions";
 import type { FundedRun } from "@/lib/engine";
-import { money, num, pct01 } from "@/lib/format";
+import { cash, currencyFor } from "@/lib/propDesk";
+import { num, pct01 } from "@/lib/format";
 import { useOutput } from "./Output";
 import { ErrorNote, Saved } from "./ui";
 
@@ -129,17 +130,23 @@ function toRules(f: RuleForm): { rules?: RulesInput; error?: string } {
 let seq = 0;
 const key = () => `r${++seq}`;
 
-export function FundedClient({ sources, ruleSets }: { sources: { id: string; name: string }[]; ruleSets: RuleSet[] }) {
+export function FundedClient({ sources, ruleSets, initial }: {
+  sources: { id: string; name: string; market: string }[]; ruleSets: RuleSet[];
+  initial?: { rows: { strategyId: string; name: string; contracts: string }[]; cutoff: string; days: 252 | 365 };
+}) {
   const router = useRouter();
   const { log } = useOutput();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[]>(() =>
+    initial?.rows.map((r) => ({ ...r, key: r.strategyId, csv: "" })) ?? []);
+  const currency = currencyFor(sources.find(s => rows.some(r => r.strategyId === s.id))?.market ?? "");
+  const money = (amount: number | null | undefined) => cash(currency, amount);
   const [rf, setRf] = useState<RuleForm>(EMPTY);
   const [presetName, setPresetName] = useState("");
   const [nSims, setNSims] = useState("20000");
-  const [oos, setOos] = useState("");
+  const [oos, setOos] = useState(initial?.cutoff ?? "");
   const [block, setBlock] = useState("1");
   const [seed, setSeed] = useState("1");
-  const [dpy, setDpy] = useState<252 | 365>(252);
+  const [dpy, setDpy] = useState<252 | 365>(initial?.days ?? 252);
   const [runs, setRuns] = useState<FundedRun[] | null>(null);
   const [payOn, setPayOn] = useState(false);
   const [pf, setPf] = useState<PayoutForm>(PAYOUT_EMPTY);
@@ -149,7 +156,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   };
   const pfield = (k: Exclude<keyof PayoutForm, "close_after_max_payouts">, label: string) => (
     <label className="field">
-      {label}
+      {label.replace("$", currency)}
       <input className="input num" inputMode="decimal" value={pf[k]} onChange={(e) => setP(k, e.target.value)} />
     </label>
   );
@@ -157,6 +164,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const [err, setErr] = useState<string | null>(null);
   const editRows: typeof setRows = (f) => {
     setErr(null);
+    setRuns(null);
     setRows(f);
   };
   const [rsErr, setRsErr] = useState<string | null>(null);
@@ -170,7 +178,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   };
   const field = (k: keyof RuleForm, label: string) => (
     <label className="field">
-      {label}
+      {label.replace("$", currency)}
       <input className="input num" inputMode="decimal" value={rf[k]} onChange={(e) => setR(k, e.target.value)} />
     </label>
   );
@@ -178,6 +186,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const run = () =>
     start(async () => {
       setErr(null);
+      if (initial && oos < initial.cutoff) return setErr("Use a date on or after the sizing cutoff to exclude calibration trades.");
       if (!rows.length) return setErr("Add at least one trade list: a saved strategy or a pasted list.");
       const { rules, error } = toRules(rf);
       if (error || !rules) return setErr(error ?? "Check the rules");
@@ -217,8 +226,10 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
   const main = runs?.[0];
   return (
     <div className="space-y-5">
+      <fieldset className="min-w-0 space-y-5" disabled={pending} onChange={() => setRuns(null)}>
       <section className="panel">
         <h2 className="panel-title">Your trade lists</h2>
+        <p className="hint mb-3">All rules, fees and pasted P&amp;L must be in {currency}. One unit multiplies the saved trade size by one.</p>
         <div className="mb-4 flex flex-wrap gap-2">
           <select
             className="input w-auto"
@@ -235,7 +246,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
             <option value="">{sources.length ? "Add a saved strategy" : "No saved strategy has a trade list yet"}</option>
             {sources.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name}
+                {s.name} · {currencyFor(s.market)}
               </option>
             ))}
           </select>
@@ -471,7 +482,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           </label>
           <label className="field">
             Use days from (out of sample start)
-            <input className="input" type="date" value={oos} onChange={(e) => setOos(e.target.value)} />
+            <input className="input" type="date" min={initial?.cutoff} value={oos} onChange={(e) => setOos(e.target.value)} />
           </label>
           <label className="field">
             Resampling
@@ -505,6 +516,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
         </p>
       </section>
 
+      </fieldset>
       {err && <ErrorNote>{err}</ErrorNote>}
 
       {runs && meta && (
@@ -592,6 +604,24 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
           {runs.some((r) => r.funded) && (
             <>
               <h2 className="pt-2 text-[17px] font-semibold">Part 2: the funded account</h2>
+              {main?.funded?.payout_reach && (
+                <div className="panel space-y-3">
+                  <h3 className="font-semibold">Payout milestones · {main.name}</h3>
+                  <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
+                    {main.funded.payout_reach.map((chance, i) => (
+                      <div key={i}>
+                        <div className="hint">Payout {i + 1}</div>
+                        <div className="figure my-1 text-xl">{pct01(chance)}</div>
+                        <div className="h-1.5 bg-raise"><div className="h-full bg-accent" style={{ width: pct01(chance, 3) }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="hint">Share of all simulated funded accounts reaching each payout within the horizon.
+                    {" "}<span className="text-loss">{pct01(main.funded.breached_before_payout)} breached before any payout.</span>
+                    {" "}The chance of at least one payout has a 95% simulation interval of {pct01(main.funded.prob_any_payout_ci_low)} to {pct01(main.funded.prob_any_payout_ci_high)}.
+                  </p>
+                </div>
+              )}
               <div className="table-wrap">
                 <table className="table">
                   <thead>
@@ -605,7 +635,7 @@ export function FundedClient({ sources, ruleSets }: { sources: { id: string; nam
                       <th className="text-right">Days to first payout</th>
                       <th className="text-right">Breached</th>
                       <th className="text-right">Net per funded account</th>
-                      <th className="text-right">Paid per $1 of evaluations</th>
+                      <th className="text-right">Paid per unit of fees</th>
                     </tr>
                   </thead>
                   <tbody>

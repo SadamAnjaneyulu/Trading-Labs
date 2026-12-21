@@ -123,5 +123,9 @@ def test_api_trade_level_with_payouts():
     assert run["used_trade_level"] and 0 <= run["pass_rate"] <= 1
     f = run["funded"]
     assert 0 <= f["prob_any_payout"] <= 1 and sum(f["payouts_hist"]) == 20000
+    assert f["payout_reach"][0] == f["prob_any_payout"]
+    assert f["payout_reach"] == [sum(f["payouts_hist"][k:]) / 20000 for k in range(1, 7)]
+    assert 0 <= f["breached_before_payout"] <= f["breached"]
+    assert f["breached_before_payout"] + f["prob_any_payout"] <= 1
     no_exc = {**body, "lists": [{"name": "B", "trades_csv": "2025-01-02,10\n" * 30}]}
     assert "MAE and MFE" in c.post("/funded/simulate", json=no_exc).json()["runs"][0]["error"]

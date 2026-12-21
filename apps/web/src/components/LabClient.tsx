@@ -1,14 +1,16 @@
 "use client";
 
+import Link from "next/link";
+import { cash, currencyFor, SOURCES } from "@/lib/propDesk";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { computeMetrics, saveLabResult } from "@/app/actions";
 import type { EngineMetrics } from "@/lib/engine";
-import { isNum, money, num, pct, pf } from "@/lib/format";
+import { isNum, num, pct, pf } from "@/lib/format";
 import { useOutput } from "./Output";
 import { ErrorNote, Kpi, Saved } from "./ui";
 
-export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id: string; name: string }[]; dsrGate: number | null; top5Gate: number | null }) {
+export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id: string; name: string; market: string }[]; dsrGate: number | null; top5Gate: number | null }) {
   const router = useRouter();
   const { log } = useOutput();
   const [csv, setCsv] = useState("");
@@ -23,6 +25,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const [err, setErr] = useState<string | null>(null);
   const [saveTo, setSaveTo] = useState(strategies[0]?.id ?? "");
   const [saveAs, setSaveAs] = useState<"backtest" | "forward">("backtest");
+  const [source, setSource] = useState<(typeof SOURCES)[number]>("Generic CSV");
+  const [mode, setMode] = useState<"paper" | "live">("paper");
   const [saved, setSaved] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -53,6 +57,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const save = () =>
     start(async () => {
       if (!m) return;
+      if (csv !== usedCsv) return setErr("The list changed. Recompute before saving.");
+      if (saveAs === "forward" && !window.confirm(`Replace the complete forward history for ${strategies.find(s => s.id === saveTo)?.name} with ${m.total_trades} ${mode} trades from ${source}? This leaves the backtest unchanged.`)) return;
       setErr(null);
       setSaved(null);
       const r = await saveLabResult({
@@ -68,7 +74,8 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
           dd: m.max_drawdown_pct,
           tpd: m.trades_per_day,
         },
-        tradesCsv: saveAs === "backtest" ? usedCsv : undefined,
+        tradesCsv: usedCsv,
+        ...(saveAs === "forward" ? { source, mode } : {}),
         dsr: m.dsr,
         top5: m.top5_share,
         trials: usedTrials,
@@ -84,7 +91,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
 
   return (
     <div className="space-y-5">
-      <section className="panel space-y-4">
+      <fieldset className="panel min-w-0 space-y-4" disabled={pending} onChange={() => setM(null)}>
         <h2 className="panel-title">Trade list</h2>
         <label className="field">
           Trades, one per line
@@ -92,13 +99,25 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
             className="input num text-[12px]"
             rows={10}
             value={csv}
-            onChange={(e) => setCsv(e.target.value)}
+            onChange={(e) => { setCsv(e.target.value); setM(null); }}
             placeholder={"2025-01-02,1250\n2025-01-03,-480\n2025-01-03 14:35,310"}
           />
           <span className="hint font-normal">
             Each line is date,pnl. The date is YYYY-MM-DD with an optional time. P&amp;L is after commission and slippage, at the size you trade.
             Comma, semicolon or tab separated; a header line is skipped.
           </span>
+        </label>
+        <label className="field">
+          Load a normalized CSV
+          <input type="file" accept=".csv,.tsv,.txt" className="text-dim file:mr-3 file:cursor-pointer file:text-text"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              if (file.size > 2_000_000) return setErr("Choose a file under 2 MB.");
+              try { setCsv(await file.text()); setM(null); setErr(null); }
+              catch { setErr("Could not open this file."); }
+            }} />
+          <span className="hint">Use closed trades in one currency and a consistent size. Convert raw fills to date and net P&amp;L first.</span>
         </label>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <label className="field">
@@ -130,9 +149,9 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
           with the best one you would expect from N tries of pure noise, so N must be the true count of combinations you tested, and the
           spread should be the standard deviation of annual Sharpe across those tries.
         </p>
-      </section>
+      </fieldset>
 
-      {err && <ErrorNote>{err}</ErrorNote>}
+      {err && !m && <ErrorNote>{err}</ErrorNote>}
 
       {m && (
         <section className="panel space-y-5">
@@ -149,7 +168,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
               <Kpi label="Profit factor" value={pf(m.profit_factor, m.profit_factor_infinite)} />
               <Kpi label="Sharpe" value={num(m.sharpe)} />
               <Kpi label="Return" value={pct(m.return_pct, 2)} />
-              <Kpi label="Max drawdown" value={pct(m.max_drawdown_pct, 2)} note={money(m.max_drawdown_usd)} />
+              <Kpi label="Max drawdown" value={pct(m.max_drawdown_pct, 2)} note={cash(currencyFor(strategies.find(s => s.id === saveTo)?.market ?? ""), m.max_drawdown_usd)} />
               <Kpi label="Trades per day" value={num(m.trades_per_day)} />
             </div>
           </div>
@@ -179,6 +198,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
             </div>
             {m.net_pnl <= 0 && <p className="hint mt-2">Net P&amp;L is not positive, so the top trade shares are not meaningful.</p>}
           </div>
+          {err && <ErrorNote>{err}</ErrorNote>}
           <div className="border-t border-line pt-4">
             {strategies.length === 0 ? (
               <p className="hint">Create a strategy first, then come back to save these results to it.</p>
@@ -198,13 +218,26 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
                   As
                   <select className="input" value={saveAs} onChange={(e) => { setSaveAs(e.target.value as "backtest" | "forward"); setSaved(null); }}>
                     <option value="backtest">Backtest, and store the trade list</option>
-                    <option value="forward">Forward, paper or live</option>
+                    <option value="forward">Forward, replace trade list</option>
                   </select>
                 </label>
+                {saveAs === "forward" && <>
+                  <label className="field">Record type
+                    <select className="input" value={mode} onChange={(e) => { setMode(e.target.value as typeof mode); setSaved(null); }}>
+                      <option value="paper">Paper</option><option value="live">Live export</option>
+                    </select>
+                  </label>
+                  <label className="field">Export source
+                    <select className="input" value={source} onChange={(e) => { setSource(e.target.value as typeof source); setSaved(null); }}>
+                      {SOURCES.map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </label>
+                  <p className="hint basis-full">Upload the full history for one strategy and account. Remove invalid lines before saving. One date,pnl header is allowed. The source is a label for your records.</p>
+                </>}
                 <button className="btn-primary" type="button" onClick={save} disabled={pending || !saveTo}>
                   {pending ? "Saving" : "Save to strategy"}
                 </button>
-                {saved && <Saved>{saved}</Saved>}
+                {saved && <><Saved>{saved}</Saved><Link className="btn" href="/app/prop">Open Prop desk</Link></>}
               </div>
             )}
           </div>

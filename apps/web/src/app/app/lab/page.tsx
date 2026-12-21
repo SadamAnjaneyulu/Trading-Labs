@@ -10,9 +10,9 @@ export default async function Lab() {
     <>
       <PageHeader section="Validate" title="Performance">
         Paste a trade list to get the seven desk metrics, the selection bias checks and the fragility checks, then save them to a
-        strategy. Saving as a backtest also stores the trade list for the evaluation simulator and cost stress.
+        strategy. Backtest and forward histories are stored separately for the Prop desk.
       </PageHeader>
-      <LabClient strategies={rows.map((r) => ({ id: r.id, name: r.name }))} dsrGate={gates.dsr ?? null} top5Gate={gates.top5 ?? null} />
+      <LabClient strategies={rows.map((r) => ({ id: r.id, name: r.name, market: r.market }))} dsrGate={gates.dsr ?? null} top5Gate={gates.top5 ?? null} />
     </>
   );
 }

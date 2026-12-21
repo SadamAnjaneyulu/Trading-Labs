@@ -1,4 +1,5 @@
 import "server-only";
+import type { Allocation, Monitor } from "./propDesk";
 
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
 
@@ -105,6 +106,8 @@ export type PayoutResult = {
   mean_days_alive: number;
   net_per_funded: number | null;
   net_per_eval_dollar: number | null;
+  breached_before_payout: number;
+  payout_reach: number[];
   payouts_hist: number[];
 };
 
@@ -265,6 +268,9 @@ async function bulkResult(id: string, offset: number, limit: number, only: "all"
 }
 
 export const engine = {
+  monitor: (b: { trades_csv: string; forward_csv?: string; cutoff?: string }) => post<Monitor>("/desk/monitor", b),
+  allocate: (b: { lists: { trades_csv: string; weight: number }[]; cutoff: string; budget: number; days_per_year: number }) =>
+    post<Allocation>("/desk/allocate", b),
   bulkResult,
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),

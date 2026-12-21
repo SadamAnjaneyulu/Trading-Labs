@@ -430,6 +430,8 @@ class PayoutResult:
     mean_days_alive: float
     net_per_funded: float | None    # mean trader total minus the evaluation cost per funded account
     net_per_eval_dollar: float | None  # mean trader total / cost per funded account
+    breached_before_payout: float
+    payout_reach: list[float]       # unconditional probability of reaching payout 1, 2, ... up to 6
     payouts_hist: list[int] = field(default_factory=list)  # accounts with 0, 1, 2, ... payouts
 
     def to_dict(self) -> dict:
@@ -502,5 +504,7 @@ def simulate_funded(pool: DayPool | np.ndarray, r: PayoutRules, n: int = 20000, 
         mean_days_alive=float(s.used.mean()),
         net_per_funded=(mean_total - cost_per_funded) if cost_per_funded is not None else None,
         net_per_eval_dollar=(mean_total / cost_per_funded) if cost_per_funded else None,
+        breached_before_payout=float((breached & ~any_pay).mean()),
+        payout_reach=[float((n_pay >= k).mean()) for k in range(1, min(6, r.max_payouts or 6) + 1)],
         payouts_hist=hist,
     )
