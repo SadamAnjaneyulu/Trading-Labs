@@ -32,7 +32,7 @@ export const NAV: { group: string; items: Item[] }[] = [
       { href: "/app/gates", label: "Gates", icon: "gates" },
     ],
   },
-  { group: "Prop", items: [{ href: "/app/funded", label: "Prop sim", icon: "funded" }] },
+  { group: "Prop", items: [{ href: "/app/prop", label: "Prop desk", icon: "prop" }, { href: "/app/funded", label: "Prop sim", icon: "funded" }] },
   { group: "Data", items: [{ href: "/app/data", label: "Data", icon: "data" }] },
 ];
 

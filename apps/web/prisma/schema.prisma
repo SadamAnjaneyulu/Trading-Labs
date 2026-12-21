@@ -103,6 +103,7 @@ model Strategy {
   daysPerYear Int           @default(252)
   ledger      LedgerEntry[]
   trades      Trade[]
+  forwardSnapshot ForwardSnapshot?
   searchRuns  SearchRun[]
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -341,4 +342,15 @@ model StrategyCode {
   createdAt DateTime @default(now())
 
   @@unique([userId, name, version])
+}
+
+/// Latest complete closed-trade export. Kept separate from Trade, which is backtest evidence.
+model ForwardSnapshot {
+  strategyId String   @id
+  strategy   Strategy @relation(fields: [strategyId], references: [id], onDelete: Cascade)
+  source     String
+  mode       String
+  tradesCsv  String
+  count      Int
+  updatedAt  DateTime @updatedAt
 }

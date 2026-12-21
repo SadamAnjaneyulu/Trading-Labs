@@ -20,7 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import __version__
+from . import __version__, desk
 from .funded import HARD_CAP_DAYS, EvalRules, PayoutRules, pool_from_days, pool_from_trade_days, simulate_evaluation, simulate_funded
 from .metrics import compute_metrics
 from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
@@ -112,6 +112,54 @@ def metrics(body: MetricsIn):
     return {**m.to_dict(), "rejected_lines": rep.rejected_lines, "rejected_examples": rep.rejected_examples}
 
 
+# ---------- prop desk ----------
+class MonitorIn(Strict):
+    trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+    forward_csv: str | None = Field(None, max_length=MAX_CSV_CHARS)
+    cutoff: date | None = None
+    seed: int = Field(1, ge=0, le=4294967295)
+
+
+def _desk_trades(text: str):
+    report = _parse(text)
+    if report.rejected_lines:
+        raise HTTPException(422, "Desk requires clean trade rows. Remove headers and invalid lines or resave in Performance.")
+    if any(abs(t.pnl) > 1e12 for t in report.trades):
+        raise HTTPException(422, "Trade P&L exceeds the desk limit")
+    return report.trades
+
+
+@app.post("/desk/monitor")
+def monitor(body: MonitorIn):
+    history = _desk_trades(body.trades_csv)
+    forward = _desk_trades(body.forward_csv) if body.forward_csv is not None else None
+    try:
+        return desk.monitor(history, forward, body.cutoff, body.seed)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+class AllocationList(Strict):
+    trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+    weight: float = Field(gt=0, le=100)
+
+
+class AllocateIn(Strict):
+    lists: list[AllocationList] = Field(min_length=1, max_length=MAX_LISTS)
+    budget: float = Field(gt=0, le=1e9)
+    cutoff: date
+    days_per_year: Literal[252, 365] = 252
+
+
+@app.post("/desk/allocate")
+def allocate(body: AllocateIn):
+    try:
+        return desk.allocate([_desk_trades(item.trades_csv) for item in body.lists],
+                             [item.weight for item in body.lists], body.budget, body.cutoff, body.days_per_year == 252)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
 # ---------- funded lab ----------
 class TradeList(Strict):
     name: str = Field(min_length=1, max_length=120)
@@ -196,10 +244,9 @@ def funded(body: FundedIn):
     for lst in body.lists:
         rep = parse_trades_report(lst.trades_csv)
         rejected[lst.name] = rep.rejected_lines
-        if rep.trades:
-            parsed.append((lst.name, lst.contracts, rep.trades))
-    if not parsed:
-        raise HTTPException(422, "No list has valid trades")
+        if not rep.trades:
+            raise HTTPException(422, f"No valid trades in {lst.name}")
+        parsed.append((lst.name, lst.contracts, rep.trades))
 
     def build(name: str, group: list):
         start = max(date_range(t)[0] for _, _, t in group)   # common period only

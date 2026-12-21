@@ -127,6 +127,77 @@ def strategy(bars, ex):
 `,
   },
   {
+    name: "overnight_thirds",
+    title: "NQ overnight thirds and opening range",
+    about: "Research hypothesis for continuous 15-minute bars stamped at the open. Chicago midnight to 08:30 defines the bias. The first 15 minutes set the breakout range. Use 15 complete earlier cash sessions for ATR. Last entry noon and exit by 14:30 Chicago time. Verify the session and cost assumptions on your series.",
+    code: String.raw`import pandas as pd
+
+PARAMS = {"stop_atr": 0.30, "target_r": 3.0}
+
+
+def strategy(bars, ex):
+    fraction = float(ex["params"]["stop_atr"])
+    reward = float(ex["params"]["target_r"])
+    if fraction <= 0 or reward <= 0:
+        raise ValueError("Use positive stop and target multiples")
+    mult = ex["point_value"] * ex["contracts"]
+    cost = ex["cost_per_contract"] * ex["contracts"]
+    slip = ex["slippage_points"]
+    local = pd.to_datetime(bars["ts"], utc=True).dt.tz_convert("America/Chicago")
+    minutes = local.dt.hour * 60 + local.dt.minute
+    ranges, trades = [], []
+    prior = None
+    for day, s in bars.assign(minute=minutes).groupby(local.dt.date, sort=True):
+        if day.weekday() >= 5:
+            continue
+        cash = s[(s.minute >= 510) & (s.minute < 900)]
+        if list(cash.minute) != list(range(510, 900, 15)):
+            if len(cash):
+                raise ValueError("Expected complete 15-minute Chicago cash sessions. Review missing bars or early closes.")
+            continue
+        o, h, l, c = (cash[k].to_numpy() for k in ("open", "high", "low", "close"))
+        ts = list(cash["ts"])
+        overnight = s[s.minute < 510]
+        if len(ranges) >= 15 and list(overnight.minute) == list(range(0, 510, 15)):
+            low, high = overnight.low.min(), overnight.high.max()
+            bias = (o[0] - low) / (high - low) if high > low else 0.5
+            side = 1 if bias >= 0.67 else -1 if bias <= 0.33 else 0
+            distance = fraction * sum(ranges[-15:]) / 15
+            for i in range(1, 14):
+                if not ((side == 1 and c[i] > h[0]) or (side == -1 and c[i] < l[0])) or distance <= 0:
+                    continue
+                entry = o[i + 1] + side * slip
+                stop = c[i] - side * distance
+                target = c[i] + side * distance * reward
+                exit_px, exit_time = o[24] - side * slip, ts[24]
+                for j in range(i + 1, 24):
+                    stop_hit = l[j] <= stop if side > 0 else h[j] >= stop
+                    target_hit = h[j] >= target if side > 0 else l[j] <= target
+                    if not (stop_hit or target_hit):
+                        continue
+                    exit_time = ts[j]
+                    if (o[j] - stop) * side <= 0:
+                        exit_px = o[j] - side * slip
+                    elif (o[j] - target) * side >= 0:
+                        exit_px = o[j]
+                    elif stop_hit and target_hit and ex["intrabar"] == "skip":
+                        exit_px = None
+                    elif stop_hit and (not target_hit or ex["intrabar"] == "stop_first"):
+                        exit_px = stop - side * slip
+                    else:
+                        exit_px = target
+                    break
+                if exit_px is not None:
+                    trades.append({"exit_time": exit_time.isoformat(), "pnl": (exit_px - entry) * side * mult - cost})
+                break
+        # Today's cash range is available only to subsequent sessions.
+        if prior is not None:
+            ranges.append(max(h.max(), prior) - min(l.min(), prior))
+        prior = c[-1]
+    return trades
+`,
+  },
+  {
     name: "session_drift",
     title: "Fixed hold from a bar of the session",
     about: "Long at the open of bar entry_bar of each session (counted from 0, so it is free of time zones and daylight saving) and out at the open hold_bars later, or at the session's last close. A plain test of whether one part of the session drifts.",

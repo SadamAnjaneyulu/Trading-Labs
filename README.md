@@ -15,6 +15,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Backtest | Performance | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |
 | Backtest | Gates | Your own thresholds; missing evidence never counts as a pass |
+| Prop firm | [Prop desk](docs/PROP_DESK.md) | Forward trade imports, historical replay, drawdown alerts, portfolio sizing and payout milestones |
 | Prop firm | Funded lab | Monte Carlo of an evaluation you define (end of day, intraday or static drawdown, daily loss limit, consistency) and of the funded account after it: pass rate, failure reasons, cost per funded account, payouts and net per funded account |
 | Data | Market data | Parquet market data lake: coverage, bar viewer with resampling, CSV ingest, contract specs |
 
