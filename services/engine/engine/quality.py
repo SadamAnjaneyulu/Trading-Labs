@@ -20,7 +20,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 OPEN, CLOSE = 9 * 60 + 15, 15 * 60 + 30            # minutes after midnight IST
 JUMP = 0.20
 PRICE_TOLERANCE, VOLUME_TOLERANCE = 0.001, 0.05    # 0.1% and 5%
-COUNTS = ("missing_minutes", "no_minute_bars", "off_session", "duplicates", "bad_bars")
+COUNTS = ("missing_minutes", "no_minute_bars", "off_session", "duplicates", "bad_bars", "no_price")
 
 
 def _off(a: float, b: float, tolerance: float) -> bool:
@@ -28,10 +28,12 @@ def _off(a: float, b: float, tolerance: float) -> bool:
 
 
 def check(table: pa.Table, start: date, end: date, *, duplicates: dict, bad: dict, minutes: bool = True,
-          daily: dict | None = None, volume: bool = True, last_close: tuple[str, float] | None = None):
+          daily: dict | None = None, volume: bool = True, last_close: tuple[str, float] | None = None,
+          close=lambda day: CLOSE):
     """({date: flags}, (last date, last close)). `table` holds good bars without repeats, sorted by ts.
 
     daily maps a date to Dhan's daily (high, low, volume). minutes=False checks only what options can be checked for.
+    close gives the minute after midnight IST at which the market closed on a date.
     """
     days: dict[str, dict] = {}
     by_day: dict[date, list] = {}
@@ -42,20 +44,21 @@ def check(table: pa.Table, start: date, end: date, *, duplicates: dict, bad: dic
     last = last_close
     for day in sorted(by_day):
         rows, flags = by_day[day], {}
+        end_of_day = close(day)
         inside = set()
         off = 0
         for r in rows:
             t = r[1].astimezone(IST)
             m = t.hour * 60 + t.minute
-            if OPEN <= m < CLOSE:
+            if OPEN <= m < end_of_day:
                 inside.add(m)
             else:
                 off += 1
         if off:
             flags["off_session"] = off
         if minutes:
-            if len(inside) < CLOSE - OPEN:
-                flags["missing_minutes"] = CLOSE - OPEN - len(inside)
+            if len(inside) < end_of_day - OPEN:
+                flags["missing_minutes"] = end_of_day - OPEN - len(inside)
             if previous and abs(rows[0][2] / previous - 1) >= JUMP:
                 flags["jump_pct"] = round((rows[0][2] / previous - 1) * 100, 1)
             previous = rows[-1][5]

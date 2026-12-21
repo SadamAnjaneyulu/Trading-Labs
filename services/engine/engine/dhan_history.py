@@ -478,6 +478,8 @@ def rebuild(lake: Lake, log=print, workers: int = 6) -> dict:
 
 # ---------------------------------------------------------------- running
 class Runner:
+    ledger_key = LEDGER_KEY
+
     def __init__(self, lake: Lake, api: DhanApi, start: date, end: date, workers: int = 6, max_bytes: int = MAX_BYTES,
                  retry_empty: bool = False, log=print):
         self.lake, self.api, self.start, self.end = lake, api, start, end
@@ -494,7 +496,7 @@ class Runner:
         if used > self.max_bytes:
             raise DhanError(f"{used / 1e9:.1f} GB is stored, above the {self.max_bytes / 1e9:.0f} GB storage limit set "
                             "to stay inside the free plan. Nothing was downloaded")
-        raw = self.lake.store.get(LEDGER_KEY)
+        raw = self.lake.store.get(self.ledger_key)
         self.ledger = json.loads(raw) if raw else {}
         self.total = len(jobs)
         try:
@@ -513,7 +515,7 @@ class Runner:
                 "session_open": {k: dict(v.most_common(4)) for k, v in self.opens.items()}}
 
     def _save(self) -> None:
-        self.lake.store.put(LEDGER_KEY, json.dumps(self.ledger, sort_keys=True).encode())
+        self.lake.store.put(self.ledger_key, json.dumps(self.ledger, sort_keys=True).encode())
         self._saved = time.monotonic()
 
     def _guard(self, job: Job) -> None:

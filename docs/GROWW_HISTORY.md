@@ -1,0 +1,56 @@
+# Groww minute history
+
+`services/engine/engine/groww_history.py` downloads 1 minute history from Groww's trading API, from January 2020, into
+the private Hugging Face bucket the web app, bulk backtests and backups use. It replaces the Dhan plan
+([DHAN_HISTORY.md](DHAN_HISTORY.md)).
+
+## Order of work
+
+1. Add the repository secrets `GROWW_API_KEY` and `GROWW_API_SECRET` (the four `HF_*` ones are already needed).
+2. Approve the key on <https://groww.in/trade-api/api-keys>. **Groww wants this every day**, and a login ends at
+   06:00 IST.
+3. Actions, **Groww history**, action `sample`: a few recent days and a few days of January 2020, into a temp folder.
+4. Action `download` with datasets `indices,futures`, then `stocks`, then `options`. A run stops after 5.5 hours.
+   Run it again to continue: finished parts are skipped. Later runs fetch only new days.
+
+`plan` lists the expiries and contracts and estimates the calls, without downloading bars.
+
+## How the data is kept
+
+| Layer | Path in the bucket | What it is |
+| --- | --- | --- |
+| Raw | `raw/groww/<job>/<from>_<to>.jsonl.gz` | Groww's answers as received |
+| Clean | `bars/market=<nse or bse>/symbol=<s>/timeframe=1m` | indices, stocks, futures (`NIFTY_FUT_<expiry>`, with open interest) |
+| Clean | `options/market=<m>/underlying=<u>/expiry=<date>/data.parquet` | every strike of one expiry: strike, right, OHLC, volume, open interest |
+| Quality | `quality/<job>.json` | What looks wrong, per date |
+| Index | `catalog/stats.json` | One file listing every bars partition |
+
+`rebuild` remakes the clean bars and reports from the raw copies, without Groww.
+
+## What to know before backtesting
+
+- **Rows outside market hours are kept** (your choice). Groww sends rows from about 09:00 to 15:59. The backtest engine
+  treats a day's first bar as its open, so gap and opening-range strategies will see the pre-open row as the open
+  unless they filter to 09:15 onwards. The quality report counts these rows as `off_session`.
+- **A row with volume but no price is not a bar.** Stocks have these before the open. They stay in the raw copy and are
+  counted as `no_price`.
+- **Index volume is 0.** Groww sends none.
+- **Which stocks.** Every NSE company share (series EQ or BE) that was among the 1,000 most traded by value
+  (close x volume) in any calendar year from 2020. The list is chosen on the first download and saved in
+  `groww/universe.json` with each year's list. To avoid hindsight, a backtest should use the list of the year before.
+- **Delisted stocks are missing,** because the instrument list holds current ones. Backtests look better than they were.
+- **Price adjustment for splits and bonuses is not verified.** Check a stock with a known split first.
+- **Sensex has a shorter history.** Groww returned no Sensex index rows for 2020 to 2022 (it has them from January
+  2023) and listed no Sensex futures or options expiries for those years.
+- **Some rows arrive twice** (Bank Nifty in January 2020, identical copies). One is kept and `duplicates` counts it.
+- **Contracts are walked back from expiry** in 30 day steps until two steps in a row are empty. A strike that went more
+  than 60 days without a trade would lose its older rows.
+- Contracts that expire next year are taken from today's instrument list, because Groww refuses to list a year that
+  has not begun.
+- Rows with impossible prices are left out, never repaired, and counted as `bad_bars`.
+
+## Quality flags
+
+The flags of [DHAN_HISTORY.md](DHAN_HISTORY.md#reading-a-quality-report), plus `no_price`. Market hours are 09:15 to
+15:30 IST, and for futures and options 15:40 from 3 August 2026 and 15:45 from 7 December 2026. Stocks in the closing
+auction between August and December 2026 can show about 15 `missing_minutes` a day.

@@ -9,7 +9,7 @@ files are read into memory and queried with DuckDB, so no DuckDB extension is ne
 Layout (one dataset per folder; partition keys are folder names):
 
   bars/market=<m>/symbol=<s>/timeframe=<tf>/year=<yyyy>/data.parquet
-  options/underlying=<u>/date=<yyyy-mm-dd>/data.parquet
+  options/market=<m>/underlying=<u>/expiry=<yyyy-mm-dd>/data.parquet    every strike, see groww_history.py
   ticks/market=<m>/symbol=<s>/date=<yyyy-mm-dd>/data.parquet
   options_rolling/...                      Dhan strike-offset series, see dhan_history.py
   catalog/stats.json                       all partition stats in one file, built by bulk downloads
