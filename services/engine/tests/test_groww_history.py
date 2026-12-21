@@ -163,8 +163,8 @@ def test_entity_not_found_means_no_data_and_a_bad_request_is_an_error(api, fake)
     fake.fail = [(404, {}, b'{"status":"FAILURE","error":{"code":"GA004","message":"no"}}')]
     assert api.get("historical/candles", {}) is None
     fake.fail = [(400, {}, b'{"status":"FAILURE","error":{"code":"GA001","message":"bad"}}')]
-    with pytest.raises(gh.GrowwError, match="GA001"):
-        api.get("historical/candles", {})
+    with pytest.raises(gh.GrowwError, match="GA001: bad.*historical/candles.*symbol"):
+        api.get("historical/candles", {"groww_symbol": "NSE-X"})
 
 
 # ---------------------------------------------------------------- instruments and planning

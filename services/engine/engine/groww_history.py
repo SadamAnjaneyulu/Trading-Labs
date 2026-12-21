@@ -186,7 +186,9 @@ class GrowwApi:
                 if status == 200 and out.get("status") == "SUCCESS":
                     return out.get("payload") or {}
                 if not (status == 429 or status >= 500 or status == 200 or code in ("GA000", "GA003")):
-                    raise GrowwError(f"Groww refused the request ({code or f'HTTP {status}'})")
+                    message = str((out.get("error") or {}).get("message") or "")[:200]
+                    raise GrowwError(f"Groww refused the request ({code or f'HTTP {status}'}: {message}) "
+                                     f"for {path} {params}")
                 why = code or f"HTTP {status}"
                 if status == 429:
                     self._slow_down()
