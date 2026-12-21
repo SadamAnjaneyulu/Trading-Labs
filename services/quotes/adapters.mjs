@@ -1,0 +1,86 @@
+import { createHash } from "node:crypto";
+import { request as secureRequest } from "node:https";
+import { request as localRequest } from "node:http";
+
+export function need(key) {
+  const v = process.env[key];
+  if (!v) throw new Error("Missing " + key);
+  return v;
+}
+
+// Breeze requires a GET with a JSON body. Never follow redirects with authentication headers.
+export function json(url, headers, body = "", method = "GET") {
+  return new Promise((resolve, reject) => {
+    const request = url instanceof URL && url.hostname === "127.0.0.1" && url.protocol === "http:" ? localRequest : secureRequest;
+    const req = request(url, { method, headers: { ...headers, ...(body ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } : {}) },
+      signal: AbortSignal.timeout(9000) }, res => {
+      let raw = "";
+      res.on("data", data => { raw += data; if (raw.length > 1000000) req.destroy(new Error("Response too large")); });
+      res.on("error", reject);
+      res.on("end", () => {
+        if (res.statusCode !== 200) return reject(new Error("HTTP " + res.statusCode));
+        try { resolve(JSON.parse(raw)); } catch { reject(new Error("Invalid JSON")); }
+      });
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+function indiaTime(value) {
+  const match = /^(\d\d)-(\w{3})-(\d{4}) (\d\d:\d\d:\d\d)$/.exec(value);
+  if (match) {
+    const month = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(match[2].toLowerCase()) + 1;
+    value = match[3] + "-" + String(month).padStart(2, "0") + "-" + match[1] + " " + match[4];
+  }
+  if (!/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)) throw new Error("Unrecognized exchange time");
+  return new Date(value.replace(" ", "T") + "+05:30").toISOString();
+}
+export function normalize(provider, symbol, packet) {
+  let bid, ask, at;
+  if (provider === "ProjectX") {
+    if (packet.contractId !== symbol) throw new Error("Wrong contract");
+    ({ bestBid: bid, bestAsk: ask, lastUpdated: at } = packet.data);
+    at ??= packet.data.timestamp;
+    if (!/(Z|[+-]\d\d:\d\d)$/.test(at)) throw new Error("Missing quote timezone");
+    at = new Date(at).toISOString();
+  } else if (provider === "ICICI Direct") {
+    const [exchange, code] = symbol.split("|");
+    if (packet.Success?.length !== 1) throw new Error("Expected one Breeze quote");
+    const row = packet.Success[0];
+    if (row.stock_code !== code || row.exchange_code !== exchange) throw new Error("Instrument mismatch");
+    bid = row.best_bid_price; ask = row.best_offer_price; at = indiaTime(row.ltt);
+  } else {
+    const [segment, id] = symbol.split(":");
+    const row = provider === "Zerodha" ? packet.data[symbol] : packet.data[segment][id];
+    bid = row.depth.buy[0].price;
+    ask = row.depth.sell[0].price;
+    at = indiaTime(provider === "Zerodha" ? row.timestamp : row.last_trade_time);
+  }
+  bid = Number(bid); ask = Number(ask);
+  if (!(bid > 0 && Number.isFinite(ask) && ask >= bid)) throw new Error("No valid two-sided quote");
+  return { bid, ask, at };
+}
+
+export async function poll(provider, symbol, call = json) {
+  let packet;
+  if (provider === "Dhan") {
+    if (!/^[A-Z_]+:\d+$/.test(symbol)) throw new Error("Use SEGMENT:SECURITY_ID");
+    const [segment, id] = symbol.split(":");
+    packet = await call("https://api.dhan.co/v2/marketfeed/quote",
+      { "client-id": need("DHAN_CLIENT_ID"), "access-token": need("DHAN_ACCESS_TOKEN") }, JSON.stringify({ [segment]: [Number(id)] }), "POST");
+  } else if (provider === "Zerodha") {
+    packet = await call("https://api.kite.trade/quote?i=" + encodeURIComponent(symbol),
+      { "X-Kite-Version": "3", Authorization: "token " + need("KITE_API_KEY") + ":" + need("KITE_ACCESS_TOKEN") });
+  } else if (provider === "ICICI Direct") {
+    const [exchange_code, stock_code, product_type, expiry_date, right, strike_price] = symbol.split("|");
+    if (!exchange_code || !stock_code || !product_type) throw new Error("Missing Breeze instrument fields");
+    const body = JSON.stringify({ stock_code, exchange_code, product_type, expiry_date, right, strike_price });
+    const date = new Date().toISOString().slice(0, 19) + ".000Z";
+    const checksum = createHash("sha256").update(date + body + need("BREEZE_SECRET")).digest("hex");
+    packet = await call("https://api.icicidirect.com/breezeapi/api/v1/quotes", {
+      "X-AppKey": need("BREEZE_KEY"), "X-SessionToken": need("BREEZE_SESSION"), "X-Timestamp": date, "X-Checksum": "token " + checksum,
+    }, body);
+  } else throw new Error("Unknown snapshot provider");
+  return normalize(provider, symbol, packet);
+}

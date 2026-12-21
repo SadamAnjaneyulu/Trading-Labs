@@ -4,7 +4,9 @@ import Link from "next/link";
 import { cash, currencyFor, SOURCES } from "@/lib/propDesk";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { computeMetrics, saveLabResult } from "@/app/actions";
+import { Diagnostics } from "./ResearchCharts";
+import type { PerformanceChart } from "@/lib/charts";
+import { chartPerformance, computeMetrics, saveLabResult } from "@/app/actions";
 import type { EngineMetrics } from "@/lib/engine";
 import { isNum, num, pct, pf } from "@/lib/format";
 import { useOutput } from "./Output";
@@ -19,6 +21,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
   const [trials, setTrials] = useState("1");
   const [trialSd, setTrialSd] = useState("0.5");
   const [m, setM] = useState<EngineMetrics | null>(null);
+  const [chart, setChart] = useState<PerformanceChart | null>(null);
   const [usedCsv, setUsedCsv] = useState("");
   const [usedTrials, setUsedTrials] = useState(1);
   const [usedDpy, setUsedDpy] = useState<252 | 365>(252);
@@ -46,6 +49,9 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         setM(null);
         return setErr(r.error);
       }
+      const plot = await chartPerformance({ csv, capital: Number(capital), annual: dpy, window: 20, extra: 0 });
+      setChart(plot.ok ? plot.data : null);
+      if (!plot.ok) log("Chart unavailable · " + plot.error);
       setM(r.data);
       setUsedCsv(csv);
       setUsedTrials(n);
@@ -198,6 +204,9 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
             </div>
             {m.net_pnl <= 0 && <p className="hint mt-2">Net P&amp;L is not positive, so the top trade shares are not meaningful.</p>}
           </div>
+          {chart && <details><summary className="cursor-pointer font-medium">Performance charts · 20-day window</summary>
+            <div className="mt-4"><Diagnostics data={chart} currency={currencyFor(strategies.find(s => s.id === saveTo)?.market ?? "")} /></div>
+          </details>}
           {err && <ErrorNote>{err}</ErrorNote>}
           <div className="border-t border-line pt-4">
             {strategies.length === 0 ? (

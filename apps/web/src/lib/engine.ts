@@ -1,4 +1,5 @@
 import "server-only";
+import type { Factors, PerformanceChart, RegimeChart, Surface, Depth, Comparison } from "./charts";
 import type { Allocation, Monitor } from "./propDesk";
 
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
@@ -268,6 +269,12 @@ async function bulkResult(id: string, offset: number, limit: number, only: "all"
 }
 
 export const engine = {
+  factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
+  performanceChart: (b: unknown) => post<PerformanceChart>("/charts/performance", b),
+  regimeChart: (b: unknown) => post<RegimeChart>("/charts/regime", b),
+  ivChart: (b: unknown) => post<Surface>("/charts/iv", b),
+  depthChart: (b: unknown) => post<Depth>("/charts/depth", b),
+  compare: (b: unknown) => post<Comparison>("/desk/compare", b),
   monitor: (b: { trades_csv: string; forward_csv?: string; cutoff?: string }) => post<Monitor>("/desk/monitor", b),
   allocate: (b: { lists: { trades_csv: string; weight: number }[]; cutoff: string; budget: number; days_per_year: number }) =>
     post<Allocation>("/desk/allocate", b),

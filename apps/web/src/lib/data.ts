@@ -87,7 +87,7 @@ export async function listDeskSources() {
   const userId = await requireUserId();
   return db.strategy.findMany({
     where: { userId, OR: [{ trades: { some: {} } }, { tradesCsv: { not: null } }] },
-    select: { id: true, name: true, market: true, stage: true, instrument: true, daysPerYear: true,
+    select: { id: true, name: true, market: true, stage: true, instrument: true, daysPerYear: true, validation: true,
       forwardSnapshot: { select: { source: true, mode: true, count: true, updatedAt: true } } },
     orderBy: { name: "asc" },
   });

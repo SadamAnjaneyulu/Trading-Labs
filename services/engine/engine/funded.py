@@ -312,7 +312,7 @@ def _consistent(s: _State, idx: np.ndarray, pct: float | None) -> np.ndarray:
 
 
 def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.random.Generator, block: int = 1,
-                      traded: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+                      traded: np.ndarray | None = None, *, min_day_profit: float = 0) -> tuple[np.ndarray, np.ndarray]:
     """Evaluations only. Returns (outcome, days_used) arrays of length n."""
     r.validate()
     if not isinstance(pool, DayPool):
@@ -324,14 +324,20 @@ def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.
     cap = min(int(r.max_days), HARD_CAP_DAYS) if r.max_days else HARD_CAP_DAYS
     block = max(1, int(block))
     s = _State.new(n, r)
+    qualifying = np.zeros(n, dtype=np.int32) if min_day_profit else None
     goal = r.size + r.target
     for _ in range(cap):
         act = np.flatnonzero(s.outcome == ACTIVE)
         if act.size == 0:
             break
+        if qualifying is not None:
+            before = s.bal.copy()
         act = _step_day(s, act, pool, r, rng, block)
         if act.size:
-            won = (s.bal[act] >= goal) & (s.tdays[act] >= r.min_days) & _consistent(s, act, r.consistency_pct)
+            if qualifying is not None:
+                qualifying[act] += s.bal[act] - before[act] >= min_day_profit
+            counted = s.tdays if qualifying is None else qualifying
+            won = (s.bal[act] >= goal) & (counted[act] >= r.min_days) & _consistent(s, act, r.consistency_pct)
             s.outcome[act[won]] = PASS
     s.outcome[s.outcome == ACTIVE] = TIME
     return s.outcome, s.used
