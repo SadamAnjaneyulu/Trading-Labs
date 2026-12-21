@@ -4,6 +4,7 @@
   python -m engine.dhan_history plan --datasets all       count the jobs and API calls, download nothing
   python -m engine.dhan_history sample                    a few days now and 5 years ago into a temp folder, with a report
   python -m engine.dhan_history download --datasets all   the real download; run it again to continue or to update
+  python -m engine.dhan_history rebuild                   remake bars and quality reports from the raw copies
 
 Needs DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN (the token lasts 24 hours) and the lake settings from store.py.
 
@@ -17,12 +18,18 @@ and no expiry date is made up. They live apart from the options dataset in lake.
 
   options_rolling/market=<m>/underlying=<u>/expiry=<week1|week2|month1|month2>/window=<yyyy-mm-dd>/data.parquet
 
+Three layers in the bucket:
+  raw/dhan/<job>/<from>_<to>.jsonl.gz   Dhan's answers as received; `rebuild` remakes the rest from these, without Dhan
+  bars/..., options_rolling/...         clean bars
+  quality/<job>.json                    what looks wrong, per session date (see quality.py)
+
 dhan/ledger.json records what each job covers. A job is recorded only after all of its calls worked and its rows are
 stored, so an interrupted run never leaves a hidden gap. Run one download at a time: the ledger has one writer.
 """
 from __future__ import annotations
 
 import csv
+import gzip
 import io
 import json
 import os
@@ -35,18 +42,20 @@ import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from . import quality
 from .lake import BARS_SCHEMA, Lake, _parquet_bytes
 
 API = "https://api.dhan.co/v2"
 MASTER_URL = "https://images.dhan.co/api-data/api-scrip-master.csv"
 LEDGER_KEY = "dhan/ledger.json"
 UNIVERSE_KEY = "dhan/universe.json"
+RAW = "raw/dhan/"
 TOP_STOCKS = 1000
 IST = timezone(timedelta(hours=5, minutes=30))
 DATASETS = ("indices", "futures", "stocks", "options")
@@ -356,6 +365,117 @@ def rolling_key(job: Job) -> str:
             f"window={job.window[0]}/data.parquet")
 
 
+def raw_copy(job: Job, start: date, end: date, records: list[dict]) -> tuple[str, bytes]:
+    head = {"job": {**asdict(job), "window": [str(d) for d in job.window] if job.window else None},
+            "from": str(start), "to": str(end)}
+    text = "\n".join(json.dumps(x, separators=(",", ":")) for x in [head, *records])
+    return f"{RAW}{job.key}/{start}_{end}.jsonl.gz", gzip.compress(text.encode(), 6, mtime=0)
+
+
+def _daily(records: list[dict], job: Job) -> dict | None:
+    """{date: (high, low, volume)} from the daily answer, or None when there is none to compare with."""
+    raw = next((x["response"] for x in records if x["path"] == "charts/historical"), None)
+    if not raw:
+        return None
+    need = ["high", "low"] + (["volume"] if job.dataset == "stocks" else [])
+    c = _columns(raw, need)
+    volume = c.get("volume") or [0] * len(c["timestamp"])
+    return {d: (float(h), float(l), float(v)) for d, h, l, v in
+            zip(_times(c["timestamp"])[1].to_pylist(), c["high"], c["low"], volume)}
+
+
+def _per_day(table: pa.Table) -> Counter:
+    return Counter(table["session_date"].to_pylist())
+
+
+def _last_of_each(table: pa.Table, keys: list[str]) -> pa.Table:
+    """One row per key, the last one sent, sorted by key."""
+    idx = table.append_column("__i", pa.array(range(table.num_rows), pa.int64()))
+    keep = idx.group_by(keys).aggregate([("__i", "max")])["__i_max"]
+    return table.take(keep).sort_by([(k, "ascending") for k in keys])
+
+
+def ingest(lake: Lake, job: Job, start: date, end: date, records: list[dict]) -> tuple[int, int, dict, Counter]:
+    """Clean bars and the quality report from Dhan's answers: (rows, bad bars, flag totals, session opens)."""
+    parts = []
+    for x in records:
+        if x["response"] is None or x["path"] == "charts/historical":
+            continue
+        t = _option_rows(x["response"], job, x["tags"]) if job.window else _bars(x["response"], job)
+        if t is not None and t.num_rows:
+            parts.append(t)
+    if not parts:
+        return 0, 0, {}, Counter()
+    whole = pa.concat_tables(parts)
+    good = _good(whole)
+    bad = whole.num_rows - good.num_rows
+    if not good.num_rows:
+        raise DhanError(f"all {bad} bars failed the price checks")
+    keys = ["ts", "offset", "right"] if job.window else ["ts"]
+    unique = _last_of_each(good, keys)
+    repeats = _per_day(good) - _per_day(unique)
+    if job.window:
+        lake.store.put(rolling_key(job), _parquet_bytes(unique.select(ROLLING_SCHEMA.names).cast(ROLLING_SCHEMA)))
+    else:
+        lake.write_bars(unique.cast(BARS_SCHEMA), job.market, job.symbol, "1m")
+
+    key = f"quality/{job.key}.json"
+    saved = lake.store.get(key)
+    report = json.loads(saved) if saved else {"days": {}, "daily_check": False, "last_close": None}
+    daily = None
+    try:
+        daily = _daily(records, job)
+    except (DhanError, TypeError, ValueError):
+        pass                                # the check is skipped and the report says so
+    days, last = quality.check(unique, start, end, duplicates=repeats, bad=_per_day(whole) - _per_day(good),
+                               minutes=not job.window, daily=daily, volume=job.dataset == "stocks",
+                               last_close=report["last_close"])
+    report["days"] = {d: v for d, v in report["days"].items() if not str(start) <= d <= str(end)} | days
+    newest = max((x for x in (report["last_close"], last) if x), key=lambda x: x[0], default=None)
+    report |= {"daily_check": daily is not None, "last_close": newest, "totals": quality.totals(report["days"])}
+    lake.store.put(key, json.dumps(report, sort_keys=True).encode())
+
+    first = unique.group_by("session_date").aggregate([("ts", "min")])["ts_min"].to_pylist()
+    return unique.num_rows, bad, quality.totals(days), Counter(x.astimezone(IST).strftime("%H:%M") for x in first)
+
+
+def rebuild(lake: Lake, log=print, workers: int = 6) -> dict:
+    """Remake clean bars and quality reports from the raw copies. Dhan is not called."""
+    keys = sorted(k for k, _ in lake.store.list(RAW) if k.endswith(".jsonl.gz"))
+    rep = {"files": len(keys), "rows": 0, "failed": 0, "failures": []}
+    jobs: dict[str, list[str]] = {}
+    for key in keys:                        # one job's files stay in date order; jobs run side by side
+        jobs.setdefault(key.rsplit("/", 1)[0], []).append(key)
+    lock, seen = threading.Lock(), Counter()
+
+    def one_job(files: list[str]) -> None:
+        for key in files:
+            try:
+                lines = gzip.decompress(lake.store.get(key)).decode().splitlines()
+                head = json.loads(lines[0])
+                fields = head["job"]
+                if fields["window"]:
+                    fields["window"] = tuple(date.fromisoformat(d) for d in fields["window"])
+                rows = ingest(lake, Job(**fields), date.fromisoformat(head["from"]), date.fromisoformat(head["to"]),
+                              [json.loads(x) for x in lines[1:]])[0]
+                line = f"{rows:,} rows"
+            except Exception as e:          # one bad file must not lose the others
+                rows, line = None, f"{type(e).__name__}: {e}"
+            with lock:
+                seen["files"] += 1
+                if rows is None:
+                    rep["failed"] += 1
+                    rep["failures"].append(f"{key}: {line}")
+                else:
+                    rep["rows"] += rows
+                log(f"[{seen['files']}/{len(keys)}] {key}: {line}")
+
+    with ThreadPoolExecutor(workers) as pool:
+        list(pool.map(one_job, jobs.values()))
+    lake.build_catalog()
+    return rep
+
+
 # ---------------------------------------------------------------- running
 class Runner:
     def __init__(self, lake: Lake, api: DhanApi, start: date, end: date, workers: int = 6, max_bytes: int = MAX_BYTES,
@@ -366,6 +486,7 @@ class Runner:
         self._saved = time.monotonic()
         self.opens: dict[str, Counter] = defaultdict(Counter)
         self.rep = Counter()
+        self.flags: Counter = Counter()
         self.failures: list[str] = []
 
     def run(self, jobs: list[Job]) -> dict:
@@ -381,13 +502,14 @@ class Runner:
                 list(pool.map(self._guard, jobs))
         finally:
             self._save()
+        self.lake.build_catalog()
         if self._auth:
             raise self._auth
         return self.report()
 
     def report(self) -> dict:
         return {**{k: self.rep[k] for k in ("done", "skipped", "empty", "failed", "unfinished", "rows", "bad_bars")},
-                "calls": self.api.calls, "failures": self.failures[:50],
+                "calls": self.api.calls, "flags": dict(self.flags), "failures": self.failures[:50],
                 "session_open": {k: dict(v.most_common(4)) for k, v in self.opens.items()}}
 
     def _save(self) -> None:
@@ -419,6 +541,18 @@ class Runner:
             if time.monotonic() - self._saved > 60:
                 self._save()
 
+    def _daily_answer(self, job: Job, start: date, end: date) -> dict:
+        """Dhan's daily bars for the same days, to check the minute bars against. A refusal only skips the check."""
+        body = {"securityId": job.security_id, "exchangeSegment": job.segment, "instrument": job.instrument,
+                "expiryCode": 0, "oi": False, "fromDate": str(start), "toDate": str(end + timedelta(days=1))}
+        try:
+            response = self.api.post("charts/historical", body)
+        except (OutOfBudget, DhanAuthError):
+            raise
+        except DhanError:
+            response = None
+        return {"path": "charts/historical", "body": body, "tags": {}, "response": response}
+
     def _one(self, job: Job) -> tuple[str, str]:
         start, end = job.span(self.start, self.end)
         with self._lock:
@@ -434,29 +568,14 @@ class Runner:
                 old = None
         else:
             old = None
-        parts = []
-        for path, body, tags in requests_for(job, start, end):
-            raw = self.api.post(path, body)
-            if raw is None:
-                continue
-            t = _option_rows(raw, job, tags) if job.window else _bars(raw, job)
-            if t is not None and t.num_rows:
-                parts.append(t)
-        rows = bad = 0
-        if parts:
-            whole = pa.concat_tables(parts)
-            good = _good(whole)
-            bad, rows = whole.num_rows - good.num_rows, good.num_rows
-            if not rows:
-                raise DhanError(f"all {bad} bars failed the price checks")
-            if job.window:
-                by = [("ts", "ascending"), ("offset", "ascending"), ("right", "ascending")]
-                self.lake.store.put(rolling_key(job), _parquet_bytes(good.select(ROLLING_SCHEMA.names)
-                                                                     .cast(ROLLING_SCHEMA).sort_by(by)))
-            else:
-                self.lake.write_bars(good.cast(BARS_SCHEMA), job.market, job.symbol, "1m")
-            first = good.group_by("session_date").aggregate([("ts", "min")])["ts_min"].to_pylist()
-            opens = Counter(x.astimezone(IST).strftime("%H:%M") for x in first)
+        records = [{"path": path, "body": body, "tags": tags, "response": self.api.post(path, body)}
+                   for path, body, tags in requests_for(job, start, end)]
+        got = any(x["response"] is not None for x in records)
+        if got and job.dataset in ("indices", "stocks"):
+            records.append(self._daily_answer(job, start, end))
+        if got:
+            self.lake.store.put(*raw_copy(job, start, end, records))     # first, so nothing paid for is lost
+        rows, bad, flags, opens = ingest(self.lake, job, start, end, records)
         prev = old or {"from": str(start), "rows": 0, "bad_bars": 0, "status": "empty"}
         entry = {"from": prev["from"], "to": str(end), "rows": prev["rows"] + rows, "bad_bars": prev["bad_bars"] + bad,
                  "status": "done" if rows else prev["status"], "security_id": job.security_id}
@@ -464,9 +583,18 @@ class Runner:
             self.ledger[job.key] = entry
             self.rep["rows"] += rows
             self.rep["bad_bars"] += bad
+            self.flags.update(flags)
             if rows:
                 self.opens[job.dataset] += opens
         return entry["status"], f"{rows:,} rows" + (f", {bad} bad bars left out" if bad else "")
+
+
+def call_counts(jobs: list[Job], start: date, end: date) -> dict:
+    """Calls to Dhan a download of these jobs needs, per dataset, counting one daily check for each share and index."""
+    calls = Counter()
+    for j in jobs:
+        calls[j.dataset] += len(requests_for(j, *j.span(start, end))) + (j.dataset in ("indices", "stocks"))
+    return dict(calls)
 
 
 def universe(lake: Lake, api: DhanApi, master: dict, start: date, end: date, top: int = TOP_STOCKS,
@@ -569,7 +697,7 @@ def sample(api: DhanApi, master: dict, end: date, stock: str = "RELIANCE", log=p
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m engine.dhan_history", description="Dhan minute history to the lake")
-    ap.add_argument("cmd", choices=("check-storage", "plan", "sample", "download"))
+    ap.add_argument("cmd", choices=("check-storage", "plan", "sample", "download", "rebuild"))
     ap.add_argument("--datasets", default="all", help="all, or some of " + ",".join(DATASETS))
     ap.add_argument("--start", type=date.fromisoformat, help="default: 5 years before the end")
     ap.add_argument("--end", type=date.fromisoformat, help="default: yesterday in India")
@@ -581,6 +709,10 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "check-storage":
             print(json.dumps(check_storage(Lake.from_env()), indent=2))
             return 0
+        if a.cmd == "rebuild":
+            out = rebuild(Lake.from_env())
+            print(json.dumps(out, indent=2))
+            return 1 if out["failed"] else 0
         end = a.end or datetime.now(IST).date() - timedelta(days=1)
         start = a.start or five_years_before(end)
         if start > end:
@@ -613,10 +745,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"warning: no longer in Dhan's list, so not updated: {', '.join(gone)}")
         jobs = plan(sets, master, start, end, stocks)
         if a.cmd == "plan":
-            calls = Counter()
-            for j in jobs:
-                calls[j.dataset] += len(requests_for(j, *j.span(start, end)))
-            print(json.dumps({"from": str(start), "to": str(end), "jobs": len(jobs), "calls": dict(calls),
+            calls = call_counts(jobs, start, end)
+            print(json.dumps({"from": str(start), "to": str(end), "jobs": len(jobs), "calls": calls,
                               "hours_at_4_a_second": round(sum(calls.values()) / 4 / 3600, 1)}, indent=2))
             return 0
         rep = Runner(lake, api, start, end, retry_empty=a.retry_empty).run(jobs)

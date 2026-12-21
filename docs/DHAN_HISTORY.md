@@ -16,6 +16,38 @@ action is the first real test, so run it before the full download.
 5. Action `download`. If it stops at its time limit or the token expires, renew the token and run it again. It
    continues from where it was. Later runs fetch only new days.
 
+## How the data is kept
+
+| Layer | Path in the bucket | What it is |
+| --- | --- | --- |
+| Raw | `raw/dhan/<job>/<from>_<to>.jsonl.gz` | Dhan's answers as received, saved before anything reads them |
+| Clean | `bars/...`, `options_rolling/...` | Parquet bars with repeats and impossible prices removed |
+| Quality | `quality/<job>.json` | What looks wrong, per date |
+| Index | `catalog/stats.json` | One file listing every bars partition, so the Market data page loads quickly |
+
+Action `rebuild` remakes the clean bars and quality reports from the raw copies, so it works after the paid Dhan month
+ends. It adds and overwrites. It does not delete bars that are already stored.
+
+## Reading a quality report
+
+Nothing is filled in or changed. Only dates with something to say are listed, with totals for the whole series. The
+`download` report also adds up the flags of that run.
+
+| Flag | Meaning |
+| --- | --- |
+| `missing_minutes` | minutes of 09:15 to 15:30 with no bar. A quiet stock can have these for good reason |
+| `no_minute_bars` | Dhan's daily bars have the date, the minute bars do not |
+| `off_session` | bars outside 09:15 to 15:30. Special sessions such as Muhurat trading show up here |
+| `jump_pct` | the date opened 20% or more from the last close. Often a split or bonus |
+| `daily_mismatch` | the minute high or low differs from Dhan's daily bar by over 0.1%, or a stock's volume by over 5% |
+| `duplicates`, `bad_bars` | repeats removed, and bars left out for impossible prices |
+
+- The close is not compared: the exchange's daily close is an average of the last half hour, not the last trade.
+- `daily_check: false` means Dhan gave no daily bars for the latest fetch, so that check did not run.
+- The 0.1% and 5% limits have not been tried on real Dhan data. Expect to tune them after the first download.
+- Option series are checked only for `off_session`, `duplicates` and `bad_bars`.
+- Missing whole dates are only noticed for stocks and indices, through the daily bars. Futures have no such check.
+
 ## What is and is not covered
 
 | Data | Coverage | Stored as |
@@ -38,5 +70,5 @@ action is the first real test, so run it before the full download.
   would have been.
 - **Price adjustment is unknown.** Dhan's pages do not say if minute bars are adjusted for splits and bonuses. Check a
   stock with a known split before using the data across that date.
-- Bars with impossible prices are left out, never repaired. The count is in `dhan/ledger.json`.
+- Bars with impossible prices are left out, never repaired. The count is in `dhan/ledger.json` and the quality report.
 - S&P and Nasdaq futures and expired index futures are not in Dhan and need other sources.

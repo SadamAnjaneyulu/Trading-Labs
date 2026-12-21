@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "check-storage first, then sample, then download"
+        description: "check-storage first, then sample, then download. rebuild needs no Dhan"
         type: choice
-        options: [check-storage, plan, sample, download]
+        options: [check-storage, plan, sample, download, rebuild]
         default: check-storage
       datasets:
         description: "all, or some of indices,futures,stocks,options"
