@@ -12,6 +12,7 @@ Layout (one dataset per folder; partition keys are folder names):
   options/underlying=<u>/date=<yyyy-mm-dd>/data.parquet
   ticks/market=<m>/symbol=<s>/date=<yyyy-mm-dd>/data.parquet
   options_rolling/...                      Dhan strike-offset series, see dhan_history.py
+  catalog/stats.json                       all partition stats in one file, built by bulk downloads
 
 Writes are idempotent: rows are merged into the existing partition, deduplicated on the key (the
 newest write wins), sorted, validated, and the partition object is replaced in one write.
@@ -76,6 +77,7 @@ TICKS_SCHEMA = pa.schema([
 
 
 MAX_RESAMPLE_SOURCE_ROWS = 3_000_000
+CATALOG_KEY = "catalog/stats.json"
 # A datetime that ends with Z or a UTC offset such as -05:00 is taken as an exact instant; tz then only sets
 # the local session date. Datetimes without one are local time in tz.
 _OFFSET_RE = r"\d{2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}(:?\d{2})?)$"
@@ -249,6 +251,8 @@ class Lake:
         size of the data. A partition without stats (written by an older version) is read once in full.
         """
         series: dict[tuple[str, str, str], dict] = {}
+        saved = self.store.get(CATALOG_KEY)
+        catalog = json.loads(saved) if saved else {}
         listing = self.store.list("bars/")
         stats_keys = {k for k, _ in listing if k.endswith("/stats.json")}
         for key, size in listing:
@@ -257,7 +261,10 @@ class Lake:
                 continue
             skey = key.replace("data.parquet", "stats.json")
             st = None
-            if skey in stats_keys:
+            entry = catalog.get(key)
+            if entry and entry["bytes"] == size:     # unchanged since the catalog was built
+                st = entry
+            elif skey in stats_keys:
                 raw = self.store.get(skey)
                 st = json.loads(raw) if raw else None
             if st is None:
@@ -277,6 +284,28 @@ class Lake:
         return [{"market": mk, "symbol": sy, "timeframe": tf, "rows": d["rows"], "first": _fmt_ts(d["first"]),
                  "last": _fmt_ts(d["last"]), "sessions": d["sessions"], "bytes": d["bytes"]}
                 for (mk, sy, tf), d in sorted(series.items())]
+
+    def build_catalog(self) -> int:
+        """Put every partition's stats in one file, so coverage() does not read thousands of small objects.
+
+        Called at the end of a bulk download. A partition written later no longer matches its size in the
+        catalog, so coverage() reads that one's own stats.
+        """
+        saved = self.store.get(CATALOG_KEY)
+        old = json.loads(saved) if saved else {}
+        out = {}
+        for key, size in self.store.list("bars/"):
+            if not _PART_KEY.match(key):
+                continue
+            entry = old.get(key)
+            if not entry or entry["bytes"] != size:
+                raw = self.store.get(key.replace("data.parquet", "stats.json"))
+                if raw is None:
+                    continue
+                entry = {**json.loads(raw), "bytes": size}
+            out[key] = entry
+        self.store.put(CATALOG_KEY, json.dumps(out, sort_keys=True).encode())
+        return len(out)
 
     # ------------------------------------------------------------ uploads
     def ingest_object(self, key: str, market: str, symbol: str, timeframe: str, tz: str,

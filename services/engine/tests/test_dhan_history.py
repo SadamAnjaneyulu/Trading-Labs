@@ -1,4 +1,5 @@
 """The Dhan history downloader against a simulated Dhan: no network and no real prices."""
+import gzip
 import io
 import json
 from datetime import date, datetime, timedelta, timezone
@@ -72,6 +73,12 @@ class FakeDhan:
     def daily(self, body):
         a, b = date.fromisoformat(body["fromDate"]), date.fromisoformat(body["toDate"])
         days = [a + timedelta(days=i) for i in range((b - a).days)]
+        if a >= date(2026, 1, 1):               # the daily bars a download is checked against
+            days = [d for d in days if d.weekday() < 5]
+            n = len(days)
+            out = {"open": [10.0] * n, "high": [12.0] * n, "low": [9.0] * n, "close": [11.0] * n,
+                   "volume": [200] * n, "timestamp": [epoch(d, 0, 0) for d in days]}
+            return 200, json.dumps(self.edit("historical", body, out)).encode()
         early, late = self.volumes[body["securityId"]]
         return 200, json.dumps({"close": [10.0] * len(days), "volume": [early if d.year < 2024 else late for d in days],
                                 "timestamp": [epoch(d, 0, 0) for d in days]}).encode()
@@ -155,7 +162,7 @@ def test_a_later_end_date_fetches_only_the_new_days(lake, api, fake):
     run(lake, api, [stock_job()], end=date(2026, 3, 31))
     before = len(fake.calls)
     run(lake, api, [stock_job()], end=date(2026, 4, 10))
-    new = fake.calls[before:]
+    new = [c for c in fake.calls[before:] if c[0] == "intraday"]
     assert [(b["fromDate"][:10], b["toDate"][:10]) for _, b in new] == [("2026-04-01", "2026-04-10")]
     assert lake.read_bars("nse", "RELIANCE", "1m")["session_date"][-1].as_py() == date(2026, 4, 10)
 
@@ -209,7 +216,7 @@ def test_a_refused_request_is_reported_as_failed(lake, api, fake):
 
 
 def test_call_budget_stops_cleanly_and_the_next_run_continues(lake, fake):
-    api = dh.DhanApi("id", "tok", send=fake, per_second=1e6, max_calls=3, sleep=lambda s: None)
+    api = dh.DhanApi("id", "tok", send=fake, per_second=1e6, max_calls=4, sleep=lambda s: None)
     jobs = [stock_job(), stock_job("M&M")]
     rep = dh.Runner(lake, api, date(2026, 1, 1), date(2026, 7, 31), workers=1, log=lambda s: None).run(jobs)
     assert rep["done"] == 1 and rep["unfinished"] == 1
@@ -290,3 +297,142 @@ def test_the_stock_choice_is_not_saved_when_many_stocks_could_not_be_ranked(lake
 def test_ranking_needs_enough_shares_to_choose_from(lake, api):
     with pytest.raises(dh.DhanError, match="4 company shares"):
         dh.universe(lake, api, dh.parse_master(MASTER.encode()), *SPAN, top=1000)
+
+
+# ---------------------------------------------------------------- originals
+def test_dhans_answers_are_kept_and_rebuild_the_bars_without_dhan(lake, api, fake, tmp_path):
+    run(lake, api, [stock_job()], end=date(2026, 3, 31))
+    run(lake, api, [stock_job()], end=date(2026, 4, 10))
+    raws = [k for k, _ in lake.store.list("raw/dhan/")]
+    assert raws == ["raw/dhan/stocks/nse/RELIANCE/2026-01-01_2026-03-31.jsonl.gz",
+                    "raw/dhan/stocks/nse/RELIANCE/2026-04-01_2026-04-10.jsonl.gz"]
+    before = lake.read_bars("nse", "RELIANCE", "1m")
+    for k, _ in lake.store.list("bars/") + lake.store.list("quality/"):
+        lake.store.delete(k)
+    n = len(fake.calls)
+    rep = dh.rebuild(lake, log=lambda s: None)
+    assert rep["files"] == 2 and rep["failed"] == 0 and len(fake.calls) == n
+    assert lake.read_bars("nse", "RELIANCE", "1m").equals(before)
+
+
+def test_originals_are_kept_even_when_they_cannot_be_read(lake, api, fake):
+    fake.edit = lambda k, b, out: out | {"close": out["close"][:-1]} if k == "intraday" else out
+    assert run(lake, api, [stock_job()], end=date(2026, 1, 31))["failed"] == 1
+    raw = gzip.decompress(lake.store.get(lake.store.list("raw/dhan/")[0][0])).decode().splitlines()
+    assert json.loads(raw[0])["job"]["symbol"] == "RELIANCE" and json.loads(raw[1])["response"]["close"]
+
+
+def test_option_originals_rebuild_the_option_files(lake, api):
+    jobs = [j for j in dh.plan(["options"], {}, date(2026, 1, 1), date(2026, 1, 10)) if j.symbol == "NIFTY"][-1:]
+    run(lake, api, jobs, end=date(2026, 1, 10))
+    key = lake.store.list("options_rolling/")[0][0]
+    before = pq.read_table(io.BytesIO(lake.store.get(key)))
+    lake.store.delete(key)
+    dh.rebuild(lake, log=lambda s: None)
+    assert pq.read_table(io.BytesIO(lake.store.get(key))).equals(before)
+
+
+# ---------------------------------------------------------------- quality
+def quality(lake, key="stocks/nse/RELIANCE"):
+    return json.loads(lake.store.get(f"quality/{key}.json"))
+
+
+def test_missing_minutes_are_counted_and_never_filled(lake, api):
+    rep = run(lake, api, [stock_job()], end=date(2026, 1, 2))
+    q = quality(lake)
+    assert q["days"]["2026-01-01"] == {"missing_minutes": 373}
+    assert q["totals"]["missing_minutes"] == 746 and rep["flags"]["missing_minutes"] == 746
+    assert lake.read_bars("nse", "RELIANCE", "1m").num_rows == 4
+
+
+def test_a_day_dhans_daily_bars_have_but_the_minutes_lack_is_flagged(lake, api, fake):
+    def edit(kind, body, out):
+        if kind == "intraday":
+            return {k: v[2:] for k, v in out.items()}       # drop the first day
+        return out
+    fake.edit = edit
+    run(lake, api, [stock_job()], end=date(2026, 1, 2))
+    assert quality(lake)["days"]["2026-01-01"] == {"no_minute_bars": 1}
+
+
+def test_jumps_off_session_bars_and_daily_mismatches_are_flagged(lake, api, fake):
+    def edit(kind, body, out):
+        if kind == "intraday":
+            out["timestamp"][1] = epoch(date(2026, 1, 1), 18, 0)        # outside 09:15 to 15:30
+            for c, v in (("open", 20.0), ("high", 22.0), ("low", 19.0), ("close", 21.0)):
+                out[c][2:] = [v] * (len(out[c]) - 2)                    # price doubles on day two
+        return out
+    fake.edit = edit
+    run(lake, api, [stock_job()], end=date(2026, 1, 2))
+    days = quality(lake)["days"]
+    assert days["2026-01-01"]["off_session"] == 1 and "daily_mismatch" not in days["2026-01-01"]
+    assert days["2026-01-02"]["jump_pct"] == 81.8 and days["2026-01-02"]["daily_mismatch"] == ["high", "low"]
+
+
+def test_repeated_and_impossible_bars_are_counted_per_day(lake, api, fake):
+    def edit(kind, body, out):
+        if kind == "intraday":
+            out = {k: v + v[:1] for k, v in out.items()}        # the first bar twice
+            out["high"][1] = 1.0
+        return out
+    fake.edit = edit
+    run(lake, api, [stock_job()], end=date(2026, 1, 1))
+    day = quality(lake)["days"]["2026-01-01"]
+    assert day["duplicates"] == 1 and day["bad_bars"] == 1
+
+
+def test_a_later_run_adds_to_the_report_and_keeps_earlier_days(lake, api, fake):
+    run(lake, api, [stock_job()], end=date(2026, 1, 2))
+    fake.edit = lambda k, b, out: out | {"open": [20.0] * 2, "high": [22.0] * 2, "low": [19.0] * 2,
+                                         "close": [21.0] * 2} if k == "intraday" else out
+    run(lake, api, [stock_job()], end=date(2026, 1, 5))
+    days = quality(lake)["days"]
+    assert days["2026-01-01"] == {"missing_minutes": 373} and days["2026-01-05"]["jump_pct"] == 81.8
+
+
+def test_a_missing_daily_answer_does_not_fail_the_download(lake, api, fake):
+    real = fake.daily
+    fake.daily = lambda body: (400, b'{"errorCode":"DH-905"}')
+    rep = run(lake, api, [stock_job()], end=date(2026, 1, 2))
+    fake.daily = real
+    assert rep["done"] == 1 and quality(lake)["daily_check"] is False
+
+
+# ---------------------------------------------------------------- catalog
+def test_coverage_uses_the_catalog_and_rereads_only_what_changed(lake, api, monkeypatch):
+    run(lake, api, [stock_job(), stock_job("M&M")], end=date(2026, 1, 31))
+    assert lake.store.get("catalog/stats.json") is not None      # built by the download
+    seen = []
+    real = lake.store.get
+    monkeypatch.setattr(lake.store, "get", lambda k: (seen.append(k), real(k))[1])
+    first = lake.coverage()
+    assert seen == ["catalog/stats.json"] and len(first) == 2
+    run(lake, api, [stock_job()], end=date(2026, 2, 6))
+    lake.store.put("catalog/stats.json", real("catalog/stats.json"))
+    stale = json.loads(real("catalog/stats.json"))
+    for k in stale:
+        if "M_M" not in k:
+            stale[k]["bytes"] -= 1
+    lake.store.put("catalog/stats.json", json.dumps(stale).encode())
+    seen.clear()
+    cov = lake.coverage()
+    assert [c["rows"] for c in cov] == [first[0]["rows"], first[1]["rows"] + 10]
+    assert seen == ["catalog/stats.json", "bars/market=nse/symbol=RELIANCE/timeframe=1m/year=2026/stats.json"]
+
+
+def test_the_plan_counts_the_daily_check_call_too():
+    job = stock_job()
+    start, end = date(2026, 1, 1), date(2026, 6, 30)
+    assert dh.call_counts([job], start, end) == {"stocks": len(dh.requests_for(job, start, end)) + 1}
+
+
+def test_fetching_older_days_later_keeps_the_newest_close_for_the_jump_check(lake, api):
+    run(lake, api, [stock_job()], date(2026, 4, 1), date(2026, 4, 30))
+    newest = json.loads(lake.store.get("quality/stocks/nse/RELIANCE.json"))["last_close"]
+    older = next(k for k, _ in lake.store.list("raw/dhan/stocks/nse/RELIANCE/"))
+    lines = gzip.decompress(lake.store.get(older)).decode().splitlines()
+    records = [json.loads(x) for x in lines[1:]]
+    for r in records:
+        r["response"]["timestamp"] = [t - 90 * 86400 for t in r["response"]["timestamp"]]
+    dh.ingest(lake, stock_job(), date(2026, 1, 1), date(2026, 1, 30), records)
+    assert json.loads(lake.store.get("quality/stocks/nse/RELIANCE.json"))["last_close"] == newest
