@@ -17,6 +17,9 @@ BSE,I,51,INDEX,0,SENSEX,1.0,Sensex,,,XX,0.05,,INDEX,X,SENSEX
 NSE,E,2885,EQUITY,0,RELIANCE,1.0,Reliance Industries,,,XX,5.0,,ES,EQ,RELIANCE INDUSTRIES LTD
 NSE,E,2031,EQUITY,0,M&M,1.0,Mahindra,,,XX,5.0,,ES,EQ,MAHINDRA
 NSE,E,9999,EQUITY,0,RELIANCE,1.0,Reliance warrant,,,XX,5.0,,ES,W1,RELIANCE WARRANT
+NSE,E,500,EQUITY,0,OLDSTAR,1.0,Old Star,,,XX,5.0,,ES,EQ,OLD STAR
+NSE,E,600,EQUITY,0,TINY,1.0,Tiny,,,XX,5.0,,ES,EQ,TINY
+NSE,E,700,EQUITY,0,NIFTYBEES,1.0,Nifty ETF,,,XX,5.0,,ETF,EQ,NIFTY BEES
 NSE,D,777,FUTIDX,0,NIFTY-Dec2026-FUT,65.0,NIFTY DEC FUT,2026-12-29 14:30:00,-0.01,XX,10.0,M,FUT,,NIFTY
 NSE,D,778,FUTIDX,0,NIFTYNXT50-Dec2026-FUT,25.0,NIFTYNXT50 DEC FUT,2026-12-29 14:30:00,-0.01,XX,10.0,M,FUT,,X
 NSE,M,777,FUTIDX,0,NIFTY-Dec2026-FUT,65.0,OTHER SEGMENT,2026-12-29 14:30:00,-0.01,XX,10.0,M,FUT,,X
@@ -42,6 +45,8 @@ class FakeDhan:
         if self.fail:
             return self.fail.pop(0)
         kind = self.calls[-1][0]
+        if kind == "historical":
+            return self.daily(body)
         a, b = date.fromisoformat(body["fromDate"][:10]), date.fromisoformat(body["toDate"][:10])
         if kind == "intraday":
             b += timedelta(days=1)          # toDate is inclusive there, not inclusive for rollingoption
@@ -59,6 +64,17 @@ class FakeDhan:
         out = self.edit(kind, body, out)
         side = "ce" if body["drvOptionType"] == "CALL" else "pe"
         return 200, json.dumps({"data": {"ce": None, "pe": None, side: out}}).encode()
+
+
+    # Daily volume by security id: (before 2024, from 2024 on). Price is always 10.
+    volumes = {"2885": (900, 900), "2031": (100, 800), "500": (800, 100), "600": (1, 1), "700": (9999, 9999)}
+
+    def daily(self, body):
+        a, b = date.fromisoformat(body["fromDate"]), date.fromisoformat(body["toDate"])
+        days = [a + timedelta(days=i) for i in range((b - a).days)]
+        early, late = self.volumes[body["securityId"]]
+        return 200, json.dumps({"close": [10.0] * len(days), "volume": [early if d.year < 2024 else late for d in days],
+                                "timestamp": [epoch(d, 0, 0) for d in days]}).encode()
 
 
 @pytest.fixture()
@@ -244,3 +260,33 @@ def test_download_refuses_to_start_when_free_storage_is_nearly_full(lake, api, f
 def test_storage_check_writes_reads_lists_and_removes_its_file(lake):
     assert dh.check_storage(lake)["bytes_stored"] == 0
     assert lake.store.list("") == []
+
+
+# ---------------------------------------------------------------- choosing stocks
+SPAN = (date(2021, 12, 21), date(2026, 12, 20))
+
+
+def test_most_traded_in_each_year_keeps_a_stock_that_faded_later(lake, api):
+    u = dh.universe(lake, api, dh.parse_master(MASTER.encode()), *SPAN, top=2)
+    assert u["symbols"] == ["M&M", "OLDSTAR", "RELIANCE"]       # not TINY, and not the ETF
+    assert len(u["years"]) == 5 and all(len(y["symbols"]) == 2 for y in u["years"])
+    assert "OLDSTAR" in u["years"][0]["symbols"] and "OLDSTAR" not in u["years"][-1]["symbols"]
+
+
+def test_the_stock_choice_is_saved_and_reused(lake, api, fake):
+    m = dh.parse_master(MASTER.encode())
+    first = dh.universe(lake, api, m, *SPAN, top=2)
+    n = len(fake.calls)
+    assert dh.universe(lake, api, m, *SPAN, top=2) == first and len(fake.calls) == n
+
+
+def test_the_stock_choice_is_not_saved_when_many_stocks_could_not_be_ranked(lake, api, fake):
+    fake.fail = [(400, b'{"errorCode":"DH-905"}')]
+    with pytest.raises(dh.DhanError, match="could not be ranked"):
+        dh.universe(lake, api, dh.parse_master(MASTER.encode()), *SPAN, top=2)
+    assert lake.store.get(dh.UNIVERSE_KEY) is None
+
+
+def test_ranking_needs_enough_shares_to_choose_from(lake, api):
+    with pytest.raises(dh.DhanError, match="4 company shares"):
+        dh.universe(lake, api, dh.parse_master(MASTER.encode()), *SPAN, top=1000)

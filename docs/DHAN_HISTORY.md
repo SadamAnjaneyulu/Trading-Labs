@@ -31,8 +31,11 @@ action is the first real test, so run it before the full download.
   can lose sight of its price, so it must not treat the missing rows as "no trade".
 - **The expiry date is not in Dhan's answer.** Rows hold `expiry_flag` and `expiry_code`. Exact dates need the exchange
   calendar and are not filled in by guesswork.
-- **Stocks listed today only.** A list made from today's stocks leaves out companies that were delisted or dropped,
-  which makes backtests look better than they were.
+- **Which stocks.** Every NSE company share that was among the 1,000 most traded by value (close x volume) in any of the
+  five 12 month periods, so the list is longer than 1,000. It is chosen on the first download and saved in
+  `dhan/universe.json` with each year's list. To avoid hindsight, a backtest should use the list of the year before.
+- **Delisted stocks are missing,** because Dhan lists only active ones. Backtests still look somewhat better than they
+  would have been.
 - **Price adjustment is unknown.** Dhan's pages do not say if minute bars are adjusted for splits and bonuses. Check a
   stock with a known split before using the data across that date.
 - Bars with impossible prices are left out, never repaired. The count is in `dhan/ledger.json`.
