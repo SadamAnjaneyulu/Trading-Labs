@@ -9,9 +9,10 @@ import hashlib
 import http.client
 import io
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -375,3 +376,46 @@ def test_an_answer_cut_off_half_way_is_asked_for_again(api, fake):
     api._send = send
     params = {"underlying_symbol": "NIFTY", "year": 2026, "month": 1}
     assert api.get("historical/expiries", params) == {"expiries": ["2026-01-29"]}
+
+
+def test_coverage_says_which_of_the_most_traded_stocks_are_saved_and_in_full(tmp_path):
+    lake = Lake(str(tmp_path))
+
+    def bars(symbol, *days):
+        n = len(days)
+        ts = [datetime(d.year, d.month, d.day, 3, 45, tzinfo=timezone.utc) for d in days]
+        lake.write_bars(pa.table({"ts": pa.array(ts, pa.timestamp("us", tz="UTC")),
+                                  "session_date": pa.array(list(days), pa.date32()),
+                                  **{c: [100.0] * n for c in ("open", "high", "low", "close", "volume")},
+                                  "open_interest": pa.nulls(n, pa.float64())}), "nse", symbol, "1m")
+
+    bars("FULL", date(2020, 1, 1), date(2026, 12, 21))
+    bars("LATE", date(2024, 5, 2), date(2026, 12, 21))
+    bars("HALF", date(2020, 1, 1))                      # written, but the run was cut before it was recorded
+    bars("NIFTY", date(2020, 1, 1))                     # an index, not one of the stocks
+    lake.store.put(gh.UNIVERSE_KEY, json.dumps({
+        "years": [{"from": "2020-01-01", "symbols": ["HALF", "FULL", "GONE"]},
+                  {"from": "2026-01-01", "symbols": ["SBIN", "FULL", "LATE"]}],
+        "symbols": ["FULL", "GONE", "HALF", "LATE", "SBIN"]}).encode())
+    lake.store.put(gh.LEDGER_KEY, json.dumps({
+        "stocks/nse/FULL": {"status": "done"}, "stocks/nse/LATE": {"status": "done"},
+        "indices/nse/NIFTY": {"status": "done"}}).encode())
+
+    out = gh.coverage(lake, date(2020, 1, 1))
+
+    assert out["chosen"] == 5 and out["saved"] == 2 and out["half_saved"] == ["HALF"]
+    assert out["from_the_start"] == 1 and out["started_later"] == 1 and out["stopped_trading"] == 0
+    assert out["by_year"]["2026"] == {"listed": 3, "saved_of_top_100": 2, "saved_of_top_500": 2, "saved": 2,
+                                      "top_missing": ["SBIN"]}
+    assert out["dropped_from_latest_year"] == {"total": 2, "saved": 0}
+    assert out["missing_by_latest_rank"] == ["SBIN", "GONE", "HALF"]
+    assert "symbol=FULL" in str(lake.store.get("catalog/stats.json"))
+
+
+def test_the_latest_years_most_traded_stocks_can_be_fetched_first():
+    universe = {"symbols": ["AAA", "BBB", "GONE", "OLD", "ZZZ"],
+                "years": [{"symbols": ["OLD", "AAA"]}, {"symbols": ["ZZZ", "GONE", "BBB", "AAA"]}]}
+    shares = {s: f"NSE-{s}" for s in ("AAA", "BBB", "OLD", "ZZZ")}
+
+    assert list(gh.chosen_stocks(universe, shares)) == ["AAA", "BBB", "OLD", "ZZZ"]
+    assert list(gh.chosen_stocks(universe, shares, 3)) == ["ZZZ", "BBB"]   # rank order, GONE is no longer listed

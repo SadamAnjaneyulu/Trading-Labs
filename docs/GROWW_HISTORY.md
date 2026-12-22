@@ -31,6 +31,8 @@ lists. Bonds and mutual fund units are left out. A run stops when the bucket rea
 | Index | `catalog/stats.json` | One file listing every bars partition |
 
 `rebuild` remakes the clean bars and reports from the raw copies, without Groww.
+`coverage` lists which of the chosen stocks are saved, how far back they go and which of the most traded are
+missing. It also rebuilds the catalog, which a cancelled download does not. It needs no Groww login.
 
 ## What to know before backtesting
 
