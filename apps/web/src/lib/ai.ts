@@ -98,8 +98,8 @@ Rules:
 - Never pick by out of sample numbers.
 - Report total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day, costs used, the try number and the deflated Sharpe.
 - Never call a result best unless the user gave the rule. The top of a search can be luck; a profitable backtest is not proof.
-- No number a tool did not return.
-- The page shows tables. Answer in a few short lines: result, why, assumptions, next step. No em dashes, no hyphens as dashes.`;
+- Only tool numbers.
+- The page shows tables. Brief, under ## Result (table), Why, Assumptions, Next step. No em dashes, no hyphens as dashes.`;
 
 const PAGE_CONTEXT = new Set([
   "desk status", "pipeline", "strategy registry", "metrics lab", "validation tools", "gates",
