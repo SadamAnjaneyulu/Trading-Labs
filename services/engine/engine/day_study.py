@@ -236,18 +236,23 @@ def lag(x: np.ndarray, k: int = 1) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ forecasts
+def design(dates: list, rv: np.ndarray, gap: np.ndarray, vix: np.ndarray) -> tuple[np.ndarray, dict]:
+    """The regression's inputs for each day, all known at its open. The last day's own rv is never used."""
+    thursday = np.array([x.weekday() == 3 for x in dates], dtype=float)
+    month, week = mean_before(rv, 22), mean_before(rv, 5)
+    implied = (lag(vix) / 100) ** 2 / 252
+    X = np.column_stack([np.ones(len(dates)), lag(np.log(rv)), np.log(week), np.log(month), np.log(implied),
+                         np.abs(gap) / np.sqrt(month), thursday])
+    return X, {"vix": implied, "month": month, "yesterday": lag(rv), "thursday": thursday}
+
+
 def morning(d: Days, s: dict, vix: np.ndarray) -> dict:
     """Expected variance of the session from its open, with simpler answers to compare against."""
     rv = np.maximum(s["rv"], 1e-12)
     gap = np.r_[np.nan, np.log(s["open"][1:] / s["close"][:-1])]
-    thursday = np.array([x.weekday() == 3 for x in d.dates], dtype=float)
-    month, week = mean_before(rv, 22), mean_before(rv, 5)
-    implied = (lag(vix) / 100) ** 2 / 252
-    X = np.column_stack([np.ones(d.n), lag(np.log(rv)), np.log(week), np.log(month), np.log(implied),
-                         np.abs(gap) / np.sqrt(month), thursday])
+    X, other = design(d.dates, rv, gap, vix)
     fit, spread = walk_ols(X, np.log(rv), FIT_VARIANCE)
-    return {"model": np.exp(fit + spread / 2), "vix": implied, "month": month, "yesterday": lag(rv),
-            "gap": gap, "thursday": thursday}
+    return {"model": np.exp(fit + spread / 2), "gap": gap} | other
 
 
 def features(d: Days, s: dict, m: dict, vix: np.ndarray) -> np.ndarray:

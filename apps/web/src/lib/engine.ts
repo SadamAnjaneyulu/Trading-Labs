@@ -341,6 +341,13 @@ export type Reach = {
 };
 export type Momentum = { name: string; k: number; n: number; p: number | null; low: number | null; high: number | null; gain_bps: number | null; luck: number; better: boolean };
 export type GapRow = { name: string; from: number; to: number | null; n: number; carried: number; filled: number };
+export type Morning = {
+  date: string; open: number; data_to: string; stale: boolean; last_close: number; gap: number; vix: number;
+  sd: number; sd_points: number; fitted_to: string; counted_from: string; locked_from?: string | null;
+  levels: { sd: number; price: number; reached: number; of: number }[];
+  closes: { sd: number; inside: number; of: number }[];
+  size: { label: "calm" | "normal" | "wild"; days: number; range: number; over_1_percent: number };
+};
 export type Outlook = {
   forecast: {
     model: string; move: number; annual: number; usual: number; rank: number; rank_of: number; scored: number; error: number;
@@ -410,6 +417,7 @@ export const engine = {
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
   outlook: (b: { market: string; symbol: string; before: string; days: number }) => post<Outlook>("/markets/outlook", b),
+  morning: (b: { today: string; frozen_before: string; open: number }) => post<Morning>("/markets/morning", b),
   garch: (b: { market: string; symbol: string; before: string; ahead: number }) => post<import("./live/garch").GarchView>("/markets/garch", b),
   priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
