@@ -70,7 +70,9 @@ describe("market data list for a model", () => {
   it("offers published costs as suggestions when nothing is saved", async () => {
     const r = await runTool(ctx, "list_instruments", {});
     expect(r.summary).toContain("NIFTYFUT: point value 65");
-    expect(r.summary).toContain("only after the user confirms");
+    expect(r.summary).toContain("list it as an assumption");
+    const outside = await runTool({ userId: "u", via: "mcp" }, "list_instruments", {});
+    expect(outside.summary).toContain("only after the user confirms");
   });
 });
 
@@ -154,5 +156,18 @@ describe("exchange hours and follow ups", () => {
     expect(t).toContain("series_stats {} failed: no bars");
     expect(t).not.toContain("secret");
     expect(withSteps("hi")).toBe("hi");
+  });
+});
+
+describe("strategy registry tools", () => {
+  it("creates with a name and market, changes only the given fields, and only the user's rows", async () => {
+    h.db.strategy = { count: vi.fn(async () => 0), create: vi.fn(async () => ({ id: "s1" })), updateMany: vi.fn(async () => ({ count: 1 })) };
+    await expect(runTool(ctx, "save_strategy", { name: "BTC bias" })).rejects.toThrow(/name and a market/);
+    await runTool(ctx, "save_strategy", { name: "BTC bias", market: "Crypto", rules: "study first" });
+    expect(h.db.strategy.create.mock.calls[0][0].data).toEqual({ name: "BTC bias", market: "Crypto", rules: "study first", userId: "u" });
+    await runTool(ctx, "save_strategy", { id: "s1", notes: "n", backtest: { sharpe: 9 } });
+    expect(h.db.strategy.updateMany).toHaveBeenCalledWith({ where: { id: "s1", userId: "u" }, data: { notes: "n" } });
+    h.db.strategy.updateMany = vi.fn(async () => ({ count: 0 }));
+    await expect(runTool(ctx, "save_strategy", { id: "other", notes: "n" })).rejects.toThrow(/No strategy with that id/);
   });
 });

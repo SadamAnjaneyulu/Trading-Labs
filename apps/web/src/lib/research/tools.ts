@@ -297,7 +297,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const saved = new Set(rows.map((r) => r.symbol.toUpperCase()));
       const published = Object.entries(BASE_COSTS).filter(([k]) => !saved.has(k) && !saved.has(k.replace(/FUT$/, "")));
       const base = published.length
-        ? `\n\nPublished base costs for instruments not saved, per contract. Suggestions: use one only after the user confirms it, and say slippage is an assumption.\n${published.map(([k, b]) => `${k}: point value ${b.pointValue}, round trip cost ${b.costPerContract} ${b.currency}, slippage ${b.slippagePoints} points, ${b.timezone}`).join("\n")}\nStill the user's own choice: contracts, capital, intrabar rule.`
+        ? `\n\nPublished base costs for instruments not saved, per contract. ${ctx.via === "agent" ? "Use one when the user gave no cost, and list it as an assumption." : "Suggestions: use one only after the user confirms it, and say slippage is an assumption."}\n${published.map(([k, b]) => `${k}: point value ${b.pointValue}, round trip cost ${b.costPerContract} ${b.currency}, slippage ${b.slippagePoints} points, ${b.timezone}`).join("\n")}\nStill the user's own choice: contracts, capital, intrabar rule.`
         : "";
       return { summary: (rows.length ? JSON.stringify(rows) : "No instrument is saved yet. Ask the user for the execution settings a backtest needs.") + base, data: rows };
     }
@@ -763,6 +763,45 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const a = parse(name, args);
       const r: ScoreResult = await slot(() => engine.score({ ...a, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0 }));
       return { summary: summariseScore(r) + (a.is_end ? "\nOut of sample looks are not tracked for pasted trade lists; keep your own count." : ""), data: r };
+    }
+    case "list_strategies": {
+      const a = parse(name, args);
+      const rows = await db.strategy.findMany({
+        where: { userId: ctx.userId, ...(a.search ? { name: { contains: a.search, mode: "insensitive" as const } } : {}) },
+        orderBy: { updatedAt: "desc" }, take: 100,
+        select: { id: true, name: true, market: true, instrument: true, timeframe: true, stage: true },
+      });
+      return {
+        summary: rows.length ? rows.map((r) => [r.id, r.name, r.market, r.instrument || "no instrument", r.timeframe || "no timeframe", r.stage].join(" | ")).join("\n") : "No saved strategies match.",
+        data: rows,
+      };
+    }
+    case "get_strategy": {
+      const a = parse(name, args);
+      const r = await db.strategy.findFirst({
+        where: { id: a.id, userId: ctx.userId },
+        select: {
+          id: true, name: true, market: true, instrument: true, timeframe: true, stage: true, hypothesis: true, mechanism: true, rules: true, falsify: true, notes: true,
+          backtest: true, forward: true, validation: true, daysPerYear: true,
+          ledger: { orderBy: { createdAt: "desc" }, take: 10, select: { change: true, reason: true, result: true, decision: true, createdAt: true } },
+        },
+      });
+      if (!r) throw new ToolInputError("No strategy with that id. Call list_strategies.");
+      return { summary: JSON.stringify(r), data: r };
+    }
+    case "save_strategy": {
+      const { id, ...d } = parse(name, args);
+      if (id) {
+        if (!Object.keys(d).length) throw new ToolInputError("Give at least one field to change.");
+        const r = await db.strategy.updateMany({ where: { id, userId: ctx.userId }, data: d });
+        if (r.count === 0) throw new ToolInputError("No strategy with that id. Call list_strategies.");
+        return { summary: `Updated strategy ${id}: ${Object.keys(d).join(", ")}.`, data: { id, changed: Object.keys(d) } };
+      }
+      const { name: title, market, ...rest } = d;
+      if (!title || !market) throw new ToolInputError("A new strategy needs a name and a market.");
+      if ((await db.strategy.count({ where: { userId: ctx.userId } })) >= 1000) throw new ToolInputError("The registry has reached 1,000 strategies.");
+      const s = await db.strategy.create({ data: { ...rest, name: title, market, userId: ctx.userId }, select: { id: true } });
+      return { summary: `Saved new strategy "${title}" with id ${s.id}.`, data: { id: s.id, name: title } };
     }
     case "list_research_runs": {
       const a = parse(name, args);

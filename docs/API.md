@@ -1,6 +1,6 @@
 # Research API and MCP server
 
-Trading Labs exposes its research tools to any AI or program. The same twenty four tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
+Trading Labs exposes its research tools to any AI or program. The same tools power the research agent in the app, the REST API and the MCP server, so a test run from Claude Code gives the same numbers, the same checks and the same research ledger entry as one typed into the side panel.
 
 | Way in | Address | Use it from |
 | --- | --- | --- |
@@ -17,6 +17,10 @@ Settings, API and MCP access, Make a key. The key starts with `tl_` and is shown
 The Settings page shows the commands below with your address and key filled in.
 
 ## 2. Connect
+
+**Claude app (web, desktop, phone)**
+
+Connectors, Add custom connector. URL `https://trading-labs-orpin.vercel.app/api/mcp`, sign in with **API key**, sent as **Authorization: Bearer**.
 
 **Claude Code**
 
@@ -115,4 +119,4 @@ Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, 
 - One call may run for up to 300 seconds (Vercel Hobby). A 500 combination validation with walk forward, two cost levels and Monte Carlo on 40,000 bars took about 10 seconds on a test machine.
 - Two engine runs at a time per user. Calls through `submit_job` queue instead of being refused, and run one at a time per user.
 - `run_python_strategy` needs Vercel Sandbox, which only runs on Vercel and has a free monthly allowance.
-- The in app agent runs gpt-oss-120b on Groq's free plan (Cloudflare as backup), which caps tokens per minute. Claude Code, Codex or Gemini use your own subscription and have no such cap here.
+- The in app agent runs on free models (Groq first, then NVIDIA, then Cloudflare), which cap the size of a request, so it loads tool groups as it needs them. Claude Code, Codex or Gemini use your own subscription, see every tool at once and reason better.

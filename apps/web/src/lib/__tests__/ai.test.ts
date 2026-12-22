@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SCOPE_REPLY } from "../agentScope";
-import { runAgent, trimHistory, AI_SETTINGS, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../ai";
+import { offeredTools, startingGroups, TOOL_GROUPS, type ToolGroup } from "../agentGroups";
+import { runAgent, trimHistory, AGENT_TOOLS, AI_SETTINGS, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../ai";
 import { estimateTokens, messagesTokens } from "../agentTokens";
-import { toolJsonSchema } from "../research/specs";
+import { toolJsonSchema, TOOL_NAMES } from "../research/specs";
 
 type Msg = { content?: string | null; tool_calls?: unknown[] };
 const reply = (message: Msg) => new Response(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }), { status: 200 });
@@ -156,7 +157,7 @@ describe("runAgent", () => {
     const f: typeof fetch = async (url) => {
       expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
       return ++calls === 1 ? reply({ tool_calls: [{
-        id: "blocked", type: "function", function: { name: "submit_job", arguments: "{}" },
+        id: "blocked", type: "function", function: { name: "delete_strategy", arguments: "{}" },
       }] }) : reply({ content: "That research tool is unavailable." });
     };
     const r = await runAgent(q, { NVIDIA_API_KEY: "nim" }, noTools, f);
@@ -264,8 +265,12 @@ describe("request size", () => {
   });
 
   it("leaves room for a real conversation next to the prompt and the tools", () => {
-    const fixed = estimateTokens(SYSTEM_PROMPT) + estimateTokens(JSON.stringify(TOOLS)) + AI_SETTINGS.maxOutputTokens;
-    expect(AI_SETTINGS.requestTokens - fixed).toBeGreaterThan(1_000);
+    for (const group of Object.keys(TOOL_GROUPS) as ToolGroup[]) {
+      const tools = offeredTools(["backtest", group], true);
+      expect(tools.map((t) => t.function.name)).toEqual(expect.arrayContaining([...TOOL_GROUPS[group], "load_tools"]));
+      const fixed = estimateTokens(SYSTEM_PROMPT) + estimateTokens(JSON.stringify(tools)) + AI_SETTINGS.maxOutputTokens;
+      expect(AI_SETTINGS.requestTokens - fixed).toBeGreaterThan(2_000);
+    }
   });
 
   it("offers the code run only once a check exists", async () => {
@@ -281,12 +286,37 @@ describe("request size", () => {
   });
 });
 
+describe("loading tools", () => {
+  const call = (name: string, args: object) => reply({ tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
+
+  it("adds the asked group to the next request without showing a step", async () => {
+    const offered: string[][] = [];
+    const f: typeof fetch = async (_u, init) => {
+      offered.push(JSON.parse(String(init?.body)).tools.map((t: { function: { name: string } }) => t.function.name));
+      return offered.length === 1 ? call("load_tools", { group: "strategies" }) : reply({ content: "ok" });
+    };
+    const r = await runAgent(q, GROQ, noTools, f);
+    expect(offered[0]).not.toContain("save_strategy");
+    expect(offered[1]).toEqual(expect.arrayContaining(["save_strategy", "list_strategies", "run_backtest"]));
+    expect(r).toMatchObject({ ok: true, steps: [] });
+  });
+
+  it("starts a follow up with the group the last answer used", () => {
+    expect(startingGroups("Saved.\n\n[App note, not shown to the user. Tools used for this answer:\nsave_strategy {}]")).toEqual(["backtest", "strategies"]);
+    expect(startingGroups("")).toEqual(["backtest"]);
+  });
+
+  it("can reach every research tool", () => {
+    expect([...AGENT_TOOLS].sort()).toEqual([...TOOL_NAMES].sort());
+  });
+});
+
 describe("agent tool list", () => {
   it("keeps every argument and required field of the full schemas", () => {
     for (const t of TOOLS) {
       const full = toolJsonSchema(t.function.name) as { properties?: object; required?: string[] };
       const mine = t.function.parameters as { properties?: object; required?: string[] };
-      const left = Object.keys(full.properties ?? {}).filter((k) => !["code_name", "code_version"].includes(k));
+      const left = Object.keys(full.properties ?? {});
       expect(Object.keys(mine.properties ?? {})).toEqual(left);
       expect(mine.required).toEqual(full.required);
     }

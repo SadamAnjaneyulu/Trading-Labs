@@ -3,6 +3,7 @@
  * MCP server (/api/mcp). This file holds only names, descriptions and input schemas, so it has no
  * server dependencies and can be unit tested. The handlers are in tools.ts.
  */
+import { MARKETS, STAGE_IDS } from "@/lib/constants";
 import { z } from "zod";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
@@ -229,6 +230,21 @@ export const scoreSchema = z.object({
   monte_carlo_runs: mcRuns.optional(),
 });
 
+const prose = (max: number) => z.string().max(max).optional();
+export const saveStrategySchema = z.object({
+  id: z.string().max(40).optional().describe("Strategy to change, from list_strategies. Leave out to create one."),
+  name: z.string().trim().min(1).max(120).optional().describe("Needed to create"),
+  market: z.enum(MARKETS).optional().describe("Needed to create"),
+  instrument: prose(200),
+  timeframe: prose(40),
+  stage: z.enum(STAGE_IDS).optional(),
+  hypothesis: prose(4000),
+  mechanism: prose(4000),
+  rules: prose(8000),
+  falsify: prose(4000),
+  notes: prose(8000),
+});
+
 export type ToolSpec = { title: string; description: string; input: z.ZodObject; readOnly: boolean };
 
 export const TOOL_SPECS = {
@@ -352,6 +368,26 @@ export const TOOL_SPECS = {
       "Desk metrics for a trade list from any platform: the seven metrics, PSR and deflated Sharpe, split at is_end when given, with cost stress and Monte Carlo.",
     input: scoreSchema,
     readOnly: true,
+  },
+  list_strategies: {
+    title: "List saved strategies",
+    description: "The strategies in the user's registry: id, name, market, instrument, timeframe and stage.",
+    input: z.object({ search: z.string().max(80).optional().describe("Words the name must contain") }),
+    readOnly: true,
+  },
+  get_strategy: {
+    title: "Read a saved strategy",
+    description: "One strategy from the registry: its written idea and rules, the saved backtest, forward and validation numbers, and its latest ledger entries.",
+    input: z.object({ id: z.string().min(1).max(40) }),
+    readOnly: true,
+  },
+  save_strategy: {
+    title: "Create or update a saved strategy",
+    description:
+      "Creates a strategy in the registry, or changes the one with the given id. Only the fields given are changed, and a given text field replaces the old text. " +
+      "Performance numbers cannot be set here: they come from runs and imports. Change the stage only when the user asks.",
+    input: saveStrategySchema,
+    readOnly: false,
   },
   list_research_runs: {
     title: "List research runs",
