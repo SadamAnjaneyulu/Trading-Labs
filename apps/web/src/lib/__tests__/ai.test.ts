@@ -306,6 +306,17 @@ describe("loading tools", () => {
     expect(startingGroups("")).toEqual(["backtest"]);
   });
 
+  it("answers straight after queueing a job, since the job cannot start until then", async () => {
+    const tools: unknown[] = [];
+    const f: typeof fetch = async (_u, init) => {
+      tools.push(JSON.parse(String(init?.body)).tools);
+      return tools.length === 1 ? call("submit_job", {}) : reply({ content: "Queued." });
+    };
+    const r = await runAgent(q, GROQ, async () => ({ forModel: "Queued job j1.", forUser: { id: "j1", status: "queued" } }), f);
+    expect(tools[1]).toBeUndefined();
+    expect(r).toMatchObject({ ok: true, text: "Queued." });
+  });
+
   it("can reach every research tool", () => {
     expect([...AGENT_TOOLS].sort()).toEqual([...TOOL_NAMES].sort());
   });

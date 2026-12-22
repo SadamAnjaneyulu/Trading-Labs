@@ -36,6 +36,16 @@ const Ctx = createContext<Chat | null>(null);
 /** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
 const AGENT_MAX_STEPS = 10;
 
+/** Sent when the agent has changed a saved strategy, so an open editor does not save its old copy over it. */
+export const STRATEGY_CHANGED = "tl:strategy-changed";
+
+function announceChanges(steps?: AgentStep[]) {
+  for (const s of steps ?? []) {
+    const id = (s.args as { id?: unknown } | null)?.id;
+    if (s.ok && s.tool === "save_strategy" && typeof id === "string") window.dispatchEvent(new CustomEvent(STRATEGY_CHANGED, { detail: id }));
+  }
+}
+
 export const NEW_STRATEGY_PATH = "/app/strategies/new";
 
 const PAGE_NAMES: Record<string, string> = {
@@ -73,6 +83,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({ messages: next.map(({ role, content, steps }) => ({ role, content: withSteps(content, steps) })), page }),
         });
         const j = await res.json().catch(() => null);
+        announceChanges(j?.steps);
         if (j?.ok) {
           setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as Provider[] | undefined)?.at(-1), steps: j.steps }]);
         } else {

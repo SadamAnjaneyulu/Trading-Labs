@@ -521,6 +521,37 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
   );
 }
 
+const COLUMN_NAMES: Record<string, string> = {
+  total_trades: "Total trades", win_rate: "Win rate %", profit_factor: "Profit factor", sharpe: "Sharpe", return_pct: "Return %",
+  max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", dsr: "Deflated Sharpe",
+};
+const columnName = (key: string) => key.split(".").map((k) => COLUMN_NAMES[k] ?? k.replaceAll("_", " ")).join(": ");
+
+/** One level of nesting is flattened, so params and in sample metrics each get their own columns. */
+function flatten(row: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).flatMap(([k, v]) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.entries(v).filter(([, x]) => typeof x !== "object").map(([k2, x]) => [`${k}.${k2}`, x])
+      : typeof v === "object" ? [] : [[k, v]]));
+}
+
+/** Stored rows from the research ledger or a bulk run, whose shapes vary by the kind of run. */
+export function StoredRows({ rows }: { rows?: object[] }) {
+  if (!rows?.length) return null;
+  const flat = rows.slice(0, 50).map(flatten);
+  const columns = [...new Set(flat.flatMap(Object.keys))];
+  const cell = (v: unknown) => (v == null ? "n/a" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
+  return (
+    <div className="mt-3 max-h-96 overflow-auto rounded-lg border border-line">
+      <table className="w-full text-[12px]">
+        <thead><tr>{columns.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-semibold">{columnName(c)}</th>)}</tr></thead>
+        <tbody>{flat.map((r, i) => <tr key={i} className="border-t border-line">{columns.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1">{cell(r[c])}</td>)}</tr>)}</tbody>
+      </table>
+      {rows.length > flat.length && <p className="px-2 py-1 text-[12px] text-dim">First {flat.length} of {rows.length} rows.</p>}
+    </div>
+  );
+}
+
 export function ToolResultView({ tool, result }: { tool: string; result: unknown }) {
   if (!result || typeof result !== "object") return null;
   if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
@@ -546,6 +577,8 @@ export function ToolResultView({ tool, result }: { tool: string; result: unknown
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
   if (tool === "get_run_trades" && (result as { kind?: string }).kind === "run_trades") return <DeepStatsCard r={result as RunTradesData} />;
   if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
+  if (tool === "get_research_run") return <StoredRows rows={(result as { summary?: { rows?: object[] } }).summary?.rows} />;
+  if (tool === "get_bulk_backtest") return <StoredRows rows={(result as { rows?: object[] }).rows} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;
 }

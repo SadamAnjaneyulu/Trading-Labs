@@ -280,8 +280,11 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
 
   const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "");
 
+  // A queued job only starts once this answer has been sent, so waiting for it here would never end.
+  let waiting = false;
+
   for (let step = 0; step < AI_SETTINGS.maxSteps; step++) {
-    const last = step === AI_SETTINGS.maxSteps - 1 || deadline - Date.now() < AI_SETTINGS.wrapUpMs;
+    const last = waiting || step === AI_SETTINGS.maxSteps - 1 || deadline - Date.now() < AI_SETTINGS.wrapUpMs;
     const tools = last ? null : offeredTools(loaded, checked);
     const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait);
     if (!got) {
@@ -324,6 +327,8 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
           forModel = out.forModel;
           steps.push({ tool: call.function.name, args, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
           if (call.function.name === "check_strategy_code") checked = true;
+          const status = (out.forUser as { status?: unknown } | undefined)?.status;
+          if ((call.function.name === "submit_job" || call.function.name === "get_job") && status === "queued") waiting = true;
         } catch (e) {
           const msg = e instanceof Error ? e.message : "tool failed";
           forModel = `Error: ${msg}`;
