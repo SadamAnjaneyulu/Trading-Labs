@@ -4,18 +4,17 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Matrix, ParameterPlot, LinePlot } from "../Plots";
 afterEach(cleanup);
 
-it("retains numeric cells and never fills in holes on a rotated surface", () => {
-  render(<Matrix title="IV" xName="Strike" yName="Days" grid={{ x:[90,100], y:[7,14], z:[[15,20],[null,25]] }} />);
+it("shows one point per quote in 3D, keeps the numbers, and turns and tilts", () => {
+  const { container } = render(<Matrix title="IV" xName="Strike" yName="Days" grid={{ x:[90,100], y:[7,14], z:[[15,20],[null,25]] }} />);
   fireEvent.click(screen.getByText("3D view"));
   fireEvent.change(screen.getByRole("slider", { name:/Turn/ }), { target:{value:212} });
   fireEvent.change(screen.getByRole("slider", { name:/Tilt/ }), { target:{value:60} });
   expect(screen.getByText("212°")).toBeTruthy();
   expect(screen.getByText("60°")).toBeTruthy();
-  // three quotes are three dots, and no sheet is stretched over the missing one
-  expect(screen.getByRole("img").querySelectorAll("circle")).toHaveLength(3);
-  expect(screen.getByRole("img").querySelector('polygon[fill^="color-mix"]')).toBeNull();
+  // no WebGL here, so the measured points stand in for the sheet
+  expect(container.querySelectorAll("circle")).toHaveLength(3);
   fireEvent.click(screen.getByText("Reset view"));
-  expect(screen.getByText("35°")).toBeTruthy();
+  expect(screen.getByText("40°")).toBeTruthy();
   fireEvent.click(screen.getByText("Numbers"));
   expect(screen.getByText("—")).toBeTruthy();
   expect(screen.getByRole("cell", { name:"25.00" })).toBeTruthy();
@@ -41,7 +40,6 @@ it("uses the supplied domain for color and surface height, and marks clipped sca
   const fills = [...container.querySelectorAll("circle")].map((c) => c.getAttribute("fill"));
   expect(fills).toHaveLength(4);
   expect(new Set(fills).size).toBe(3);   // 20 and 25 share the top of the scale
-  expect(container.querySelectorAll('polygon[fill^="color-mix"]').length).toBeGreaterThan(1);
   expect(screen.getByText(/Higher implied volatility/)).toBeTruthy();
 });
 
@@ -61,4 +59,17 @@ it("writes every tick in full, including steps of 2.5", () => {
   render(<LinePlot title="Price" labels={["a","b"]} values={[0,10]} />);
   expect(screen.getByText("2.5")).toBeTruthy();
   expect(screen.getByText("7.5")).toBeTruthy();
+});
+
+it("keeps the picked colours in this browser", () => {
+  const props = { title:"Score", xName:"A", yName:"B", grid:{x:[1,2],y:[2],z:[[3,4]]} };
+  const { unmount } = render(<Matrix {...props} />);
+  const before = screen.getByRole("cell", { name:"3.00" }).style.background;
+  fireEvent.change(screen.getByLabelText("Colours"), { target:{value:"viridis"} });
+  const after = screen.getByRole("cell", { name:"3.00" }).style.background;
+  expect(after).not.toBe(before);
+  unmount();
+  render(<Matrix {...props} />);
+  expect(screen.getByRole("cell", { name:"3.00" }).style.background).toBe(after);
+  localStorage.clear();
 });

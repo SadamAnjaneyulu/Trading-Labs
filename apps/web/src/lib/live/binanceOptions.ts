@@ -68,6 +68,14 @@ export function nearest(quotes: TickerQuote[], expiry: string, price: number, co
 }
 
 /** The chosen expiry with books where they were read, then the expiries after it from the ticker. */
+/** Up to six expiries: the chosen one, and others spread evenly from the nearest to the furthest, so the surface shows them all. */
+export function surfaceExpiries(expiries: string[], chosen: string, count = 6): string[] {
+  if (expiries.length <= count) return expiries;
+  const at = expiries.indexOf(chosen), spread = (n: number) => Array.from({ length: n }, (_, k) => Math.round((k * (expiries.length - 1)) / (n - 1)));
+  const even = spread(count);
+  return [...new Set(even.includes(at) ? even : [at, ...spread(count - 1)])].sort((a, b) => a - b).map((i) => expiries[i]);
+}
+
 export function buildSlices(quotes: TickerQuote[], expiries: string[], books: Map<string, Level[]>,
   openInterest: Map<string, number>, price: number): Slice[] {
   return expiries.map((expiry) => ({

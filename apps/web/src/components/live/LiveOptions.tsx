@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
 import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
+import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note } from "../ui";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
@@ -118,6 +119,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const { analysis, forecast, error, forecastError } = useAnalysis(feed, rates[where], fitAll, where === "india" ? 252 : 365, key);
 
   const data = analysis?.data;
+  const solid = useMemo(() => (data ? solidFromSlices(data.slices) : null), [data]);
   const slice = data?.slices.find((s) => s.expiry === feed.expiry);
   const atm = slice && atTheMoney(slice);
   const picked = slice?.rows.find((r) => r.strike === strike) ?? atm;
@@ -210,7 +212,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           </>}
           {shown === "Volatility" && <>
             <section className="panel min-w-0 space-y-3">
-              {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" start3d />
+              {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" solid={solid} start3d />
                 : <p className="hint">A surface needs at least two shared strikes across two expiries. Try an earlier expiry.</p>}
               <Note>{surfaceNote(data!.slices)}</Note>
             </section>

@@ -36,7 +36,9 @@ Components never name a hex colour. They use the tokens, which hold a light and 
 | `second` | `#9e5406` | `#cfcfcf` | Second series |
 | `bid` / `ask` | as `gain` / `loss` | as `gain` / `loss` | Order book sides |
 | `gain` / `loss` / `caution` | `#0a7446` / `#be2e27` / `#8a5a00` | `#26b089` / `#f6605c` / `#ffe066` | Outcomes only |
-| `scale-0` to `scale-6` | violet `#5b3cc4`, magenta, orange, yellow `#f2c230` | the same, ending at `#fcd34a` | Heatmaps and surfaces, low to high |
+
+Heatmaps and surfaces take their colours from `lib/heat.ts`: Rainbow (blue low, red high) or Viridis, picked beside the
+plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number printed on them.
 
 Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
 focus shows a 2 px outline on every control.

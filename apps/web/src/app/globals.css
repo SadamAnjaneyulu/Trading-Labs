@@ -56,18 +56,6 @@
 
 :root {
   color-scheme: light;
-
-  /* heatmaps and surfaces, low to high: violet, magenta, orange, yellow. Lightness climbs all the way.
-     Kept out of @theme, which drops colours that no class names; Plots.tsx builds these names as it draws. */
-  --color-scale-0: #5b3cc4;
-  --color-scale-1: #8a32b8;
-  --color-scale-2: #b5379a;
-  --color-scale-3: #d8536f;
-  --color-scale-4: #ee7b4f;
-  --color-scale-5: #f9a63e;
-  --color-scale-6: #f2c230;
-  --color-on-scale-low: #ffffff;
-  --color-on-scale-high: #000000;
 }
 
 /* set on <html> before the first paint by the script in lib/theme.ts */
@@ -97,7 +85,6 @@
   --color-loss: #f6605c;
   --color-loss-soft: #341615;
   --color-caution: #ffe066;
-  --color-scale-6: #fcd34a;
 }
 
 html,
