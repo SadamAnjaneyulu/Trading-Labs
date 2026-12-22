@@ -1,5 +1,5 @@
 /** Numbers the live page reads off an analysis. Pure. */
-import type { Analysis, AnalyzedSlice, Row } from "./types";
+import type { Analysis, AnalyzedSlice, Forecast, Row } from "./types";
 
 /** The row whose strike is closest to the forward. */
 export function atTheMoney(slice: AnalyzedSlice): Row | undefined {
@@ -53,4 +53,39 @@ export function surface(analysis: Analysis) {
     return iv == null ? null : iv * 100;
   }));
   return x.length >= 2 && y.length >= 2 ? { x, y, z } : null;
+}
+
+/** What `LiveOptions` can show, with the label each has in the monitor. "Day" also shows without a chain. */
+export const VIEWS = {
+  Day: "Day view", Pricing: "Option chain", Volatility: "Volatility surface",
+  Forecast: "GARCH and Monte Carlo", Depth: "Order book",
+} as const;
+export type View = keyof typeof VIEWS;
+
+/** A move of one and two standard deviations around `level`, for an annual volatility held for `years`. */
+export function moveRange(level: number, vol: number, years: number) {
+  const sigma = vol * Math.sqrt(years);
+  return {
+    sigma,
+    one: [level * Math.exp(-sigma), level * Math.exp(sigma)] as const,
+    two: [level * Math.exp(-2 * sigma), level * Math.exp(2 * sigma)] as const,
+  };
+}
+
+/** What the gap between the option market's volatility and the GARCH one means, in plain words. */
+export function garchNote(forecast: Forecast, atmIv: number | null): string {
+  const own = (100 * forecast.vol_to_expiry).toFixed(1);
+  if (atmIv == null) return `Past daily closes point to about ${own}% a year until expiry. There is no near the money option IV to compare it with.`;
+  const gap = 100 * (atmIv - forecast.vol_to_expiry);
+  const both = `Options price ${(100 * atmIv).toFixed(1)}% a year until expiry. Past daily closes point to ${own}%. `;
+  return both + (Math.abs(gap) < 1 ? "The two are close."
+    : `Options are ${gap > 0 ? "dearer" : "cheaper"} than the price history by ${Math.abs(gap).toFixed(1)} points. A gap like this can come from an event ahead, so it is not a trade by itself.`);
+}
+
+/** Books summed over the strikes on screen. */
+export function depthNote(calls: number | null | undefined, puts: number | null | undefined): string {
+  const side = (name: string, v: number | null | undefined) => v == null ? `${name} show no sizes yet`
+    : Math.abs(v) < 0.1 ? `${name} are about balanced` : `${name} show more size ${v > 0 ? "bid than offered" : "offered than bid"}`;
+  const text = `${side("calls", calls)} and ${side("puts", puts)}.`;
+  return "Right now " + text + " Orders can be pulled at any moment, and this has not been tested as a signal.";
 }

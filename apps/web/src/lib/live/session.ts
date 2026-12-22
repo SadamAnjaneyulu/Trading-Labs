@@ -1,3 +1,4 @@
+import { BINANCE_ASSETS } from "./binanceOptions";
 import type { SessionBar } from "./sessionBars";
 import type { AnalyzedSlice } from "./types";
 
@@ -11,6 +12,41 @@ export const indices = [
 export const bseCodes = new Set(["BSESEN", "BANKEX", "BSEFOC"]);
 export const usFutures = ["cme","cbot","comex","nymex","ice_us","cfe"];
 export const usEquities = ["nyse","nasdaq","amex","arca","iex","us","us_equities","cboe"];
+
+export const venues = [["india", "India"], ["crypto", "Crypto"], ["us", "US · stored"]] as const;
+export const products = {
+  india: [["options", "Index options"], ["cash", "Index"], ["future", "Index futures"], ["stock", "Stocks"]],
+  crypto: [["options", "Options"], ["spot", "Spot"], ["perp", "Perpetuals"], ["future", "Dated futures"]],
+  us: [["future", "Futures"], ["cash", "Equities"]],
+};
+/** ICICI short code, name and the exchange symbol the stored bars use. */
+export const stocks = [
+  ["RELIND", "Reliance", "RELIANCE"], ["TCS", "TCS", "TCS"], ["HDFBAN", "HDFC Bank", "HDFCBANK"],
+  ["INFTEC", "Infosys", "INFY"], ["ICIBAN", "ICICI Bank", "ICICIBANK"], ["STABAN", "SBI", "SBIN"],
+] as const;
+const cryptoNames = ["Bitcoin", "Ethereum", "Solana", "BNB", "XRP", "Dogecoin"];
+
+/** The instruments offered for a market and product, as [code, label]. */
+export function instruments(venue: Venue, product: string): (readonly [string, string])[] {
+  if (venue === "crypto") return BINANCE_ASSETS.map((s, i) => [s, `${s} · ${cryptoNames[i]}`] as const);
+  return (product === "stock" ? stocks : indices).map((row) => [row[0], row[1]] as const);
+}
+
+/** What `SessionPanel` needs for an India or crypto instrument. `expiry` is for dated futures. */
+export function sessionInput(venue: "india" | "crypto", product: string, symbol: string, expiry = "") {
+  const india = venue === "india", stock = product === "stock", options = product === "options";
+  const query = new URLSearchParams({ venue, product: options ? (india ? "cash" : "spot") : stock ? "cash" : product, symbol });
+  if (product === "future") query.set("expiry", expiry);
+  const index = indices.find(([v]) => v === symbol);
+  const cashSymbol = stocks.find(([v]) => v === symbol)?.[2];
+  const profile = product === "future" ? "" : stock
+    ? cashSymbol ? new URLSearchParams({ market: "nse", symbol: cashSymbol }).toString() : ""
+    : india ? index ? new URLSearchParams({ market: bseCodes.has(symbol) ? "bse" : "nse", symbol: index[2] }).toString() : ""
+    : new URLSearchParams({ market: product === "perp" ? "binance-perp" : "binance", symbol: symbol + "USDT" }).toString();
+  const unit = india ? "" : product === "future" ? " · USD" : product === "perp" ? " · USDT perp" : " · USDT spot";
+  const name = (instruments(venue, product).find(([v]) => v === symbol)?.[1] ?? symbol) + unit;
+  return { query: query.toString(), profile, name };
+}
 
 export type Profile = {
   first: string; last: string; sessions: number;

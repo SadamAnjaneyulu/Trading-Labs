@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
-import { atTheMoney, modelTrust, sideImbalance, surface } from "@/lib/live/view";
+import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi } from "../ui";
@@ -83,8 +83,21 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
   return { analysis, forecast, error, forecastError };
 }
 
-export function LiveOptions({where, symbol, paused}: {where: "india" | "crypto"; symbol: string; paused: boolean}) {
-  const [tab, setTab] = useState("Pricing");
+/** What each view shows, said before any quote has arrived so nothing looks missing. */
+const ABOUT: Record<Exclude<View, "Day">, string> = {
+  Pricing: "Live bid and ask at each strike beside the Heston model value, with Greeks.",
+  Volatility: "Implied volatility by strike and expiry, the smile against the Heston line, and a plain reading of both.",
+  Forecast: "A volatility forecast from past daily closes, simulated prices at expiry, and model option values beside the market price.",
+  Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
+};
+
+const price = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 0 : v >= 1 ? 2 : 5 });
+const Note = ({ children }: { children: React.ReactNode }) => <p className="border-l-2 border-sky-400 pl-3 text-sm">{children}</p>;
+
+/** With `view`, a parent owns the menu and this shows only that view; the feed keeps running when it changes. */
+export function LiveOptions({where, symbol, paused, view}: {where: "india" | "crypto"; symbol: string; paused: boolean; view?: View}) {
+  const [tab, setTab] = useState<View>("Pricing");
+  const shown = view ?? tab;
   const [expiry, setExpiry] = useState("");
   const [rates, setRates] = useState({ india: INDIA_RATE, crypto: 0 });
   const [fitAll, setFitAll] = useState(false);
@@ -116,10 +129,48 @@ export function LiveOptions({where, symbol, paused}: {where: "india" | "crypto";
   const grid = data && surface(data);
   const fresh = !paused && !feed.error && !error && !feed.disconnected && age != null && age < 30;
   const actionable = !!(fresh && data && slice && modelTrust(data, slice).ok);
+  const daysPerYear = where === "india" ? 252 : 365;
+  const loginHint = <>ICICI options need today’s Breeze login. <Link className="underline" href="/app/brokers">Open Brokers</Link></>;
+  const sameExpiry = forecast && forecast.expiry === slice?.expiry ? forecast : null;
 
-  if (feed.login && !slice) return <p className="hint">ICICI options require a current Breeze login. <Link className="underline" href="/app/brokers">Open Brokers</Link></p>;
+  const menu = !view && (
+    <div className="flex flex-wrap gap-1" role="group" aria-label="Option view">
+      {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} type="button" className={shown === v ? "btn" : "btn-ghost"}
+        aria-pressed={shown === v} onClick={() => setTab(v)}>{VIEWS[v]}</button>)}
+    </div>
+  );
+
+  if (shown === "Day") {
+    // The same time basis for both: movement until expiry, spread evenly over the trading days left.
+    const days = sameExpiry?.data.days_left;
+    const years = sameExpiry ? sameExpiry.data.T / Math.max(sameExpiry.data.days_left, 1) : Math.min(slice?.T ?? 0, 1 / daysPerYear);
+    const implied = fresh && slice?.atm_iv ? moveRange(slice.forward, slice.atm_iv, years) : null;
+    const history = implied && slice && sameExpiry ? moveRange(slice.forward, sameExpiry.data.vol_to_expiry, years) : null;
+    const span = days != null && days <= 1 ? "from now to expiry" : "in one day";
+    return (
+      <div className="space-y-4">
+        {menu}
+        <section className="panel space-y-3" aria-label="How far it can move">
+          <h3 className="font-semibold">How far {symbol} can move {span}</h3>
+          {implied && slice ? <>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Kpi label="About 2 times in 3 it stays inside" value={`${price(implied.one[0])} – ${price(implied.one[1])}`} note={`±${pct01(implied.sigma, 2)} from option prices`} />
+              <Kpi label="About 19 times in 20 it stays inside" value={`${price(implied.two[0])} – ${price(implied.two[1])}`} note={`±${pct01(2 * implied.sigma, 2)} from option prices`} />
+              <Kpi label="From past prices (GARCH), 2 in 3" value={history ? `${price(history.one[0])} – ${price(history.one[1])}` : "—"} note={history ? `±${pct01(history.sigma, 2)}` : "Waiting for daily closes"} />
+            </div>
+            <Note>These are ranges, not a maximum and not a direction. They centre on {price(slice.forward)}, the price the options imply now. {days != null && days > 1
+              ? `The movement priced until the ${slice.expiry.slice(0, 10)} expiry is spread evenly over the ${num(days, 1)} trading days left.`
+              : `They use the ${slice.expiry.slice(0, 10)} expiry’s volatility.`} The “2 in 3” and “19 in 20” assume a bell curve. Real markets jump outside more often, and these ranges have not been tested here.</Note>
+          </> : <p className="hint">{feed.login ? loginHint : feed.error || error || (paused ? "Paused." : "Waiting for fresh option prices…")}</p>}
+        </section>
+      </div>
+    );
+  }
+
+  if (feed.login && !slice) return <div className="space-y-4">{menu}<section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{loginHint}</p></section></div>;
   return (
     <div className="space-y-4">
+      {menu}
       <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
         <h2 className="mr-auto pb-1 font-semibold">{symbol} options <span className="ml-1 text-xs font-normal text-dim">{where === "india" ? "ICICI Breeze · INR" : "Binance · USDT"}</span></h2>
         <label className="field">Expiry
@@ -143,7 +194,7 @@ export function LiveOptions({where, symbol, paused}: {where: "india" | "crypto";
       {error && <ErrorNote>{error}</ErrorNote>}
       {data?.skipped.map((s) => <p key={s.expiry} className="hint text-caution">{s.expiry.slice(0, 10)}: {s.why}</p>)}
 
-      {!slice ? <p className="panel hint">The chain, smile, Greeks and models appear here once quotes arrive.</p> : (
+      {!slice ? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">It appears here once quotes arrive.</p></section> : (
         <>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
             <Kpi label="Implied forward" value={num(slice.forward, slice.forward < 10 ? 5 : 2)} note={`${slice.forward_strikes} call-put pairs`} />
@@ -152,34 +203,40 @@ export function LiveOptions({where, symbol, paused}: {where: "india" | "crypto";
             <Kpi label="Call imbalance" value={num(calls?.value)} note={`${calls?.strikes} strikes`} />
             <Kpi label="Put imbalance" value={num(puts?.value)} note={`${puts?.strikes} strikes`} />
           </div>
-          <div className="flex flex-wrap gap-1">
-            {["Pricing","Volatility","Depth","Forecast"].map(t => <button key={t} type="button" className={tab === t ? "btn" : "btn-ghost"}
-              aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>)}
-          </div>
-          {tab === "Pricing" && <>
+          {shown === "Pricing" && <>
             <p className="hint">{modelTrust(data!,slice).why} Select a strike for its Greeks and order book.</p>
             <ChainTable slice={slice} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
             <HestonPanel analysis={data!} slice={slice} actionable={actionable} />
           </>}
-          {tab === "Volatility" && <>
+          {shown === "Volatility" && <>
             <section className="panel min-w-0 space-y-3">
               {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" />
                 : <p className="hint">A surface needs at least two shared strikes across two expiries. Try an earlier expiry.</p>}
-              <p className="border-l-2 border-sky-400 pl-3 text-sm">{surfaceNote(data!.slices)}</p>
+              <p className="hint">Each row is an expiry and each column a strike. A bigger number means the market is paying more for movement there.</p>
+              <Note>{surfaceNote(data!.slices)}</Note>
             </section>
             <section className="panel min-w-0 space-y-3"><Smile slice={slice} />
-              <p className="border-l-2 border-sky-400 pl-3 text-sm">{smileNote(slice)}</p>
+              <Note>{smileNote(slice)}</Note>
             </section>
           </>}
-          {tab === "Depth" && <section className="panel min-w-0 space-y-3"><ImbalanceBars slice={slice} />
-            <p className="hint">Positive bars mean more visible size on bids. Orders can be cancelled, and a snapshot cannot identify hidden orders.</p>
-          </section>}
-          {tab === "Forecast" && <>
+          {shown === "Depth" && <>
+            <section className="panel min-w-0 space-y-3"><ImbalanceBars slice={slice} />
+              <Note>{depthNote(calls?.value, puts?.value)}</Note>
+              <label className="field w-40">Strike
+                <select className="input num" value={picked?.strike ?? ""} onChange={(e) => setStrike(Number(e.target.value))}>
+                  {slice.rows.map((r) => <option key={r.strike} value={r.strike}>{r.strike}</option>)}
+                </select>
+              </label>
+            </section>
+            {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
+          </>}
+          {shown === "Forecast" && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
-            {forecast && forecast.expiry === slice.expiry && feed.closes
-              ? <><p className="hint">Expiry scenarios · snapshot {forecast.at} · market prices and option sides fixed at that time</p>
-                <ForecastPanel forecast={forecast.data} slice={forecast.input} yearDays={where === "india" ? 252 : 365} closesNote={forecast.closesNote} /></>
+            {sameExpiry && feed.closes
+              ? <><p className="hint">Expiry scenarios · snapshot {sameExpiry.at} · market prices and option sides fixed at that time</p>
+                <Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note>
+                <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} /></>
               : !forecastError && <p className="panel hint">{feed.closes ? "Running the GARCH forecast…" : "Daily prices are unavailable. GARCH needs at least 251 closes."}</p>}
           </>}
           <Snapshot data={{ chain: analysis!.chain, analysis: data, forecast }} name="live-options" />
