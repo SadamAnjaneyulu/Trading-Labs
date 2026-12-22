@@ -20,6 +20,8 @@ jobs:
       S3_REGION: us-east-1
       S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
       S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      GROWW_API_KEY: ${{ secrets.GROWW_API_KEY }}
+      GROWW_API_SECRET: ${{ secrets.GROWW_API_SECRET }}
       PYTHONPATH: services/engine
       PYTHONUNBUFFERED: "1"
     steps:
@@ -31,7 +33,7 @@ jobs:
         run: |
           python - <<'PY'
           import json, time
-          from datetime import date, datetime, timezone
+          from datetime import date, datetime, timedelta, timezone
           from engine import day_study as ds, morning
           from engine.lake import Lake
           today, lock = date(2026, 12, 23), date(2024, 11, 18)
@@ -42,11 +44,20 @@ jobs:
           v = read("INDIAVIX")
           vix = {d: float(c) for d, c in zip(v["session_date"].to_pylist(), v["close"].to_pylist()) if c and c > 0}
           days = ds.to_days(read("NIFTY"))
+          if not vix:   # not stored yet: take Groww's daily candles, as the study did, to check the arithmetic
+              api, a = ds.GrowwApi.from_env(), date.fromisoformat(ds.START[:10])
+              while a < today:
+                  b = min(a + timedelta(days=179), today - timedelta(days=1))
+                  for r in ds._rows(api.get("historical/candles", ds._candle_params("NSE", "CASH", "NSE-INDIAVIX", a, b, "1day"))):
+                      if r[4] is not None:
+                          vix[date.fromisoformat(r[0][:10])] = float(r[4])
+                  a = b + timedelta(days=1)
+              print("vix taken from Groww daily candles")
           print("sessions", len(days.dates), days.dates[0], days.dates[-1])
           print("vix days", len(vix), min(vix, default=None), max(vix, default=None))
           try:
               # No open exists yet for this date, so the last close stands in (gap 0). A check of the plumbing only.
-              print(json.dumps(morning.card(days, vix, today, float(days.c[-1][-1]), lock), indent=1))
+              print(json.dumps(morning.card(days, vix, today, float(ds.shape(days)["close"][-1]), lock), indent=1))
           except ValueError as err:
               print("card refused:", err)
           print("seconds", round(time.time() - started, 1))
