@@ -36,3 +36,20 @@ Trend calls, ranking score (AUC, 0.5 is a coin toss): NIFTY 0.53 at 09:15, 0.56 
   shows a small difference that was not tested for luck.
 - Trend calls used past days, the gap, India VIX, the weekday and the first bars only.
 - Tries so far: 8 trend calls on each of 3 indices.
+
+## The 9:15 card (Markets, Next day, Nifty)
+
+Enter today's open. It shows 1 and 2 SD levels, how often each was reached before, and calm, normal or wild.
+No trend or range call. Code: `services/engine/engine/morning.py`.
+
+- Fitted and counted only on days before today and before any held back date. Newer days are read as inputs only:
+  yesterday's move, the last week and month, India VIX and the last close.
+- Needs India VIX stored as `nse/INDIAVIX` 1 minute bars. Without it the card says so and shows nothing.
+- Nothing downloads new days on a schedule. The card shows the date its data ends and warns when it is old.
+- The forecast learned a Thursday effect. Nifty's weekly expiry moved to Tuesday from September 2025.
+
+Run once on real data on 22 December 2026
+(https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51182046814), with the last close standing in for the
+open and India VIX from Groww daily candles because it was not yet stored: 1,021 days counted from 24 September 2020
+to 14 November 2024. The close stayed within 1 SD on 72% and within 2 SD on 95% of them (the study: 71% and 95%).
+The card counts more days than the study's 861 because it needs less warm up.
