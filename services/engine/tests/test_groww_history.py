@@ -409,4 +409,4 @@ def test_coverage_says_which_of_the_most_traded_stocks_are_saved_and_in_full(tmp
                                       "top_missing": ["SBIN"]}
     assert out["dropped_from_latest_year"] == {"total": 2, "saved": 0}
     assert out["missing_by_latest_rank"] == ["SBIN", "GONE", "HALF"]
-    assert "nse/FULL" in str(lake.store.get("catalog/stats.json"))
+    assert "symbol=FULL" in str(lake.store.get("catalog/stats.json"))
