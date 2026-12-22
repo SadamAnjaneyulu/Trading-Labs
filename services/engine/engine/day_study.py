@@ -7,8 +7,8 @@ The rules below were fixed before the first run on real data.
 Data      NIFTY (primary), BANKNIFTY and SENSEX (same rules, each fitted on itself): stored 1 minute spot index
           bars, 09:15 to 15:30, built into 5 minute bars by clock time, up to but not including 2024-11-18, where
           NIFTY's held back days start. A 5 minute slot with no minute bar is a flat bar at the last price, so no
-          later price moves into an earlier slot. Sessions with fewer than 70 of the 75 slots, or none at 09:15,
-          are left out. India VIX is its previous close.
+          later price moves into an earlier slot. Sessions with fewer than 70 of the 75 slots, or without the
+          09:15 minute, are left out. India VIX is its previous close.
 Labels    Trend day: the close is at least half of the day's high to low distance away from the 09:15 open.
           Range day: anything else. Strong trend day: at least 0.7 of it. At 09:30, 09:45 and 10:15 the same is
           also asked of the rest of the day, from the price at that moment.
@@ -84,7 +84,7 @@ def to_days(t) -> Days:
         at = slot[a:z]
         inside = (at >= 0) & (at < BARS_A_DAY)
         have, start = np.unique(at[inside], return_index=True)
-        if len(have) < LEAST_BARS or have[0] != 0:
+        if len(have) < LEAST_BARS or (second[a:z][inside][0] % 86400 - OPEN_UTC) >= 60:   # no 09:15 minute: no open
             continue
         o, h, l, c = (cols[k][a:z][inside] for k in cols)
         last = int(have[-1]) + 1
