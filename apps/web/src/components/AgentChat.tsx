@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
-import { UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
+import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { evidence, notChecked } from "@/lib/evidence";
@@ -35,7 +35,9 @@ type Chat = Live & {
   /** The chat on screen, or null for a new one. */
   chatId: string | null;
   /** Asks in the chat on screen, or in a new one with fresh. Returns the chat's id, or null when nothing was sent. */
-  send: (q: string, opts?: { fresh?: boolean }) => string | null;
+  send: (q: string, opts?: { fresh?: boolean; replace?: number }) => string | null;
+  /** Stops the answer the chat on screen is working on. */
+  stop: () => Promise<void>;
   newChat: () => void;
   open: (id: string) => void;
   loadEarlier: () => Promise<void>;
@@ -107,6 +109,8 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const chatRef = useRef<string | null>(null);
   const asked = useRef({ q: "", take: FIRST_PAGE, n: 0 });
   const watching = useRef(new Set<string>());
+  /** Counts the questions of each chat, so a late reply to a stopped or edited one is not shown over the new one. */
+  const turns = useRef<Record<string, number>>({});
   const gone = useRef(false);
   useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
 
@@ -165,14 +169,40 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
     if (!gone.current && asked.current.n) void loadList();
   }, [loadList, put]);
 
+  /** The chat as the server holds it now. */
+  const reread = useCallback(async (id: string, change: Partial<Live> = {}) => {
+    const c = await readChat(id);
+    if (!c || c === "gone") return put(id, { ...change, busy: false, stale: {} });
+    put(id, { msgs: c.messages, busy: c.busy, more: c.more, err: null, stale: null, ...change });
+    if (c.busy) void watch(id);
+  }, [put, watch]);
+
+  const stop = useCallback(async () => {
+    const id = chatRef.current;
+    if (!id) return;
+    const turn = turns.current[id];
+    // Pressed at once, the question may not have reached the server yet, so it is asked again for a moment.
+    for (let tries = 0; tries < 6; tries++) {
+      const stopped = await fetch(`/api/chats/${id}/stop`, { method: "POST" }).then(async (r) => (r.ok ? Boolean((await r.json()).stopped) : false), () => false);
+      if (turns.current[id] !== turn || !liveRef.current[id]?.busy) return;
+      if (stopped) return reread(id);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    put(id, { err: "It could not be stopped. Press Stop again, or wait for the answer." });
+  }, [put, reread]);
+
   const send = useCallback(
-    (q: string, opts?: { fresh?: boolean }) => {
+    (q: string, opts?: { fresh?: boolean; replace?: number }) => {
       const question = q.trim();
       const now = opts?.fresh ? null : chatRef.current;
       if (!question || (now && (liveRef.current[now]?.busy || liveRef.current[now]?.opening))) return null;
       const id = now ?? crypto.randomUUID();
       const before = liveRef.current[id] ?? EMPTY;
-      const next: Msg[] = [...before.msgs, { role: "user", content: question }];
+      const replace = opts?.replace;
+      const cut = replace === undefined ? -1 : before.msgs.findIndex((m) => m.id === replace);
+      const next: Msg[] = [...(cut < 0 ? before.msgs : before.msgs.slice(0, cut)), { role: "user", content: question }];
+      const turn = (turns.current[id] ?? 0) + 1;
+      turns.current[id] = turn;
       put(id, { msgs: next, busy: true, err: null });
       if (!now) {
         show(id);
@@ -183,12 +213,16 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
         let res: Response;
         let j;
         try {
-          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page }) });
+          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace }) });
           j = await res.json();
         } catch {
           // The line dropped or the server stopped in the middle. The answer is saved there if it was finished.
-          return void watch(id, question);
+          return void (turns.current[id] === turn && watch(id, question));
         }
+        if (turns.current[id] !== turn) return;
+        if (j?.error === STOPPED) return void reread(id);
+        // The saved number of the question, which editing it needs.
+        if (typeof j?.questionId === "number") next[next.length - 1] = { ...next[next.length - 1], id: j.questionId };
         announceChanges(j?.steps);
         const steps = j?.steps as AgentStep[] | undefined;
         const unsaved = j?.saved === false ? "This answer could not be saved in the chat, so copy what you need. Its test runs are still under Runs." : null;
@@ -206,7 +240,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
       })();
       return id;
     },
-    [path, put, show, watch, loadList],
+    [path, put, show, watch, reread, loadList],
   );
 
   const newChat = useCallback(() => {
@@ -247,7 +281,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const key = chatId ?? NEW;
   const shown = useMemo(() => list?.map((c) => (live[c.id] ? { ...c, busy: live[c.id].busy } : c)) ?? null, [list, live]);
   const value: Chat = {
-    ...(live[key] ?? EMPTY), chatId, send, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
+    ...(live[key] ?? EMPTY), chatId, send, stop, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
     list: shown, listMore, listErr, unread, loadList, draft: drafts[key] ?? "", setDraft, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -327,8 +361,10 @@ export const STARTERS = [
 
 /** The conversation and the message box. compact fits the side panel. */
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
-  const { chatId, msgs, busy, opening, err, more, send, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
+  const { chatId, msgs, busy, opening, err, more, send, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
   const [copied, setCopied] = useState<number | null>(null);
+  /** The sent question being rewritten. */
+  const [edit, setEdit] = useState<{ chat: string; id: number; text: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLDivElement>(null);
 
@@ -341,6 +377,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
     if (busy || opening || !q.trim()) return;
     setText("");
     send(q);
+  };
+
+  const resend = () => {
+    if (!edit || busy || opening || !edit.text.trim()) return;
+    setEdit(null);
+    send(edit.text, { replace: edit.id });
   };
 
   const chooseIdea = (idea: string) => {
@@ -380,14 +422,36 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               <div className="mb-1.5 text-[14px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
-              {m.role === "assistant" && m.content && <Basis steps={m.steps} />}
-              <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
+              {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} />}
+              {edit && edit.id === m.id && edit.chat === chatId ? (
+                <div className="flex flex-col gap-2">
+                  <textarea
+                    autoFocus
+                    value={edit.text}
+                    onChange={(e) => setEdit({ ...edit, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) resend();
+                      if (e.key === "Escape") setEdit(null);
+                    }}
+                    rows={4}
+                    aria-label="Edit your message"
+                    className="input"
+                  />
+                  <p className="hint">Sending replaces this message and everything below it. Tests already run stay under Runs and still count.</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={resend} disabled={busy || !edit.text.trim()} className="btn-primary btn-sm">Send again</button>
+                    <button type="button" onClick={() => setEdit(null)} className="btn btn-sm">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
+              )}
               {m.error && <ErrorNote>{m.error}</ErrorNote>}
-              {m.steps?.map((st, k) => (
+              {m.steps?.map((st, k) => !st.ok && st.say && m.steps!.slice(k + 1).some((x) => x.ok && x.tool === st.tool) ? null : (
                 <div key={k} className="mt-3 min-w-0">
-                  <p className={`text-[14px] ${st.ok ? "text-mute" : "text-loss"}`}>
-                    {STEP_NAMES[st.tool] ?? st.tool}
-                    {st.ok ? "" : `: ${st.error}`}
+                  <p className={`text-[14px] ${st.ok || st.say ? "text-mute" : "text-loss"}`}>
+                    {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : (STEP_NAMES[st.tool] ?? st.tool)}
+                    {st.ok ? "" : `: ${st.say ?? st.error}`}
                   </p>
                   {st.closed && !msgs.slice(i + 1).some((x) => x.role === "user" && x.content.includes(st.closed!.id)) && (
                     <button type="button" disabled={busy} onClick={() => submit(openRequest(st.closed!))} className="btn btn-sm mt-2">
@@ -405,7 +469,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   )}
                 </div>
               ))}
-              {m.role === "user" && (ideaExample ? (
+              {m.role === "user" && m.id !== undefined && chatId && !busy && !opening && edit?.id !== m.id && (
+                <button type="button" onClick={() => setEdit({ chat: chatId, id: m.id!, text: m.content })} className="btn-ghost btn-sm -ml-2.5 mr-2 mt-2">
+                  Edit
+                </button>
+              )}
+              {m.role === "user" && !(edit && edit.id === m.id) && (ideaExample ? (
                 <button type="button" onClick={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
                   Save as strategy
                 </button>
@@ -414,7 +483,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   Save as strategy
                 </Link>
               ))}
-              {m.role === "assistant" && m.content && (
+              {m.role === "assistant" && m.content && m.content !== STOPPED && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -465,9 +534,15 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           className="input"
         />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={busy || opening || !text.trim()} className="btn-primary">
-            {busy ? "Working" : ideaExample ? "Ask the agent" : "Send"}
-          </button>
+          {busy ? (
+            <button key="stop" type="button" onClick={() => void stop()} className="btn-primary">
+              Stop
+            </button>
+          ) : (
+            <button key="send" type="submit" disabled={opening || !text.trim()} className="btn-primary">
+              {ideaExample ? "Ask the agent" : "Send"}
+            </button>
+          )}
           {ideaExample && !text && (
             <button type="button" onClick={() => setText(ideaExample)} className="btn">
               Load example

@@ -77,7 +77,7 @@ export const ideaSchema = z.object({
   params: z.record(z.string(), z.union([scalar, z.array(scalar).max(500)])).optional().describe("One value for each parameter of the template or of the code's PARAMS"),
   code: z.string().min(20).max(20_000).optional().describe("Python for a rule no template has. PARAMS = {...} and strategy(bars, ex)"),
   code_name: codeName.optional().describe("Code saved with save_strategy_code, in place of code"),
-  entry: z.string().max(400).optional().describe("When a trade opens, in the user's words"),
+  entry: z.string().max(400).optional().describe("When a trade opens: user's words, picked option or named setup"),
   exit: z.string().max(400).optional().describe("When it closes. Left out if they did not say"),
   overnight: z.boolean().optional().describe("false when every trade closes the same day. Sets share charges in India"),
   start: z.string().max(40).optional().describe("Only a date the user gave"),

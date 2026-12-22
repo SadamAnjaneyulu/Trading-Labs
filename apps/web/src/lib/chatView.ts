@@ -5,6 +5,7 @@ export type Msg = { id?: number; role: "user" | "assistant"; content: string; pr
 export type ChatListItem = { id: string; title: string; updatedAt: string; busy: boolean };
 export type OpenChat = { id: string; title: string; busy: boolean; more: boolean; messages: Msg[] };
 
+export const STOPPED = "Stopped at your request.";
 export const UNFINISHED = "Completed research steps are shown below. The model was unavailable to summarize them.";
 
 /** A Vercel function may answer with 4.5 MB, so one message and one page stay well under it. */
