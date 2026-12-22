@@ -84,6 +84,8 @@ async function get<T>(host: typeof OPTIONS | typeof SPOT, path: string, params: 
     const message = response.status === 451
       ? "Binance restricts access from the desk server's region."
       : "Binance denied access from the desk server (HTTP 403).";
+    // Shows in the runtime logs which server region Binance refused.
+    console.error(`Binance HTTP ${response.status} from region ${process.env.VERCEL_REGION ?? "local"} for ${new URL(host).host}`);
     blocked.set(host, { until: Date.now() + MINUTE, message, status: 503 });
     throw new BinanceFeedError(message, 503, 60);
   }
