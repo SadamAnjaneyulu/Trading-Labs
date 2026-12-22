@@ -362,6 +362,14 @@ function runIdea(slot: Slot, q: IdeaRequest, gates: Record<string, unknown>): Pr
   return slot(() => engine.checks({ ...series, template, params, execution, is_end, combination: 1, stress_multiple: STRESS_MULTIPLE, ...gates }));
 }
 
+/** The parameters of a stored request that is one version of a template, or null. */
+export function templateVersion(request: unknown): Record<string, string | number | boolean> | null {
+  const q = request as { template?: unknown; code?: unknown; is_end?: unknown; params?: Record<string, unknown> } | null | undefined;
+  if (typeof q?.template !== "string" || q.code || typeof q.is_end !== "string" || !q.params) return null;
+  const values = Object.values(q.params);
+  return values.every((v) => ["string", "number", "boolean"].includes(typeof v)) ? (q.params as Record<string, string | number | boolean>) : null;
+}
+
 type GatedRun = {
   series: IdeaSeries & { start?: string; end?: string }; isEnd: string; label: string; grid: unknown; request: object; code?: string;
   /** Everything tried on the instrument before this version. */
@@ -984,13 +992,16 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (!r) throw new ToolInputError("No research run with that id.");
       const ds = (r.dataset ?? {}) as Record<string, unknown>;
       const stored = (r.summary ?? {}) as Record<string, unknown>;
-      if ((stored.kind !== "backtest" && stored.kind !== "validation") || !ds.request)
-        throw new ToolInputError("Trades are listed for template backtests and validations saved after reruns were recorded.");
-      const rows = Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
+      // An idea or checks run holds one version in its request rather than a table of rows.
+      const one = stored.kind === "checks" ? templateVersion(ds.request) : null;
+      if ((stored.kind !== "backtest" && stored.kind !== "validation" && !one) || !ds.request)
+        throw new ToolInputError("Trades are listed for template ideas, backtests and validations saved after reruns were recorded.");
+      const rows = one ? [{ params: one }] : Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
       const row = rows[a.combination - 1];
       if (!row) throw new ToolInputError(`That run has ${rows.length} combinations.`);
       const q = ds.request as Record<string, unknown>;
-      const isEnd = stored.kind === "validation" && typeof q.is_end === "string" ? q.is_end : null;
+      // An idea's trades stop at its split for the same reason: the held back days stay with the gated tests.
+      const isEnd = (stored.kind === "validation" || one) && typeof q.is_end === "string" ? q.is_end : null;
       // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
       // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
       // session is on or before is_end, the same split the validation used. The deeper statistics use those trades only.
@@ -1006,7 +1017,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const lines = shown.map((t, i) => `${page.offset + i + 1}. ${t.side} ${t.entry_ts} @ ${t.entry} -> ${t.exit_ts} @ ${t.exit} ${t.reason} pnl ${t.pnl} mae ${t.mae ?? "n/a"} mfe ${t.mfe ?? "n/a"}`);
       const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
       return {
-        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${truncated ? `\nThe engine lists only the first ${(x.trades ?? []).length.toLocaleString("en-US")} of ${x.total_trades.toLocaleString("en-US")} trades. The metrics and risk figures use all of them; the list, its trade stats (streaks, by year), its charts and Monte Carlo cover the listed ones only.` : ""}`,
+        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${isEnd ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${truncated ? `\nThe engine lists only the first ${(x.trades ?? []).length.toLocaleString("en-US")} of ${x.total_trades.toLocaleString("en-US")} trades. The metrics and risk figures use all of them; the list, its trade stats (streaks, by year), its charts and Monte Carlo cover the listed ones only.` : ""}`,
         data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, exit_reasons: x.exit_reasons, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
           // Every listed trade, for the charts in chat. The engine caps the list, so the full count goes with it.
           curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: x.total_trades, truncated },
