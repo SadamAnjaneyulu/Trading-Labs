@@ -817,9 +817,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       return { summary: `Saved new strategy "${title}" with id ${s.id}.`, data: { id: s.id, name: title } };
     }
     case "list_paper_books": {
-      parse(name, args);
+      const offset = parse(name, args).offset ?? 0;
       const rows = (await books(ctx.userId)).map(({ events: _events, ...b }) => b);
-      return { summary: rows.length ? JSON.stringify(rows) : "No paper books yet.", data: rows };
+      const page = rows.slice(offset, offset + 15);
+      const lines = page.map(({ id, symbol, provider, strategyId, version, settings: c, state: s }) =>
+        `${id} v${version} ${symbol} (${provider}) strategy ${strategyId}: qty ${s.qty}${s.qty ? ` at ${s.entry}` : ""}, pending ${s.pending ? `${s.pending.side} ${s.pending.units}` : "none"}, realised ${Math.round(s.realized * 100) / 100} ${c.currency}, max ${c.max}${s.halted ? ", HALTED" : ""}`);
+      const more = offset + page.length < rows.length ? `\nBooks ${offset + 1} to ${offset + page.length} of ${rows.length}. Call again with offset ${offset + page.length} for more.` : "";
+      return { summary: rows.length ? lines.join("\n") + more : "No paper books yet.", data: page };
     }
     case "create_paper_book": {
       const d = parse(name, args);
@@ -835,7 +839,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     case "paper_order": {
       const a = parse(name, args);
       try {
-        const r = await applyPaper(ctx.userId, a.id, a.command);
+        const r = await applyPaper(ctx.userId, a.id, a.command, a.version);
         return { summary: `${r.event?.action ?? "Done"}. Simulated only; it fills on the next quote.`, data: r };
       } catch (e) {
         if (e instanceof PaperError) throw new ToolInputError(e.message);

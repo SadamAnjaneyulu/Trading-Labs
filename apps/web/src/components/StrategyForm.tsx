@@ -59,24 +59,29 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
   const form = useRef<HTMLFormElement>(null);
   // The agent can change this strategy while it is open. A clean form takes the new copy; an edited one must not overwrite it.
   const [conflict, setConflict] = useState(false);
-  const syncing = useRef(false);
+  const [syncFrom, setSyncFrom] = useState<Init | null>(null); // the copy held when the change arrived
+  const [revision, setRevision] = useState(0); // remounts the inputs, which keep their own text
   useEffect(() => {
     const changed = (e: Event) => {
       if (!init.id || (e as CustomEvent).detail !== init.id) return;
       if (dirty) setConflict(true);
       else {
-        syncing.current = true;
+        setSyncFrom(init);
         router.refresh();
       }
     };
     window.addEventListener(STRATEGY_CHANGED, changed);
     return () => window.removeEventListener(STRATEGY_CHANGED, changed);
-  }, [init.id, dirty, router]);
+  }, [init, dirty, router]);
   useEffect(() => {
-    if (!syncing.current) return;
-    syncing.current = false;
-    setS(init);
-  }, [init]);
+    if (!syncFrom || init === syncFrom) return;
+    setSyncFrom(null);
+    if (dirty) setConflict(true);
+    else {
+      setS(init);
+      setRevision((n) => n + 1);
+    }
+  }, [init, syncFrom, dirty]);
   const touch = () => {
     setSaved(false);
     setDirty(true);
@@ -92,7 +97,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
 
   const save = async (): Promise<boolean> => {
     setError(null);
-    if (conflict) {
+    if (conflict || syncFrom) {
       setError("The agent changed this strategy while you were editing. Copy your edits, reload the page, then save.");
       return false;
     }
@@ -144,6 +149,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
 
   return (
     <form
+      key={revision}
       ref={form}
       onSubmit={(e) => {
         e.preventDefault();

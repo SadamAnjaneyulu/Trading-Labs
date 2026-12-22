@@ -393,8 +393,8 @@ export const TOOL_SPECS = {
   },
   list_paper_books: {
     title: "List paper trading books",
-    description: "The user's simulated paper books: strategy, feed, symbol, settings, open position, pending order and realised P&L.",
-    input: z.object({}),
+    description: "The user's simulated paper books: strategy, feed, symbol, settings, version, open position, pending order and realised P&L, 15 books a page.",
+    input: z.object({ offset: z.number().int().min(0).max(1000).optional() }),
     readOnly: true,
   },
   create_paper_book: {
@@ -405,8 +405,8 @@ export const TOOL_SPECS = {
   },
   paper_order: {
     title: "Queue or cancel a paper order",
-    description: "Queues a simulated order (it fills on the next quote) or cancels the pending one. No real orders. It writes to the forward record, so use it only when the user asks for that order.",
-    input: z.object({ id: z.string().max(40), command: z.discriminatedUnion("kind", [z.object({ kind: z.literal("order"), order }), z.object({ kind: z.literal("cancel") })]) }),
+    description: "Queues a simulated order (it fills on the next quote) or cancels the pending one. No real orders. It writes to the forward record, so use it only when the user asks for that order. Give the version from list_paper_books.",
+    input: z.object({ id: z.string().max(40), version: z.number().int().nonnegative(), command: z.discriminatedUnion("kind", [z.object({ kind: z.literal("order"), order }), z.object({ kind: z.literal("cancel") })]) }),
     readOnly: false,
   },
   get_gates: {

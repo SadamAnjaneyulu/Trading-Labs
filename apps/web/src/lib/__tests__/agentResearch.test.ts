@@ -186,6 +186,22 @@ describe("site control tools", () => {
     await runTool(ctx, "set_gates", { pbo: 0.1 });
     expect(h.db.settings.upsert.mock.calls[0][0].create.gates).toEqual({ ...DEFAULT_GATES, pbo: 0.1 });
   });
+  it("lists thirty paper books in pages the model can read, with each version", async () => {
+    const row = { strategyId: "cm0000000000000000000000s", provider: "ICICI Direct", symbol: "NSE:NIFTY-FUT-JAN", version: 7, createdAt: new Date(), events: [],
+      settings: { currency: "INR", point: 50, tick: 0.05, max: 10, fee: 40, slip: 2, loss: 25000 },
+      state: { qty: -10, entry: 24512.35, realized: -12345.67, marked: -2345.6, carry: 0, dayNet: 0, day: "", halted: false, pending: { side: "close", units: 10, after: 1 }, quote: null } };
+    h.db.paperBook = { findMany: vi.fn(async () => Array.from({ length: 30 }, (_, i) => ({ ...row, id: `cm00000000000000000000b${i}` }))) };
+    const first = (await runTool(ctx, "list_paper_books", {})).summary;
+    expect(first.length).toBeLessThan(3_800);
+    expect(first).toContain("v7");
+    expect(first).toContain("offset 15");
+    expect((await runTool(ctx, "list_paper_books", { offset: 15 })).summary).toContain("cm00000000000000000000b29");
+  });
+  it("will not act on a paper book that changed after the agent read it", async () => {
+    h.db.paperBook = { findFirst: vi.fn(async () => ({ id: "b", version: 8, provider: "Manual", symbol: "MNQ", state: {}, settings: {} })) };
+    await expect(runTool(ctx, "paper_order", { id: "b", command: { kind: "cancel" } })).rejects.toThrow(/Invalid paper_order/);
+    await expect(runTool(ctx, "paper_order", { id: "b", version: 7, command: { kind: "cancel" } })).rejects.toThrow(/Book changed/);
+  });
   it("keeps every prop sim result inside the model's summary limit", () => {
     const run = { n_sims: 20000, pass_rate: 0.123456, pass_ci_low: 0.119, pass_ci_high: 0.128, fail_drawdown: 0.5, fail_daily_limit: 0.2, timed_out: 0.176544, median_days_to_pass: 14, evals_per_funded: 8.1, cost_per_funded: 1234.56, days_to_funded: 99.9, avg_days_per_attempt: 12.3, median_days_to_funded: 80, pool_days: 250, pool_trading_days: 200, capped_at_hard_limit: false };
     const runs = Array.from({ length: 11 }, (_, i) => ({ ...run, name: `${"A long strategy name ".repeat(5)}${i}` }));

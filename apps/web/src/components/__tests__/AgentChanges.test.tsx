@@ -33,6 +33,21 @@ it("will not save an edited form over the agent's change", async () => {
   expect(screen.getByText(/agent changed this strategy/)).toBeTruthy();
 });
 
+it("keeps what was typed while the agent's change was still loading", () => {
+  const view = render(<StrategyForm init={init} />);
+  changed();
+  fireEvent.change(screen.getByDisplayValue("Old name"), { target: { value: "Mine" } });
+  view.rerender(<StrategyForm init={{ ...init, name: "New name" }} />);
+  expect(screen.getByDisplayValue("Mine")).toBeTruthy();
+});
+
+it("redraws the number boxes with the agent's change", () => {
+  const view = render(<StrategyForm init={{ ...init, backtest: { sharpe: 1 } }} />);
+  changed();
+  view.rerender(<StrategyForm init={{ ...init, backtest: { sharpe: 2 } }} />);
+  expect(screen.getByDisplayValue("2")).toBeTruthy();
+});
+
 it("shows stored rows with readable headings", () => {
   render(<StoredRows rows={[{ params: { fast: 5 }, in_sample: { total_trades: 12, sharpe: 1.234567 } }]} />);
   expect(screen.getByText("in sample: Total trades")).toBeTruthy();
