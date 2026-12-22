@@ -256,9 +256,19 @@ export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis,
   );
 }
 
+/** The option market's volatility beside the one past closes point to, for the same expiry. */
+export function GarchAgainstIv({ forecast, slice, yearDays }: { forecast: Forecast; slice: AnalyzedSlice; yearDays: 252 | 365 }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Kpi label="GARCH volatility to expiry" value={pct01(forecast.vol_to_expiry)} note={`${num(forecast.days_left, 1)} ${yearDays === 252 ? "trading days" : "days"} left, on IV's calendar clock`} />
+      <Kpi label="Option market, ATM IV" value={vol(slice.atm_iv)} />
+      <Kpi label="IV less GARCH" value={slice.atm_iv == null ? "—" : `${signed((slice.atm_iv - forecast.vol_to_expiry) * 100)} points`} />
+    </div>
+  );
+}
+
 export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forecast: Forecast; slice: AnalyzedSlice; closesNote: string; yearDays: 252 | 365 }) {
-  const dayName = yearDays === 252 ? "trading days" : "days";
-  const { garch, models, edges } = forecast;
+  const { models, edges } = forecast;
   const tallest = Math.max(...Object.values(models).flatMap((m) => m.histogram), 1e-9);
   const names = Object.keys(models) as ("garch" | "heston")[];
   const label = { garch: "GARCH", heston: "Heston" };
@@ -269,23 +279,17 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
   });
   return (
     <section className="panel space-y-4">
-      <h3 className="font-semibold">GARCH forecast and Monte Carlo</h3>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="GARCH vol to expiry" value={pct01(forecast.vol_to_expiry)} note={`${num(forecast.days_left, 1)} ${dayName} left, on IV's calendar clock`} />
-        <Kpi label="Market ATM IV" value={vol(slice.atm_iv)} note={slice.atm_iv == null ? "" : `IV less GARCH: ${signed((slice.atm_iv - forecast.vol_to_expiry) * 100)} points`} />
-        <Kpi label="Long run vol" value={pct01(garch.long_run_vol)} note={`${yearDays} day year, persistence ${num(garch.persistence, 3)}`} />
-        <Kpi label="α, β" value={`${num(garch.alpha, 3)}, ${num(garch.beta, 3)}`} note={`${garch.returns} daily returns`} />
-      </div>
+      <h3 className="font-semibold">Simulated prices at expiry, {slice.expiry.slice(0, 10)}</h3>
       <div className="grid gap-4 md:grid-cols-2">
         {names.map((name) => {
           const m = models[name]!;
           return (
             <figure key={name} className="min-w-0 space-y-2">
               <figcaption className="text-sm font-medium">{label[name]}: where it could finish</figcaption>
-              <div className="flex h-28 items-end gap-px border-b border-line">
-                {m.histogram.map((h, i) => <div key={i} className="flex-1 bg-accent" style={{ height: pct01(h / tallest, 2) }} title={`${price(edges[i])} to ${price(edges[i + 1])}: ${pct01(h, 1)}`} />)}
+              <div className="flex h-44 items-end gap-px border-b border-line">
+                {m.histogram.map((h, i) => <div key={i} className={`flex-1 ${edges[i] >= slice.forward * 0.9999 ? "bg-gain" : "bg-loss"}`} style={{ height: pct01(h / tallest, 2) }} title={`${price(edges[i])} to ${price(edges[i + 1])}: ${pct01(h, 1)}`} />)}
               </div>
-              <div className="num flex justify-between text-xs text-mute"><span>{price(edges[0])}</span><span>{price(edges.at(-1))}</span></div>
+              <div className="num flex justify-between text-xs text-mute"><span>{price(edges[0])}</span><span>Forward {price(slice.forward)}</span><span>{price(edges.at(-1))}</span></div>
               <p className="num text-xs text-dim">5% {price(m.percentiles["5"])} · middle {price(m.percentiles["50"])} · 95% {price(m.percentiles["95"])}</p>
               <p className="text-sm">9 in 10 simulated paths finish between {price(m.percentiles["5"])} and {price(m.percentiles["95"])} at expiry.</p>
             </figure>

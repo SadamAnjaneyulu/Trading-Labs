@@ -52,6 +52,8 @@ type Chat = Live & {
   listMore: boolean;
   listErr: string | null;
   unread: ReadonlySet<string>;
+  /** Deletes a saved chat. False when the app could not be reached. */
+  remove: (id: string) => Promise<boolean>;
   loadList: (q?: string, take?: number) => Promise<void>;
   draft: string;
   setDraft: (text: string) => void;
@@ -86,7 +88,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
   "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
   [NEW_STRATEGY_PATH]: "new strategy", "/app/markets": "live market",
-  "/app/markets/chain": "option chain", "/app/markets/volatility": "volatility surface", "/app/markets/forecast": "GARCH forecast", "/app/markets/book": "order book",
+  "/app/markets/chain": "option chain", "/app/markets/volatility": "volatility surface", "/app/markets/garch": "GARCH forecast", "/app/markets/montecarlo": "Monte Carlo", "/app/markets/book": "order book",
   "/app/runs": "test runs",
 };
 
@@ -153,6 +155,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
     let misses = 0, worked = Boolean(sent);
     while (!gone.current) {
       const c = await readChat(id);
+      if (c === "gone" && !liveRef.current[id]) break;
       if (c && c !== "gone") {
         misses = 0;
         const lost = sent !== undefined && !c.busy && c.messages.findLast((m) => m.role === "user")?.content !== sent;
@@ -270,6 +273,21 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
     show(null);
   }, [show]);
 
+  const remove = useCallback(async (id: string) => {
+    const ok = await fetch(`/api/chats/${id}`, { method: "DELETE" }).then((r) => r.ok || r.status === 404, () => false);
+    if (!ok) return false;
+    // A reply still on its way for this chat is ignored.
+    turns.current[id] = (turns.current[id] ?? 0) + 1;
+    const { [id]: _gone, ...rest } = liveRef.current;
+    liveRef.current = rest;
+    setLive(rest);
+    setList((l) => l && l.filter((c) => c.id !== id));
+    setDrafts(({ [id]: _draft, ...d }) => d);
+    if (chatRef.current === id) newChat();
+    void loadList();
+    return true;
+  }, [loadList, newChat]);
+
   const open = useCallback((id: string) => {
     setStrategyIdea(null);
     show(id);
@@ -304,7 +322,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const shown = useMemo(() => list?.map((c) => (live[c.id] ? { ...c, busy: live[c.id].busy } : c)) ?? null, [list, live]);
   const value: Chat = {
     ...(live[key] ?? EMPTY), chatId, send, stop, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
-    list: shown, listMore, listErr, unread, loadList, draft: drafts[key] ?? "", setDraft, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea,
+    list: shown, listMore, listErr, unread, remove, loadList, draft: drafts[key] ?? "", setDraft, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

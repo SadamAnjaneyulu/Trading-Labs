@@ -361,9 +361,12 @@ export type Outlook = {
 };
 export type PriceMonteCarlo = {
   close: number; horizon: number; paths: number; returns: number; first: string; last: string; garch_needs: number | null;
+  edges: number[]; history: number[]; locked_from?: string | null;
   methods: {
     key: string; name: string; bands: Record<"p5" | "p25" | "p50" | "p75" | "p95", number[]>;
     end: { p5: number; p50: number; p95: number }; highest: number; lowest: number; checked: { inside: number; of: number };
+    /** `sample` is some of the paths, `density` counts all of them by day and price step, `quantiles` are the 0th to the 100th. */
+    sample: number[][]; density: number[][]; quantiles: Record<"end" | "high" | "low", number[]>;
   }[];
 };
 export type TradeMonteCarlo = {
@@ -407,6 +410,7 @@ export const engine = {
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
   outlook: (b: { market: string; symbol: string; before: string; days: number }) => post<Outlook>("/markets/outlook", b),
+  garch: (b: { market: string; symbol: string; before: string; ahead: number }) => post<import("./live/garch").GarchView>("/markets/garch", b),
   priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */

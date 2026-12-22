@@ -11,16 +11,17 @@ import { BookStudy } from "./BookStudy";
 import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
 import { NextSession } from "./live/NextSession";
+import { GarchPanel } from "./live/GarchPanel";
 import { PriceSimulation } from "./live/PriceSimulation";
 import { SessionPanel } from "./live/SessionPanel";
-import { StoredNext, StoredUS } from "./live/StoredUS";
+import { StoredNext, StoredSeries, StoredUS } from "./live/StoredUS";
 import { OrderBook } from "./OrderBook";
 import { TabRow } from "./SectionTabs";
 
 const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
-const HOME = "/app/markets", PAST = "/app/markets/past", NEXT = "/app/markets/next", FORECAST = "/app/markets/forecast";
+const HOME = "/app/markets", PAST = "/app/markets/past", NEXT = "/app/markets/next", GARCH = "/app/markets/garch", MONTE = "/app/markets/montecarlo";
 const OPTION_VIEWS: Record<string, View> = {
-  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [FORECAST]: "Forecast", "/app/markets/book": "Depth",
+  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth",
 };
 const KEY = "tl-instrument";
 const FIRST = WATCH[0].items[0];
@@ -49,24 +50,43 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
     e.preventDefault();
     window.history.pushState(null, "", e.currentTarget.getAttribute("href"));
   };
+  // One group is open at a time, so the whole list fits without scrolling. It starts on the chosen instrument's group.
+  const home = WATCH.find((g) => (g.items.some((i) => id(i) === id(at)) || (at.stock && g.title === "Indian stocks")))?.title ?? "";
+  const [open, setOpen] = useState(home);
+  useEffect(() => { setOpen(home); }, [home]);
   return (
     <>
       <StockSearch go={go} />
-      {WATCH.map((g) => (
-        <section key={g.title} aria-label={g.title}>
-          <div className="flex items-baseline justify-between px-5 pb-1.5 pt-4 text-[14px] text-mute"><h2 className="font-semibold text-dim">{g.title}</h2>{g.source}</div>
-          <ul>
-            {[...g.items, ...(g.title === "Indian stocks" && at.stock && !g.items.some((i) => i.symbol === at.symbol) ? [at] : [])].map((i) => {
-              const on = id(i) === id(at);
-              return (
-                <li key={i.symbol} className="border-b border-line-soft">
-                  <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[42px] items-center px-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold" : "hover:bg-raise"}`}>{i.label}</Link>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
+      <div className="mt-3 border-t border-line">
+        {WATCH.map((g) => {
+          const items = [...g.items, ...(g.title === "Indian stocks" && at.stock && !g.items.some((i) => i.symbol === at.symbol) ? [at] : [])];
+          const shown = open === g.title, here = g.title === home;
+          return (
+            <section key={g.title} aria-label={g.title} className="border-b border-line">
+              <h2>
+                <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : g.title)} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-5 py-2 text-left hover:bg-raise">
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className={`flex-none text-mute transition-transform ${shown ? "rotate-90" : ""}`}><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+                  <span className="min-w-0 grow"><span className="block text-[16px] font-semibold">{g.title}</span>{here && !shown && <span className="block truncate text-[14px] text-accent">{at.label}</span>}</span>
+                  <span className="flex-none text-[13.5px] text-mute">{g.source}</span>
+                </button>
+              </h2>
+              {shown && (
+                <ul className="pb-2">
+                  {items.map((i) => {
+                    const on = id(i) === id(at);
+                    return (
+                      <li key={i.symbol}>
+                        <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[40px] items-center pl-[42px] pr-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>{i.label}</Link>
+                      </li>
+                    );
+                  })}
+                  {g.venue === "us" && <li className="px-5 pl-[42px] pt-1 text-[14px] leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -112,6 +132,8 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const series = share ? new URLSearchParams({ market: "nse", symbol: share.symbol }).toString()
     : at.venue === "us" ? "" : sessionInput(at.venue, at.stock ? "stock" : at.venue === "india" ? "cash" : kind === "perp" ? "perp" : "spot", at.symbol).profile;
   const stored = Object.fromEntries(new URLSearchParams(series)) as { market?: string; symbol?: string };
+  const study = path === GARCH ? (s: { market: string; symbol: string }) => <GarchPanel key={`${s.market}:${s.symbol}`} market={s.market} symbol={s.symbol} />
+    : path === MONTE ? (s: { market: string; symbol: string }) => <PriceSimulation key={`${s.market}:${s.symbol}`} market={s.market} symbol={s.symbol} /> : null;
   const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
   return (
@@ -130,7 +152,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && path !== NEXT && at.venue !== "us" && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && path !== NEXT && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
@@ -143,7 +165,9 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
           {ready && path === NEXT && (at.venue === "us" ? <StoredNext key={at.symbol} product={at.symbol} />
             : sessions ? <NextSession key={series} {...sessions} name={label} india={at.venue === "india"} />
             : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
-          {ready && path === FORECAST && sessions && <PriceSimulation key={series} {...sessions} />}
+          {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
+            : sessions ? study(sessions)
+            : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
           {ready && view && (
             <>
               {path === HOME && (at.venue === "us" ? <StoredUS key={at.symbol} product={at.symbol} />
@@ -155,7 +179,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 </div>
               )}
               {book && coin && <><OrderBook key={at.symbol} coin={at.symbol} /><BookStudy /></>}
-              {none ? path !== HOME && <p className="text-[16px] text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
+              {none ? path !== HOME && !study && <p className="text-[16px] text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
                 : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
             </>
           )}
