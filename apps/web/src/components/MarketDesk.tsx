@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { sessionInput } from "@/lib/live/session";
 import type { View } from "@/lib/live/view";
@@ -40,9 +40,9 @@ function useExpiries(on: boolean, venue: string, symbol: string) {
 
 function AddStock({ go }: { go: (i: Instrument) => string }) {
   const [code, setCode] = useState("");
-  const found = parseInstrument("india:" + code);
+  const found = parseInstrument("india:" + code), router = useRouter();
   return (
-    <form className="px-5 pb-1 pt-4" action={found ? go(found) : undefined} onSubmit={(e) => { if (!found) e.preventDefault(); }}>
+    <form className="px-5 pb-1 pt-4" onSubmit={(e) => { e.preventDefault(); if (found) { setCode(""); router.push(go(found)); } }}>
       <label className="field">Add an Indian stock
         <input className="input" placeholder="ICICI short code, like RELIND" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().trim())} />
       </label>
@@ -128,7 +128,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && at.venue !== "us" && !book && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && at.venue !== "us" && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>

@@ -101,6 +101,8 @@ export function sameResult(stored: Seven, rebuilt: Seven): boolean {
 
 export type Glance = {
   sharpe: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; max_drawdown_pct: number | null; total_trades: number;
+  /** The figures cover only the in sample days, because the run also has out of sample ones. */
+  inSample?: boolean;
   /** Tests passed out of those there are, for a run of the gated tests. */
   passed?: number; steps?: number; failed?: boolean;
   /** Running profit at up to 48 points, for a small line. */
@@ -115,6 +117,7 @@ export function glance(summary: unknown): Glance | null {
   const m = (s.kind === "checks" ? s.report?.metrics : one?.metrics ?? one?.in_sample) as Full | undefined;
   if (!m) return null;
   const out: Glance = { sharpe: m.sharpe, profit_factor: m.profit_factor ?? null, profit_factor_infinite: m.profit_factor_infinite, max_drawdown_pct: m.max_drawdown_pct ?? null, total_trades: m.total_trades };
+  if (s.kind !== "checks" && !one?.metrics) out.inSample = true;
   if (s.steps?.length) {
     out.steps = s.steps.length;
     out.passed = s.steps.filter((t) => t.status === "pass").length;

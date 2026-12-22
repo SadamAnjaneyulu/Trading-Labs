@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HEAT_ROWS, type Sample } from "@/lib/orderbook";
 
-export const BID = "bid", ASK = "ask";   // colour tokens: blue is bids and orange is asks everywhere on the desk
+export const BID = "bid", ASK = "ask";   // colour tokens: green is bids and red is asks everywhere on the desk
 const PRICE_H = 340, STRIP_H = 64, GAP = 26, AXIS_W = 78, AXIS_H = 20;
 const HEIGHT = PRICE_H + 2 * (GAP + STRIP_H) + AXIS_H;
 const MARGIN = 25;                     // rows kept visible beyond the highest and lowest price
