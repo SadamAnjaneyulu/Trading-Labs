@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const { chatId, page } = parsed.data;
   const started = await startAnswer(userId, chatId, parsed.data.question.replaceAll("\0", ""));
   if (!started.ok) return Response.json({ ok: false, error: started.error }, { status: started.status });
-  const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId), fetch, page).catch((e): AgentReply => {
+  const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page).catch((e): AgentReply => {
     console.error("agent failed", e);
     return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
   });

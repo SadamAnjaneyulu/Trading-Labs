@@ -223,3 +223,23 @@ def test_a_long_history_is_planned_a_year_at_a_time():
     rest = Bars(b.ts[first.n:], b.session[first.n:] - 30, b.session_date[30:], b.o[first.n:], b.h[first.n:], b.l[first.n:], b.c[first.n:])
     kw = dict(share=0.7, max_bars=900)
     assert plan_window(Sessions.join([Sessions.of(first), Sessions.of(rest)]), **kw) == plan_window(Sessions.of(b), **kw)
+
+
+GRID = PARAMS | {"fast": [3, 5, 8], "slow": [20, 30]}
+
+
+def test_a_version_picked_from_a_bulk_search_uses_the_spread_and_size_of_that_search(monkeypatch):
+    b = bars()
+    limits = NO_LIMITS | {"pbo": 0.99, "null": 0}
+    whole = run(b, rule=ANYTHING, params=GRID, combination=4, limits=limits, prior_trials=10)
+    same = run(b, rule=ANYTHING, params=GRID, combination=4, limits=limits, prior_trials=10, trial_sharpe_sd_annual=2.0)
+    assert same["report"]["pbo"] == whole["report"]["pbo"] and same["steps"][0] == whole["steps"][0]
+    # Too big to run again: one version runs, every try still counts, and what needs the whole grid is not measured.
+    monkeypatch.setattr("engine.checks.MAX_COMBOS", 5)
+    cut = run(b, rule=ANYTHING, params=GRID, combination=4, limits=limits, prior_trials=10, trial_sharpe_sd_annual=2.0)
+    assert (cut["combination"], cut["combinations"], cut["params"]) == (4, 6, whole["params"])
+    assert cut["report"]["n_trials"] == whole["report"]["n_trials"] == 16
+    assert cut["report"]["metrics"] == whole["report"]["metrics"] and cut["report"]["dsr"] == pytest.approx(same["report"]["dsr"])
+    assert cut["report"]["pbo"] is None and "picked from 6" in cut["report"]["pbo_note"]
+    assert {c["name"]: c["status"] for c in cut["steps"][2]["checks"]}.items() >= {"pbo": "not_measured", "null": "not_measured"}.items()
+    assert cut["steps"][-1]["status"] == "not_run" and cut["opened_held_back"] is False

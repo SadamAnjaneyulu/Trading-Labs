@@ -204,6 +204,8 @@ model SearchRun {
   /// Summary statistics: best metrics, PBO, Reality Check p-value
   summary      Json      @default("{}")
   createdAt    DateTime  @default(now())
+  /// Set when the user deletes the run. It leaves every list, but still counts as a try and can be put back.
+  deletedAt    DateTime? @db.Timestamptz(3)
 
   @@index([userId, createdAt])
 }

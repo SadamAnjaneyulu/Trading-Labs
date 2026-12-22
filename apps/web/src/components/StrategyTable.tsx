@@ -4,6 +4,7 @@ import type { StrategyRow } from "@/lib/data";
 import { evaluateGates } from "@/lib/gates";
 import { num, pct, pf } from "@/lib/format";
 import type { GateThresholds } from "@/lib/constants";
+import { RowActions } from "./RowActions";
 import { GateBadge } from "./ui";
 
 /** The registry table: identity, stage, the seven desk metrics, gate verdict. */
@@ -14,6 +15,7 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
         <thead>
           <tr>
             <th>Strategy</th>
+            <th><span className="sr-only">Actions</span></th>
             <th>Market</th>
             <th>Stage</th>
             <th className="text-right">Trades</th>
@@ -36,6 +38,9 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
                     {s.name}
                   </Link>
                   {s.instrument && <span className="chip ml-2">{s.instrument}</span>}
+                </td>
+                <td>
+                  <RowActions kind="strategy" id={s.id} name={s.name} />
                 </td>
                 <td className="text-dim">{s.market}</td>
                 <td className="text-dim">{stageName(s.stage)}</td>

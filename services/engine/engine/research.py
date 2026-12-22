@@ -177,8 +177,10 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
                          ex: Execution, is_end: date, *, walk_forward: dict | None = None,
                          extra_costs: list[float] | None = None, monte_carlo_runs: int = 0,
                          regime_lookback: int | None = None, pbo_blocks: int = 16, seed: int = 0,
-                         prior_trials: int = 0, trial_sharpe_sd_annual: float | None = None) -> dict:
+                         prior_trials: int = 0, trial_sharpe_sd_annual: float | None = None,
+                         held_back: bool = True) -> dict:
     """The IS and OOS checks for any set of trade lists on the same bars, one list per combination.
+    held_back=False: the bars stop at is_end, so nothing out of sample is read or reported.
     prior_trials: variants of the same idea tested in earlier runs; they widen the deflated Sharpe's trial count.
     trial_sharpe_sd_annual: spread of annual Sharpe across every trial, when these lists are a selected subset
     (for example the survivors of kill gates). Without it the spread is taken from these lists themselves."""
@@ -188,13 +190,15 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
     oos_s = [d for d in sessions if d > is_end]
     if len(is_s) < MIN_SESSIONS:
         raise BacktestError(f"The in sample window has {len(is_s)} sessions; move is_end later.")
-    if len(oos_s) < MIN_SESSIONS:
+    if not held_back and oos_s:
+        raise BacktestError("These bars reach past is_end, so the held back sessions would be read.")
+    if held_back and len(oos_s) < MIN_SESSIONS:
         raise BacktestError(f"The out of sample window has {len(oos_s)} sessions; move is_end earlier.")
     is_tr = [[t for t in tr if t.day <= is_end] for tr in per_combo]
     oos_tr = [[t for t in tr if t.day > is_end] for tr in per_combo]
-    is_w, oos_w = _window(is_s), _window(oos_s)
+    is_w, oos_w = _window(is_s), _window(oos_s) if held_back else None
     is_m = [_metrics(t, ex, is_w) for t in is_tr]
-    oos_m = [_metrics(t, ex, oos_w) for t in oos_tr]
+    oos_m = [_metrics(t, ex, oos_w) for t in oos_tr] if held_back else []
 
     # Deflated Sharpe: the null's spread is the cross section of IS Sharpes of this very grid.
     sharpes = np.array([m.sharpe for m in is_m if m is not None and math.isfinite(m.sharpe)])
@@ -210,14 +214,14 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         if m is not None and sr_star is not None and math.isfinite(m.sharpe):
             v = probabilistic_sharpe(m.sharpe / math.sqrt(ex.days_per_year), sr_star, m.days, m.skew, m.kurtosis)
             dsr = None if math.isnan(v) else v
-        rows.append({"params": p, "in_sample": _seven(m), "out_of_sample": _seven(oos_m[i]),
+        rows.append({"params": p, "in_sample": _seven(m), **({"out_of_sample": _seven(oos_m[i])} if held_back else {}),
                      "dsr": dsr, "psr": (None if m is None or math.isnan(m.psr) else m.psr),
                      "ambiguous_bars": ambiguous[i]})
 
     out = {
         "combinations": n, "bars": b.n,
         "in_sample": {"first": is_s[0].isoformat(), "last": is_s[-1].isoformat(), "sessions": len(is_s)},
-        "out_of_sample": {"first": oos_s[0].isoformat(), "last": oos_s[-1].isoformat(), "sessions": len(oos_s)},
+        **({"out_of_sample": {"first": oos_s[0].isoformat(), "last": oos_s[-1].isoformat(), "sessions": len(oos_s)}} if held_back else {}),
         "execution": ex.to_dict(),
         "deflated_sharpe": {"n_trials": n_trials, "prior_trials": prior_trials, "trial_sharpe_sd_annual": sd_annual,
                             "null_best_sharpe_annual": None if sr_star is None else sr_star * math.sqrt(ex.days_per_year)},
@@ -240,7 +244,7 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
             rows[i]["cost_stress"] = [
                 {"extra_cost_per_trade": c,
                  "in_sample": _seven(_metrics([Trade(t.day, t.ts, t.pnl - c) for t in is_tr[i]], ex, is_w)),
-                 "out_of_sample": _seven(_metrics([Trade(t.day, t.ts, t.pnl - c) for t in oos_tr[i]], ex, oos_w))}
+                 **({"out_of_sample": _seven(_metrics([Trade(t.day, t.ts, t.pnl - c) for t in oos_tr[i]], ex, oos_w))} if held_back else {})}
                 for c in extra_costs]
 
     if monte_carlo_runs:
@@ -260,7 +264,7 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
                               "rule": "volatility terciles of in sample sessions; trend = sign of trailing return"}
             for i in range(n):
                 rows[i]["regimes"] = {"in_sample": _regime_rows(is_tr[i], labels, cuts),
-                                      "out_of_sample": _regime_rows(oos_tr[i], labels, cuts)}
+                                      **({"out_of_sample": _regime_rows(oos_tr[i], labels, cuts)} if held_back else {})}
         else:
             out["regimes"] = {"skipped": "not enough in sample sessions with a full lookback"}
     return out

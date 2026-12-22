@@ -3,7 +3,8 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "./db";
-import { verdict } from "./runView";
+import { editPlan, ruleLine } from "./runEdit";
+import { runTitle, verdict } from "./runView";
 import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
 
 /** Pages render in parallel with the layout's sign in check, so reads redirect instead of throwing. */
@@ -118,18 +119,31 @@ export async function getSearchRun(id: string) {
   return db.searchRun.findFirst({ where: { id, userId } });
 }
 
+const rulesOf = (run: { summary: unknown; dataset: unknown }) => {
+  const p = editPlan(run);
+  return p ? ruleLine(p) : null;
+};
+
+/** The newest run whose numbers this strategy carries. */
+export async function getStrategyRun(strategyId: string) {
+  const userId = await requireUserId();
+  return db.searchRun.findFirst({ where: { userId, strategyId, deletedAt: null }, orderBy: { createdAt: "desc" }, select: { id: true } });
+}
+
 export const RUNS_PAGE = 25;
 
-/** Stored runs, newest first. Page numbers start at 1. */
-export async function listSearchRuns(page: number) {
+/** Stored runs, newest first. Page numbers start at 1. Deleted ones have a list of their own. */
+export async function listSearchRuns(page: number, deleted = false) {
   const userId = await requireUserId();
-  const [total, rows] = await Promise.all([
-    db.searchRun.count({ where: { userId } }),
+  const where = { userId, deletedAt: deleted ? { not: null } : null };
+  const [total, rows, removed] = await Promise.all([
+    db.searchRun.count({ where }),
     db.searchRun.findMany({
-      where: { userId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * RUNS_PAGE, take: RUNS_PAGE,
+      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * RUNS_PAGE, take: RUNS_PAGE,
       // summary can be large; only the list needs label, size and who ran it.
-      select: { id: true, label: true, combinations: true, createdAt: true, summary: true, strategy: { select: { id: true, name: true } } },
+      select: { id: true, label: true, combinations: true, createdAt: true, summary: true, dataset: true, strategy: { select: { id: true, name: true } } },
     }),
+    db.searchRun.count({ where: { userId, deletedAt: { not: null } } }),
   ]);
-  return { total, rows: rows.map(({ summary, ...r }) => ({ ...r, via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary) })) };
+  return { total, removed, rows: rows.map(({ summary, dataset, ...r }) => ({ ...r, title: runTitle(r.label), rules: rulesOf({ summary, dataset }), via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary) })) };
 }

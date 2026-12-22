@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { getGates, getStrategy } from "@/lib/data";
+import Link from "next/link";
+import { getGates, getStrategy, getStrategyRun } from "@/lib/data";
 import { evaluateGates } from "@/lib/gates";
 import { StrategyForm } from "@/components/StrategyForm";
 import { StrategyTabs } from "@/components/StrategyTabs";
@@ -23,12 +24,12 @@ export default async function StrategyPage({
 }) {
   const { id } = await params;
   const created = (await searchParams).created === "1";
-  const [s, gates, session] = await Promise.all([getStrategy(id), getGates(), auth()]);
+  const [s, gates, session, tested] = await Promise.all([getStrategy(id), getGates(), auth(), getStrategyRun(id)]);
   if (!s) notFound();
   const dock = agentReady() && isAdminEmail(session?.user?.email);
   return (
     <>
-      <PageHeader title={s.name}>
+      <PageHeader title={s.name} actions={tested && <Link href={`/app/runs/${tested.id}/edit`} className="btn-primary">Change its rules and test</Link>}>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <GateBadge v={evaluateGates(s.validation, gates)} />
           <span className="hint">
