@@ -1,4 +1,6 @@
 import { ParameterPlot, LinePlot } from "./Plots";
+import { UniverseCard } from "./UniverseCard";
+import type { UniverseView } from "@/lib/research/universeTypes";
 import { EquityCharts } from "./ResultCharts";
 import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
@@ -571,6 +573,7 @@ export function StoredRows({ rows }: { rows?: object[] }) {
 
 export function ToolResultView({ tool, result, runId }: { tool: string; result: unknown; runId?: string }) {
   if (!result || typeof result !== "object") return null;
+  if ((tool === "test_idea" || tool === "get_bulk_backtest") && (result as { kind?: string }).kind === "universe") return <UniverseCard r={result as UniverseView} />;
   if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
   if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
   if (tool === "run_checks" || tool === "test_idea") {

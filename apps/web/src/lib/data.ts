@@ -8,7 +8,7 @@ import { glance, runTitle, verdict } from "./runView";
 import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
 
 /** Pages render in parallel with the layout's sign in check, so reads redirect instead of throwing. */
-async function requireUserId(): Promise<string> {
+export async function requireUserId(): Promise<string> {
   const id = (await auth())?.user?.id;
   if (!id) redirect("/login");
   return id;
