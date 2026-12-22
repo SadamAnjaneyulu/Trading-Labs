@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
@@ -10,6 +10,7 @@ import { ToolResultView } from "./ResearchResults";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
 import { openRequest } from "@/lib/runAccess";
+import { followAnswer } from "@/lib/answerStream";
 import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
@@ -29,6 +30,8 @@ const EMPTY: Live = { msgs: [], busy: false, opening: false, err: null, more: fa
 const NEW = "new";
 const FIRST_PAGE = 8;
 const POLL_MS = 4000;
+/** How often the answer being written is drawn. */
+const PAINT_MS = 60;
 const NOT_SENT = "The question did not reach the app. Check your connection and send it again.";
 
 type Chat = Live & {
@@ -59,6 +62,8 @@ type Chat = Live & {
 };
 
 const Ctx = createContext<Chat | null>(null);
+/** Tables and charts are not redrawn for every few words of the answer above them. */
+const Result = memo(ToolResultView);
 
 /** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
 const AGENT_MAX_STEPS = 10;
@@ -211,13 +216,29 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
       const page = PAGE_NAMES[path] ?? (path.startsWith("/app/strategies/") ? "strategy detail" : undefined);
       void (async () => {
         let res: Response;
-        let j;
+        let j, status: number;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let written = { content: "", steps: [] as AgentStep[] };
+        /** Shows what has arrived, unless the chat has moved on since (a new question, or Stop). */
+        const draw = (content: string, steps: AgentStep[]) => {
+          written = { content, steps };
+          timer ??= setTimeout(() => {
+            timer = undefined;
+            if (turns.current[id] !== turn || !liveRef.current[id]?.busy) return;
+            const sofar: Msg = { role: "assistant", content: written.content.trimStart(), steps: written.steps };
+            put(id, { msgs: sofar.content || sofar.steps!.length ? [...next, sofar] : next });
+          }, PAINT_MS);
+        };
         try {
-          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace }) });
-          j = await res.json();
+          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace, stream: true }) });
+          status = res.status;
+          if (res.headers.get("content-type")?.includes("ndjson")) ({ reply: j, status } = await followAnswer(res, draw));
+          else j = await res.json();
         } catch {
           // The line dropped or the server stopped in the middle. The answer is saved there if it was finished.
           return void (turns.current[id] === turn && watch(id, question));
+        } finally {
+          clearTimeout(timer);
         }
         if (turns.current[id] !== turn) return;
         if (j?.error === STOPPED) return void reread(id);
@@ -232,7 +253,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
           const done = steps?.some((s) => s.ok);
           put(id, {
             msgs: done ? [...next, { role: "assistant", content: UNFINISHED, steps }] : next,
-            busy: false, err: j?.error ?? `The assistant did not answer (error ${res.status}).`,
+            busy: false, err: j?.error ?? `The assistant did not answer (error ${status}).`,
           });
         }
         if (chatRef.current !== id) setUnread((u) => new Set(u).add(id));
@@ -460,7 +481,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   )}
                   {st.ok && <LotWarning args={st.args} />}
                   {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
-                  {st.ok ? <ToolResultView tool={st.tool} result={st.result} runId={st.runId} /> : null}
+                  {st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
                     <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
@@ -483,7 +504,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   Save as strategy
                 </Link>
               ))}
-              {m.role === "assistant" && m.content && m.content !== STOPPED && (
+              {m.role === "assistant" && m.content && m.content !== STOPPED && !(busy && i === msgs.length - 1) && (
                 <button
                   type="button"
                   onClick={async () => {
