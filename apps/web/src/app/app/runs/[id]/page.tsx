@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { readUniverse } from "@/lib/research/universe";
 import { UniverseCard } from "@/components/UniverseCard";
 import { AutoRefresh } from "@/components/AutoRefresh";
-import { getGates, getSearchRun, listStrategies, requireUserId } from "@/lib/data";
+import { getGates, getSearchRun, listStrategies } from "@/lib/data";
+import { requireUserId } from "@/auth";
 import { RunEvidence } from "@/components/RunEvidence";
 import { checkRows, runTitle, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
@@ -140,7 +141,7 @@ async function AllStocks({ run }: { run: { id: string; label: string; summary: u
   return (
     <>
       <PageHeader title={runTitle(run.label)}
-        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
+        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} editable={false} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
         {running ? "This page updates by itself." : "Saved by the server when the test ran. The model cannot write or change it."}
       </PageHeader>
       {running && <AutoRefresh seconds={30} />}

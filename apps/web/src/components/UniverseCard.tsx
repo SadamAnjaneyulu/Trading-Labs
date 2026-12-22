@@ -73,7 +73,7 @@ export function UniverseCard({ r }: { r: UniverseView }) {
       </p>
       {r.rereads && <p className="mt-2 text-[14.5px] font-semibold text-caution">The held back days were already read by an earlier all stocks test, so they are not independent evidence.</p>}
       <Table head="Group" rows={all} />
-      <p className="mt-1 text-[14px] text-dim">In sample: {before(h.pooled.in_sample)}. Held back: {before(h.pooled.out_of_sample)}. Deflated Sharpe in sample {n(h.pooled.in_sample?.dsr, 3)} with {h.n_trials} tries.</p>
+      <p className="mt-1 text-[14px] text-dim">In sample: {before(h.pooled.in_sample)}. Held back: {before(h.pooled.out_of_sample)}. Deflated Sharpe in sample {n(h.pooled.in_sample?.dsr, 3)} with {h.n_trials} {h.n_trials === 1 ? "try" : "tries"}.</p>
       <h3 className="mt-4 text-[15px] font-semibold">By sector</h3>
       <Table head="Sector" rows={h.sectors.flatMap((s) => both(s.sector, s))} />
       {r.rows && <Stocks rows={r.rows} />}

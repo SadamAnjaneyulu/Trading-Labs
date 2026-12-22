@@ -6,7 +6,7 @@ import { deleteStrategy } from "@/app/actions";
 import { setRunDeleted } from "@/app/runActions";
 
 /** Edit and Delete for one run or strategy. Delete asks once more in place, and says what it does. */
-export function RowActions({ kind, id, name, deleted = false }: { kind: "run" | "strategy"; id: string; name: string; deleted?: boolean }) {
+export function RowActions({ kind, id, name, deleted = false, editable = true }: { kind: "run" | "strategy"; id: string; name: string; deleted?: boolean; editable?: boolean }) {
   const [sure, setSure] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -42,7 +42,7 @@ export function RowActions({ kind, id, name, deleted = false }: { kind: "run" | 
     );
   return (
     <span className="inline-flex items-center gap-2">
-      <Link href={kind === "run" ? `/app/runs/${id}/edit` : `/app/strategies/${id}`} className="btn btn-sm" aria-label={`Edit ${name}`}>Edit</Link>
+      {editable && <Link href={kind === "run" ? `/app/runs/${id}/edit` : `/app/strategies/${id}`} className="btn btn-sm" aria-label={`Edit ${name}`}>Edit</Link>}
       <button type="button" className="btn-danger btn-sm" aria-label={`Delete ${name}`} onClick={() => setSure(true)}>Delete</button>
       {error && <span role="alert" className="text-[14px] text-loss">{error}</span>}
     </span>
