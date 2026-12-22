@@ -26,7 +26,8 @@ export const AI_SETTINGS = {
   groqModel: "openai/gpt-oss-120b",
   /** Used only when the main models are out of quota: Groq counts each model's allowance separately. */
   groqSmallModel: "openai/gpt-oss-20b",
-  nvidiaModel: "openai/gpt-oss-120b",
+  /** NVIDIA ended its free gpt-oss endpoints. This one is free and documents tools and low reasoning effort. */
+  nvidiaModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
   cloudflareModel: "@cf/openai/gpt-oss-120b",
   temperature: 0.2,
   reasoningEffort: "low" as const,
@@ -140,12 +141,20 @@ function targets(env: Env): Target[] {
   return t;
 }
 
+/** Some chat templates accept a system message only in first place, so the opening ones become one. */
+function joinSystem(messages: WireMessage[]): WireMessage[] {
+  const n = messages.findIndex((m) => m.role !== "system");
+  if (n < 2) return messages;
+  return [{ role: "system", content: messages.slice(0, n).map((m) => m.content).join("\n\n") }, ...messages.slice(n)];
+}
+
 type ModelReply = { content: string; toolCalls: ToolCall[] };
 
 type Tools = typeof TOOLS | null;
 
 async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, timeout: number, requestTokens: number): Promise<ModelReply> {
   const fixed = AI_SETTINGS.maxOutputTokens + (tools ? TOOL_TOKENS.get(tools)! : 0);
+  const fitted = fitMessages(messages, requestTokens - fixed);
   let res: Response;
   try {
     res = await fetcher(t.url, {
@@ -153,7 +162,7 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
       headers: { "content-type": "application/json", authorization: `Bearer ${t.token}` },
       body: JSON.stringify({
         model: t.model,
-        messages: fitMessages(messages, requestTokens - fixed),
+        messages: t.provider === "nvidia" ? joinSystem(fitted) : fitted,
         temperature: AI_SETTINGS.temperature,
         reasoning_effort: AI_SETTINGS.reasoningEffort,
         [t.provider === "nvidia" ? "max_tokens" : "max_completion_tokens"]: AI_SETTINGS.maxOutputTokens,
