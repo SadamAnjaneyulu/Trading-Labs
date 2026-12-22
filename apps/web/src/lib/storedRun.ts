@@ -8,6 +8,7 @@ export function storedResult(run: { combinations: number; dataset: unknown; summ
   });
   switch (s.kind) {
     case "time_profile": return { tool: "time_of_day_profile", result: s };
+    case "events": return { tool: "study_condition", result: s };
     case "validation": return { tool: "validate_strategy", result: s };
     case "checks": return { tool: "run_checks", result: s };
     case "series_stats": return { tool: "series_stats", result: s };

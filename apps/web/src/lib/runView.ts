@@ -32,10 +32,26 @@ function count(rows: (Seven | undefined)[]): string {
 
 const sentence = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}.`;
 
+type ConditionSummary = { tests: number; rows: { horizon: number | "close"; excess_pct: number | null; p_adjusted?: number | null; lead: boolean }[] };
+
+export const horizonName = (h: number | "close") => (h === "close" ? "to the close" : `${h} bar${h === 1 ? "" : "s"} on`);
+
+/** One line on a condition study: which horizons stand out after allowing for every try, or that none do. */
+export function conditionVerdict(s: ConditionSummary): { bad: boolean; text: string } {
+  const leads = (s.rows ?? []).filter((r) => r.lead);
+  if (!leads.length) {
+    const tries = `after ${s.tests} ${s.tests === 1 ? "try" : "tries"}`;
+    const split = (s.rows ?? []).some((r) => r.p_adjusted != null && r.p_adjusted < 0.05);
+    return { bad: true, text: split ? `No lead: a difference larger than luck ${tries} does not show in both halves of the days.` : `Nothing here is more than luck would give ${tries}.` };
+  }
+  return { bad: false, text: `A lead, not yet a strategy: the move ${leads.map((r) => `${horizonName(r.horizon)} is ${(r.excess_pct ?? 0) > 0 ? "higher" : "lower"} than usual`).join(", ")}.` };
+}
+
 /** One factual line. It counts losing versions and never ranks them or calls one good. */
 export function verdict(summary: unknown): { bad: boolean; text: string } | null {
   const s = (summary ?? {}) as Summary;
   if (s.kind === "checks") return checksVerdict(summary as ChecksResult);
+  if (s.kind === "events") return conditionVerdict(summary as unknown as ConditionSummary);
   const rows = s.rows ?? [];
   if (!rows.length) return null;
   const split = rows.every((r) => r.in_sample && r.out_of_sample);

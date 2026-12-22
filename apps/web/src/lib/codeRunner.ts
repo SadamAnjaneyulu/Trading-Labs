@@ -402,3 +402,75 @@ export async function runPythonJobs(code: string, barsCsv: string, execution: Re
     return JSON.parse(buf.toString("utf8")) as CodeJobsRun;
   });
 }
+
+/**
+ * A market condition: condition(bars) says yes or no for every bar, using only that bar and the ones before it.
+ * The last part is tested by cutting the data off right after bars and asking again: an answer that changes read ahead.
+ */
+const CONDITION_HARNESS = `import json, os, time, traceback
+import numpy as np
+import pandas as pd
+
+bars = pd.read_csv("bars.csv")
+bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
+bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
+os.remove("bars.csv")  # so the code cannot read later bars from disk and pass the look ahead test
+ns = {"__name__": "condition"}
+deadline = time.monotonic() + 100
+
+def flags(frame):
+    a = np.asarray(ns["condition"](frame.copy()))
+    if a.shape != (len(frame),):
+        raise ValueError("condition(bars) must return one True or False for every bar")
+    if a.dtype != bool:
+        b = pd.Series(a).fillna(0)
+        if not b.isin([0, 1]).all():
+            raise ValueError("condition(bars) must return True or False, not prices or scores")
+        a = b.to_numpy().astype(bool)
+    return a
+
+try:
+    exec(compile(open("strategy.py").read(), "strategy.py", "exec"), ns)
+    if not callable(ns.get("condition")):
+        raise ValueError("the code must define condition(bars)")
+    full = flags(bars)
+    hit = np.flatnonzero(full)
+    rng = np.random.default_rng(0)
+    cuts = set(rng.integers(len(bars) // 4, len(bars), 10).tolist())
+    if len(hit):
+        cuts |= set(hit[np.linspace(0, len(hit) - 1, min(20, len(hit))).astype(int)].tolist())
+    cuts, probes, res = rng.permutation(sorted(cuts)).tolist(), 0, None
+    for k in cuts:
+        if time.monotonic() > deadline:
+            break
+        bad = np.flatnonzero(flags(bars.iloc[:k + 1]) != full[:k + 1])
+        if len(bad):
+            res = {"ok": False, "trace": "", "error": f"the condition looks ahead: with the data stopped at {bars['ts'].iloc[k]}, its answer at {bars['ts'].iloc[bad[0]]} changes. Use only the bar being judged and the ones before it"}
+            break
+        probes += 1
+    if res is None and probes < min(5, len(cuts)):
+        raise TimeoutError("the code is too slow to be tested for look ahead; use numpy or vectorised pandas")
+    res = res or {"ok": True, "probes": probes, "events": [t.isoformat() for t in bars["ts"].iloc[hit]]}
+except Exception as e:
+    res = {"ok": False, "error": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-1500:]}
+open("events.json", "w").write(json.dumps(res))
+`;
+
+export type ConditionRun = { ok: true; events: string[]; probes: number } | { ok: false; error: string; trace: string };
+
+export async function runPythonCondition(code: string, barsCsv: string): Promise<ConditionRun> {
+  return withFork(async (sb) => {
+    await sb.writeFiles([
+      { path: `${DIR}/bars.csv`, content: Buffer.from(barsCsv) },
+      { path: `${DIR}/strategy.py`, content: Buffer.from(code) },
+      { path: `${DIR}/condition.py`, content: Buffer.from(CONDITION_HARNESS) },
+    ]);
+    const run = await sb.runCommand({ cmd: `${DIR}/venv/bin/python`, args: ["condition.py"], cwd: DIR, signal: AbortSignal.timeout(RUN_TIMEOUT_MS) }).catch((e) => {
+      throw new Error(e instanceof Error && e.name === "TimeoutError" ? "The code ran longer than 2 minutes and was stopped. Use numpy arrays instead of row by row pandas, or longer bars." : "The sandbox could not run the code.");
+    });
+    const buf = await sb.readFileToBuffer({ path: `${DIR}/events.json` });
+    if (!buf) return { ok: false, error: `The code crashed: ${(await run.stderr()).slice(-800)}`, trace: "" };
+    if (buf.length > MAX_TRADES_BYTES * 2) return { ok: false, error: "The condition is true on too many bars to study. Make it narrower or use longer bars.", trace: "" };
+    return JSON.parse(buf.toString("utf8")) as ConditionRun;
+  });
+}

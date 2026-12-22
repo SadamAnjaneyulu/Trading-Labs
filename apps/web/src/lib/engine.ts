@@ -183,6 +183,15 @@ export type SeriesStatsResult = {
   level: "bars" | "sessions"; points: number; max_lag: number; hurst: number | null; variance_ratios: VarianceRatio[];
   half_life: { slope: number | null; t_stat: number | null; half_life: number | null; unit: string }; fingerprint?: EngineFingerprint;
 };
+export type EventRow = {
+  horizon: number | "close"; events: number; sessions: number; mean_pct: number | null; median_pct: number | null; up_pct: number | null;
+  normal_pct: number | null; excess_pct: number | null; t: number | null; p: number | null; p_adjusted: number | null;
+  first_half_pct: number | null; second_half_pct: number | null; lead: boolean; years: { year: number; events: number; excess_pct: number }[];
+};
+export type EventStudy = {
+  bars: number; sessions: number; first_session: string; last_session: string; intraday: boolean; events_flagged: number; tests: number; rows: EventRow[];
+  fingerprint?: EngineFingerprint;
+};
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number; fee_pct?: number;
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
@@ -416,6 +425,7 @@ export const engine = {
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
+  events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
   deepStats: (b: BacktestRequest & { is_end?: string }) => post<DeepStatsResult>("/research/deep-stats", b),

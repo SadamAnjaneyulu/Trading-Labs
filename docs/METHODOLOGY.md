@@ -134,6 +134,26 @@ The agent first decides which one a message asks for:
 
 Capital, costs and the split are never asked for.
 
+## What followed a condition (study_condition)
+
+Edge research on any condition you can put in words, such as "the day opens more than 1% up" or "a bar three times the
+usual size closes at its high". The agent writes `condition(bars)`, one True or False per bar.
+
+- **Look ahead.** The sandbox cuts the data off at up to 30 bars, most of them bars where the condition held, and runs the
+  code again. Any answer that changes means it read later bars, and the study is refused. The bar file is removed before
+  the code runs. Like the strategy code check, this catches common look ahead, not every bug.
+- **The move.** From the next bar's open to the close 1, 3, 6 and 12 bars later (1, 5, 10 and 20 on daily bars), or the
+  horizons you name. Within a day a move never crosses into the next session, and "to the close" is added.
+- **Normal.** The same move from every bar at the same time into the session, so a time of day pattern is not read as the
+  effect of the condition. Times whose windows overlap are counted once.
+- **Luck.** A t statistic on one number a session, with a two sided p value multiplied by every try on the instrument so
+  far, this study's horizons included (Bonferroni, which is strict when tries are alike).
+- **A lead** needs that p under 5% and both halves of the days pointing the same way. A lead is something to test with
+  test_idea. It has no entry, exit or costs, so it is never a strategy by itself; the result shows what one buy and sell
+  would cost for scale.
+- **Held back days** are not read. The newest 30% are cut off before the code sees anything, and the first study of an
+  instrument fixes that split, as test_idea does.
+
 ## One idea, start to finish (test_idea)
 
 Takes an instrument, a bar size and a rule (a template with one value per parameter, or Python code), then:

@@ -21,10 +21,11 @@ const SHORT: Partial<Record<ToolName, string>> = {
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
   run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
+  study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
-    "Needed before run_python_strategy, which runs a grid: static check, smoke run and look ahead test. Code as in test_idea; ex['intrabar'] says what happens when one bar touches stop and target. Only numpy and pandas.",
-  run_python_strategy: "Runs code that passed check_strategy_code; give check_id, not the code again. Without is_end: seven metrics per combination. With is_end: full in and out of sample validation.",
+    "Needed before run_python_strategy: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
+  run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full in and out of sample validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
   series_stats: "Hurst exponent, variance ratios and half life of mean reversion on one series.",
   get_example_code: "Example strategy code: no name gives the list, a name gives the code.",

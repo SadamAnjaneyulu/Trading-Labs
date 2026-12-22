@@ -7,7 +7,7 @@ How the desk turns an idea into a strategy you can trust, which tool answers whi
 | Stage | Goal | Data it may touch | Tools | Leaves the stage when |
 | --- | --- | --- | --- | --- |
 | Idea | Write the hypothesis, the mechanism and what would prove it wrong | None | Strategy registry (hypothesis, mechanism, falsification fields) | The rules are exact enough to code |
-| Discovery | Find out whether anything is there; search parameters freely | In sample only | `time_of_day_profile`, `run_backtest` with `end` at the in sample end, `run_python_strategy` | You freeze one or a few candidates on in sample evidence |
+| Discovery | Find out whether anything is there; search parameters freely | In sample only | `time_of_day_profile`, `study_condition`, `run_backtest` with `end` at the in sample end, `run_python_strategy` | You freeze one or a few candidates on in sample evidence |
 | Validation | Try to break the frozen candidates | In sample, plus the locked out of sample once | `validate_strategy`: deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes; then the out of sample columns | Your gates pass on evidence, not on missing values |
 | Paper | Observe real future data with no changes | New data only | Live page (Sharpe retention against the backtest) | Enough forward trades to judge |
 | Live | Trade small, keep measuring | New data | Live page, evaluation simulator for prop accounts | Ongoing |
@@ -25,6 +25,7 @@ Rules that keep the stages honest:
 | --- | --- | --- |
 | Is there a bias at certain times of day, for example every 5 minutes? | `time_of_day_profile`, group `time_of_day` | Flagged buckets (false discovery rate across all buckets), then whether each kept its sign out of sample |
 | Does a weekday behave differently? | `time_of_day_profile`, group `weekday` | Same as above |
+| What does price do after a setup (a gap, a big bar, a level)? | `study_condition` | Difference from normal, the chance it is luck after every try on the instrument, and whether both halves and each year agree |
 | Does a rule based idea make money over a grid? | `run_backtest` (in sample dates only) | Seven desk metrics for every combination; look for broad regions, not single peaks |
 | Is the best of my grid real or luck from searching? | `validate_strategy` | Deflated Sharpe per row (null best Sharpe from the grid's own spread), PBO |
 | Does choosing parameters on the past work on the next period? | `validate_strategy` with `walk_forward` | Walk forward efficiency, positive test folds, stitched test metrics, how often the pick changes |
