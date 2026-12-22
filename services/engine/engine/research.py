@@ -177,9 +177,11 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
                          ex: Execution, is_end: date, *, walk_forward: dict | None = None,
                          extra_costs: list[float] | None = None, monte_carlo_runs: int = 0,
                          regime_lookback: int | None = None, pbo_blocks: int = 16, seed: int = 0,
-                         prior_trials: int = 0) -> dict:
+                         prior_trials: int = 0, trial_sharpe_sd_annual: float | None = None) -> dict:
     """The IS and OOS checks for any set of trade lists on the same bars, one list per combination.
-    prior_trials: variants of the same idea tested in earlier runs; they widen the deflated Sharpe's trial count."""
+    prior_trials: variants of the same idea tested in earlier runs; they widen the deflated Sharpe's trial count.
+    trial_sharpe_sd_annual: spread of annual Sharpe across every trial, when these lists are a selected subset
+    (for example the survivors of kill gates). Without it the spread is taken from these lists themselves."""
     n = len(combos)
     sessions = list(b.session_date)
     is_s = [d for d in sessions if d <= is_end]
@@ -196,7 +198,8 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
 
     # Deflated Sharpe: the null's spread is the cross section of IS Sharpes of this very grid.
     sharpes = np.array([m.sharpe for m in is_m if m is not None and math.isfinite(m.sharpe)])
-    sd_annual = float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else None
+    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else (
+        float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else None)
     n_trials = n + prior_trials
     sr_star = expected_max_sharpe(n_trials, sd_annual / math.sqrt(ex.days_per_year)) if sd_annual is not None else None
 

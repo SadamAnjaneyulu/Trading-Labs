@@ -36,7 +36,8 @@ lists. Bonds and mutual fund units are left out. A run stops when the bucket rea
 
 - **Rows outside market hours are kept** (your choice). Groww sends rows from about 09:00 to 15:59. The backtest engine
   treats a day's first bar as its open, so gap and opening-range strategies will see the pre-open row as the open
-  unless they filter to 09:15 onwards. The quality report counts these rows as `off_session`.
+  unless the request sets `hours`, for example `09:15-15:30 Asia/Kolkata`. Every research tool takes it, and it applies
+  before bars are resampled. The quality report counts these rows as `off_session`.
 - **A row with volume but no price is not a bar.** Stocks have these before the open. They stay in the raw copy and are
   counted as `no_price`.
 - **Index volume is 0.** Groww sends none.

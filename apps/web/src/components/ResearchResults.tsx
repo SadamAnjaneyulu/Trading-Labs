@@ -363,12 +363,14 @@ export function CodeRunCard({ r }: { r: CodeRunData }) {
   );
 }
 
+type Cut = { cut: string; compared_full: number; only_in_full: number; only_in_cut: number; examples: string[]; error?: string };
 type Issue = { line: number | null; message: string };
 export type CodeCheckData = {
   passed: boolean; code_sha256?: string | null; run_error: string | null;
   static: { errors: Issue[]; warnings: Issue[]; params: Record<string, unknown> | null };
   smoke: { bars: number; trades: number } | null;
-  lookahead: { cut: string; compared_full: number; only_in_full: number; only_in_cut: number; examples: string[]; error?: string }[];
+  lookahead: Cut[];
+  more?: { params: Record<string, unknown>; lookahead: Cut[]; run_error: string | null }[];
 };
 
 /** Result of check_strategy_code: blocking errors, warnings, the smoke run and each look ahead cut. */
@@ -383,9 +385,10 @@ export function CodeCheckCard({ r }: { r: CodeCheckData }) {
       {r.static.warnings.map((w, i) => <p key={`w${i}`} className="text-dim">Warning. {line(w)}</p>)}
       {r.run_error && <p className="text-caution">{r.run_error}</p>}
       {r.smoke && <p className="hint">Smoke run: {r.smoke.bars.toLocaleString("en-US")} bars, {r.smoke.trades} trades.</p>}
-      {r.lookahead.map((c) => (
-        <p key={c.cut} className={c.error || c.only_in_full || c.only_in_cut ? "text-loss" : "hint"}>
-          Look ahead test, cut before {c.cut}:{" "}
+      {(r.more ?? []).filter((m) => m.run_error).map((m, i) => <p key={`m${i}`} className="text-loss">With {JSON.stringify(m.params)}: {m.run_error}</p>)}
+      {[...r.lookahead.map((c) => ({ c, at: "" })), ...(r.more ?? []).flatMap((m) => m.lookahead.map((c) => ({ c, at: ` with ${JSON.stringify(m.params)}` })))].map(({ c, at }) => (
+        <p key={c.cut + at} className={c.error || c.only_in_full || c.only_in_cut ? "text-loss" : "hint"}>
+          Look ahead test{at}, cut before {c.cut}:{" "}
           {c.error ? `failed on the cut data (${c.error})` : c.only_in_full || c.only_in_cut
             ? `${c.only_in_full + c.only_in_cut} trades differ out of ${c.compared_full}. The code reads bars it could not have seen.`
             : `${c.compared_full} trades before the cut are identical.`}

@@ -84,7 +84,8 @@ export function summariseValidation(r: ValidateResult, oos: OosLookInfo, page: P
   return `${head.join("\n")}\n${lines.join("\n")}${pageNote(r.rows.length, page, runId)}`;
 }
 
-export function summariseProfile(r: TimeProfileResult, page: Page = { offset: 0, limit: 120 }, runId?: string): string {
+/** With `strongest`, a long profile gives that many buckets by size of t, so the ones that matter are not cut off by the clock. */
+export function summariseProfile(r: TimeProfileResult, page: Page = { offset: 0, limit: 120 }, runId?: string, strongest?: number): string {
   const flagged = r.buckets.filter((b) => b.flagged).map((b) => b.bucket);
   const head = [
     `${r.group === "time_of_day" ? `${r.bucket_minutes} minute time of day` : "Weekday"} profile in ${r.tz}, ${r.return_kind} returns, ${r.sessions} sessions ${r.first_session} to ${r.last_session}, ${r.tests} buckets tested.${runId ? ` Run id ${runId}.` : ""}`,
@@ -94,12 +95,17 @@ export function summariseProfile(r: TimeProfileResult, page: Page = { offset: 0,
       : `No bucket passes the false discovery rate of ${r.fdr_alpha}: no time bias beyond what chance across ${r.tests} buckets would produce.`,
     "bucket | n | mean bps | t | q | hit% | OOS mean bps | OOS t",
   ];
-  const lines = r.buckets.slice(page.offset, page.offset + page.limit).map((b) => {
+  const top = strongest && r.buckets.length > strongest * 2;
+  if (top) head.splice(-1, 0, `The ${strongest} strongest of ${r.tests} buckets by |t|, picked after seeing the results, so read them only next to the false discovery line above. The page shows every bucket.`);
+  const shown = top
+    ? [...r.buckets].sort((a, b) => Math.abs(b.in_sample.t_stat ?? 0) - Math.abs(a.in_sample.t_stat ?? 0)).slice(0, strongest)
+    : r.buckets.slice(page.offset, page.offset + page.limit);
+  const lines = shown.map((b) => {
     const i = b.in_sample;
     const o = b.out_of_sample;
     return `${b.bucket}${b.flagged ? "*" : ""} | ${i.n} | ${na(i.mean_bps)} | ${na(i.t_stat)} | ${na(i.q_value)} | ${na(i.hit_rate)} | ${o ? na(o.mean_bps) : "-"} | ${o ? na(o.t_stat) : "-"}`;
   });
-  return `${head.join("\n")}\n${lines.join("\n")}${pageNote(r.buckets.length, page, runId)}`;
+  return `${head.join("\n")}\n${lines.join("\n")}${top ? "" : pageNote(r.buckets.length, page, runId)}`;
 }
 
 export function summariseOrderBook(r: OrderBookStudy, runId?: string): string {
@@ -157,6 +163,8 @@ export type CodeCheckSummary = {
   static: { ok: boolean; errors: { line: number | null; message: string }[]; warnings: { line: number | null; message: string }[]; params: Record<string, unknown> | null };
   smoke: { bars: number; trades: number } | null;
   lookahead: CutComparison[];
+  /** The same test at other parameter settings: the ends of the grid the user plans to run. */
+  more?: { params: Record<string, unknown>; trades: number; lookahead: CutComparison[]; run_error: string | null }[];
   run_error: string | null;
 };
 
@@ -169,11 +177,13 @@ export function summariseCodeCheck(c: CodeCheckSummary, runId?: string): string 
   if (c.static.params) out.push(`Declared PARAMS: ${JSON.stringify(c.static.params)}`);
   if (c.run_error) out.push(`Sandbox: ${c.run_error}`);
   if (c.smoke) out.push(`Smoke run: the code ran on ${c.smoke.bars} bars and made ${c.smoke.trades} trades.`);
-  for (const x of c.lookahead) {
-    if (x.error) out.push(`Look ahead test, cut before ${x.cut}: the code failed on the cut data: ${x.error}`);
+  const cuts = [...c.lookahead.map((x) => ({ x, at: "" })), ...(c.more ?? []).flatMap((m) => m.lookahead.map((x) => ({ x, at: ` with ${JSON.stringify(m.params)}` })))];
+  for (const m of c.more ?? []) if (m.run_error) out.push(`Sandbox with ${JSON.stringify(m.params)}: ${m.run_error}`);
+  for (const { x, at: w } of cuts) {
+    if (x.error) out.push(`Look ahead test${w}, cut before ${x.cut}: the code failed on the cut data: ${x.error}`);
     else if (x.only_in_full || x.only_in_cut)
-      out.push(`Look ahead test, cut before ${x.cut}: MISMATCH. ${x.only_in_full} trades only in the full run and ${x.only_in_cut} only in the cut run, out of ${x.compared_full} before the cut. The code reads bars it could not have seen. ${x.examples.join("; ")}`);
-    else out.push(`Look ahead test, cut before ${x.cut}: the ${x.compared_full} trades before the cut are identical.`);
+      out.push(`Look ahead test${w}, cut before ${x.cut}: MISMATCH. ${x.only_in_full} trades only in the full run and ${x.only_in_cut} only in the cut run, out of ${x.compared_full} before the cut. The code reads bars it could not have seen. ${x.examples.join("; ")}`);
+    else out.push(`Look ahead test${w}, cut before ${x.cut}: the ${x.compared_full} trades before the cut are identical.`);
   }
   if (runId) out.push(`Run id ${runId}.`);
   return out.join("\n");

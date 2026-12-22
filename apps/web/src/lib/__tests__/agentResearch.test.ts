@@ -1,0 +1,158 @@
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+
+type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const h = vi.hoisted(() => ({
+  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ db: h.db }));
+vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
+vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
+vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonGrid: vi.fn(), runPythonStrategy: vi.fn() }));
+vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
+vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
+
+import { withSteps } from "../agentHistory";
+import { describeCoverage, describeOptions, searchSeries } from "../research/coverage";
+import { summariseProfile } from "../research/format";
+import { bulkCombinations } from "../research/grid";
+import { TOOL_SPECS } from "../research/specs";
+import { runTool } from "../research/tools";
+
+const ctx = { userId: "u", via: "agent" as const };
+const ex = { point_value: 1, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "stop_first", capital: 1000 };
+const s = { market: "nse", symbol: "NIFTY", timeframe: "1m" };
+const dates = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"];
+const code = "PARAMS = {'n': 5}\ndef strategy(bars, ex):\n    return []\n";
+const cuts = (cut: string[]) => cut.map((c) => ({ cut: c, last_ts: `${c}T00:00:00Z`, trades: [] }));
+
+beforeEach(() => {
+  for (const o of [h.engine, h.db]) for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k];
+  h.db.oosLock = { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) };
+  h.db.searchRun = {
+    create: vi.fn(async () => ({ id: "run1" })), update: vi.fn(), findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []),
+    aggregate: vi.fn(async () => ({ _sum: { combinations: 0 }, _count: { _all: 0 } })),
+  };
+  h.db.instrument = { findMany: vi.fn(async () => []) };
+  h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: { n: 5 }, code_sha256: "" }));
+  h.engine.lakeBars = vi.fn(async () => ({ rows: dates.length, truncated: false, columns: { ts: dates.map((d) => `${d}T04:00:00Z`), session_date: dates, open: [], high: [], low: [], close: [], volume: [] } }));
+  h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), stdout: "" }));
+  h.dispatch = vi.fn();
+});
+
+describe("market data list for a model", () => {
+  const one = (market: string, symbol: string) => ({ market, symbol, timeframe: "1m", rows: 10, first: "2020-01-01", last: "2026-12-21", sessions: 5 });
+  const lake = [
+    ...Array.from({ length: 1000 }, (_, i) => one("nse", `AAA${i}`)),
+    ...Array.from({ length: 70 }, (_, i) => one("nse", `NIFTY_FUT_20${20 + (i % 7)}-0${1 + (i % 9)}-2${i % 9}`)),
+    one("nse", "NIFTY"), one("nse", "BANKNIFTY"), one("nse", "RELIANCE"), one("bse", "SENSEX"),
+  ];
+  it("keeps the indices and futures inside what the model reads when there are a thousand stocks", () => {
+    const t = describeCoverage(lake, new Map([["nse/AAA7/1m", "2025-01-01"]])).slice(0, 4000);
+    for (const x of ["nse/NIFTY 1m", "nse/BANKNIFTY 1m", "bse/SENSEX 1m", "nse/NIFTY_FUT_* 1m: 70 contracts", "nse/AAA7 1m from 2025-01-01"]) expect(t).toContain(x);
+  });
+  it("finds one stock by name, with an exact symbol first", () => {
+    expect(describeCoverage(lake, new Map(), "reliance")).toBe("nse/RELIANCE 1m: 10 bars, 2020-01-01 to 2026-12-21, 5 sessions");
+    expect(searchSeries(lake, "NIFTY")[0].symbol).toBe("NIFTY");
+    expect(searchSeries(lake, "nifty fut")).toHaveLength(70);
+    expect(describeCoverage(lake, new Map(), "zzz")).toContain("No stored series matches");
+    expect(describeCoverage([], new Map())).toContain("empty");
+  });
+  it("lists a series the engine has not counted yet, and says options cannot be tested", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ ...s, rows: null, first: null, last: null, sessions: null, bytes: 1, from_year: 2020, to_year: 2026 }],
+      options: [{ market: "nse", underlying: "NIFTY", expiry: "2024-01-25", bytes: 1 }, { market: "nse", underlying: "NIFTY", expiry: "2021-01-28", bytes: 1 }], uncounted: 1, as_of: "" }));
+    const r = await runTool(ctx, "list_market_data", {});
+    expect(r.summary).toContain("nse/NIFTY 1m: 2020 to 2026, bars not counted yet");
+    expect(r.summary).toContain("nse/NIFTY 2 expiries, 2021-01-28 to 2024-01-25");
+    expect(r.summary).toContain("no research tool can backtest them yet");
+    expect(describeOptions([])).toBe("");
+  });
+  it("offers published costs as suggestions when nothing is saved", async () => {
+    const r = await runTool(ctx, "list_instruments", {});
+    expect(r.summary).toContain("NIFTYFUT: point value 65");
+    expect(r.summary).toContain("only after the user confirms");
+  });
+});
+
+describe("a long time profile", () => {
+  it("shows the model the strongest slots, not the first ones of the day", () => {
+    const buckets = Array.from({ length: 288 }, (_, i) => ({
+      bucket: `slot${i}`, flagged: i === 250, in_sample: { n: 365, mean_bps: 1, t_stat: i === 250 ? -5 : i / 1000, p_value: 0.5, q_value: 0.5, hit_rate: 50 }, out_of_sample: null,
+    }));
+    const r = { group: "time_of_day", bucket_minutes: 5, tz: "UTC", return_kind: "bar", sessions: 365, first_session: "a", last_session: "b", tests: 288, is_end: null, fdr_alpha: 0.05, buckets } as never;
+    const t = summariseProfile(r, undefined, "r1", 15);
+    expect(t).toContain("slot250* | 365");
+    expect(t).toContain("picked after seeing the results");
+    expect(t.length).toBeLessThan(4000);
+    expect(summariseProfile(r, { offset: 0, limit: 120 })).toContain("slot0 |");
+  });
+});
+
+describe("out of sample lock", () => {
+  beforeEach(() => { h.db.oosLock.findUnique = vi.fn(async () => ({ oosStart: new Date("2025-01-01T00:00:00Z") })); });
+  const idea = { ...s, template: "gap", params: { gap_pct: [1, 2] }, execution: ex };
+
+  it("stops a bulk run whose in sample reaches into the locked window, and starts one that does not", async () => {
+    const bulk = { ideas: [idea], gates: [], gate_rule: "all", max_minutes: 10 };
+    await expect(runTool(ctx, "start_bulk_backtest", { ...bulk, is_end: "2025-06-30" })).rejects.toThrow(/locked from 2025-01-01/);
+    expect(h.dispatch).not.toHaveBeenCalled();
+    await runTool(ctx, "start_bulk_backtest", { ...bulk, is_end: "2024-12-31" });
+    expect(h.dispatch).toHaveBeenCalledOnce();
+  });
+
+  it("stops a code check that would read locked bars", async () => {
+    await expect(runTool(ctx, "check_strategy_code", { ...s, code, execution: ex })).rejects.toThrow(/locked/);
+    expect(h.engine.lakeBars).not.toHaveBeenCalled();
+    expect((await runTool(ctx, "check_strategy_code", { ...s, end: "2024-12-31", code, execution: ex })).summary).toContain("Check PASSED");
+  });
+});
+
+describe("search size", () => {
+  const run = (status: string, ...ideas: [string, number[]][]) => ({ summary: { status }, grid: { ideas: ideas.map(([symbol, a]) => ({ ...s, symbol, params: { a, b: [1, 2] } })) } });
+  it("counts a bulk run's combinations on this series only, and not a run that never started", () => {
+    const runs = [run("done", ["NIFTY", [1, 2, 3]], ["SENSEX", [1]]), run("failed_to_start", ["NIFTY", [1]]), run("queued", ["SENSEX", [1]])];
+    expect(bulkCombinations(runs, s)).toEqual({ combinations: 6, runs: 1 });
+  });
+  it("shows them on the next backtest", async () => {
+    h.db.searchRun.findMany = vi.fn(async () => [run("done", ["NIFTY", [1, 2, 3]])]);
+    h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
+    const r = await runTool(ctx, "run_backtest", { ...s, hours: "09:15-15:30 Asia/Kolkata", template: "gap", params: { gap_pct: 1 }, execution: ex });
+    expect(r.summary).toContain("Search size on nse/NIFTY/1m: 7 combinations over 2 runs");
+    expect(h.engine.backtest.mock.calls[0][0]).toMatchObject({ hours: "09:15-15:30 Asia/Kolkata" });
+  });
+});
+
+describe("code checks", () => {
+  it("tests both ends of the grid, and fails when only one of them looks ahead", async () => {
+    const ask = { ...s, code, execution: ex, params: { n: [10, 20, 30] } };
+    expect((await runTool(ctx, "check_strategy_code", ask)).summary).toContain("Check PASSED");
+    expect(h.check.mock.calls.map((c) => c[4])).toEqual([{ n: 5 }, { n: 10 }, { n: 30 }]);
+    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[], params: { n: number }) => ({ ok: true, full: params.n === 30 ? [["2024-01-01T05:00:00Z", 9]] : [], cuts: cuts(cut), stdout: "" }));
+    const bad = await runTool(ctx, "check_strategy_code", ask);
+    expect(bad.summary).toContain("Check FAILED");
+    expect(bad.summary).toContain('with {"n":30}');
+  });
+
+  it("runs the code of an earlier check by its id, for this user only", async () => {
+    h.db.searchRun.findFirst = vi.fn(async (q: { where: { id?: string } }) => (q.where.id === "chk" ? { grid: { code } } : null));
+    await expect(runTool(ctx, "run_python_strategy", { ...s, check_id: "chk", execution: ex, n_trials: 1, params: { n: 5 } })).rejects.toThrow(/no passed check/);
+    expect(h.db.searchRun.findFirst.mock.calls[0][0].where).toMatchObject({ id: "chk", userId: "u" });
+    await expect(runTool(ctx, "run_python_strategy", { ...s, check_id: "other", execution: ex, n_trials: 1 })).rejects.toThrow(/No code check with id other/);
+    await expect(runTool(ctx, "run_python_strategy", { ...s, check_id: "chk", code, execution: ex, n_trials: 1 })).rejects.toThrow(/only one/);
+  });
+});
+
+describe("exchange hours and follow ups", () => {
+  it("takes a clock window with a time zone and nothing else", () => {
+    const ok = (hours: string) => TOOL_SPECS.series_stats.input.safeParse({ ...s, hours, level: "bars", max_lag: 20, vr_lags: [2] }).success;
+    expect(ok("09:15-15:30 Asia/Kolkata")).toBe(true);
+    for (const bad of ["09:15-15:30", "9:15-15:30 Asia/Kolkata", "all day"]) expect(ok(bad)).toBe(false);
+  });
+  it("hands the next question the runs behind the last answer, without the code", () => {
+    const t = withSteps("PF 1.2", [{ tool: "run_backtest", args: { symbol: "NIFTY", code: "secret" }, ok: true, runId: "r9", result: {} }, { tool: "series_stats", args: {}, ok: false, error: "no bars" }]);
+    expect(t).toContain('run_backtest {"symbol":"NIFTY"} (run id r9)');
+    expect(t).toContain("series_stats {} failed: no bars");
+    expect(t).not.toContain("secret");
+    expect(withSteps("hi")).toBe("hi");
+  });
+});

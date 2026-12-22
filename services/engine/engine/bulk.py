@@ -28,7 +28,7 @@ import numpy as np
 import pyarrow.compute as pc
 
 from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate
-from .lake import TIMEFRAMES, Lake
+from .lake import TIMEFRAMES, Lake, LakeError, parse_hours
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .research import evaluate_trade_lists
 
@@ -86,6 +86,11 @@ def load_spec(raw: str) -> dict:
         for f in ("market", "symbol", "template"):
             if not isinstance(idea.get(f), str) or not idea[f]:
                 raise SpecError(f"idea {k + 1}: {f} is required")
+        if idea.get("hours"):
+            try:
+                parse_hours(idea["hours"])
+            except (LakeError, AttributeError) as e:
+                raise SpecError(f"idea {k + 1}: {e}") from None
         idea["_ex"] = _exec(idea.get("execution"))
         try:
             idea["_combos"] = expand_grid(idea["template"], idea.get("params") or {}, MAX_COMBOS_PER_IDEA)
@@ -113,8 +118,8 @@ def load_spec(raw: str) -> dict:
 
 def _bars(lake: Lake, idea: dict, is_end: date | None) -> Bars:
     s, e = idea.get("start"), idea.get("end")
-    t = lake.resample_bars(idea["market"], idea["symbol"], idea["timeframe"], idea["resample_minutes"], s, e) \
-        if idea.get("resample_minutes") else lake.read_bars(idea["market"], idea["symbol"], idea["timeframe"], s, e)
+    t = lake.resample_bars(idea["market"], idea["symbol"], idea["timeframe"], idea["resample_minutes"], s, e, idea.get("hours")) \
+        if idea.get("resample_minutes") else lake.read_bars(idea["market"], idea["symbol"], idea["timeframe"], s, e, hours=idea.get("hours"))
     if is_end is not None:                              # discovery: in sample sessions only
         t = t.filter(pc.less_equal(t["session_date"], is_end))
     return Bars.from_table(t)
@@ -191,8 +196,8 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         sh = r["in_sample"]["sharpe"]
         if sh is not None and math.isfinite(sh):
             by_ppy.setdefault(ppy, []).append(sh)
-    sr_star = {ppy: expected_max_sharpe(n_trials, float(np.std(v, ddof=1)) / math.sqrt(ppy)) if len(v) >= 2 else None
-               for ppy, v in by_ppy.items()}
+    sd_annual = {ppy: float(np.std(v, ddof=1)) for ppy, v in by_ppy.items() if len(v) >= 2}
+    sr_star = {ppy: expected_max_sharpe(n_trials, sd / math.sqrt(ppy)) for ppy, sd in sd_annual.items()}
     survivors: dict[int, list[dict]] = {}
     for r in rows:
         st = r.pop("_stats")
@@ -232,7 +237,9 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
                                       walk_forward=v_spec.get("walk_forward"), extra_costs=v_spec.get("extra_costs") or [],
                                       monte_carlo_runs=int(v_spec.get("monte_carlo_runs") or 0),
                                       regime_lookback=v_spec.get("regime_lookback"),
-                                      prior_trials=n_trials - len(surv))
+                                      prior_trials=n_trials - len(surv),
+                                      # survivors are a selected subset: use the spread of every tested combination
+                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year))
         except (BacktestError, ValueError) as e:
             validation.append(head | {"skipped": str(e)})
             continue

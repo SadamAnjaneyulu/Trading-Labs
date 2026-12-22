@@ -47,8 +47,3 @@ export async function bulkRunState(runId: string): Promise<BulkRunState | null> 
   const minutes = r.run_started_at && r.updated_at ? (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 60_000 : undefined;
   return { status: r.status, conclusion: r.conclusion, url: r.html_url, minutes };
 }
-
-/** Combinations a template grid expands to: the product of its list lengths. */
-export function gridSize(params: Record<string, unknown>): number {
-  return Object.values(params).reduce<number>((n, v) => n * (Array.isArray(v) ? Math.max(1, v.length) : 1), 1);
-}

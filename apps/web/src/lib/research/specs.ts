@@ -22,11 +22,16 @@ export const executionSchema = z
 
 const series = {
   market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. binance (spot) and binance-perp are read from Binance on demand"),
-  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTYFUT or BTCUSDT"),
+  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTCUSDT"),
   timeframe: z.string().min(1).max(16).describe("Stored bar timeframe, for example 1m or 5m"),
   start: z.string().max(40).optional().describe("ISO date or datetime, optional"),
   end: z.string().max(40).optional().describe("ISO date or datetime, optional"),
   resample_minutes: z.number().int().min(1).max(1440).optional().describe("Aggregate bars to N minutes inside each session"),
+  hours: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d-(([01]\d|2[0-3]):[0-5]\d|24:00) [A-Za-z_]+(\/[A-Za-z0-9_+-]+)*$/, "Use HH:MM-HH:MM and a time zone, for example 09:15-15:30 Asia/Kolkata")
+    .optional()
+    .describe("Keep only bars that open inside these exchange hours, applied before resampling, for example 09:15-15:30 Asia/Kolkata. NSE and BSE series store pre-open and post-close rows too"),
 };
 
 const template = z.enum(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"]);
@@ -47,6 +52,7 @@ const codeName = z.string().min(1).max(80).regex(/^[A-Za-z0-9 _.-]+$/, "Letters,
 const codeRef = {
   code_name: codeName.optional().describe("Name of code saved with save_strategy_code, used in place of code"),
   code_version: z.number().int().min(1).optional().describe("Version of code_name; the newest when left out"),
+  check_id: z.string().min(1).max(40).optional().describe("Run id of an earlier check_strategy_code: uses exactly the code it checked, in place of code"),
 };
 
 const walkForward = z
@@ -127,6 +133,10 @@ export const codeCheckSchema = z.object({
   code: z.string().min(20).max(20_000).optional().describe("The exact Python you will pass to run_python_strategy. Any change to the code needs a new check. Leave out when code_name is given"),
   ...codeRef,
   execution: executionSchema,
+  params: z
+    .record(z.string(), z.union([scalar, z.array(scalar).max(200)]))
+    .optional()
+    .describe("The params grid you plan to run. The first and last combinations are checked as well as the PARAMS defaults"),
   lookahead_cuts: z
     .number()
     .int()
@@ -224,13 +234,15 @@ export type ToolSpec = { title: string; description: string; input: z.ZodObject;
 export const TOOL_SPECS = {
   list_market_data: {
     title: "List market data",
-    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus the crypto markets read from Binance on demand. Call before any test.",
-    input: z.object({}),
+    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus the crypto markets read from Binance on demand. Call before any test. A large lake is grouped; use search for exact names.",
+    input: z.object({
+      search: z.string().max(80).optional().describe("Words the market, symbol or timeframe must contain, for example 'NIFTY FUT' or 'RELIANCE'"),
+    }),
     readOnly: true,
   },
   list_instruments: {
     title: "List instruments",
-    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover, and the user's saved execution settings (cost per contract, slippage points, contracts, capital, intrabar rule) where set.",
+    description: "The user's contract table: point value, lot size, tick size, exchange time zone, session cutover, and the user's saved execution settings (cost per contract, slippage points, contracts, capital, intrabar rule) where set. Published base costs are listed for instruments not saved yet: suggestions the user must confirm.",
     input: z.object({}),
     readOnly: true,
   },
@@ -287,7 +299,7 @@ export const TOOL_SPECS = {
       "and standard maths imports, no file, eval or interpreter access, and warnings for look ahead patterns such as shift(-1), centred windows, " +
       "backward fills and whole column statistics; (2) a smoke run in the sandbox on the given window; (3) a look ahead truncation test: the code " +
       "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Code with PARAMS " +
-      "is checked with its PARAMS values in ex['params']. Errors or any " +
+      "is checked with its PARAMS values, and with the first and last combinations of params when given. On a series with a locked out of sample window, end must be before the lock. Errors or any " +
       "truncation mismatch fail the check, and run_python_strategy refuses code without a passed check. Warnings do not block; mention them to the user. " +
       "Reports no performance numbers, so it does not count as an out of sample look.",
     input: codeCheckSchema,
