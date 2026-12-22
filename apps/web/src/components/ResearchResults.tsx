@@ -2,6 +2,8 @@ import { ParameterPlot, LinePlot } from "./Plots";
 import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
+import type { FundedRun } from "@/lib/engine";
+import { fundedRows } from "@/lib/research/format";
 
 type P = Record<string, string | number | boolean>;
 
@@ -535,7 +537,7 @@ function flatten(row: object): Record<string, unknown> {
       : typeof v === "object" ? [] : [[k, v]]));
 }
 
-/** Stored rows from the research ledger or a bulk run, whose shapes vary by the kind of run. */
+/** Stored rows from the research ledger, prop sims or a bulk run, whose shapes vary by the kind of run. */
 export function StoredRows({ rows }: { rows?: object[] }) {
   if (!rows?.length) return null;
   const flat = rows.slice(0, 50).map(flatten);
@@ -578,6 +580,7 @@ export function ToolResultView({ tool, result }: { tool: string; result: unknown
   if (tool === "get_run_trades" && (result as { kind?: string }).kind === "run_trades") return <DeepStatsCard r={result as RunTradesData} />;
   if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
   if (tool === "get_research_run") return <StoredRows rows={(result as { summary?: { rows?: object[] } }).summary?.rows} />;
+  if (tool === "run_funded_lab") return <StoredRows rows={fundedRows((result as { runs?: FundedRun[] }).runs ?? [])} />;
   if (tool === "get_bulk_backtest") return <StoredRows rows={(result as { rows?: object[] }).rows} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;

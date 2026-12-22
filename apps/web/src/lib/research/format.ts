@@ -2,7 +2,7 @@
  * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
-import type { BacktestResult, DeepStatsResult, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
 import type { CutComparison } from "./lookahead";
 
 const r2 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
@@ -239,4 +239,27 @@ export function summariseSeriesStats(r: SeriesStatsResult): string {
 Hurst ${n2(h, 3)} (max lag ${r.max_lag}): ${lean}.
 Variance ratios: ${vr}. A ratio below 1 points to mean reversion, above 1 to trend; p values are per lag, not corrected for testing several.
 Half life ${hl.half_life == null ? "none (no pull back to a mean)" : `${n2(hl.half_life, 1)} ${hl.unit}`}, slope ${n2(hl.slope, 6)}, Dickey Fuller t ${n2(hl.t_stat)} (about -2.86 is the 5% level with a constant).`;
+}
+
+const pct = (v: number) => r2(v * 100);
+
+/** Prop sim runs with the rates as percentages, under the column names used in chat. */
+export function fundedRows(runs: FundedRun[]): Record<string, string | number | null | undefined>[] {
+  return runs.map((r) => {
+    const name = r.name.length > 40 ? `${r.name.slice(0, 37)}...` : r.name;
+    if (r.error) return { name, error: r.error.slice(0, 100) };
+    return {
+      name, "pass %": pct(r.pass_rate), "pass 95% CI %": `${pct(r.pass_ci_low)} to ${pct(r.pass_ci_high)}`,
+      "fail drawdown %": pct(r.fail_drawdown), "fail daily %": pct(r.fail_daily_limit), "timed out %": pct(r.timed_out),
+      "median days to pass": r2(r.median_days_to_pass), "evals per funded": r2(r.evals_per_funded),
+      "cost per funded": r2(r.cost_per_funded), "days to funded": r2(r.days_to_funded),
+    };
+  });
+}
+
+/** One short line per run, so all of them (ten lists and the combined one) reach the model. */
+export function summariseFunded(runs: FundedRun[]): string {
+  const rows = fundedRows(runs);
+  const columns = Object.keys(rows.find((r) => !("error" in r)) ?? rows[0] ?? {});
+  return [columns.join(" | "), ...rows.map((r) => ("error" in r ? `${r.name} | error: ${r.error}` : columns.map((c) => r[c] ?? "n/a").join(" | ")))].join("\n");
 }

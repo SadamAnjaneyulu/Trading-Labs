@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { GATES, type GateThresholds, type Validation } from "@/lib/constants";
+import { DEFAULT_GATES, GATES, type GateThresholds, type Validation } from "@/lib/constants";
 import { evaluateGates } from "@/lib/gates";
 import { initial, PaperError } from "@/lib/paper";
 import { applyPaper, books } from "@/lib/paperStore";
@@ -15,6 +15,7 @@ import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
+  summariseFunded,
   pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
@@ -269,6 +270,12 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
   }
   check.passed = lookaheadPassed(check.lookahead) && (check.more ?? []).every((m) => lookaheadPassed(m.lookahead));
   return { check, engineFp: bars.fingerprint };
+}
+
+/** The same thresholds the Gates page uses: the defaults until the user saves their own. */
+async function effectiveGates(userId: string): Promise<GateThresholds> {
+  const s = await db.settings.findUnique({ where: { userId } });
+  return s ? (s.gates as GateThresholds) : DEFAULT_GATES;
 }
 
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
@@ -837,7 +844,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     }
     case "get_gates": {
       parse(name, args);
-      const thresholds = ((await db.settings.findUnique({ where: { userId: ctx.userId } }))?.gates ?? {}) as GateThresholds;
+      const thresholds = await effectiveGates(ctx.userId);
       const rows = (await db.strategy.findMany({ where: { userId: ctx.userId }, orderBy: { updatedAt: "desc" }, take: 100, select: { id: true, name: true, stage: true, validation: true } }))
         .map((r) => ({ id: r.id, name: r.name, stage: r.stage, verdict: evaluateGates((r.validation ?? {}) as Validation, thresholds).text }));
       const set = GATES.filter((g) => thresholds[g.key] != null).map((g) => `${g.label} ${thresholds[g.key]}`);
@@ -846,7 +853,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     case "set_gates": {
       const d = parse(name, args);
       if (!Object.keys(d).length) throw new ToolInputError("Give at least one threshold.");
-      const before = ((await db.settings.findUnique({ where: { userId: ctx.userId } }))?.gates ?? {}) as Record<string, number | null>;
+      const before = await effectiveGates(ctx.userId);
       const gates = { ...before, ...d };
       await db.settings.upsert({ where: { userId: ctx.userId }, create: { userId: ctx.userId, gates }, update: { gates } });
       return { summary: `Gates changed from ${JSON.stringify(before)} to ${JSON.stringify(gates)}.`, data: { before, after: gates } };
@@ -870,7 +877,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       if (calendars.size > 1) throw new ToolInputError("Use one trading calendar per simulation.");
       const used = { n_sims: a.n_sims ?? 20_000, seed: a.seed ?? 1, block: a.block ?? 1, oos_start: a.oos_start ?? null };
       const res = await simulateFunded(ctx.userId, { lists, rules: set.rules as RulesInput, ...used, days_per_year: found[0].daysPerYear === 365 ? 365 : 252, label: a.rule_set });
-      return { summary: `Prop sim with rule set ${a.rule_set}, ${JSON.stringify(used)}. The page shows no table for this, so report the numbers.\n${JSON.stringify(res.runs.map(({ funded: _f, ...r }) => r))}`, data: res };
+      return { summary: `Prop sim with rule set ${a.rule_set}, ${JSON.stringify(used)}. Rates are percentages.\n${summariseFunded(res.runs)}`, data: res };
     }
     case "list_research_runs": {
       const a = parse(name, args);

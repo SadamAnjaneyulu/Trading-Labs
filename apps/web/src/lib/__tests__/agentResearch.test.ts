@@ -14,7 +14,8 @@ vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
 import { withSteps } from "../agentHistory";
 import { describeCoverage, describeOptions, searchSeries } from "../research/coverage";
-import { summariseProfile } from "../research/format";
+import { DEFAULT_GATES } from "../constants";
+import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
@@ -177,6 +178,21 @@ describe("site control tools", () => {
     h.db.settings = { findUnique: vi.fn(async () => ({ gates: { dsr: 0.95, pbo: 0.2 } })), upsert: vi.fn() };
     await runTool(ctx, "set_gates", { pbo: 0.1 });
     expect(h.db.settings.upsert.mock.calls[0][0].update.gates).toEqual({ dsr: 0.95, pbo: 0.1 });
+  });
+  it("starts from the default gates when the user has saved none, like the Gates page", async () => {
+    h.db.settings = { findUnique: vi.fn(async () => null), upsert: vi.fn() };
+    h.db.strategy = { findMany: vi.fn(async () => []) };
+    expect((await runTool(ctx, "get_gates", {})).data).toMatchObject({ thresholds: DEFAULT_GATES });
+    await runTool(ctx, "set_gates", { pbo: 0.1 });
+    expect(h.db.settings.upsert.mock.calls[0][0].create.gates).toEqual({ ...DEFAULT_GATES, pbo: 0.1 });
+  });
+  it("keeps every prop sim result inside the model's summary limit", () => {
+    const run = { n_sims: 20000, pass_rate: 0.123456, pass_ci_low: 0.119, pass_ci_high: 0.128, fail_drawdown: 0.5, fail_daily_limit: 0.2, timed_out: 0.176544, median_days_to_pass: 14, evals_per_funded: 8.1, cost_per_funded: 1234.56, days_to_funded: 99.9, avg_days_per_attempt: 12.3, median_days_to_funded: 80, pool_days: 250, pool_trading_days: 200, capped_at_hard_limit: false };
+    const runs = Array.from({ length: 11 }, (_, i) => ({ ...run, name: `${"A long strategy name ".repeat(5)}${i}` }));
+    const t = summariseFunded(runs);
+    expect(t.length).toBeLessThan(3_500);
+    expect(t.split("\n")).toHaveLength(12);
+    expect(t).toContain("12.35");
   });
   it("never simulates a prop evaluation with rules that are not saved", async () => {
     h.db.ruleSet = { findUnique: vi.fn(async () => null) };
