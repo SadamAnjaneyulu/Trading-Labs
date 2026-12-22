@@ -91,6 +91,32 @@ const ABOUT: Record<Exclude<View, "Day">, string> = {
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
 
+/** Older than this, a snapshot is no longer compared with the model or acted on. */
+const STALE_MS = 30_000;
+
+/** True while `at` is recent. Draws once more when it stops being so, not every second. */
+export function useRecent(at: string | undefined) {
+  const [, redraw] = useState(0);
+  const left = at ? STALE_MS - (Date.now() - Date.parse(at)) : 0;
+  const recent = left > 0;
+  useEffect(() => {
+    if (!recent) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), STALE_MS - (Date.now() - Date.parse(at!)));
+    return () => clearTimeout(timer);
+  }, [at, recent]);
+  return recent;
+}
+
+/** The only part that changes each second, so the tables and plots are left alone between quotes. */
+export function Seconds({ since }: { since: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{Math.max(0, Math.floor((now - Date.parse(since)) / 1000))}</>;
+}
+
 const price = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 0 : v >= 1 ? 2 : 5 });
 
 /** With `view`, a parent owns the menu and this shows only that view; the feed keeps running when it changes. */
@@ -101,12 +127,6 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const [rates, setRates] = useState({ india: INDIA_RATE, crypto: 0 });
   const [fitAll, setFitAll] = useState(false);
   const [strike, setStrike] = useState<number | null>(null);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   const india = useIndiaFeed(!paused && where === "india", symbol, expiry.slice(0, 10));
   const crypto = useCryptoFeed(!paused && where === "crypto", symbol, expiry);
   const live = where === "india" ? india : crypto;
@@ -123,10 +143,11 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const picked = slice?.rows.find((r) => r.strike === strike) ?? atm;
   const books = (right: "C" | "P") => analysis?.chain.slices.find((s) => s.expiry === slice?.expiry)?.quotes
     .find((q) => q.strike === picked?.strike && q.right === right)?.depth;
-  const age = analysis ? Math.max(0, Math.floor((now - Date.parse(analysis.chain.at)) / 1000)) : null;
+  const at = analysis?.chain.at;
+  const recent = useRecent(at);
   const calls = slice && sideImbalance(slice, "call"), puts = slice && sideImbalance(slice, "put");
   const grid = data && surface(data);
-  const fresh = !paused && !feed.error && !error && !feed.disconnected && age != null && age < 30;
+  const fresh = !paused && !feed.error && !error && !feed.disconnected && recent;
   const actionable = !!(fresh && data && slice && modelTrust(data, slice).ok);
   const daysPerYear = where === "india" ? 252 : 365;
   const loginHint = <>ICICI options need today’s Breeze login. <Link className="underline" href="/app/brokers">Open Brokers</Link></>;
@@ -186,7 +207,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
       </div>
       <p className="hint" role="status">
         {paused ? "Paused" : feed.status}
-        {age != null && <span className={fresh ? "" : " text-caution"}> · snapshot {age}s old{!fresh && " · comparisons suspended"}</span>}
+        {at && <span className={fresh ? "" : " text-caution"}> · snapshot <Seconds key={at} since={at} />s old{!fresh && " · comparisons suspended"}</span>}
         {where === "india" && " · Default rate from the 16 Dec 2026 T-bill auction"}
       </p>
       {feed.error && <ErrorNote>{feed.error}{feed.login && <> <Link className="underline" href="/app/brokers">Open Brokers</Link></>}</ErrorNote>}

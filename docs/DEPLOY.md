@@ -20,7 +20,7 @@ Cloudflare R2 works too (10 GB free, no fees for downloads), but turning R2 on a
 
 Vercel's Hobby plan is for personal, non commercial use. When you start charging other people for Trading Labs, move the two Vercel projects to the Pro plan ($20 a month).
 
-Put the three services in the same area so server to server calls stay fast: Vercel `iad1` (set in `vercel.json`) and Neon `AWS US East 1`. Hugging Face stores free accounts' data in the US. Pages still load from Vercel's network close to you.
+Put the server and database near the person using the desk, and next to each other, because every click waits for a round trip to them. This desk is used from India, so both Vercel projects run in Singapore (`sin1`, set in `vercel.json`) with Neon in AWS Singapore. Neon has no Mumbai region. Hugging Face stores free accounts' data in the US, so reading the market data lake takes a little longer from Singapore.
 
 ## What runs where
 
@@ -45,7 +45,7 @@ Use a password manager to make and keep the secrets below. Every secret marked "
 
 ### 1. Database: Neon
 
-1. Sign up at neon.com with GitHub. Create a project named `trading-labs`, Postgres 17, region AWS US East 1 (N. Virginia).
+1. Sign up at neon.com with GitHub. Create a project named `trading-labs`, Postgres 17, region AWS Asia Pacific (Singapore).
 2. On the project dashboard, open **Connect**. Copy two connection strings:
    - with **Connection pooling** on: this is `DATABASE_URL`
    - with it off: this is `DIRECT_URL`

@@ -1,3 +1,4 @@
+import { cache } from "react";
 import NextAuth from "next-auth";
 import type { Provider } from "next-auth/providers";
 import GitHub from "next-auth/providers/github";
@@ -15,7 +16,7 @@ export const providerList = [
   ...(process.env.AUTH_GOOGLE_ID ? [{ id: "google", name: "Google" }] : []),
 ];
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+const nextAuth = NextAuth({
   adapter: PrismaAdapter(db),
   providers,
   session: { strategy: "database" },
@@ -27,6 +28,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
 });
+
+export const { handlers, signIn, signOut } = nextAuth;
+
+/** The session, read from the database once per request however many parts of a page ask for it. */
+export const auth = cache(async () => nextAuth.auth());
 
 /** The signed in user's id. Every data read and write is scoped by it. */
 export async function requireUserId(): Promise<string> {

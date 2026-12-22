@@ -166,16 +166,16 @@ input[type="file"].input::file-selector-button {
   cursor: pointer;
 }
 @utility btn {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-primary {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-danger {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-ghost {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-sm {
   @apply h-8 px-3 text-[14px];
