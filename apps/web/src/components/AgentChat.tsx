@@ -7,6 +7,7 @@ import type { AgentStep, Provider } from "@/lib/ai";
 import { withSteps } from "@/lib/agentHistory";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
+import { evidence, notChecked } from "@/lib/evidence";
 import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
@@ -119,6 +120,18 @@ export function useAgentChat(): Chat {
   return c;
 }
 
+/** Says what stands behind an answer, from the steps that ran and not from the model's words. */
+function Basis({ steps }: { steps?: AgentStep[] }) {
+  const e = evidence(steps);
+  if (e.kind === "tested")
+    return <p className="mb-2 text-[12px] text-mute">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
+  return (
+    <p className="mb-2 rounded-[8px] border border-loss px-3 py-2 text-[13px] text-loss">
+      {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
+    </p>
+  );
+}
+
 const STEP_NAMES: Record<string, string> = {
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
@@ -171,9 +184,11 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
   const [text, setText] = useState("");
   const [copied, setCopied] = useState<number | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const latest = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (msgs.length) end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
+    if (!busy && msgs.at(-1)?.role === "assistant") latest.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    else if (msgs.length) end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }, [msgs.length, busy]);
 
   const submit = (q: string) => {
@@ -210,20 +225,27 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
         )}
         <div className="flex flex-col gap-3">
           {msgs.map((m, i) => (
-            <div key={i} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
+            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-[12px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
+              {m.role === "assistant" && <Basis steps={m.steps} />}
+              <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
               {m.steps?.map((st, k) => (
-                <div key={k} className="mb-2 min-w-0">
+                <div key={k} className="mt-3 min-w-0">
                   <p className={`text-[12px] ${st.ok ? "text-mute" : "text-loss"}`}>
                     {STEP_NAMES[st.tool] ?? st.tool}
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
                   {st.ok ? <ToolResultView tool={st.tool} result={st.result} /> : null}
+                  {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
+                  {st.ok && st.runId && (
+                    <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
+                      Open stored run {st.runId}
+                    </Link>
+                  )}
                 </div>
               ))}
-              <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
               {m.role === "user" && (ideaExample ? (
                 <button type="button" onClick={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
                   Save as strategy

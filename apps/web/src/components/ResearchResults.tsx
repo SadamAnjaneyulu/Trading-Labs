@@ -1,4 +1,5 @@
 import { ParameterPlot, LinePlot } from "./Plots";
+import { EquityCharts } from "./ResultCharts";
 import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
@@ -283,6 +284,12 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
         </svg>
         <p className="hint">In sample mean in basis points per bucket. White bars pass the false discovery rate; faded bars have fewer than 30 sessions.</p>
       </div>
+      <div className="mt-3 grid gap-4">
+        <LinePlot title="Mean return added up through the period (bps)" labels={r.buckets.map((b) => b.bucket)}
+          values={vals.reduce<number[]>((a, v) => [...a, v + (a.at(-1) ?? 0)], [])} hint="A steady slope marks a stretch that leaned one way. Picked by eye, it is not a test." />
+        <LinePlot title="t stat per bucket" labels={r.buckets.map((b) => b.bucket)} values={r.buckets.map((b) => b.in_sample.t_stat ?? null)}
+          hint={`With ${r.tests} buckets, a few will pass 2 by chance alone.`} />
+      </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-[13px] text-dim">Every bucket ({r.buckets.length})</summary>
         <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[10px] border border-line bg-panel">
@@ -439,6 +446,7 @@ export function MlCard({ r }: { r: MlResult & { oos_looks_before?: number; prior
 type RunTradesData = {
   kind: "run_trades"; label: string; combination: number; params: P; in_sample_to: string | null;
   metrics: BacktestMetrics; deep: DeepStats; total: number;
+  curve?: { exit_ts: string; pnl: number }[]; capital?: number; all?: number;
 };
 
 function StatGrid({ items }: { items: [string, string, string?][] }) {
@@ -470,6 +478,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
           <tbody><tr><SevenCells m={r.metrics as Seven} /></tr></tbody>
         </table>
       </div>
+      <EquityCharts trades={r.curve} total={r.all} capital={r.capital ?? 0} />
       {d.trades ? (
         <details open className="rounded-[10px] border border-line bg-panel p-3">
           <summary className="mb-2 cursor-pointer text-[13px] font-semibold">Deeper stats</summary>
@@ -508,6 +517,9 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
           ["Prices", r.points.toLocaleString("en-US"), r.level === "sessions" ? "one per session" : "every bar"],
         ]}
       />
+      {r.variance_ratios.length > 1 && (
+        <LinePlot title="Variance ratio by lag" labels={r.variance_ratios.map((v) => `q ${v.q}`)} values={r.variance_ratios.map((v) => v.ratio)} hint="A random walk sits at 1." />
+      )}
       <div className="table-scroll overflow-auto rounded-[10px] border border-line bg-panel">
         <table className="table">
           <thead><tr><th>Lag q</th><th>Variance ratio</th><th>z</th><th>p value</th></tr></thead>

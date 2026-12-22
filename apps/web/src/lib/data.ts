@@ -111,3 +111,8 @@ export async function recentFundedRuns() {
     select: { id: true, label: true, createdAt: true, result: true },
   });
 }
+
+export async function getSearchRun(id: string) {
+  const userId = await requireUserId();
+  return db.searchRun.findFirst({ where: { id, userId } });
+}
