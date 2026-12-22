@@ -21,7 +21,7 @@ import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
 
 const ctx = { userId: "u", via: "agent" as const };
-const ex = { point_value: 1, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "stop_first", capital: 1000 };
+const ex = { point_value: 65, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "stop_first", capital: 1000 };
 const s = { market: "nse", symbol: "NIFTY", timeframe: "1m" };
 const dates = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"];
 const code = "PARAMS = {'n': 5}\ndef strategy(bars, ex):\n    return []\n";
@@ -34,7 +34,7 @@ beforeEach(() => {
     create: vi.fn(async () => ({ id: "run1" })), update: vi.fn(), findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []),
     aggregate: vi.fn(async () => ({ _sum: { combinations: 0 }, _count: { _all: 0 } })),
   };
-  h.db.instrument = { findMany: vi.fn(async () => []) };
+  h.db.instrument = { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) };
   h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: { n: 5 }, code_sha256: "" }));
   h.engine.lakeBars = vi.fn(async () => ({ rows: dates.length, truncated: false, columns: { ts: dates.map((d) => `${d}T04:00:00Z`), session_date: dates, open: [], high: [], low: [], close: [], volume: [] } }));
   h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), stdout: "" }));
@@ -219,5 +219,14 @@ describe("site control tools", () => {
     const settings = { currency: "USD", point: 2, tick: 0.25, max: 1, fee: 1, slip: 1, loss: 100 };
     await expect(runTool(ctx, "create_paper_book", { strategyId: "x", provider: "Manual", symbol: "MNQ", settings })).rejects.toThrow(/No strategy/);
     await expect(runTool(ctx, "paper_order", { id: "b", command: { kind: "tick", quote: { at: "2026-12-22T00:00:00Z", bid: 1, ask: 1 } } })).rejects.toThrow(/Invalid paper_order/);
+  });
+});
+
+describe("lot size check", () => {
+  it("refuses a wrong lot size before the test runs", async () => {
+    h.engine.backtest = vi.fn();
+    await expect(runTool(ctx, "run_backtest", { ...s, template: "ma_cross", params: {}, execution: { ...ex, point_value: 50 } })).rejects.toThrow(/NIFTY point value is 65/);
+    expect(h.engine.backtest).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
   });
 });
