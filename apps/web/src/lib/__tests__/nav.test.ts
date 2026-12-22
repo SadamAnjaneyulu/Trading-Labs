@@ -9,8 +9,8 @@ const at = (path: string) => {
   return here && `${here.section.label} / ${here.tab.label}`;
 };
 
-it("has the five menu items in order", () => {
-  expect(SECTIONS.map((s) => s.label)).toEqual(["Desk", "Test", "Runs", "Prop", "Data"]);
+it("has the six menu items in order", () => {
+  expect(SECTIONS.map((s) => s.label)).toEqual(["Desk", "Test", "Brokers", "Runs", "Prop", "Data"]);
 });
 
 it("puts each address in one section", () => {
