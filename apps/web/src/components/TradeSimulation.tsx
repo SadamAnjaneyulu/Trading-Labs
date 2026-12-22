@@ -17,7 +17,7 @@ const pc = (n: number) => `${n.toFixed(2)}%`;
 
 /** Monte Carlo on one stored run's trades, rebuilt on the server. */
 export function TradeSimulation({ runId, combination }: { runId: string; combination: number }) {
-  const [state, set] = useState<{ data?: TradeMonteCarlo & { in_sample_to: string | null }; error?: string }>({});
+  const [state, set] = useState<{ data?: TradeMonteCarlo & { in_sample_to: string | null; of_all: number | null }; error?: string }>({});
   const [method, setMethod] = useState("block");
   const [busy, start] = useTransition();
   const run = () => start(async () => {
@@ -38,7 +38,7 @@ export function TradeSimulation({ runId, combination }: { runId: string; combina
   return (
     <section className="space-y-3" aria-label="Monte Carlo on these trades">
       <h3 className="font-medium">Monte Carlo on these trades</h3>
-      <p className="hint">{data.trades} trades, {data.runs.toLocaleString("en-US")} replays of each kind{data.in_sample_to ? `, in sample only, to ${data.in_sample_to}` : ""}. As it happened: return {pc(data.actual.return_pct)}, worst drawdown {pc(data.actual.drawdown_pct)}.</p>
+      <p className="hint">{data.of_all ? `The first ${data.trades.toLocaleString("en-US")} of ${data.of_all.toLocaleString("en-US")}` : data.trades} trades, {data.runs.toLocaleString("en-US")} replays of each kind{data.in_sample_to ? `, in sample only, to ${data.in_sample_to}` : ""}. As it happened: return {pc(data.actual.return_pct)}, worst drawdown {pc(data.actual.drawdown_pct)}.</p>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Replay</th><th className="text-right">Return, bad case (1 in 20)</th><th className="text-right">Return, middle</th><th className="text-right">Drawdown, middle</th><th className="text-right">Drawdown, 1 in 20</th><th className="text-right">Drawdown, 1 in 100</th><th className="text-right">Ended at a loss</th></tr></thead>

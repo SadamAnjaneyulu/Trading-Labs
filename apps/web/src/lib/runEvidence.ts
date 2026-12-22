@@ -13,7 +13,7 @@ type Summary = {
   kind?: string; rows?: Row[]; score?: { all?: Seven; in_sample?: Seven } | null; pbo?: { pbo?: number } | null; walk_forward?: { efficiency?: { wfe: number | null } | null } | null;
   deflated_sharpe?: { n_trials?: number }; oos_looks_before?: number;
   /** On a tested idea and on every later run that carried it on. */
-  idea?: unknown; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
+  idea?: unknown; seen_before?: number; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
   steps?: { key: string; status: string; checks: { name: string; value: number | null }[] }[];
 };
 
@@ -40,7 +40,8 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     const find = (name: string) => s.steps?.flatMap((x) => x.checks).find((c) => c.name === name)?.value ?? null;
     return computedEvidence(run.id, s.report.metrics, {
       dsr: s.report.dsr, pbo: s.report.pbo, wfe: find("wfe"), null: find("null"), top5: find("top5"), trials: s.report.n_trials,
-      oos: s.steps?.at(-1)?.status === "contaminated" ? "contaminated" : "",
+      // Seen days stay seen whether the held back step passed or failed on them.
+      oos: s.seen_before || s.steps?.at(-1)?.status === "contaminated" ? "contaminated" : "",
     });
   }
   if (s.kind !== "backtest" && s.kind !== "validation" && s.kind !== "code_grid") return { error: "Only a tested idea, backtest or validation run can fill a strategy." };
@@ -75,4 +76,20 @@ export function keepJudgements(stored: Validation, sent: Validation): Validation
   if (sent.cross !== undefined) out.cross = sent.cross;
   if (sent.oos !== undefined && !stored.from?.oos) out.oos = sent.oos;
   return out;
+}
+
+/**
+ * The checks after a new trade list is imported. Every number and pass mark was measured on the old list, so all of them
+ * go. A fail or contamination mark stays: it can only hold a strategy back. Forward results are about later days.
+ */
+export function importedEvidence(old: Validation, sent: { dsr?: number | null; top5?: number | null; trials?: number | null }): Validation {
+  const from: Record<string, string> = { backtest: "import" };
+  if (old.from?.forward) from.forward = old.from.forward;
+  const v: Validation = {
+    dsr: sent.dsr ?? null, top5: sent.top5 ?? null, trials: sent.trials ?? null, pbo: null, wfe: null, null: null,
+    cost: old.cost === "fail" ? "fail" : "", cross: old.cross === "fail" ? "fail" : "", oos: old.oos === "contaminated" ? "contaminated" : "", from,
+  };
+  for (const k of ["dsr", "top5", "trials"] as const) if (v[k] !== null) from[k] = "import";
+  for (const k of ["cost", "cross", "oos"] as const) if (v[k] && old.from?.[k]) from[k] = old.from[k];
+  return v;
 }

@@ -151,8 +151,15 @@ export type IdeaInfo = {
   rule: { name: string; params: Record<string, unknown>; filled: string[] };
   instrument: string; bars: string; hours: string | null; window: DataWindow; new_split: boolean; tries: number; warnings: string[];
   settings: { name: string; value: unknown; from: string }[];
+  /** The instrument's lock, when this test held back more days than it does. */
+  own_split?: string;
   /** The entry and exit as the user put them, so a rule that was misread shows at once. */
   said?: { entry: string; exit: string };
+};
+
+const noCommission = (i: IdeaInfo) => {
+  const value = (name: string) => Number(i.settings.find((s) => s.name === name)?.value ?? 0);
+  return i.settings.some((s) => s.name === "cost_per_contract") && !value("cost_per_contract") && !value("fee_pct");
 };
 
 /** What the desk worked out by itself for an idea, in the words both the model and the card use. */
@@ -164,7 +171,8 @@ export function ideaLines(i: IdeaInfo): string[] {
     ...(i.said ? [`Understood as: in when ${i.said.entry}; out when ${i.said.exit}.`] : []),
     `Rule tested: ${i.rule.name.replaceAll("_", " ")}${values.length ? `, ${values.join(", ")}` : ""}.`,
     `Data: ${w.available.first} to ${w.available.last}, ${w.available.sessions} sessions of ${i.instrument}, ${i.bars} bars${i.hours ? `, ${i.hours}` : ""}.${used < w.available.sessions ? ` ${used} of them are used, the most this test can read around the split.` : ""}`,
-    `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`,
+    `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.own_split ? `A split given for this test only; other ideas on ${i.instrument} are held back from ${i.own_split}.` : `${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`}`,
+    ...(noCommission(i) ? [`No commission or fee is on file for ${i.instrument}, so none was charged: every result here is before commissions.`] : []),
     `Try ${i.tries} on ${i.instrument}, counting every bar size. The deflated Sharpe gets stricter with each try.`,
   ];
 }

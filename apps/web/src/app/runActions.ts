@@ -48,14 +48,14 @@ export async function runCharts(input: { runId: string; combination: number }): 
 }
 
 /** Four resamplings of one version's rebuilt trades. The trades come from the server, never from the browser. */
-export async function runMonteCarlo(input: { runId: string; combination: number }): Promise<{ ok: true; data: TradeMonteCarlo & { in_sample_to: string | null } } | { ok: false; error: string }> {
+export async function runMonteCarlo(input: { runId: string; combination: number }): Promise<{ ok: true; data: TradeMonteCarlo & { in_sample_to: string | null; of_all: number | null } } | { ok: false; error: string }> {
   try {
     const userId = await requireUserId();
     const d = z.object({ runId: z.string().min(1).max(40), combination: z.number().int().min(1) }).parse(input);
     const r = await runTool({ userId, via: "app" }, "get_run_trades", { id: d.runId, combination: d.combination, limit: 1 });
-    const x = r.data as { curve: { pnl: number }[]; capital: number; in_sample_to: string | null };
+    const x = r.data as { curve: { pnl: number }[]; capital: number; in_sample_to: string | null; all: number; truncated: boolean };
     const made = await withEngineSlot(userId, () => engine.tradeMonteCarlo({ pnl: x.curve.map((t) => t.pnl), capital: x.capital }));
-    return { ok: true, data: { ...made, in_sample_to: x.in_sample_to } };
+    return { ok: true, data: { ...made, in_sample_to: x.in_sample_to, of_all: x.truncated ? x.all : null } };
   } catch (e) {
     return { ok: false, error: toolError(e).message };
   }
