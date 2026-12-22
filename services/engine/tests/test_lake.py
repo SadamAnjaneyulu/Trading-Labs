@@ -127,3 +127,20 @@ def test_hours_reach_the_research_routes(lake):
     assert run(hours="nonsense").status_code == 422
     b = c.post("/lake/bars", json={**q, "limit": 100, "resample_minutes": 5, "hours": "09:15-15:30 Asia/Kolkata"}).json()
     assert b["columns"]["open"][0] == 100
+
+
+def test_the_window_of_a_series_longer_than_one_read(lake, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from engine import api, lake as lake_module
+    ts = [datetime(2023, 10, 2, 4, tzinfo=timezone.utc) + timedelta(days=d, minutes=m) for d in range(200) for m in range(4)]
+    n = len(ts)
+    lake.write_bars(pa.table({"ts": ts, "session_date": [t.date() for t in ts], "open": [10.0] * n, "high": [11.0] * n, "low": [9.0] * n,
+                              "close": [10.0] * n, "volume": [1.0] * n, "open_interest": pa.nulls(n, pa.float64())}, schema=lake_module.BARS_SCHEMA), "nse", "X", "1m")
+    c = TestClient(api.app)
+    ask = {"market": "nse", "symbol": "X", "timeframe": "1m", "max_bars": 400}
+    whole = [c.post("/research/window", json={**ask, **more}).json() for more in ({}, {"resample_minutes": 2})]
+    assert whole[0]["available"]["bars"] == 800 and whole[0]["bars"] == 400 and whole[1]["bars"] == 400
+    monkeypatch.setattr(api, "MAX_BACKTEST_BARS", 500)
+    monkeypatch.setattr(lake_module, "MAX_RESAMPLE_SOURCE_ROWS", 500)
+    assert [c.post("/research/window", json={**ask, **more}).json() for more in ({}, {"resample_minutes": 2})] == whole

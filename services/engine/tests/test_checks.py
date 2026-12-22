@@ -1,11 +1,12 @@
 """The gated tests: in order, stopping at the first fail, held back days opened only on a clean pass."""
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import numpy as np
 import pytest
 
-from engine.backtest import BacktestError, run_backtest
-from engine.checks import STEPS, _head, _trades, plan_window, run_checks, run_code_checks
+from engine.backtest import BacktestError, Bars, run_backtest
+from engine.checks import STEPS, _head, _trades, Sessions, plan_window, run_checks, run_code_checks
 from test_golden import EX, random_walk
 
 PARAMS = {"fast": 5, "slow": 20, "direction": "both", "stop_type": "none", "stop_value": 0, "target_type": "none",
@@ -157,6 +158,10 @@ def as_csv(trades):
     return "\n".join(f"{t.ts},{t.pnl!r}" for t, _ in trades)
 
 
+def entries(trades):
+    return [d["entry_ts"] for _, d in trades]
+
+
 @pytest.mark.parametrize("intraday", [True, False])
 def test_code_with_the_same_trades_gets_the_same_verdict_as_a_template(intraday):
     b, p = bars(), PARAMS | {"intraday": intraday}
@@ -164,10 +169,12 @@ def test_code_with_the_same_trades_gets_the_same_verdict_as_a_template(intraday)
     hard = replace(EX, cost_per_contract=EX.cost_per_contract * 2, slippage_points=EX.slippage_points * 2)
     a = run(b, rule=ANYTHING, params=p)
     kw = dict(rule=ANYTHING, limits=NO_LIMITS)
-    base, stressed = as_csv(_trades("ma_cross", p, dev, EX)), as_csv(_trades("ma_cross", p, dev, hard))
+    mine, whole = _trades("ma_cross", p, dev, EX), _trades("ma_cross", p, b, EX)
+    base, stressed = as_csv(mine), as_csv(_trades("ma_cross", p, dev, hard))
+    kw["entries"] = entries(mine)
     waiting = run_code_checks(p, base, stressed, 0, 10, b, EX, b.session_date[59], **kw)
     assert states(waiting) == ["pass"] * 5 + ["not_run"] and waiting["held_back_due"] and not waiting["opened_held_back"]
-    c = run_code_checks(p, base, stressed, 0, 10, b, EX, b.session_date[59], held_csv=as_csv(_trades("ma_cross", p, b, EX)), **kw)
+    c = run_code_checks(p, base, stressed, 0, 10, b, EX, b.session_date[59], held_csv=as_csv(whole), held_entries=entries(whole), **kw)
     assert c["report"]["metrics"] == pytest.approx(a["report"]["metrics"])
     assert c["steps"][-1]["metrics"] == pytest.approx(a["steps"][-1]["metrics"])
     assert states(c) == states(a)
@@ -175,21 +182,44 @@ def test_code_with_the_same_trades_gets_the_same_verdict_as_a_template(intraday)
 
 def test_code_that_changes_its_past_or_shows_nothing_does_not_pass():
     b = bars()
-    base = as_csv(_trades("ma_cross", PARAMS, _head(b, 60), EX))
-    go = lambda changed, compared: states(run_code_checks({}, base, base, changed, compared, b, EX, b.session_date[59], rule=ANYTHING, limits=NO_LIMITS))
+    mine = _trades("ma_cross", PARAMS, _head(b, 60), EX)
+    base = as_csv(mine)
+    go = lambda changed, compared: states(run_code_checks({}, base, base, changed, compared, b, EX, b.session_date[59], rule=ANYTHING, limits=NO_LIMITS, entries=entries(mine)))
     assert go(3, 10)[:3] == ["pass", "fail", "not_run"]
     assert go(None, 0)[1] == "not_measured" and go(None, 0)[-1] == "not_run"
 
 
 def test_the_window_is_split_by_dates_alone_and_kept_for_the_next_idea():
     b = bars()                                      # 80 sessions of 20 bars
-    w = plan_window(b, share=0.7, max_bars=10_000)
+    w = plan_window(Sessions.of(b), share=0.7, max_bars=10_000)
     assert (w["in_sample"]["sessions"], w["held_back"]["sessions"], w["end"]) == (56, 24, None)
     lock = b.session_date[56]
     assert w["hold_from"] == lock.isoformat() and w["is_end"] == b.session_date[55].isoformat()
     # A smaller room keeps the split and drops the days furthest from it.
-    small = plan_window(b, share=0.7, max_bars=400, hold_from=lock)
+    small = plan_window(Sessions.of(b), share=0.7, max_bars=400, hold_from=lock)
     assert small["hold_from"] == lock.isoformat() and small["in_sample"]["sessions"] == 14 and small["held_back"]["sessions"] == 6
-    assert plan_window(b, share=0.7, max_bars=400)["available"]["sessions"] == 80
+    assert plan_window(Sessions.of(b), share=0.7, max_bars=400)["available"]["sessions"] == 80
     with pytest.raises(BacktestError, match="Not enough data"):
-        plan_window(b, share=0.7, max_bars=10_000, hold_from=b.session_date[0])
+        plan_window(Sessions.of(b), share=0.7, max_bars=10_000, hold_from=b.session_date[0])
+
+
+def test_a_position_carried_over_the_cutoff_keeps_its_own_profit():
+    b = bars()
+    at = lambda day, bar: datetime.fromtimestamp(b.ts[day * 20 + bar] / 1e6, tz=timezone.utc).isoformat()
+    # Open from day 58: worth 100 at the cutoff (end of day 59), 110 when it closes on day 62. Another trade makes 10 on day 61.
+    old = [(at(d, 1), at(d, 5), 5.0 if d % 2 else -4.0) for d in range(0, 50, 2)] + [(at(d, 1), at(d, 5), 5.0) for d in range(1, 50, 2)]
+    dev, full = old + [(at(58, 1), at(59, 19), 100.0)], old + [(at(61, 1), at(61, 5), 10.0), (at(58, 1), at(62, 3), 110.0)]
+    text = lambda rows: "\n".join(f"{x},{p}" for _, x, p in rows)
+    r = run_code_checks({}, text(dev), text(dev), 0, 10, b, EX, b.session_date[59], entries=[e for e, _, _ in dev], held_csv=text(full),
+                        held_entries=[e for e, _, _ in full], rule=ANYTHING, limits=NO_LIMITS)
+    held = r["steps"][-1]["metrics"]
+    assert (held["total_trades"], held["win_rate"], held["max_drawdown_pct"]) == (2, 100.0, 0.0)
+    assert held["return_pct"] == pytest.approx(20 / EX.capital * 100)
+
+
+def test_a_long_history_is_planned_a_year_at_a_time():
+    b = bars()
+    first = _head(b, 30)
+    rest = Bars(b.ts[first.n:], b.session[first.n:] - 30, b.session_date[30:], b.o[first.n:], b.h[first.n:], b.l[first.n:], b.c[first.n:])
+    kw = dict(share=0.7, max_bars=900)
+    assert plan_window(Sessions.join([Sessions.of(first), Sessions.of(rest)]), **kw) == plan_window(Sessions.of(b), **kw)

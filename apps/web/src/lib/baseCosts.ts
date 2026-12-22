@@ -10,6 +10,7 @@
  * Slippage has no published source. The values below are an assumption (two ticks per market fill)
  * and are labelled as one.
  */
+import { INDICES, parseFuture } from "./holdings";
 export type BaseCost = {
   name: string;
   assetClass: "Index future" | "Commodity future";
@@ -88,12 +89,13 @@ export const EXCHANGE_FEE_PCT: Record<string, number> = { binance: 0.1, "binance
  */
 export const INDIA_FEE_PCT = { delivery: 0.111, intraday: 0.053, index: 0.03 };
 
-const INDIA_INDEX = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX)|_FUT_|FUT$/i;
+/** An index or any future. NIFTYBEES starts like an index but is a share, and pays share charges. */
+const paysFutures = (symbol: string) => symbol in INDICES || parseFuture(symbol) !== null;
 
 /** The published charge per fill for an Indian series, or null when the market is not Indian. */
 export function indiaFee(market: string, symbol: string, overnight: boolean): { pct: number; what: string } | null {
   if (!/^(nse|bse)$/i.test(market)) return null;
-  if (INDIA_INDEX.test(symbol)) return { pct: INDIA_FEE_PCT.index, what: "index futures" };
+  if (paysFutures(symbol.toUpperCase())) return { pct: INDIA_FEE_PCT.index, what: "index futures" };
   return overnight ? { pct: INDIA_FEE_PCT.delivery, what: "share delivery" } : { pct: INDIA_FEE_PCT.intraday, what: "intraday share" };
 }
 

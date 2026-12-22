@@ -29,7 +29,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import MAX_COMBOS, TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .checks import plan_window, run_checks, run_code_checks
+from .checks import Sessions, plan_window, run_checks, run_code_checks
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -545,7 +545,7 @@ def backtest_templates():
                           for k, v in TEMPLATES.items()}}
 
 
-def _load_bars(body):
+def _load_bars(body, year: int | None = None):
     if body.timeframe not in TIMEFRAMES:
         raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
     lake = Lake.from_env()
@@ -553,8 +553,8 @@ def _load_bars(body):
     e = body.end.isoformat() if body.end else None
     hours = getattr(body, "hours", None)
     try:
-        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e, hours) \
-            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1, hours)
+        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e, hours, year) \
+            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1, hours, year)
     except LakeError as err:
         raise HTTPException(422, str(err))
     if t.num_rows > MAX_BACKTEST_BARS:
@@ -640,7 +640,9 @@ class CodeChecksIn(Strict):
     params: dict[str, float | int | str | bool] = Field(default_factory=dict, max_length=40)
     trades_csv: str = Field(max_length=20_000_000)
     stressed_csv: str = Field(max_length=20_000_000)
+    entries: list[str] = Field(max_length=1_000_000)
     held_csv: str | None = Field(None, max_length=20_000_000)
+    held_entries: list[str] | None = Field(None, max_length=1_000_000)
     lookahead_changed: int | None = Field(None, ge=0)
     lookahead_compared: int = Field(ge=0)
     execution: ExecutionIn
@@ -659,7 +661,7 @@ def research_code_checks(body: CodeChecksIn):
     try:
         r = run_code_checks(
             body.params, body.trades_csv, body.stressed_csv, body.lookahead_changed, body.lookahead_compared, Bars.from_table(t),
-            Execution(**body.execution.model_dump()), body.is_end, held_csv=body.held_csv, rule=[x.model_dump() for x in body.rule],
+            Execution(**body.execution.model_dump()), body.is_end, entries=body.entries, held_csv=body.held_csv, held_entries=body.held_entries, rule=[x.model_dump() for x in body.rule],
             limits=body.limits.model_dump(), prior_trials=body.prior_trials, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
@@ -682,9 +684,14 @@ class WindowIn(Strict):
 @app.post("/research/window")
 def research_window(body: WindowIn):
     """How much data a series has, and where to split it. Returns dates and one price level, no returns."""
-    t = _load_bars(body)
+    # One year at a time, so a history longer than one backtest may read can still be cut down to what fits.
     try:
-        return plan_window(Bars.from_table(t), share=body.share, max_bars=body.max_bars, hold_from=body.hold_from)
+        years = Lake.from_env().years(body.market, body.symbol, body.timeframe) or [None]
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    parts = [Sessions.of(Bars.from_table(t)) for t in (_load_bars(body, y) for y in years) if t.num_rows]
+    try:
+        return plan_window(Sessions.join(parts), share=body.share, max_bars=body.max_bars, hold_from=body.hold_from)
     except BacktestError as err:
         raise HTTPException(422, str(err))
 

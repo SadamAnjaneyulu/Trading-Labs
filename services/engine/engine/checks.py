@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 
 import numpy as np
@@ -140,22 +140,40 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
 
 
 def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: int | None, compared: int, b: Bars, ex: Execution,
-                    is_end: date, *, held_csv: str | None = None, rule: list[dict], **kw) -> dict:
+                    is_end: date, *, entries: list[str], held_csv: str | None = None, held_entries: list[str] | None = None,
+                    rule: list[dict], **kw) -> dict:
     """The same tests for AI written code. The sandbox ran it on the in sample bars only: as is, with costs multiplied,
-    and cut short for the look ahead test. held_csv is its run on every bar, sent only once the held back days may open."""
+    and cut short for the look ahead test. held_csv is its run on every bar, sent only once the held back days may open. The entries are the entry times, one per line of the matching list."""
     is_s, held = _split(b, is_end)
     dev = _head(b, len(is_s))
     trades = code_trades(trades_csv, dev)
+    if len(entries) != len(trades):
+        raise BacktestError("Give one entry time per trade.")
 
     def held_trades():
         full = code_trades(held_csv, b)
-        # What the in sample run closed at the cutoff differs from the full run by the part of a position already counted.
-        carried = sum(t.pnl for t in trades) - sum(t.pnl for t in full if t.day <= is_end)
-        after = [t for t in full if t.day > is_end]
-        carried = 0.0 if abs(carried) < 1e-6 else carried
-        if carried and after:
-            after[0] = replace(after[0], pnl=after[0].pnl - carried)
-        return after, bool(carried and after)
+        if len(held_entries or []) != len(full):
+            raise BacktestError("Give one entry time per trade.")
+        # A trade that is only in the in sample run was closed because its bars ended there. The same position goes on
+        # in the full run, found by its entry time, and only the rest of its result belongs to the held back days.
+        key = lambda t, at: (at[t.idx], t.ts, round(t.pnl, 6))
+        same = Counter(key(t, held_entries) for t in full if t.day <= is_end)
+        counted: dict[str, list[float]] = {}
+        for t in trades:
+            k = key(t, entries)
+            if same[k] > 0:
+                same[k] -= 1
+            else:
+                counted.setdefault(k[0], []).append(t.pnl)
+        out, carried = [], False
+        for t in full:
+            if t.day <= is_end:
+                continue
+            earlier = counted.get(held_entries[t.idx])
+            if earlier:
+                t, carried = replace(t, pnl=t.pnl - earlier.pop(0)), True
+            out.append(t)
+        return out, carried
 
     note = f"{compared} trade comparisons made." if compared else "No trade closed before a cut, so nothing could be compared."
     look = [_check("changed_trades", changed if compared or changed else None, "<=", 0)], note
@@ -294,14 +312,35 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
     }
 
 
-def plan_window(b: Bars, *, share: float, max_bars: int, hold_from: date | None = None) -> dict:
+@dataclass(frozen=True)
+class Sessions:
+    """What the split needs to know about each session, in order: no returns, so nothing here can leak a result."""
+    day: list[date]
+    bars: np.ndarray
+    first_ts: np.ndarray
+    open: np.ndarray
+    low: np.ndarray
+
+    @classmethod
+    def of(cls, b: Bars) -> "Sessions":
+        first, _ = b.session_bounds()
+        return cls(list(b.session_date), np.diff(np.r_[first, b.n]), b.ts[first], b.o[first], np.minimum.reduceat(b.l, first))
+
+    @classmethod
+    def join(cls, parts: list["Sessions"]) -> "Sessions":
+        if not parts:
+            raise BacktestError("No bars for that market, symbol, timeframe and date range.")
+        cat = lambda k: np.concatenate([getattr(p, k) for p in parts])
+        return cls([d for p in parts for d in p.day], cat("bars"), cat("first_ts"), cat("open"), cat("low"))
+
+
+def plan_window(s: Sessions, *, share: float, max_bars: int, hold_from: date | None = None) -> dict:
     """Which sessions an idea is built on and which are held back.
 
     With hold_from (the instrument's lock) the split is already fixed. Without it, the newest sessions that fit in
     max_bars are split so that `share` of them come first. Only bar counts and dates decide it, never a result.
     """
-    counts = np.bincount(b.session, minlength=len(b.session_date))
-    days = b.session_date
+    counts, days = s.bars, s.day
 
     def fit(idx: list[int], room: float) -> int:
         """How many of these sessions, taken in order, fit in `room` bars."""
@@ -318,13 +357,12 @@ def plan_window(b: Bars, *, share: float, max_bars: int, hold_from: date | None 
     if cut - lo < MIN_SESSIONS or hi - cut < MIN_SESSIONS:
         where = f" before {hold_from} and from it on" if hold_from else ""
         raise BacktestError(f"Not enough data to keep at least {MIN_SESSIONS} sessions in sample and {MIN_SESSIONS} held back{where}.")
-    first = np.r_[0, np.cumsum(counts)]
-    iso = lambda i: datetime.fromtimestamp(b.ts[i] / 1e6, tz=timezone.utc).isoformat()
+    iso = lambda i: datetime.fromtimestamp(s.first_ts[i] / 1e6, tz=timezone.utc).isoformat()
     return {
-        "available": {"first": days[0].isoformat(), "last": days[-1].isoformat(), "sessions": len(days), "bars": b.n},
-        "start": iso(first[lo]), "end": iso(first[hi]) if hi < len(days) else None, "is_end": days[cut - 1].isoformat(),
-        "hold_from": days[cut].isoformat(), "in_sample_end": iso(first[cut]),
+        "available": {"first": days[0].isoformat(), "last": days[-1].isoformat(), "sessions": len(days), "bars": int(counts.sum())},
+        "start": iso(lo), "end": iso(hi) if hi < len(days) else None, "is_end": days[cut - 1].isoformat(),
+        "hold_from": days[cut].isoformat(), "in_sample_end": iso(cut),
         "in_sample": {"first": days[lo].isoformat(), "last": days[cut - 1].isoformat(), "sessions": cut - lo},
         "held_back": {"first": days[cut].isoformat(), "last": days[hi - 1].isoformat(), "sessions": hi - cut},
-        "bars": int(first[hi] - first[lo]), "first_price": float(b.o[first[lo]]), "lowest_price": float(b.l[first[lo]:first[cut]].min()),
+        "bars": int(counts[lo:hi].sum()), "first_price": float(s.open[lo]), "lowest_price": float(s.low[lo:cut].min()),
     }

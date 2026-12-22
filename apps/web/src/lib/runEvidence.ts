@@ -38,7 +38,7 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     if ((combination ?? 1) !== 1) return bad;
     const find = (name: string) => s.steps?.flatMap((x) => x.checks).find((c) => c.name === name)?.value ?? null;
     return computedEvidence(run.id, s.report.metrics, {
-      dsr: s.report.dsr, pbo: s.report.pbo, wfe: find("wfe"), trials: s.report.n_trials,
+      dsr: s.report.dsr, pbo: s.report.pbo, wfe: find("wfe"), null: find("null"), top5: find("top5"), trials: s.report.n_trials,
       oos: s.steps?.at(-1)?.status === "contaminated" ? "contaminated" : "",
     });
   }
@@ -59,7 +59,7 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
   });
 }
 
-function computedEvidence(id: string, m: Seven, computed: { dsr: number | null; pbo: number | null; wfe: number | null; trials: number | null; oos: "contaminated" | "" }): RunEvidence {
+function computedEvidence(id: string, m: Seven, computed: { dsr: number | null; pbo: number | null; wfe: number | null; null?: number | null; top5?: number | null; trials: number | null; oos: "contaminated" | "" }): RunEvidence {
   const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, id]));
   return { backtest: desk(m), validation: { ...computed, from } };
 }

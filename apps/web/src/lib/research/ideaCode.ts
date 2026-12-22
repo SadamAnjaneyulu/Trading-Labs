@@ -44,7 +44,7 @@ export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string,
   const future = runs.futures.futures;
   const { start, end, ...series } = a.series;
   const body = {
-    ...series, start, end, params: a.params, trades_csv: csv(base), stressed_csv: csv(runs.stressed.trades),
+    ...series, start, end, params: a.params, trades_csv: csv(base), entries: runs.base.entries, stressed_csv: csv(runs.stressed.trades),
     lookahead_changed: cmp.length || future?.probes ? cmp.reduce((n, c) => n + c.only_in_full + c.only_in_cut, future?.changed ?? 0) : null,
     lookahead_compared: cmp.reduce((n, c) => n + c.compared_full, future?.compared ?? 0),
     execution: x, is_end: a.isEnd, stress_multiple: m, ...gates,
@@ -52,5 +52,5 @@ export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string,
   const first = await slot(() => engine.codeChecks(body));
   if (!first.held_back_due) return first;
   const full = await run(await codeBars(slot, a.series), [{ name: "base" }]);
-  return slot(() => engine.codeChecks({ ...body, held_csv: csv(full.base.trades) }));
+  return slot(() => engine.codeChecks({ ...body, held_csv: csv(full.base.trades), held_entries: full.base.entries }));
 }

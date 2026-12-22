@@ -27,7 +27,7 @@ import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
-import { CODE_BARS, defaultDates, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries } from "./idea";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries } from "./idea";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -473,7 +473,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
       const lock = await lockStart(ctx.userId, found);
       const holdFrom = a.is_end ? nextDay(a.is_end) : lock;
-      const maxBars = code ? CODE_BARS : TEMPLATE_BARS;
+      const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
       const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
       const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
 
@@ -510,11 +510,22 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       // Seeing the held back days early cannot be undone, so only the user's own button does it.
       if (ctx.via !== "app" && a.go_past?.includes("held_back"))
         throw new ToolInputError("Only the user can open the held back days after a fail: the button on the run page does it.");
-      const src = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
+      const find = (id: string) => db.searchRun.findFirst({ where: { id, userId: ctx.userId } });
+      let src = await find(a.id);
+      const goPast = [...(a.go_past ?? [])];
+      // A run that already went past a step carries on from there, with the version, the split and the steps it used.
+      const of = (src?.dataset as { of?: string } | null)?.of;
+      if (src && of && (src.summary as { kind?: string } | null)?.kind === "checks") {
+        const last = src.grid as { combination?: number; is_end?: string } | null;
+        a.combination ??= last?.combination;
+        a.is_end ??= last?.is_end;
+        for (const step of (src.summary as { go_past?: typeof goPast }).go_past ?? [])
+          if (step !== "held_back" && !goPast.includes(step)) goPast.push(step);
+        src = await find(of);
+      }
       if (!src) throw new ToolInputError("No research run with that id.");
       const from = (src.summary ?? {}) as { kind?: string; rows?: unknown[]; is_idea?: boolean; idea?: IdeaInfo };
       const ds = (src.dataset ?? {}) as { request?: unknown; to?: string; is_end?: string; sources?: Record<string, SettingSource> };
-      const goPast = a.go_past ?? [];
       if (from.is_idea) {
         // The same idea again, on the same days, past the step that stopped it. It is not a new try.
         const request = ds.request as IdeaRequest;
@@ -548,7 +559,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       try {
         const out = await gatedTests(ctx, {
           series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination, is_end: isEnd },
-          request: { ...series, id: a.id, combination, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations - src.combinations), goPast, of: src.id, summary: {},
+          request: { ...series, id: src.id, combination, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations - src.combinations), goPast, of: src.id, summary: {},
           run: (gates) => slot(() => engine.checks({ ...series, is_end: isEnd, combination, ...gates })),
         });
         return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id }, runId: out.runId };

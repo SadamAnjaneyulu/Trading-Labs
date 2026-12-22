@@ -244,7 +244,7 @@ try:
             raise TimeoutError("the code is too slow for this many bars; use numpy arrays instead of row by row pandas, or fewer bars")
         frame = bars[bars["session_date"] < pd.Timestamp(job["cut"]).date()] if job.get("cut") else bars
         rows = run(frame, job.get("execution"))
-        res["runs"][name] = {"trades": [[b.isoformat(), pnl] for _, b, pnl in rows], "last_ts": frame["ts"].iloc[-1].isoformat() if len(frame) else None}
+        res["runs"][name] = {"trades": [[b.isoformat(), pnl] for _, b, pnl in rows], "entries": [a.isoformat() for a, _, _ in rows], "last_ts": frame["ts"].iloc[-1].isoformat() if len(frame) else None}
         if job.get("futures"):
             res["runs"][name]["futures"] = futures(rows, int(job["futures"]))
 except Exception as e:
@@ -353,7 +353,7 @@ export async function runPythonGrid(code: string, barsCsv: string, execution: Re
 
 export type CodeJob = { name: string; cut?: string; execution?: Record<string, unknown>; futures?: number };
 export type FutureTest = { probes: number; changed: number; compared: number; first: string | null };
-export type CodeJobsRun = { ok: true; runs: Record<string, { trades: [string, number][]; last_ts: string | null; futures?: FutureTest }> } | { ok: false; error: string; trace: string };
+export type CodeJobsRun = { ok: true; runs: Record<string, { trades: [string, number][]; entries: string[]; last_ts: string | null; futures?: FutureTest }> } | { ok: false; error: string; trace: string };
 
 /** Several runs of one version in one fork. A crash is returned, not thrown, so the model can fix its code. */
 export async function runPythonJobs(code: string, barsCsv: string, execution: Record<string, unknown>, params: Record<string, unknown>, jobs: CodeJob[]): Promise<CodeJobsRun> {

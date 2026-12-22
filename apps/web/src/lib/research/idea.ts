@@ -12,6 +12,8 @@ import type { TradePair } from "./lookahead";
 export const SPLIT_SHARE = 0.7;
 export const TEMPLATE_BARS = 500_000;
 export const CODE_BARS = 200_000;
+/** The engine builds larger bars from at most this many stored ones (lake.py MAX_RESAMPLE_SOURCE_ROWS). */
+const SOURCE_BARS = 3_000_000;
 export const INDIA_HOURS = "09:15-15:30 Asia/Kolkata";
 
 const MINUTES: Record<string, number> = { "1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440 };
@@ -57,6 +59,11 @@ export function resolveSeries(a: Asked, stored: { market: string; symbol: string
   const from = sizes.filter((t) => MINUTES[t] && wanted % MINUTES[t] === 0).sort((x, y) => MINUTES[y] - MINUTES[x])[0];
   if (!from) return { error: `${market}/${symbol} has ${sizes.join(", ")} bars, which cannot be built into ${wanted} minute bars.` };
   return base(from, wanted);
+}
+
+/** The most bars a test of this series may use: the limit of the test, or what can be built from the stored bars. */
+export function barLimit(s: IdeaSeries, limit: number): number {
+  return s.resample_minutes ? Math.min(limit, Math.floor((SOURCE_BARS * (MINUTES[s.timeframe] ?? 1)) / s.resample_minutes)) : limit;
 }
 
 /** Dates to ask for when the user gave none. Stored series are read whole; crypto is downloaded, so only what can be used. */

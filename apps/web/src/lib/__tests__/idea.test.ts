@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { barMinutes, costProbes, defaultDates, fillExecution, fillTemplate, ignoredCosts, oneVersion, resolveSeries, type FilledExecution } from "../research/idea";
+import { indiaFee } from "../baseCosts";
+import { barLimit, barMinutes, costProbes, defaultDates, fillExecution, fillTemplate, ignoredCosts, oneVersion, resolveSeries, type FilledExecution } from "../research/idea";
 import type { TradePair } from "../research/lookahead";
 
 const stored = [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }, { market: "nse", symbol: "RELIANCE", timeframe: "1m" }, { market: "cme", symbol: "MNQ", timeframe: "5m" }];
@@ -70,4 +71,16 @@ describe("fillTemplate", () => {
     expect(r.params).toMatchObject({ stop_type: "pct", direction: "long", intraday: true });
     expect(r.params).not.toHaveProperty("stop_value");
   });
+});
+
+it("charges a fund that is named after an index like a share", () => {
+  expect(indiaFee("nse", "NIFTYBEES", true)?.what).toBe("share delivery");
+  for (const s of ["BANKNIFTY", "NIFTYFUT", "NIFTY_FUT_2026-01-27"]) expect(indiaFee("nse", s, true)?.what).toBe("index futures");
+});
+
+it("asks for no more bars than can be built from the stored ones", () => {
+  const s = { market: "nse", symbol: "NIFTY", timeframe: "1m" };
+  expect(barLimit(s, 500_000)).toBe(500_000);
+  expect(barLimit({ ...s, resample_minutes: 5 }, 500_000)).toBe(500_000);
+  expect(barLimit({ ...s, resample_minutes: 15 }, 500_000)).toBe(200_000);
 });

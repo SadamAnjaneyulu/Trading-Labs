@@ -375,7 +375,7 @@ describe("test_idea", () => {
     expect(h.engine.checks).not.toHaveBeenCalled();
   });
 
-  const trades = (pnl: number) => ({ trades: [["2024-01-02T04:00:00+00:00", pnl], ["2024-01-05T04:00:00+00:00", pnl]], last_ts: "2024-01-08T04:00:00+00:00" });
+  const trades = (pnl: number) => ({ trades: [["2024-01-02T04:00:00+00:00", pnl], ["2024-01-05T04:00:00+00:00", pnl]], entries: ["2024-01-02T03:45:00+00:00", "2024-01-05T03:45:00+00:00"], last_ts: "2024-01-08T04:00:00+00:00" });
   /** A sandbox whose strategy pays the costs it is given, or does not. */
   const sandbox = (pays: boolean) => vi.fn(async (_c: string, _b: string, _e: unknown, _p: unknown, jobs: { name: string; cut?: string }[]) => ({
     ok: true, runs: Object.fromEntries(jobs.map((j) => [j.name, trades(pays && ["cost", "slippage", "fee", "stressed"].includes(j.name) ? 50 : 100)])),
@@ -390,6 +390,7 @@ describe("test_idea", () => {
     expect(h.engine.lakeBars.mock.calls.map((c) => c[0].end)).toEqual([w.in_sample_end, undefined]);
     expect(h.engine.codeChecks.mock.calls[0][0]).toMatchObject({ lookahead_changed: 0, is_end: w.is_end });
     expect(h.jobs.mock.calls[1][4]).toEqual([{ name: "base" }]);
+    expect(h.engine.codeChecks.mock.calls[1][0].held_entries).toHaveLength(2);
     expect(h.jobs.mock.calls[0][4].at(-1)).toEqual({ name: "futures", futures: 10 });
     expect(h.db.oosLook.create).toHaveBeenCalledOnce();
     expect(r.summary).toContain("Passed all six steps");
@@ -412,6 +413,13 @@ describe("test_idea", () => {
     expect(h.engine.checks.mock.calls[1][0]).toMatchObject({ is_end: w.is_end, prior_trials: 4, go_past: ["backtest"], execution: { capital: 780000 } });
     expect(h.db.searchRun.create.mock.calls[1][0].data.summary.is_idea).toBeUndefined();
     expect(h.db.searchRun.create.mock.calls[1][0].data.summary.idea).toMatchObject({ rule: { name: idea.template }, tries: 5, new_split: false });
+    // Going on from the run that carried on leads back to the idea and keeps the steps already passed over.
+    const second = h.db.searchRun.create.mock.calls[1][0].data;
+    const rows: Record<string, object> = { i1: { id: "i1", ...saved }, c1: { id: "c1", ...second, summary: { ...second.summary, go_past: ["backtest"] } } };
+    h.db.searchRun.findFirst = vi.fn(async (q?: { where: { id: string } }) => rows[q!.where.id]);
+    await runTool(ctx, "run_checks", { id: "c1", go_past: ["overfitting"] });
+    expect(h.engine.checks.mock.calls[2][0].go_past).toEqual(["overfitting", "backtest"]);
+    expect(h.db.searchRun.create.mock.calls[2][0].data.dataset.of).toBe("i1");
   });
 
   it("fills missing settings for the agent's other tools, and leaves them required for outside callers", async () => {
