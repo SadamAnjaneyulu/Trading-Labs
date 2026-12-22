@@ -55,7 +55,7 @@ const SHORT_FIELD: [string, string][] = [
   ["How many variants of this idea have been tried", "Variants of this idea tried so far, this one included"],
   ["Required when the code declares PARAMS", "Exactly the keys of PARAMS. Lists make a grid, up to 200 combinations"],
   ["Last session of the in sample window (inclusive)", "Last in sample session. Everything after it is out of sample"],
-  ["true: the deflated Sharpe also counts every combination", "true: count every earlier try in the deflated Sharpe"],
+  ["Earlier combinations on this series always count", "Leave out"],
   ["Run id of an earlier check_strategy_code", "Run id of a check: uses the code it checked"],
 ];
 

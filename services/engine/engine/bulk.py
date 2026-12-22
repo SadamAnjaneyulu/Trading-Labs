@@ -28,7 +28,7 @@ from datetime import date
 import numpy as np
 import pyarrow.compute as pc
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate
+from .backtest import MIN_TRIAL_SD, SEVEN, BacktestError, Bars, Execution, expand_grid, simulate
 from .lake import TIMEFRAMES, Lake, LakeError, parse_hours
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .research import evaluate_trade_lists, search_checks
@@ -197,7 +197,7 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         sh = r["in_sample"]["sharpe"]
         if sh is not None and math.isfinite(sh):
             by_ppy.setdefault(ppy, []).append(sh)
-    sd_annual = {ppy: float(np.std(v, ddof=1)) for ppy, v in by_ppy.items() if len(v) >= 2}
+    sd_annual = {ppy: max(MIN_TRIAL_SD, float(np.std(v, ddof=1))) for ppy, v in by_ppy.items() if len(v) >= 2}
     sr_star = {ppy: expected_max_sharpe(n_trials, sd / math.sqrt(ppy)) for ppy, sd in sd_annual.items()}
     survivors: dict[int, list[dict]] = {}
     for r in rows:

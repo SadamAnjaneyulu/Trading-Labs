@@ -100,7 +100,7 @@ export const validateSchema = z.object({
   count_prior_trials: z
     .boolean()
     .optional()
-    .describe("true: the deflated Sharpe also counts every combination tested on this series in earlier runs. Left out: this run's combinations only. The answer always reports the total"),
+    .describe("Earlier combinations on this series always count in the deflated Sharpe; false works in the app only"),
 });
 
 export const timeProfileSchema = z.object({
@@ -149,7 +149,7 @@ export const pythonSchema = z.object({
   count_prior_trials: z
     .boolean()
     .optional()
-    .describe("true: the deflated Sharpe also counts every combination tested on this series in earlier runs. Left out: this run's combinations only. The answer always reports the total"),
+    .describe("Earlier combinations on this series always count in the deflated Sharpe; false works in the app only"),
 });
 
 export const oosLockSchema = z.object({

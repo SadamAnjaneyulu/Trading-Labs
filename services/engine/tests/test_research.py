@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from engine.backtest import BacktestError, Bars, Execution, run_backtest
 from engine.lake import BARS_SCHEMA, Lake
 from engine.metrics import compute_metrics
-from engine.research import _bh, monte_carlo, score_trades, time_of_day_profile, validate_grid
+from engine.research import _bh, evaluate_trade_lists, monte_carlo, score_trades, time_of_day_profile, validate_grid
 from engine.trades import Trade
 
 EX = Execution(point_value=2, contracts=1, cost_per_contract=1, slippage_points=0.25, intrabar="stop_first", capital=10_000)
@@ -223,3 +223,14 @@ def test_api_routes(tmp_path, monkeypatch):
     r = _post(c, "/research/score", {"trades_csv": "2024-01-02,10\n2024-01-03,-5\n2024-01-04,7", "capital": 1000,
                                      "n_trials": 1, "is_end": "2024-01-03"})
     assert r.status_code == 200 and r.json()["out_of_sample"]["total_trades"] == 1
+
+
+def test_a_narrow_grid_is_deflated_no_less_than_one_version():
+    """A grid of near copies has almost no spread of its own. It must not forget what was tried before."""
+    b = Bars.from_table(table(n_sessions=60))
+    tr = [Trade(d, "x", 40.0 if i % 3 else -35.0) for i, d in enumerate(b.session_date)]
+    near = [tr, tr[:-1] + [Trade(tr[-1].day, "x", tr[-1].pnl + 0.01)]]
+    narrow = evaluate_trade_lists([{"v": 1}, {"v": 2}], near, [0, 0], b, EX, b.session_date[44], prior_trials=500)
+    alone = evaluate_trade_lists([{"v": 1}], [tr], [0], b, EX, b.session_date[44], prior_trials=500)
+    assert alone["rows"][0]["dsr"] is not None
+    assert narrow["rows"][0]["dsr"] <= alone["rows"][0]["dsr"] + 1e-6

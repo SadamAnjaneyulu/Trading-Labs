@@ -486,7 +486,8 @@ def simulate_split(template: str, p: dict, b: Bars, ex: Execution, is_end, cache
 
 SEVEN = ("total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day")
 
-#: The least spread of annual Sharpe across tries that a grid's deflated Sharpe assumes.
+#: The least spread of annual Sharpe across tries that any deflated Sharpe assumes. Neighbouring versions of one rule
+#: have nearly the same Sharpe, so their own spread says little about how far luck reaches over everything tried.
 MIN_TRIAL_SD = 0.5
 
 

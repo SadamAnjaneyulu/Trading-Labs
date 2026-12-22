@@ -85,7 +85,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Deflated Sharpe in a backtest grid.** N = the combinations of the run. The spread of the null is the standard deviation of the annual Sharpe across the grid, and never below 0.5.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe of a validation counts every earlier combination too: N = earlier combinations + this run's. Only the app can leave the earlier ones out (`count_prior_trials` false); the agent, API and MCP cannot. A plain backtest table counts its own grid only. Every deflated Sharpe assumes an annual Sharpe spread of at least 0.5 across tries, so a grid of near copies cannot make the earlier tries stop counting. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
 
 **What the agent may read.** Each chat starts fresh. The app, not the prompt, refuses the agent a stored run, job, trade list, rerun, gated test or checked code from another chat, and leaves out the saved results of a strategy the user has not named in the chat. A result opens when this chat made it, or when the user writes its id, which the button under the refusal does. The permission ends when the chat forgets that message, after two more tests. Lists of runs show names and sizes, never results. The API and MCP server have no chats, so this does not apply to them.
 
@@ -139,9 +139,9 @@ Capital, costs and the split are never asked for.
 Edge research on any condition you can put in words, such as "the day opens more than 1% up" or "a bar three times the
 usual size closes at its high". The agent writes `condition(bars)`, one True or False per bar.
 
-- **Look ahead.** The sandbox cuts the data off at up to 30 bars, most of them bars where the condition held, and runs the
-  code again. Any answer that changes means it read later bars, and the study is refused. The bar file is removed before
-  the code runs. Like the strategy code check, this catches common look ahead, not every bug.
+- **Look ahead.** At up to 30 bars, most of them bars where the condition held, the sandbox runs the code again with the later
+  bars removed, then far higher, then far lower. Any earlier answer that changes means it read later bars, and the study
+  is refused. The bar file is removed before the code runs, here and in every other code sandbox. Like the strategy code check, this catches common look ahead, not every bug.
 - **The move.** From the next bar's open to the close 1, 3, 6 and 12 bars later (1, 5, 10 and 20 on daily bars), or the
   horizons you name. Within a day a move never crosses into the next session, and "to the close" is added.
 - **Normal.** The same move from every bar at the same time into the session, so a time of day pattern is not read as the

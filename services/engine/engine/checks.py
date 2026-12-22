@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import MAX_COMBOS, MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate, head_bars as _head
+from .backtest import MAX_COMBOS, MAX_WORK, MIN_TRIAL_SD, BacktestError, Bars, Execution, expand_grid, simulate, head_bars as _head
 from .metrics import expected_max_sharpe, probabilistic_sharpe
 from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, code_trades, daily_matrix, session_regimes
 from .trades import Trade
@@ -203,7 +203,8 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
     cut = searched is not None and searched > len(combos)
     all_m = [_metrics(t, ex, window) for t in per_combo]
     sharpes = np.array([x.sharpe for x in all_m if x is not None and math.isfinite(x.sharpe)])
-    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else 0.5
+    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else 0.0
+    sd_annual = max(MIN_TRIAL_SD, sd_annual)
     dsr = None
     if m is not None and math.isfinite(m.sharpe):
         sr_star = expected_max_sharpe(n_trials, sd_annual / math.sqrt(ex.days_per_year))

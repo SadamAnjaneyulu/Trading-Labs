@@ -243,3 +243,14 @@ def test_a_version_picked_from_a_bulk_search_uses_the_spread_and_size_of_that_se
     assert cut["report"]["pbo"] is None and "picked from 6" in cut["report"]["pbo_note"]
     assert {c["name"]: c["status"] for c in cut["steps"][2]["checks"]}.items() >= {"pbo": "not_measured", "null": "not_measured"}.items()
     assert cut["steps"][-1]["status"] == "not_run" and cut["opened_held_back"] is False
+
+
+def test_a_near_copy_in_the_grid_does_not_forget_the_earlier_tries():
+    """Two almost identical versions have almost the same Sharpe. That small spread must not stand in for the
+    spread of luck over everything tried, or the deflated Sharpe stops counting tries."""
+    b = bars()
+    stops = PARAMS | {"stop_type": "points", "stop_value": 1.0}
+    one = run(b, rule=ANYTHING, params=stops, prior_trials=500)["report"]
+    two = run(b, rule=ANYTHING, params=stops | {"stop_value": [1.0, 1.0001]}, prior_trials=500)["report"]
+    assert two["n_trials"] == 502
+    assert two["dsr"] <= one["dsr"] + 1e-6
