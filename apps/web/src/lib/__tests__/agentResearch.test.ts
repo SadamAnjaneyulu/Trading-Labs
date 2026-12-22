@@ -285,6 +285,15 @@ describe("the gated tests", () => {
     expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("seen before");
   });
 
+  it("counts a held back window seen at another bar size of the same stored series", async () => {
+    h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, dataset: { ...stored.dataset, request: { ...request, resample_minutes: 15 } } }));
+    h.engine.checks = vi.fn(async () => result(true));
+    await runTool(ctx, "run_checks", { id: "src" });
+    const base = `${s.market}/${s.symbol}/${s.timeframe}`;
+    expect(h.db.oosLook.count.mock.calls[0][0].where.OR).toEqual([{ series: base }, { series: { startsWith: `${base}@` } }]);
+    expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe(`${base}@15m`);
+  });
+
   it("carries on past a failed step when asked, but leaves the held back days to the user", async () => {
     h.engine.checks = vi.fn(async () => result(false));
     await runTool(ctx, "run_checks", { id: "src", go_past: ["backtest"] });

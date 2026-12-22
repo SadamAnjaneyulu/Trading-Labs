@@ -90,11 +90,13 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
   return row?.id;
 }
 
-/** Count earlier looks at an overlapping out of sample window on the same series, then log this one. */
+/** Count earlier looks at an overlapping out of sample window on the same series, then log this one.
+ * A resampled series is the same days of the same stored bars, so every bar size made from it counts. */
 async function oosLook(userId: string, series: string, first: string, last: string, label: string): Promise<OosLookInfo> {
   const f = new Date(`${first}T00:00:00Z`);
   const l = new Date(`${last}T00:00:00Z`);
-  const looksBefore = await db.oosLook.count({ where: { userId, series, oosFirst: { lte: l }, oosLast: { gte: f } } });
+  const stored = series.split("@")[0];
+  const looksBefore = await db.oosLook.count({ where: { userId, OR: [{ series: stored }, { series: { startsWith: `${stored}@` } }], oosFirst: { lte: l }, oosLast: { gte: f } } });
   await db.oosLook.create({ data: { userId, series, oosFirst: f, oosLast: l, label: label.slice(0, 200) } }).catch(() => null);
   return { looksBefore };
 }

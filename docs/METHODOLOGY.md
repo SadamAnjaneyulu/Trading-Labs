@@ -85,7 +85,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Search size.** Every backtest, validation and code run reports the combinations already tested on its market, symbol and timeframe (backtests, validations, code runs and ML runs from the ledger; code checks, reruns and time profiles are not trials). The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
 
-**Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
+**Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series (at any resampled bar size; a separately stored timeframe counts as its own series) reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
 ## Gated tests (run_checks)
 
@@ -101,7 +101,7 @@ Steps 1 to 5 read only sessions up to `is_end`.
    picking from the grid, not the one version. No ratio because training lost money counts as a fail.
 5. **Costs doubled**: commission, exchange fee and slippage times 2, judged by the rule of step 1.
 6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
-   measured and passed. If any earlier run already showed those days (bulk searches and the earlier steps of another gated test included), the step
+   measured and passed. If any earlier run already showed those days (bulk searches, the earlier steps of another gated test and any resampled bar size of the same stored series included), the step
    is marked contaminated. A position open at `is_end` counts here only from the price it was marked at on `is_end`.
 
 **Carrying on after a fail.** The user may go past a failed step (`go_past`). It stays marked failed and the run can never
