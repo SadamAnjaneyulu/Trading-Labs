@@ -33,6 +33,8 @@ starts at 6.13% for India (91 day Treasury bill, RBI auction of 16 December 2026
 - Nor has book imbalance been tested as a predictor.
 - Exchange holidays are not counted in the trading days left.
 - Outside 09:15 to 15:30 IST the India stream sends nothing.
+- India watches 20 strikes each side of the underlying (12 for the later expiries). It starts around yesterday's close
+  and moves the window, at most once a minute, when option prices show the underlying more than 10 strikes away.
 - The India page holds one server function for as long as it is open (a new one every five minutes), which uses
   the hosting plan's function hours. Pause or close it when not watching.
 - Books are five levels deep at most. Crypto reads books for 10 strikes each side of the money

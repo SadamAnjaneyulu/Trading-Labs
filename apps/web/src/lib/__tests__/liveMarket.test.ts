@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { applyMessage, isoDay, market, nearStrikes, openExpiries, readCloses, readContracts, streamName, unzip } from "../live/breeze";
+import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
 import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
 import { atTheMoney, modelTrust, sideImbalance, surface } from "../live/view";
@@ -55,6 +55,17 @@ describe("ICICI Breeze instrument list", () => {
     expect(nearStrikes(list, "d", 99, 1).map((c) => c.strike)).toEqual([5, 6]);
   });
 
+  it("follows the underlying from the option prices", () => {
+    const q = (strike: number, right: "C" | "P", mid: number): Quote => ({ strike, right, bid: mid - 1, ask: mid + 1 });
+    // Deep quotes only, as after a gap: parity still gives the level.
+    expect(liveCentre([q(100, "C", 32), q(100, "P", 2), q(110, "C", 24), q(110, "P", 4), { strike: 120, right: "C" }])).toBe(130);
+    expect(liveCentre([q(100, "C", 5)])).toBeNull();
+    const list = [100, 110, 120, 130, 140].map((strike) => ({ token: String(strike), expiry: "d", strike, right: "C" as const }));
+    expect(movedPast(list, "d", 100, 130, 2)).toBe(true);
+    expect(movedPast(list, "d", 130, 100, 2)).toBe(true);
+    expect(movedPast(list, "d", 100, 121, 2)).toBe(false);
+  });
+
   it("knows Sensex trades on BSE", () => {
     expect(market("BSESEN")).toMatchObject({ options: "BFO", cash: "BSE" });
     expect(market("NIFTY")).toMatchObject({ options: "NFO", cash: "NSE" });
@@ -88,12 +99,12 @@ describe("ICICI Breeze stream messages", () => {
   });
 
   it("joins every stream and reports what has been heard", async () => {
-    const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [];
+    const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [], left: string[] = [];
     const socket = {
       connected: true,
       on: (e: string, f: (arg?: unknown) => void) => handlers.set(e, f),
       once: (e: string, f: () => void) => { if (e === "connect") queueMicrotask(() => { handlers.get("connect")?.(); f(); }); },
-      emit: (_: string, name: string) => joined.push(name),
+      emit: (event: string, name: string) => (event === "join" ? joined : left).push(name),
       connect: () => {}, close: () => {},
     };
     const token = Buffer.from("USER1:abc123").toString("base64");
@@ -111,6 +122,17 @@ describe("ICICI Breeze stream messages", () => {
     expect(state).toMatchObject({ heard: 1, contracts: 2, messages: 1, unknown: 0 });
     expect(state.chain.slices[0].expiry).toBe("2026-12-24T15:30:00+05:30");
     expect(state.chain.slices[0].quotes).toHaveLength(1);
+
+    // Moving the window keeps what a retained contract has said and swaps the rest.
+    joined.length = 0;
+    feed.watch([
+      { contract: { token: "101", expiry: "2026-12-24", strike: 24000, right: "C" }, depth: true },
+      { contract: { token: "103", expiry: "2026-12-24", strike: 24050, right: "C" }, depth: false },
+    ]);
+    expect([joined, left]).toEqual([["4.1!103"], ["4.1!102"]]);
+    expect(feed.subscribed()).toBe(3);
+    expect(feed.state()).toMatchObject({ heard: 1, contracts: 2 });
+    expect(feed.state().chain.slices[0].quotes[0].ltp).toBe(101);
   });
 });
 

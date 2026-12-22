@@ -17,24 +17,28 @@ export function streamAuth(sessionToken: string) {
  * `chain()` gives what has arrived so far; a contract that has not sent anything is left out.
  */
 export async function openStream(exchange: "NFO" | "BFO", wants: Want[], sessionToken: string, connect = io) {
-  const quotes = new Map<string, { quote: Quote; expiry: string }>();
-  const streams: string[] = [];
-  const byStream = new Map<string, Quote>();
-  for (const { contract, depth } of wants) {
-    const quote: Quote = { strike: contract.strike, right: contract.right };
-    quotes.set(contract.token, { quote, expiry: contract.expiry });
-    for (const kind of depth ? (["quote", "depth"] as const) : (["quote"] as const)) {
-      const name = streamName(exchange, kind, contract.token);
-      streams.push(name);
-      byStream.set(name, quote);
+  let quotes = new Map<string, { quote: Quote; expiry: string }>();
+  let byStream = new Map<string, Quote>();
+  /** Sets the contracts watched. Those watched before keep what they have said. */
+  function choose(next: Want[]) {
+    const nextQuotes: typeof quotes = new Map(), nextStreams: typeof byStream = new Map();
+    for (const { contract, depth } of next) {
+      const quote: Quote = quotes.get(contract.token)?.quote ?? { strike: contract.strike, right: contract.right };
+      nextQuotes.set(contract.token, { quote, expiry: contract.expiry });
+      for (const kind of depth ? (["quote", "depth"] as const) : (["quote"] as const)) {
+        nextStreams.set(streamName(exchange, kind, contract.token), quote);
+      }
     }
+    quotes = nextQuotes;
+    byStream = nextStreams;
   }
+  choose(wants);
   const socket: Socket = connect("https://livestream.icicidirect.com", {
     auth: streamAuth(sessionToken), transports: ["websocket"], extraHeaders: { "User-Agent": "python-socketio[client]/socket" },
   });
   const heard = new Set<Quote>();
   let messages = 0, unknown = 0, last = 0;
-  socket.on("connect", () => { for (const name of streams) socket.emit("join", name); });   // also after a reconnect
+  socket.on("connect", () => { for (const name of byStream.keys()) socket.emit("join", name); });   // also after a reconnect
   socket.on("stock", (message: unknown[]) => {
     const quote = byStream.get(String(message?.[0]));
     if (!quote) return;
@@ -55,7 +59,15 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
     socket.once("connect_error", (error: Error) => fail(error.message));
   });
   return {
-    subscribed: streams.length,
+    subscribed: () => byStream.size,
+    /** Moves the subscriptions on the open socket, with the SDK's "leave" and "join". */
+    watch(next: Want[]) {
+      const before = byStream;
+      choose(next);
+      if (!socket.connected) return;                             // the connect handler joins the new set
+      for (const name of before.keys()) if (!byStream.has(name)) socket.emit("leave", name);
+      for (const name of byStream.keys()) if (!before.has(name)) socket.emit("join", name);
+    },
     state() {
       const slices = new Map<string, Quote[]>();
       for (const { quote, expiry } of quotes.values()) {
@@ -68,7 +80,7 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
         at: new Date().toISOString(),
         slices: [...slices].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => ({ expiry: expiryMoment(day), quotes: list })),
       };
-      return { chain, connected: socket.connected, contracts: quotes.size, heard: heard.size, messages, unknown, last };
+      return { chain, connected: socket.connected, contracts: quotes.size, heard: [...slices.values()].reduce((n, l) => n + l.length, 0), messages, unknown, last };
     },
     close: () => { socket.close(); },
   };
