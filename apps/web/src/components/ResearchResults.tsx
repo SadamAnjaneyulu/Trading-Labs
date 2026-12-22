@@ -1,7 +1,10 @@
 import { ParameterPlot, LinePlot } from "./Plots";
+import { EquityCharts } from "./ResultCharts";
 import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
+import type { FundedRun } from "@/lib/engine";
+import { fundedRows } from "@/lib/research/format";
 
 type P = Record<string, string | number | boolean>;
 
@@ -281,6 +284,12 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
         </svg>
         <p className="hint">In sample mean in basis points per bucket. White bars pass the false discovery rate; faded bars have fewer than 30 sessions.</p>
       </div>
+      <div className="mt-3 grid gap-4">
+        <LinePlot title="Mean return added up through the period (bps)" labels={r.buckets.map((b) => b.bucket)}
+          values={vals.reduce<number[]>((a, v) => [...a, v + (a.at(-1) ?? 0)], [])} hint="A steady slope marks a stretch that leaned one way. Picked by eye, it is not a test." />
+        <LinePlot title="t stat per bucket" labels={r.buckets.map((b) => b.bucket)} values={r.buckets.map((b) => b.in_sample.t_stat ?? null)}
+          hint={`With ${r.tests} buckets, a few will pass 2 by chance alone.`} />
+      </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-[13px] text-dim">Every bucket ({r.buckets.length})</summary>
         <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[10px] border border-line bg-panel">
@@ -437,6 +446,7 @@ export function MlCard({ r }: { r: MlResult & { oos_looks_before?: number; prior
 type RunTradesData = {
   kind: "run_trades"; label: string; combination: number; params: P; in_sample_to: string | null;
   metrics: BacktestMetrics; deep: DeepStats; total: number;
+  curve?: { exit_ts: string; pnl: number }[]; capital?: number; all?: number;
 };
 
 function StatGrid({ items }: { items: [string, string, string?][] }) {
@@ -468,6 +478,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
           <tbody><tr><SevenCells m={r.metrics as Seven} /></tr></tbody>
         </table>
       </div>
+      <EquityCharts trades={r.curve} total={r.all} capital={r.capital ?? 0} />
       {d.trades ? (
         <details open className="rounded-[10px] border border-line bg-panel p-3">
           <summary className="mb-2 cursor-pointer text-[13px] font-semibold">Deeper stats</summary>
@@ -506,6 +517,9 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
           ["Prices", r.points.toLocaleString("en-US"), r.level === "sessions" ? "one per session" : "every bar"],
         ]}
       />
+      {r.variance_ratios.length > 1 && (
+        <LinePlot title="Variance ratio by lag" labels={r.variance_ratios.map((v) => `q ${v.q}`)} values={r.variance_ratios.map((v) => v.ratio)} hint="A random walk sits at 1." />
+      )}
       <div className="table-scroll overflow-auto rounded-[10px] border border-line bg-panel">
         <table className="table">
           <thead><tr><th>Lag q</th><th>Variance ratio</th><th>z</th><th>p value</th></tr></thead>
@@ -517,6 +531,37 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
         </table>
       </div>
       <p className="hint">Variance ratio below 1 points to mean reversion, above 1 to trend. P values are per lag, not corrected for testing several.</p>
+    </div>
+  );
+}
+
+const COLUMN_NAMES: Record<string, string> = {
+  total_trades: "Total trades", win_rate: "Win rate %", profit_factor: "Profit factor", sharpe: "Sharpe", return_pct: "Return %",
+  max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", dsr: "Deflated Sharpe",
+};
+const columnName = (key: string) => key.split(".").map((k) => COLUMN_NAMES[k] ?? k.replaceAll("_", " ")).join(": ");
+
+/** One level of nesting is flattened, so params and in sample metrics each get their own columns. */
+function flatten(row: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).flatMap(([k, v]) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.entries(v).filter(([, x]) => typeof x !== "object").map(([k2, x]) => [`${k}.${k2}`, x])
+      : typeof v === "object" ? [] : [[k, v]]));
+}
+
+/** Stored rows from the research ledger, prop sims or a bulk run, whose shapes vary by the kind of run. */
+export function StoredRows({ rows }: { rows?: object[] }) {
+  if (!rows?.length) return null;
+  const flat = rows.slice(0, 50).map(flatten);
+  const columns = [...new Set(flat.flatMap(Object.keys))];
+  const cell = (v: unknown) => (v == null ? "n/a" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
+  return (
+    <div className="mt-3 max-h-96 overflow-auto rounded-lg border border-line">
+      <table className="w-full text-[12px]">
+        <thead><tr>{columns.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-semibold">{columnName(c)}</th>)}</tr></thead>
+        <tbody>{flat.map((r, i) => <tr key={i} className="border-t border-line">{columns.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1">{cell(r[c])}</td>)}</tr>)}</tbody>
+      </table>
+      {rows.length > flat.length && <p className="px-2 py-1 text-[12px] text-dim">First {flat.length} of {rows.length} rows.</p>}
     </div>
   );
 }
@@ -546,6 +591,9 @@ export function ToolResultView({ tool, result }: { tool: string; result: unknown
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
   if (tool === "get_run_trades" && (result as { kind?: string }).kind === "run_trades") return <DeepStatsCard r={result as RunTradesData} />;
   if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
+  if (tool === "get_research_run") return <StoredRows rows={(result as { summary?: { rows?: object[] } }).summary?.rows} />;
+  if (tool === "run_funded_lab") return <StoredRows rows={fundedRows((result as { runs?: FundedRun[] }).runs ?? [])} />;
+  if (tool === "get_bulk_backtest") return <StoredRows rows={(result as { rows?: object[] }).rows} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;
 }

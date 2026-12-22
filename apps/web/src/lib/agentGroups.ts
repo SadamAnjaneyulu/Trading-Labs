@@ -20,6 +20,9 @@ export const TOOL_GROUPS = {
   bulk: ["start_bulk_backtest", "get_bulk_backtest"],
   jobs: ["estimate_run", "submit_job", "get_job", "cancel_job"],
   lock: ["set_oos_lock"],
+  paper: ["list_paper_books", "create_paper_book", "paper_order"],
+  gates: ["get_gates", "set_gates"],
+  prop: ["list_rule_sets", "run_funded_lab"],
 } as const satisfies Record<string, readonly ToolName[]>;
 
 export type ToolGroup = keyof typeof TOOL_GROUPS;

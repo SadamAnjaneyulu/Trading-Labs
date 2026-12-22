@@ -1,7 +1,13 @@
 import "server-only";
 import { z } from "zod";
+import { DEFAULT_GATES, GATES, type GateThresholds, type Validation } from "@/lib/constants";
+import { evaluateGates } from "@/lib/gates";
+import { initial, PaperError } from "@/lib/paper";
+import { applyPaper, books } from "@/lib/paperStore";
+import { currencyFor } from "@/lib/propDesk";
+import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS } from "@/lib/baseCosts";
+import { BASE_COSTS, lotWarning } from "@/lib/baseCosts";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
@@ -9,6 +15,7 @@ import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
+  summariseFunded,
   pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
@@ -265,7 +272,24 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
   return { check, engineFp: bars.fingerprint };
 }
 
+/** The same thresholds the Gates page uses: the defaults until the user saves their own. */
+async function effectiveGates(userId: string): Promise<GateThresholds> {
+  const s = await db.settings.findUnique({ where: { userId } });
+  return s ? (s.gates as GateThresholds) : DEFAULT_GATES;
+}
+
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
+  const r = await dispatch(ctx, name, args);
+  const a = args as { symbol?: unknown; execution?: unknown } | null;
+  // Only when this user has no saved instrument of that name: a saved one is their own figure.
+  const warning = lotWarning(a?.symbol, a?.execution);
+  if (!warning) return r;
+  const own = await db.instrument.findMany({ where: { userId: ctx.userId } });
+  if (own.some((x) => x.symbol.toUpperCase() === String(a?.symbol).toUpperCase())) return r;
+  return { ...r, summary: `${warning} If the user did not give that value, run again with the published one.\n${r.summary}` };
+}
+
+async function dispatch(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
@@ -584,7 +608,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
       return {
         summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.total_trades > trades.length && !isEnd ? `\nThe engine lists the first 5,000 of ${x.total_trades} trades; the statistics use all of them.` : ""}`,
-        data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset },
+        data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
+          // Every trade, for the charts in chat. In sample listings are never cut short by the engine's cap.
+          curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: isEnd ? trades.length : x.total_trades },
       };
     }
     case "series_stats": {
@@ -802,6 +828,73 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       if ((await db.strategy.count({ where: { userId: ctx.userId } })) >= 1000) throw new ToolInputError("The registry has reached 1,000 strategies.");
       const s = await db.strategy.create({ data: { ...rest, name: title, market, userId: ctx.userId }, select: { id: true } });
       return { summary: `Saved new strategy "${title}" with id ${s.id}.`, data: { id: s.id, name: title } };
+    }
+    case "list_paper_books": {
+      const offset = parse(name, args).offset ?? 0;
+      const rows = (await books(ctx.userId)).map(({ events: _events, ...b }) => b);
+      const page = rows.slice(offset, offset + 15);
+      const lines = page.map(({ id, symbol, provider, strategyId, version, settings: c, state: s }) =>
+        `${id} v${version} ${symbol} (${provider}) strategy ${strategyId}: qty ${s.qty}${s.qty ? ` at ${s.entry}` : ""}, pending ${s.pending ? `${s.pending.side} ${s.pending.units}` : "none"}, realised ${Math.round(s.realized * 100) / 100} ${c.currency}, max ${c.max}${s.halted ? ", HALTED" : ""}`);
+      const more = offset + page.length < rows.length ? `\nBooks ${offset + 1} to ${offset + page.length} of ${rows.length}. Call again with offset ${offset + page.length} for more.` : "";
+      return { summary: rows.length ? lines.join("\n") + more : "No paper books yet.", data: page };
+    }
+    case "create_paper_book": {
+      const d = parse(name, args);
+      const s = await db.strategy.findFirst({ where: { userId: ctx.userId, id: d.strategyId }, select: { market: true } });
+      if (!s) throw new ToolInputError("No strategy with that id. Call list_strategies.");
+      if (currencyFor(s.market) !== d.settings.currency) throw new ToolInputError(`That strategy trades in ${currencyFor(s.market)}.`);
+      if (d.provider !== "Manual" && (d.provider === "ProjectX" ? s.market !== "US futures prop" : !s.market.startsWith("Indian ")))
+        throw new ToolInputError("Indian feeds need an Indian strategy and ProjectX needs a US futures prop strategy.");
+      if ((await db.paperBook.count({ where: { strategy: { userId: ctx.userId } } })) >= 30) throw new ToolInputError("Maximum 30 paper books.");
+      const b = await db.paperBook.create({ data: { ...d, state: initial }, select: { id: true } });
+      return { summary: `Created paper book ${b.id} for ${d.symbol} on the ${d.provider} feed. Simulated only.`, data: { id: b.id } };
+    }
+    case "paper_order": {
+      const a = parse(name, args);
+      try {
+        const r = await applyPaper(ctx.userId, a.id, a.command, a.version);
+        return { summary: `${r.event?.action ?? "Done"}. Simulated only; it fills on the next quote.`, data: r };
+      } catch (e) {
+        if (e instanceof PaperError) throw new ToolInputError(e.message);
+        throw e;
+      }
+    }
+    case "get_gates": {
+      parse(name, args);
+      const thresholds = await effectiveGates(ctx.userId);
+      const rows = (await db.strategy.findMany({ where: { userId: ctx.userId }, orderBy: { updatedAt: "desc" }, take: 100, select: { id: true, name: true, stage: true, validation: true } }))
+        .map((r) => ({ id: r.id, name: r.name, stage: r.stage, verdict: evaluateGates((r.validation ?? {}) as Validation, thresholds).text }));
+      const set = GATES.filter((g) => thresholds[g.key] != null).map((g) => `${g.label} ${thresholds[g.key]}`);
+      return { summary: `Gates: ${set.join("; ") || "no thresholds set"}.\n${rows.map((r) => `${r.name} (${r.stage}): ${r.verdict}`).join("\n") || "No saved strategies."}`, data: { thresholds, strategies: rows } };
+    }
+    case "set_gates": {
+      const d = parse(name, args);
+      if (!Object.keys(d).length) throw new ToolInputError("Give at least one threshold.");
+      const before = await effectiveGates(ctx.userId);
+      const gates = { ...before, ...d };
+      await db.settings.upsert({ where: { userId: ctx.userId }, create: { userId: ctx.userId, gates }, update: { gates } });
+      return { summary: `Gates changed from ${JSON.stringify(before)} to ${JSON.stringify(gates)}.`, data: { before, after: gates } };
+    }
+    case "list_rule_sets": {
+      parse(name, args);
+      const rows = await db.ruleSet.findMany({ where: { userId: ctx.userId }, orderBy: { name: "asc" }, select: { name: true, rules: true } });
+      return { summary: rows.length ? rows.map((r) => `${r.name}: ${JSON.stringify(r.rules)}`).join("\n") : "No saved rule sets. The user adds one on the Prop sim page.", data: rows };
+    }
+    case "run_funded_lab": {
+      const a = parse(name, args);
+      const set = await db.ruleSet.findUnique({ where: { userId_name: { userId: ctx.userId, name: a.rule_set } } });
+      if (!set) throw new ToolInputError(`No saved rule set named ${a.rule_set}. Call list_rule_sets.`);
+      const found = await db.strategy.findMany({ where: { userId: ctx.userId, id: { in: a.lists.map((l) => l.strategy_id) } }, select: { id: true, name: true, daysPerYear: true } });
+      const lists = a.lists.map((l) => {
+        const s = found.find((x) => x.id === l.strategy_id);
+        if (!s) throw new ToolInputError(`No strategy with id ${l.strategy_id}.`);
+        return { name: s.name, contracts: l.contracts, strategyId: s.id };
+      });
+      const calendars = new Set(found.map((s) => s.daysPerYear));
+      if (calendars.size > 1) throw new ToolInputError("Use one trading calendar per simulation.");
+      const used = { n_sims: a.n_sims ?? 20_000, seed: a.seed ?? 1, block: a.block ?? 1, oos_start: a.oos_start ?? null };
+      const res = await simulateFunded(ctx.userId, { lists, rules: set.rules as RulesInput, ...used, days_per_year: found[0].daysPerYear === 365 ? 365 : 252, label: a.rule_set });
+      return { summary: `Prop sim with rule set ${a.rule_set}, ${JSON.stringify(used)}. Rates are percentages.\n${summariseFunded(res.runs)}`, data: res };
     }
     case "list_research_runs": {
       const a = parse(name, args);

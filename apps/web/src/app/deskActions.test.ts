@@ -5,6 +5,7 @@ const mock = vi.hoisted(() => ({
   strategy: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
   snapshot: vi.fn(), parse: vi.fn(), monitor: vi.fn(),
 }));
+vi.mock("server-only", () => ({}));
 vi.mock("@/auth", () => ({ requireUserId: async () => "owner" }));
 vi.mock("@/lib/db", () => ({ db: { strategy: mock.strategy, forwardSnapshot: { findFirst: mock.snapshot } } }));
 vi.mock("@/lib/engine", () => ({ engine: { parseTrades: mock.parse, monitor: mock.monitor }, EngineError: class extends Error {} }));
