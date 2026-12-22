@@ -6,6 +6,7 @@ and null volume on index rows.
 """
 import gzip
 import hashlib
+import http.client
 import io
 import json
 from datetime import date, timedelta
@@ -362,3 +363,15 @@ def test_everything_else_is_every_other_share_etf_and_index_but_no_bonds_or_stoc
 def test_all_runs_the_main_data_before_everything_else():
     assert gh.DATASETS == ("indices", "futures", "stocks", "options",
                            "other-indices", "other-futures", "other-options", "other-stocks")
+
+
+def test_an_answer_cut_off_half_way_is_asked_for_again(api, fake):
+    real, cut = api._send, [True]
+
+    def send(method, url, headers, body):
+        if "historical/expiries" in url and cut.pop() if cut else False:
+            raise http.client.IncompleteRead(b"half")
+        return real(method, url, headers, body)
+    api._send = send
+    params = {"underlying_symbol": "NIFTY", "year": 2026, "month": 1}
+    assert api.get("historical/expiries", params) == {"expiries": ["2026-01-29"]}

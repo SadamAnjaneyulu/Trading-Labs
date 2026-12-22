@@ -31,6 +31,7 @@ from __future__ import annotations
 import csv
 import gzip
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -182,7 +183,7 @@ class GrowwApi:
             try:
                 status, headers, raw = self._send("GET", url, {
                     "Authorization": f"Bearer {token}", "Accept": "application/json", "X-API-VERSION": "1.0"}, None)
-            except OSError as e:            # timeouts, resets and DNS failures
+            except (OSError, http.client.HTTPException) as e:  # timeouts, resets, DNS failures, cut off answers
                 why = type(e).__name__
             else:
                 out = _json(raw)
