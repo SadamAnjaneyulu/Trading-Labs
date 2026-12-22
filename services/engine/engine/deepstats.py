@@ -25,7 +25,7 @@ from datetime import date
 
 import numpy as np
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate, MAX_WORK
+from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, head_bars, simulate, MAX_WORK
 from .metrics import compute_metrics
 from .trades import Trade, daily_map, daily_series, date_range
 
@@ -107,17 +107,17 @@ def deep_backtest(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         raise BacktestError("Deeper statistics are for one combination: give a single value for every parameter.")
     if b.n > MAX_WORK:
         raise BacktestError("Too many bars for one run. Narrow the dates.")
+    if is_end is not None:
+        # The bars stop at the cutoff, as in validate_grid: a position still open there is closed at that price.
+        sessions = sum(d <= is_end for d in b.session_date)
+        if not sessions:
+            raise BacktestError("No session on or before is_end.")
+        b = head_bars(b, sessions)
     first, last = b.session_bounds()
     tr, reasons, ambiguous = simulate(template, combos[0], b, ex, first, last, {})
-    if is_end is not None:
-        tr = [x for x in tr if x[0].day <= is_end]
-        reasons = {}
-        for _, d in tr:
-            reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
     trades = [t for t, _ in tr]
     # Backtests and validations measure Sharpe and trades per day over every session tested, so this must too.
-    inside = [d for d in b.session_date if is_end is None or d <= is_end]
-    window = (inside[0], inside[-1]) if inside else None
+    window = (b.session_date[0], b.session_date[-1])
     m = compute_metrics(trades, ex.capital, ex.days_per_year, 1, window=window) if trades else None
     md = m.to_dict() if m else None
     return {

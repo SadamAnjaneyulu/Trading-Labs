@@ -23,7 +23,7 @@ from __future__ import annotations
 import itertools
 import math
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -454,6 +454,34 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
                         "entry": round(float(px_in), 6), "exit": round(float(px_out), 6), "reason": why,
                         "pnl": round(float(pnl), 2), "mae": round(float(mae), 2), "mfe": round(float(mfe), 2)}))
     return trades, reasons, ambiguous
+
+
+def head_bars(b: Bars, sessions: int) -> Bars:
+    """The bars of the first `sessions` sessions."""
+    n = int(np.searchsorted(b.session, sessions))
+    return Bars(b.ts[:n], b.session[:n], b.session_date[:sessions], b.o[:n], b.h[:n], b.l[:n], b.c[:n])
+
+
+def simulate_split(template: str, p: dict, b: Bars, ex: Execution, is_end, caches: tuple[dict, dict], *,
+                   sig: tuple | None = None, hold_bars: int | None = None):
+    """One version's trades for an in and out of sample split, and its ambiguous bar count.
+
+    A position held across is_end would otherwise put its whole result, gains and losses the in sample window saw,
+    into the out of sample one. It is closed at the cutoff price for the in sample, and only what came after counts
+    out of sample. caches: one for the indicators of every bar and one for those up to is_end.
+    """
+    first, last = b.session_bounds()
+    full, _, ambiguous = simulate(template, p, b, ex, first, last, caches[0], sig=sig, hold_bars=hold_bars)
+    sessions = sum(d <= is_end for d in b.session_date)
+    if p["intraday"] or not 0 < sessions < len(b.session_date):
+        return [t for t, _ in full], ambiguous
+    dev = head_bars(b, sessions)
+    first_dev, last_dev = dev.session_bounds()
+    cut = None if sig is None else tuple(a[:dev.n] for a in sig)
+    inside, _, _ = simulate(template, p, dev, ex, first_dev, last_dev, caches[1], sig=cut, hold_bars=hold_bars)
+    counted = {d["entry_ts"]: t.pnl for t, d in inside if d["reason"] == "data_end"}
+    after = [replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)) for t, d in full if t.day > is_end]
+    return [replace(t, idx=i) for i, t in enumerate([t for t, _ in inside] + after)], ambiguous
 
 
 SEVEN = ("total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day")

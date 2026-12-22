@@ -54,7 +54,8 @@ def test_split_adds_up_to_the_full_run():
     assert r["in_sample"]["sessions"] == 100 and r["out_of_sample"]["sessions"] == 60
     for row, f in zip(r["rows"], full["rows"]):
         assert row["params"] == f["params"]
-        assert row["in_sample"]["total_trades"] + row["out_of_sample"]["total_trades"] == f["metrics"]["total_trades"]
+        # A position held across is_end is one trade on each side of it; its P&L is split, never counted twice.
+        assert row["in_sample"]["total_trades"] + row["out_of_sample"]["total_trades"] - f["metrics"]["total_trades"] in (0, 1)
         assert row["in_sample"]["net_pnl"] + row["out_of_sample"]["net_pnl"] == pytest.approx(f["metrics"]["net_pnl"])
         assert row["dsr"] is None or 0 <= row["dsr"] <= 1
     assert r["deflated_sharpe"]["n_trials"] == 4

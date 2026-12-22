@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, MAX_WORK
+from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, simulate_split, MAX_WORK
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 from .validation import pbo_cscv, walk_forward_efficiency
@@ -160,12 +160,11 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
     if len(oos_s) < MIN_SESSIONS:
         raise BacktestError(f"The out of sample window has {len(oos_s)} sessions; move is_end earlier.")
 
-    first, last = b.session_bounds()
-    cache: dict = {}
+    caches: tuple[dict, dict] = ({}, {})
     per_combo, ambiguous = [], []
     for p in combos:
-        tr, _, amb = simulate(template, p, b, ex, first, last, cache)
-        per_combo.append([t for t, _ in tr])
+        tr, amb = simulate_split(template, p, b, ex, is_end, caches)
+        per_combo.append(tr)
         ambiguous.append(amb)
     return {"template": template, **evaluate_trade_lists(
         combos, per_combo, ambiguous, b, ex, is_end, walk_forward=walk_forward, extra_costs=extra_costs,

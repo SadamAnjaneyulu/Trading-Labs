@@ -65,7 +65,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 `services/engine/engine/research.py`. Used by the research agent, the REST API and the MCP server alike.
 
-**In and out of sample.** Each combination is simulated once over the whole range, so indicators warm up on earlier data and nothing is recomputed. Trades are assigned by the session date of their exit: on or before `is_end` is in sample (IS), after it is out of sample (OOS). Each side's seven metrics use a daily series that spans that side's first to last session, so flat days at the edges count. Nothing in the engine selects on OOS numbers.
+**In and out of sample.** Each combination is simulated once over the whole range, so indicators warm up on earlier data and nothing is recomputed. Trades are assigned by the session date of their exit: on or before `is_end` is in sample (IS), after it is out of sample (OOS). A position of a template or ML version still open at `is_end` is closed at that price for IS, and only what came after counts in OOS. Trade lists from AI written code in `validate_strategy` style grids carry no entry times, so there a position held across `is_end` still counts wholly in OOS (the gated tests split it correctly). Each side's seven metrics use a daily series that spans that side's first to last session, so flat days at the edges count. Nothing in the engine selects on OOS numbers.
 
 **Deflated Sharpe in a validation.** N = the number of combinations. The spread V of the null is the standard deviation of the IS annual Sharpes across the grid, so the null best Sharpe comes from the search itself rather than an assumed number. DSR per row = PSR(SR*) with that row's IS skew, kurtosis and days.
 

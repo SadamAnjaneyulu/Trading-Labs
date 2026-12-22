@@ -156,5 +156,4 @@ def test_filter_reads_the_score_known_before_the_entry():
     # A filter on a linear model may take a threshold below any forecast, which accepts every fitted bar.
     r = run(b, "linear", {"l2": 0.01}, mode="filter", template="ma_cross", template_params=tp, thresholds=[-1e9])
     kept, every = r["per_combo"][0], r["unfiltered_trades"]
-    fitted_from = min(t.day for t in kept)
-    assert [(t.ts, t.pnl) for t in kept] == [(t.ts, t.pnl) for t in every if t.day >= fitted_from]
+    assert kept and [(t.ts, t.pnl) for t in kept] == [(t.ts, t.pnl) for t in every]     # the same days, the same trades
