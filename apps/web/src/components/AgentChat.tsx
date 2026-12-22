@@ -12,6 +12,7 @@ import { lotWarning } from "@/lib/baseCosts";
 import { openRequest } from "@/lib/runAccess";
 import { followAnswer } from "@/lib/answerStream";
 import { ErrorNote } from "./ui";
+import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
 
 /**
@@ -464,6 +465,8 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     <button type="button" onClick={() => setEdit(null)} className="btn btn-sm">Cancel</button>
                   </div>
                 </div>
+              ) : m.role === "assistant" ? (
+                <Markdown text={m.content} />
               ) : (
                 <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
               )}

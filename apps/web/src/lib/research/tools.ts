@@ -30,7 +30,7 @@ import { checkExecution, type SettingSource } from "@/lib/research/executionSour
 import { checkLock } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes } from "./idea";
-import { droppedExit, normalHours, rangeBars, setupRules } from "./setups";
+import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -414,6 +414,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(ctx.userId, args);
+  if (name === "test_idea") args = liftParams(args);
   const raw = args as { hours?: unknown; market?: unknown } | null;
   if (typeof raw?.hours === "string") args = { ...raw, hours: normalHours(raw.hours, String(raw.market ?? "")) };
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
