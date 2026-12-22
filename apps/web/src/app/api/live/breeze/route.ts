@@ -2,13 +2,14 @@ import "server-only";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { breezeLive } from "@/lib/brokers/store";
-import { BreezeFeedError, contracts, dailyCloses, market, nearStrikes, openExpiries } from "@/lib/live/breeze";
+import { BreezeFeedError, contracts, dailyCloses, expiryMoment, liveCentre, market, movedPast, nearStrikes, openExpiries } from "@/lib/live/breeze";
 import { openStream } from "@/lib/live/breezeStream";
 
 // The stream is held for as long as one function may run; the page then opens the next one.
 export const maxDuration = 300;
 const HOLD_MS = 285_000;
 const EVERY_MS = 2_000;
+const MOVE_EVERY_MS = 60_000;
 const STRIKES_CHOSEN = 20, STRIKES_OTHER = 12, OTHER_EXPIRIES = 2;
 
 const Query = z.object({
@@ -56,18 +57,29 @@ export async function GET(req: Request) {
         const middle = centre ?? closes?.closes.at(-1);
         if (!middle) return send("problem", { error: "No recent price for the underlying, so the strikes to watch are unknown. Log in to ICICI again and retry." });
         const others = expiries.filter((d) => d > chosen).slice(0, OTHER_EXPIRIES);
-        const wants = [
-          ...nearStrikes(list, chosen, middle, STRIKES_CHOSEN).map((contract) => ({ contract, depth: true })),
-          ...others.flatMap((d) => nearStrikes(list, d, middle, STRIKES_OTHER).map((contract) => ({ contract, depth: false }))),
+        const wants = (at: number) => [
+          ...nearStrikes(list, chosen, at, STRIKES_CHOSEN).map((contract) => ({ contract, depth: true })),
+          ...others.flatMap((d) => nearStrikes(list, d, at, STRIKES_OTHER).map((contract) => ({ contract, depth: false }))),
         ];
-        const feed = await openStream(market(code).options, wants, login.sessionToken);
+        const feed = await openStream(market(code).options, wants(middle), login.sessionToken);
         close = feed.close;
         if (stopped) return feed.close();
-        send("meta", { expiries, expiry: chosen, closes, subscribed: feed.subscribed, centre: middle });
+        let centred = middle, movedAt = 0;
+        const meta = () => send("meta", { expiries, expiry: chosen, closes, subscribed: feed.subscribed(), centre: centred });
+        meta();
         const until = Date.now() + HOLD_MS;
         while (!stopped && Date.now() < until) {
           await new Promise((r) => setTimeout(r, EVERY_MS));
-          send("chain", feed.state());
+          const state = feed.state();
+          send("chain", state);
+          // Yesterday's close picks the first strikes. Once quotes arrive, follow the underlying.
+          const spot = liveCentre(state.chain.slices.find((s) => s.expiry === expiryMoment(chosen))?.quotes ?? []);
+          if (spot && Date.now() - movedAt >= MOVE_EVERY_MS && movedPast(list, chosen, centred, spot, STRIKES_CHOSEN / 2)) {
+            centred = spot;
+            movedAt = Date.now();
+            feed.watch(wants(spot));
+            meta();                                    // the page reconnects around this centre next time
+          }
         }
       } catch (e) {
         if (!(e instanceof BreezeFeedError)) console.error("breeze live stream failed", e);

@@ -1000,3 +1000,8 @@ def factor_panel(body: FactorsIn):
         return lab.factors(body.csv, body.cost)
     except ValueError as err:
         raise HTTPException(422, str(err))
+
+
+# Registered here so that `uvicorn engine.api:app` (README, Docker) serves every route. At the end, because these
+# modules import `app` from this one.
+from . import bulk_api, ml_api, options_api  # noqa: E402,F401

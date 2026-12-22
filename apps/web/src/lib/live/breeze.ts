@@ -116,6 +116,29 @@ export function nearStrikes(list: Contract[], expiry: string, centre: number, co
   return rows.filter((c) => kept.has(c.strike));
 }
 
+/**
+ * Where the underlying is now, from put call parity at the strike where call and put are closest in price.
+ * Only for choosing which strikes to watch; the forward shown on the page comes from the engine.
+ */
+export function liveCentre(quotes: Quote[]): number | null {
+  const mid = (q: Quote) => (q.bid && q.ask && q.ask >= q.bid ? (q.bid + q.ask) / 2 : null);
+  const calls = new Map(quotes.filter((q) => q.right === "C").map((q) => [q.strike, mid(q)]));
+  let best: { gap: number; strike: number } | null = null;
+  for (const put of quotes) {
+    if (put.right !== "P") continue;
+    const p = mid(put), c = calls.get(put.strike);
+    if (p == null || c == null) continue;
+    if (!best || Math.abs(c - p) < Math.abs(best.gap)) best = { gap: c - p, strike: put.strike };
+  }
+  return best ? best.strike + best.gap : null;
+}
+
+/** True when the underlying is more than `count` strikes away from the centre being watched. */
+export function movedPast(list: Contract[], expiry: string, from: number, to: number, count: number): boolean {
+  const lo = Math.min(from, to), hi = Math.max(from, to);
+  return new Set(list.filter((c) => c.expiry === expiry && c.strike > lo && c.strike <= hi).map((c) => c.strike)).size > count;
+}
+
 // ---------------------------------------------------------------- stream messages
 /** Stream name: exchange number, 1 for the quote or 2 for the five level book, then the token. */
 export const streamName = (exchange: "NFO" | "BFO", kind: "quote" | "depth", token: string) =>

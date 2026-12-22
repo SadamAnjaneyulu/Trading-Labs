@@ -1,6 +1,9 @@
 """Option chain analytics: checked against published values, closed forms and simulation."""
 import math
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -206,3 +209,13 @@ def test_routes():
                                             "paths": 2000})
     assert fc.status_code == 200 and fc.json()["models"]["heston"]["value"][0] > 0
     assert api.post("/options/analyze", json=body | {"now": "not a time now"}).status_code == 422
+
+
+def test_the_documented_start_command_serves_every_route():
+    """README and Docker run `engine.api:app`; a fresh interpreter, so no other test has imported the routes."""
+    code = "from engine.api import app; print(sorted(app.openapi()['paths']))"
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    for route in ("/options/analyze", "/options/forecast"):
+        assert route in out.stdout
+
