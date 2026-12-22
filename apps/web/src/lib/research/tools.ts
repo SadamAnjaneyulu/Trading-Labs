@@ -7,7 +7,7 @@ import { applyPaper, books } from "@/lib/paperStore";
 import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS, lotWarning } from "@/lib/baseCosts";
+import { BASE_COSTS } from "@/lib/baseCosts";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
@@ -23,6 +23,7 @@ import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fi
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
+import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -33,7 +34,7 @@ import { scheduleDrain } from "./jobs";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number };
+export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource> };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
@@ -77,7 +78,7 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
     .create({
       data: {
         userId: ctx.userId, label: entry.label, grid: entry.grid as object, combinations: entry.combinations,
-        dataset: entry.dataset as object, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
+        dataset: { ...(entry.dataset as object), ...(ctx.sources ? { sources: ctx.sources } : {}) }, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
       },
       select: { id: true },
     })
@@ -278,22 +279,30 @@ async function effectiveGates(userId: string): Promise<GateThresholds> {
   return s ? (s.gates as GateThresholds) : DEFAULT_GATES;
 }
 
-export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
-  const r = await dispatch(ctx, name, args);
-  const a = args as { symbol?: unknown; execution?: unknown } | null;
-  // Only when this user has no saved instrument of that name: a saved one is their own figure.
-  const warning = lotWarning(a?.symbol, a?.execution);
-  if (!warning) return r;
-  const own = await db.instrument.findMany({ where: { userId: ctx.userId } });
-  if (own.some((x) => x.symbol.toUpperCase() === String(a?.symbol).toUpperCase())) return r;
-  return { ...r, summary: `${warning} If the user did not give that value, run again with the published one.\n${r.summary}` };
+/** Refuses a wrong lot size before anything runs. Returns where each setting came from for a single series request. */
+async function checkSettings(userId: string, args: unknown): Promise<Record<string, SettingSource> | undefined> {
+  const a = (args ?? {}) as { ideas?: unknown };
+  let sources: Record<string, SettingSource> | undefined;
+  for (const item of Array.isArray(a.ideas) ? a.ideas : [a]) {
+    const { market, symbol, execution } = (item ?? {}) as { market?: unknown; symbol?: unknown; execution?: unknown };
+    if (typeof market !== "string" || typeof symbol !== "string" || !execution || typeof execution !== "object") continue;
+    const saved = await db.instrument.findFirst({
+      where: { userId, market: { equals: market, mode: "insensitive" }, symbol: { equals: symbol, mode: "insensitive" } },
+      select: { pointValue: true, costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true },
+    });
+    const r = checkExecution(symbol, execution as Record<string, unknown>, saved);
+    if ("error" in r) throw new ToolInputError(r.error);
+    if (!Array.isArray(a.ideas)) sources = r.sources;
+  }
+  return sources;
 }
 
-async function dispatch(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
+export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
+  ctx.sources = await checkSettings(ctx.userId, args);
 
   switch (name) {
     case "list_market_data": {

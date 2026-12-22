@@ -60,4 +60,6 @@ export type Validation = {
   cost?: "" | "pass" | "fail";
   cross?: "" | "na" | "pass" | "fail";
   oos?: "" | "untouched" | "contaminated";
+  /** Where each computed value came from: a run id, or "import" for an imported trade list. */
+  from?: Record<string, string>;
 };

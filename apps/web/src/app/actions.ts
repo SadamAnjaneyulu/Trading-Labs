@@ -1,6 +1,7 @@
 "use server";
 
 import { checkLock } from "@/lib/research/oosLock";
+import { evidenceFromRun, keepJudgements } from "@/lib/runEvidence";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -8,8 +9,8 @@ import { auth, requireUserId } from "@/auth";
 import { db } from "@/lib/db";
 import { engine, EngineError, EngineTimeoutError } from "@/lib/engine";
 import { deleteInboxObject, directUploads, MAX_UPLOAD_BYTES, presignInboxUpload } from "@/lib/storage";
-import { randomUUID } from "node:crypto";
-import { GATES, MARKETS, STAGE_IDS } from "@/lib/constants";
+import { createHash, randomUUID } from "node:crypto";
+import { GATES, MARKETS, STAGE_IDS, type Validation } from "@/lib/constants";
 import { withEngineSlot } from "@/lib/slots";
 import { isAdminEmail } from "@/lib/admin";
 import { currencyFor, SOURCES } from "@/lib/propDesk";
@@ -66,6 +67,7 @@ const validationSchema = z
     cost: z.enum(["", "pass", "fail"]).optional(),
     cross: z.enum(["", "na", "pass", "fail"]).optional(),
     oos: z.enum(["", "untouched", "contaminated"]).optional(),
+    from: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 
@@ -93,15 +95,19 @@ export type StrategyInput = z.input<typeof strategySchema>;
 export async function saveStrategy(input: StrategyInput) {
   return run(async () => {
     const userId = await requireUserId();
-    const { id, ...d } = strategySchema.parse(input);
+    // Backtest and forward metrics and the computed checks come only from runs and imported trade lists.
+    const { id, backtest: _backtest, forward: _forward, validation, ...d } = strategySchema.parse(input);
     if (id) {
-      const r = await db.strategy.updateMany({ where: { id, userId }, data: d });
+      const stored = await db.strategy.findFirst({ where: { id, userId }, select: { validation: true } });
+      if (!stored) throw new EngineError("Strategy not found");
+      const checks = keepJudgements((stored.validation ?? {}) as Validation, validation);
+      const r = await db.strategy.updateMany({ where: { id, userId }, data: { ...d, validation: checks } });
       if (r.count === 0) throw new EngineError("Strategy not found");
       revalidatePath("/app", "layout");
       return { id };
     }
     if ((await db.strategy.count({ where: { userId } })) >= 1000) throw new EngineError("You have reached 1,000 strategies. Delete some to add more.");
-    const s = await db.strategy.create({ data: { ...d, userId } });
+    const s = await db.strategy.create({ data: { ...d, backtest: {}, forward: {}, validation: keepJudgements({}, validation), userId } });
     revalidatePath("/app", "layout");
     return { id: s.id };
   });
@@ -208,6 +214,7 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
         tradesCsv: trades.map((t) => `${t.day},${t.pnl}`).join("\n") };
       await db.strategy.update({ where: { id: s.id }, data: {
         forward: { ...m, since: trades[0].day },
+        validation: { ...((s.validation ?? {}) as Validation), from: { ...((s.validation ?? {}) as Validation).from, forward: "import" } },
         forwardSnapshot: { upsert: { create: snapshot, update: snapshot } },
       } });
     } else {
@@ -217,6 +224,12 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
       v.dsr = d.dsr ?? null;
       v.top5 = d.top5 ?? null;
       v.trials = d.trials ?? null;
+      const from: Record<string, string> = { ...((v.from ?? {}) as Record<string, string>), backtest: "import" };
+      for (const k of ["dsr", "top5", "trials"]) {
+        if (v[k] === null) delete from[k];
+        else from[k] = "import";
+      }
+      v.from = from;
       // Trades are stored one row per trade, normalised by the engine's parser (the same one the metrics used).
       const parsed = d.tradesCsv ? await engine.parseTrades({ trades_csv: d.tradesCsv }) : null;
       await db.$transaction([
@@ -232,6 +245,35 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
         }),
       ]);
     }
+    revalidatePath("/app", "layout");
+    return { name: s.name };
+  });
+}
+
+// ---------- evidence from stored runs ----------
+const attachSchema = z.object({ runId: z.string().min(1).max(40), strategyId: z.string().cuid(), combination: z.number().int().min(1).optional() });
+
+/** Links a stored run to a strategy and copies its numbers over. Nothing here is supplied by the browser but the choice. */
+export async function attachRun(input: z.input<typeof attachSchema>) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const d = attachSchema.parse(input);
+    const [stored, s] = await Promise.all([
+      db.searchRun.findFirst({ where: { id: d.runId, userId }, select: { id: true, summary: true } }),
+      db.strategy.findFirst({ where: { id: d.strategyId, userId }, select: { name: true, validation: true, tradesCsv: true, _count: { select: { trades: true } } } }),
+    ]);
+    if (!stored) throw new EngineError("Run not found");
+    if (!s) throw new EngineError("Strategy not found");
+    if (s.tradesCsv || s._count.trades) throw new EngineError("That strategy holds an imported trade list, which would no longer match. Attach this run to another strategy.");
+    const e = evidenceFromRun(stored, d.combination);
+    if ("error" in e) throw new EngineError(e.error);
+    // The result is new, so the old checks and judgements about the earlier one do not carry over. Forward results do.
+    const forward = ((s.validation ?? {}) as Validation).from?.forward;
+    const validation = forward ? { ...e.validation, from: { ...e.validation.from, forward } } : e.validation;
+    await db.$transaction([
+      db.strategy.update({ where: { id: d.strategyId }, data: { backtest: e.backtest, validation } }),
+      db.searchRun.update({ where: { id: stored.id }, data: { strategyId: d.strategyId } }),
+    ]);
     revalidatePath("/app", "layout");
     return { name: s.name };
   });
@@ -350,6 +392,49 @@ export async function runRealityCheck(input: { csv: string; n_boot: number; mean
       periods_per_year: z.number().int().min(1).max(366).parse(input.periods_per_year),
     };
     return withEngineSlot(userId, () => engine.realityCheck(body));
+  });
+}
+
+const robustnessSchema = z.object({
+  strategyId: z.string().cuid(),
+  test: z.enum(["pbo", "reality_check"]),
+  csv: z.string().max(20_000_000),
+  n_blocks: z.number().int().min(2).max(20).optional(),
+  n_boot: z.number().int().min(100).max(20000).optional(),
+  mean_block: finite.min(1).max(250).optional(),
+  periods_per_year: z.number().int().min(1).max(366).optional(),
+});
+
+/** Runs the test again on the server, keeps it in the ledger and writes its result to the strategy's check. */
+export async function saveRobustness(input: z.input<typeof robustnessSchema>) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const d = robustnessSchema.parse(input);
+    const s = await db.strategy.findFirst({ where: { id: d.strategyId, userId }, select: { name: true, validation: true } });
+    if (!s) throw new EngineError("Strategy not found");
+    const returns = parseMatrix(d.csv);
+    const settings = d.test === "pbo" ? { n_blocks: d.n_blocks ?? 16 } : { n_boot: d.n_boot ?? 2000, mean_block: d.mean_block ?? 5, periods_per_year: d.periods_per_year ?? 252 };
+    const result = await withEngineSlot(userId, async () => {
+      if (d.test === "pbo") {
+        const { logits: _logits, ...r } = await engine.pbo({ returns, n_blocks: d.n_blocks ?? 16 });
+        return { key: "pbo" as const, value: r.pbo, stored: r };
+      }
+      const r = await engine.realityCheck({ returns, n_boot: d.n_boot ?? 2000, mean_block: d.mean_block ?? 5, periods_per_year: d.periods_per_year ?? 252 });
+      return { key: "null" as const, value: r.sharpe_percentile, stored: r };
+    });
+    const saved = await db.searchRun.create({
+      data: {
+        userId, strategyId: d.strategyId, grid: settings, combinations: returns[0].length,
+        label: d.test === "pbo" ? "Robustness: PBO" : "Robustness: Reality Check",
+        dataset: { source: "pasted return matrix", rows: returns.length, columns: returns[0].length, sha256: createHash("sha256").update(d.csv).digest("hex") },
+        summary: { kind: d.test, via: "app", ...result.stored } as object,
+      },
+      select: { id: true },
+    });
+    const v = (s.validation ?? {}) as Validation;
+    await db.strategy.update({ where: { id: d.strategyId }, data: { validation: { ...v, [result.key]: result.value, from: { ...v.from, [result.key]: saved.id } } } });
+    revalidatePath("/app", "layout");
+    return { name: s.name, value: result.value, runId: saved.id };
   });
 }
 

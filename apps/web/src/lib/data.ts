@@ -116,3 +116,19 @@ export async function getSearchRun(id: string) {
   const userId = await requireUserId();
   return db.searchRun.findFirst({ where: { id, userId } });
 }
+
+export const RUNS_PAGE = 25;
+
+/** Stored runs, newest first. Page numbers start at 1. */
+export async function listSearchRuns(page: number) {
+  const userId = await requireUserId();
+  const [total, rows] = await Promise.all([
+    db.searchRun.count({ where: { userId } }),
+    db.searchRun.findMany({
+      where: { userId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * RUNS_PAGE, take: RUNS_PAGE,
+      // summary can be large; only the list needs label, size and who ran it.
+      select: { id: true, label: true, combinations: true, createdAt: true, summary: true, strategy: { select: { id: true, name: true } } },
+    }),
+  ]);
+  return { total, rows: rows.map(({ summary, ...r }) => ({ ...r, via: (summary as { via?: string } | null)?.via ?? "unknown" })) };
+}

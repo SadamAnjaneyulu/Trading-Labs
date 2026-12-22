@@ -1,0 +1,63 @@
+/**
+ * The only way computed numbers reach a strategy: copied from a stored run or an imported trade list,
+ * with a note of where each one came from. Pure.
+ */
+import type { DeskMetrics, Validation } from "@/lib/constants";
+
+type Seven = {
+  total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean;
+  sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null;
+};
+type Row = { params: Record<string, unknown>; metrics?: Seven; in_sample?: Seven; dsr?: number | null };
+type Summary = {
+  kind?: string; rows?: Row[]; score?: { all?: Seven; in_sample?: Seven } | null; pbo?: { pbo?: number } | null; walk_forward?: { efficiency?: { wfe: number | null } | null } | null;
+  deflated_sharpe?: { n_trials?: number }; oos_looks_before?: number;
+};
+
+export type RunEvidence = { backtest: DeskMetrics; validation: Validation };
+
+const desk = (m: Seven): DeskMetrics => ({
+  trades: m.total_trades, win: m.win_rate, pf: m.profit_factor, pfInfinite: m.profit_factor_infinite ?? false,
+  sharpe: m.sharpe, ret: m.return_pct, dd: m.max_drawdown_pct, tpd: m.trades_per_day,
+});
+
+/** `combination` counts from 1. It may be left out only when the run has a single combination. */
+export function evidenceFromRun(run: { id: string; summary: unknown }, combination?: number): RunEvidence | { error: string } {
+  const s = (run.summary ?? {}) as Summary;
+  const bad = { error: "That combination is not in this run." };
+  // One run of AI written code: metrics only. Its trial count came with the request, so no check is filled from it.
+  if (s.kind === "code") {
+    const m = s.score?.in_sample ?? s.score?.all;
+    if (!m) return { error: "This run produced no trades." };
+    return (combination ?? 1) === 1 ? { backtest: desk(m), validation: { from: { backtest: run.id } } } : bad;
+  }
+  if (s.kind !== "backtest" && s.kind !== "validation" && s.kind !== "code_grid") return { error: "Only a backtest or validation run can fill a strategy." };
+  if (!s.rows?.length) return { error: "This run was stored without its rows. Run it again with fewer combinations." };
+  if (combination === undefined && s.rows.length > 1) return { error: `This run has ${s.rows.length} combinations. Choose which one the strategy is.` };
+  const row = s.rows[(combination ?? 1) - 1];
+  // A validation row is split in two periods; a backtest row is not.
+  if (row?.metrics) return { backtest: desk(row.metrics), validation: { from: { backtest: run.id } } };
+  if (!row?.in_sample) return bad;
+  const computed = {
+    dsr: row.dsr ?? null,
+    pbo: s.pbo?.pbo ?? null,
+    wfe: s.walk_forward?.efficiency?.wfe ?? null,
+    trials: s.deflated_sharpe?.n_trials ?? null,
+    // A run can show a window was looked at before. It cannot show the window was locked, so it never passes that gate.
+    oos: (s.oos_looks_before ? "contaminated" : "") as "contaminated" | "",
+  };
+  const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, run.id]));
+  return { backtest: desk(row.in_sample), validation: { ...computed, from } };
+}
+
+/**
+ * What a hand edit may change: cost stress, cross market and locked out of sample, which are judgements.
+ * Out of sample filled by a run stays as the run found it. Computed numbers are never taken from a form.
+ */
+export function keepJudgements(stored: Validation, sent: Validation): Validation {
+  const out: Validation = { ...stored };
+  if (sent.cost !== undefined) out.cost = sent.cost;
+  if (sent.cross !== undefined) out.cross = sent.cross;
+  if (sent.oos !== undefined && !stored.from?.oos) out.oos = sent.oos;
+  return out;
+}
