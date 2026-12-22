@@ -70,6 +70,7 @@ DATASETS = ("indices", "futures", "stocks", "options",          # the main data,
 WINDOW_DAYS, DAILY_DAYS = 30, 180
 EMPTY_WINDOWS = 2                           # a contract is walked back until this many windows in a row are empty
 INDICES = {"NIFTY": ("nse", "NSE"), "BANKNIFTY": ("nse", "NSE"), "SENSEX": ("bse", "BSE")}
+NEAR_DAYS = 10                              # expiries this close run with the past ones
 PER_SECOND = 4.5                            # Groww documents 300 calls a minute for market data
 # NSE added a closing auction on 2026-08-03 and longer derivative hours; from 2026-12-07 they end at 15:45.
 CLOSING_AUCTION, LATE_DERIVATIVES = date(2026, 8, 3), date(2026, 12, 7)
@@ -341,7 +342,14 @@ def lake_name(symbol: str) -> str:
     return re.sub(r"[^A-Za-z0-9.\-]", "_", symbol)
 
 
-def _derivatives(datasets, prefix: str, listed: dict[str, tuple[str, list[str]]], kind: str) -> list[Job]:
+def newest_first(dates: list[str], today: date) -> list[str]:
+    """Expiries newest first, up to the nearest live ones; the far dated ones, with little history, come last."""
+    near = str(today + timedelta(days=NEAR_DAYS))
+    return sorted((e for e in dates if e <= near), reverse=True) + sorted(e for e in dates if e > near)
+
+
+def _derivatives(datasets, prefix: str, listed: dict[str, tuple[str, list[str]]], kind: str,
+                 today: date) -> list[Job]:
     """Future or option jobs of {underlying: (market, expiries)} when the dataset is asked for."""
     if prefix + kind not in datasets:
         return []
@@ -351,7 +359,7 @@ def _derivatives(datasets, prefix: str, listed: dict[str, tuple[str, list[str]]]
             monthly = {e[:7]: e for e in dates}
             jobs += [Job(kind, market, f"{lake_name(u)}_FUT_{e}", u, "FNO", e) for e in sorted(monthly.values())]
         else:
-            jobs += [Job(kind, market, lake_name(u), u, "FNO", e) for e in dates]
+            jobs += [Job(kind, market, lake_name(u), u, "FNO", e) for e in newest_first(dates, today)]
     return jobs
 
 
@@ -374,21 +382,23 @@ def plan(datasets, lake: Lake, api: GrowwApi, start: date, end: date, stocks: di
 
     main = listed({u: m for u, (m, _) in INDICES.items()}, "")
     jobs: list[Job] = []
+    if "vix" in datasets:       # on its own, ahead of the rest: the forecasts need it before the other indices
+        jobs += cash("indices", [x for x in other_indices(api.instruments()) if x[1] == "INDIAVIX"])
     if "indices" in datasets:
         jobs += [Job("indices", m, u, f"{ex}-{u}", "CASH") for u, (m, ex) in INDICES.items()]
-    jobs += _derivatives(datasets, "", main, "futures")
+    jobs += _derivatives(datasets, "", main, "futures", api.today)
     if "stocks" in datasets:
         if not stocks:
             raise GrowwError("no stocks were given")
         jobs += cash("stocks", [("nse", s, groww) for s, groww in stocks.items()])
-    jobs += _derivatives(datasets, "", main, "options")
+    jobs += _derivatives(datasets, "", main, "options", api.today)
     if "other-indices" in datasets:
         jobs += cash("indices", other_indices(api.instruments()))
     others = {}
     if {"other-futures", "other-options"} & set(datasets):
         others = listed(index_underlyings(api.instruments()), "other-")
-    jobs += _derivatives(datasets, "other-", others, "futures")
-    jobs += _derivatives(datasets, "other-", others, "options")
+    jobs += _derivatives(datasets, "other-", others, "futures", api.today)
+    jobs += _derivatives(datasets, "other-", others, "options", api.today)
     if "other-stocks" in datasets:      # the ones fetched as "stocks" keep the same key, so they are not fetched twice
         jobs += cash("stocks", other_shares(api.instruments()))
     return jobs
@@ -854,7 +864,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.start > end:
             raise GrowwError("the start date is after the end date")
         sets = DATASETS if a.datasets == "all" else tuple(x.strip() for x in a.datasets.split(","))
-        if set(sets) - set(DATASETS):
+        if set(sets) - set(DATASETS) - {"vix"}:
             raise GrowwError(f"datasets must be all or some of {', '.join(DATASETS)}")
         api = GrowwApi.from_env(max_minutes=a.max_minutes)
         if a.cmd == "sample":
