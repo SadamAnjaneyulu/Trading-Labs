@@ -52,7 +52,7 @@ Corners are 6 px on controls and 8 px on panes.
 | Section | Pages |
 | --- | --- |
 | Desk | What to test, strategy counts, what needs you, latest runs |
-| Markets | An instrument list, and for the chosen one: Day view, Option chain, Volatility surface, GARCH and Monte Carlo, Order book, Past days |
+| Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH and Monte Carlo, Order book, Past days |
 | Research | Agent, New test, Runs, Robustness, Performance, Factors, Import trades |
 | Strategies | All strategies, Pipeline, Paper trading, Live |
 | Portfolio | Brokers, Prop desk, Prop sim |

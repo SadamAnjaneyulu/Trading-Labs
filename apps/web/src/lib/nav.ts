@@ -11,6 +11,7 @@ export const SECTIONS: Section[] = [
     label: "Markets", icon: "prop",
     tabs: [
       { href: "/app/markets", label: "Day view", find: "live chart range bound trending today" },
+      { href: "/app/markets/next", label: "Next day", find: "tomorrow prepare support resistance levels range week probability" },
       { href: "/app/markets/chain", label: "Option chain", find: "greeks delta heston mispricing model price strikes" },
       { href: "/app/markets/volatility", label: "Volatility surface", find: "iv smile skew implied 3d" },
       { href: "/app/markets/forecast", label: "GARCH and Monte Carlo", find: "forecast simulation paths" },
