@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, simulate_split, MAX_WORK
+from .backtest import MIN_TRIAL_SD, SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, simulate_split, MAX_WORK
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 from .validation import pbo_cscv, walk_forward_efficiency
@@ -215,9 +215,11 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
 
     # Deflated Sharpe: the null's spread is the cross section of IS Sharpes of this very grid.
     sharpes = np.array([m.sharpe for m in is_m if m is not None and math.isfinite(m.sharpe)])
-    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else (
-        float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else None)
     n_trials = n + prior_trials
+    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else (
+        float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else 0.0 if prior_trials else None)
+    if sd_annual is not None:
+        sd_annual = max(MIN_TRIAL_SD, sd_annual)
     sr_star = expected_max_sharpe(n_trials, sd_annual / math.sqrt(ex.days_per_year)) if sd_annual is not None else None
 
     rows = []

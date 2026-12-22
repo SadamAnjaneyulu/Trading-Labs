@@ -425,6 +425,15 @@ describe("test_idea", () => {
     expect(h.db.oosLock.create).not.toHaveBeenCalled();
   });
 
+  it("counts earlier tries against a validation even when the model says not to", async () => {
+    h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 40 }, _count: { _all: 6 } }));
+    h.engine.validate = vi.fn(async () => { throw new Error("stop here"); });
+    const args = { ...s, template: "gap", params: { gap_pct: [1] }, execution: ex, end: "2024-12-31", is_end: "2024-06-28", count_prior_trials: false };
+    await expect(runTool(ctx, "validate_strategy", args)).rejects.toThrow("stop here");
+    await expect(runTool({ ...ctx, via: "app" }, "validate_strategy", args)).rejects.toThrow("stop here");
+    expect(h.engine.validate.mock.calls.map((c) => c[0].prior_trials)).toEqual([40, 0]);
+  });
+
   it("lists an idea's trades again, in sample only", async () => {
     await runTool(ctx, "test_idea", idea);
     h.db.searchRun.findFirst = vi.fn(async () => ({ id: "i1", label: "Idea", ...h.db.searchRun.create.mock.calls[0][0].data }));

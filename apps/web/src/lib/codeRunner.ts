@@ -18,10 +18,11 @@ const DIR = "/vercel/sandbox";
 const RUN_TIMEOUT_MS = 120_000;
 const MAX_TRADES_BYTES = 4_000_000;
 
-const HARNESS = `import json, math, sys, traceback
+const HARNESS = `import json, os, math, sys, traceback
 import pandas as pd
 
 bars = pd.read_csv("bars.csv")
+os.remove("bars.csv")  # so the code cannot read later bars from disk
 bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
 bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
 ex = json.load(open("execution.json"))
@@ -73,10 +74,11 @@ async function baseSandbox(): Promise<void> {
  * Check mode: the same strategy run on the full bars, then on the bars cut before each cut session,
  * all in one fork. The web app compares the trades (lib/research/lookahead.ts).
  */
-const CHECK_HARNESS = `import json, math, traceback
+const CHECK_HARNESS = `import json, os, math, traceback
 import pandas as pd
 
 bars = pd.read_csv("bars.csv")
+os.remove("bars.csv")  # so the code cannot read later bars from disk
 bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
 bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
 ex = json.load(open("execution.json"))
@@ -116,10 +118,11 @@ print(json.dumps({"ok": res["ok"], "error": res.get("error"), "trace": res.get("
 `;
 
 /** Grid mode: the strategy once per parameter combination, ex["params"] set to that combination. */
-const GRID_HARNESS = `import copy, json, math, time, traceback
+const GRID_HARNESS = `import copy, json, math, os, time, traceback
 import pandas as pd
 
 bars = pd.read_csv("bars.csv")
+os.remove("bars.csv")  # so the code cannot read later bars from disk
 bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
 bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
 ex = json.load(open("execution.json"))
@@ -164,12 +167,13 @@ print(json.dumps({"ok": res["ok"]}))
  * that only shows when the entry bar itself differs after its open is counted apart: the code chose the entry with it.
  * The same is done after as many exits: a trade that was closed by then must keep its exit and its profit.
  */
-const JOBS_HARNESS = `import copy, json, math, time, traceback
+const JOBS_HARNESS = `import copy, json, math, os, time, traceback
 from collections import Counter
 from itertools import zip_longest
 import pandas as pd
 
 bars = pd.read_csv("bars.csv")
+os.remove("bars.csv")  # so the code cannot read later bars from disk
 bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
 bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
 ex = json.load(open("execution.json"))
@@ -429,6 +433,17 @@ def flags(frame):
         a = b.to_numpy().astype(bool)
     return a
 
+def moved(k, price, volume):
+    """The same bars with everything after bar k changed. Cutting the data off misses a peek where "no next bar" reads
+    as the same answer; a next bar that is far higher, then far lower, does not."""
+    f = bars.copy()
+    for col, by in (("open", price), ("high", price), ("low", price), ("close", price), ("volume", volume)):
+        if col in f:
+            v = f[col].to_numpy(dtype=float, copy=True)
+            v[k + 1:] *= by
+            f[col] = v
+    return f
+
 try:
     exec(compile(open("strategy.py").read(), "strategy.py", "exec"), ns)
     if not callable(ns.get("condition")):
@@ -443,9 +458,12 @@ try:
     for k in cuts:
         if time.monotonic() > deadline:
             break
-        bad = np.flatnonzero(flags(bars.iloc[:k + 1]) != full[:k + 1])
-        if len(bad):
-            res = {"ok": False, "trace": "", "error": f"the condition looks ahead: with the data stopped at {bars['ts'].iloc[k]}, its answer at {bars['ts'].iloc[bad[0]]} changes. Use only the bar being judged and the ones before it"}
+        for other in (lambda: bars.iloc[:k + 1], lambda: moved(k, 1.25, 10.0), lambda: moved(k, 0.8, 0.1)):
+            bad = np.flatnonzero(flags(other())[:k + 1] != full[:k + 1])
+            if len(bad):
+                res = {"ok": False, "trace": "", "error": f"the condition looks ahead: when the bars after {bars['ts'].iloc[k]} are removed or changed, its answer at {bars['ts'].iloc[bad[0]]} changes. Use only the bar being judged and the ones before it"}
+                break
+        if res:
             break
         probes += 1
     if res is None and probes < min(5, len(cuts)):

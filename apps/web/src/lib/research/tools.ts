@@ -260,9 +260,12 @@ async function ownTries(userId: string, a: { market: string; symbol: string }) {
   return { combinations: r._sum.combinations ?? 0, runs: r._count._all };
 }
 
+/** Every earlier try on a series counts against a new result. Only the user, in the app, may look without them. */
+const countsEarlier = (ctx: ToolContext, asked: boolean | undefined) => ctx.via !== "app" || asked !== false;
+
 const gauge = (a: { market: string; symbol: string }, before: { combinations: number; runs: number }, now: number, counted: boolean) =>
   `\nSearch size on ${instrument(a)}, every bar size: ${before.combinations + now} combinations over ${before.runs + 1} runs, this one included.` +
-  (counted ? " The deflated Sharpe counts all of them." : ` The deflated Sharpe counts this run's ${now} only; count_prior_trials counts all.`);
+  (counted ? " The deflated Sharpe counts all of them." : ` The deflated Sharpe in this table counts this run's ${now} only; validate_strategy counts all.`);
 
 const dataset = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number; hours?: string; start?: string; end?: string }, extra: Record<string, unknown>) => ({
   market: a.market, symbol: a.symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes ?? null, ...(a.hours ? { hours: a.hours } : {}), start: a.start ?? null, end: a.end ?? null, ...extra,
@@ -578,7 +581,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const { count_prior_trials, ...a } = parse(name, args);
       await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
-      const prior = count_prior_trials ? before.combinations : 0;
+      const counted = countsEarlier(ctx, count_prior_trials);
+      const prior = counted ? before.combinations : 0;
       const r: ValidateResult = await slot(() => engine.validate({ ...a, prior_trials: prior }));
       const label = `Validation: ${a.template} on ${a.symbol} ${a.timeframe}`;
       const oos = await oosLook(ctx.userId, seriesKey(a), r.out_of_sample.first, r.out_of_sample.last, label);
@@ -588,7 +592,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         dataset: dataset(a, { is_end: a.is_end, in_sample: r.in_sample, out_of_sample: r.out_of_sample, execution: r.execution, bars: r.bars, request: { ...a, count_prior_trials }, prior_trials: prior, fingerprint }),
         summary: { kind: "validation", ...r, oos_looks_before: oos.looksBefore },
       });
-      return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, Boolean(count_prior_trials)), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
+      return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, counted), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
     }
     case "test_idea": {
       const a = parse(name, args);
@@ -984,7 +988,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         throw new ToolInputError("This exact code has no passed check. Call check_strategy_code with it first, fix every error, then run the same code unchanged.");
       const declared = Object.keys((await engine.codeCheck({ code: a.code })).params ?? {});
       if (declared.length) {
-        const prior = a.count_prior_trials && a.is_end ? before.combinations : 0;
+        const prior = a.is_end && countsEarlier(ctx, a.count_prior_trials) ? before.combinations : 0;
         const { r, combos, log } = await pythonGrid(slot, a, declared, prior);
         const isValidation = Boolean(a.is_end);
         const settings = 1 + (((passedCheck.summary as { more?: unknown[] } | null)?.more ?? []).length);
