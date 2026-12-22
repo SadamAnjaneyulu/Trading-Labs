@@ -404,6 +404,22 @@ describe("test_idea", () => {
     expect(h.db.searchRun.create).not.toHaveBeenCalled();
   });
 
+  it("sends back code that picks entries with the entry bar itself", async () => {
+    const run = sandbox(true);
+    h.jobs = vi.fn(async (...a: Parameters<typeof run>) => {
+      const r = await run(...a);
+      return { ...r, runs: { ...r.runs, futures: { ...r.runs.futures, futures: { probes: 10, changed: 0, compared: 20, entry_bar: 3, first: null } } } };
+    });
+    h.engine.codeChecks = vi.fn();
+    await expect(runTool(ctx, "test_idea", rule)).rejects.toThrow(/entry bar's own/);
+    expect(h.engine.codeChecks).not.toHaveBeenCalled();
+  });
+
+  it("keeps the end the user gave when every day up to it fits", async () => {
+    await runTool(ctx, "test_idea", { ...idea, end: "2024-06-30" });
+    expect(h.engine.checks.mock.calls[0][0].end).toBe("2024-06-30");
+  });
+
   it("carries on with a stopped idea on the same days, and does not count it as a new try", async () => {
     await runTool(ctx, "test_idea", idea);
     const saved = h.db.searchRun.create.mock.calls[0][0].data;

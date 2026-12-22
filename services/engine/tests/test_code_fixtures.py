@@ -119,7 +119,7 @@ def test_the_idea_script_runs_every_job_and_the_examples_pay_every_cost(name, tm
         {"name": "slippage", "execution": {"slippage_points": 0.6}}, {"name": "fee", "execution": {"fee_pct": 0.1}}, {"name": "futures", "futures": 10}], tmp_path)
     assert out["ok"], out
     ahead = out["runs"]["futures"]["futures"]
-    assert ahead["changed"] == 0 and ahead["compared"] > 0 and ahead["probes"] >= 5
+    assert ahead["changed"] == ahead["entry_bar"] == 0 and ahead["compared"] > 0 and ahead["probes"] >= 5
     runs = {k: v["trades"] for k, v in out["runs"].items()}
     n, total = len(runs["base"]), {k: sum(p for _, p in v) for k, v in runs.items()}
     assert n >= 5
@@ -149,6 +149,16 @@ def test_a_changed_future_exposes_code_that_reads_ahead(peek, tmp_path):
     out, _ = _run_idea_script(code, [{"name": "futures", "futures": 10}], tmp_path)
     assert out["ok"], out
     assert out["runs"]["futures"]["futures"]["changed"] > 0
+
+
+@pytest.mark.skipif(not RUNNER_TS.exists(), reason="web app not checked out")
+@pytest.mark.parametrize("peek", ["c[e] < o[e]", "h[e] - o[e] < o[e] - l[e]"])
+def test_code_that_picks_entries_with_the_entry_bar_itself_is_told_apart(peek, tmp_path):
+    line = "        entry = o[e] + slip\n"
+    code = dict(_examples())["session_drift"].replace(line, f"{line}        h, l = s['high'].to_numpy(), s['low'].to_numpy()\n        if {peek}:\n            continue\n")
+    out, _ = _run_idea_script(code, [{"name": "futures", "futures": 10}], tmp_path)
+    got = out["runs"]["futures"]["futures"]
+    assert got["entry_bar"] > 0 and got["changed"] == 0
 
 
 @pytest.mark.skipif(not RUNNER_TS.exists(), reason="web app not checked out")

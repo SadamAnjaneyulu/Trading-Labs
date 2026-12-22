@@ -56,8 +56,8 @@ describe("runs of AI written code", () => {
 
 it("fills a strategy from a tested idea, with the numbers of its own steps", () => {
   const metrics = { total_trades: 40, win_rate: 55, profit_factor: 1.4, sharpe: 1.1, return_pct: 9, max_drawdown_pct: 4, trades_per_day: 0.2 };
-  const summary = { kind: "checks", is_idea: true, report: { metrics, dsr: 0.7, pbo: null, n_trials: 12 }, steps: [{ key: "walk_forward", status: "pass", checks: [{ name: "wfe", value: 0.6 }, { name: "null", value: 97 }, { name: "top5", value: 41 }] }, { key: "held_back", status: "contaminated", checks: [] }] };
+  const summary = { kind: "checks", idea: {}, report: { metrics, dsr: 0.7, pbo: null, n_trials: 12 }, steps: [{ key: "walk_forward", status: "pass", checks: [{ name: "wfe", value: 0.6 }, { name: "null", value: 97 }, { name: "top5", value: 41 }] }, { key: "held_back", status: "contaminated", checks: [] }] };
   const r = evidenceFromRun({ id: "i", summary });
   expect(r).toMatchObject({ backtest: { trades: 40, sharpe: 1.1 }, validation: { dsr: 0.7, pbo: null, wfe: 0.6, null: 97, top5: 41, trials: 12, oos: "contaminated", from: { backtest: "i", dsr: "i", wfe: "i", null: "i", top5: "i", trials: "i", oos: "i" } } });
-  expect(evidenceFromRun({ id: "x", summary: { ...summary, is_idea: undefined } })).toHaveProperty("error");
+  expect(evidenceFromRun({ id: "x", summary: { ...summary, idea: undefined } })).toHaveProperty("error");
 });

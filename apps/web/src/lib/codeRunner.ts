@@ -160,7 +160,8 @@ print(json.dumps({"ok": res["ok"]}))
  *
  * A job with "futures" tests for look ahead inside a day too, which cutting at a session start cannot see. It takes that
  * many entries spread over the bars, and for each one turns every later price move upside down and doubles it. Code
- * that uses only the past still makes the same entries up to that bar, so any difference means it read ahead.
+ * that uses only the past still makes the same entries up to that bar, so any difference means it read ahead. A change
+ * that only shows when the entry bar itself differs after its open is counted apart: the code chose the entry with it.
  */
 const JOBS_HARNESS = `import copy, json, math, time, traceback
 from collections import Counter
@@ -202,35 +203,49 @@ def known(rows, when):
     """What is settled by the end of this bar: every entry up to it, and the profit of trades closed before it."""
     return Counter((a, b if b < when else None, round(pnl, 6) if b < when else None) for a, b, pnl in rows if a <= when)
 
-def other_future(when):
-    f, past = bars.copy(), bars["ts"] <= when
-    c = float(f.loc[past, "close"].iloc[-1])
-    turned = {k: c ** 3 / f.loc[~past, k].astype(float) ** 2 for k in ("open", "high", "low", "close")}
-    for k, src in (("open", "open"), ("high", "low"), ("low", "high"), ("close", "close")):
+def other_future(when, entry_bar):
+    """Every price after this bar turned around and doubled. With entry_bar, also what this bar did after its open."""
+    f, later = bars.copy(), bars["ts"] > when
+    c = float(bars.loc[bars["ts"] == when, "open"].iloc[0]) if entry_bar else float(bars.loc[~later, "close"].iloc[-1])
+    turn = lambda rows, k: c ** 3 / bars.loc[rows, k].astype(float) ** 2
+    for k in ("open", "high", "low", "close"):
         f[k] = f[k].astype(float)
-        f.loc[~past, k] = turned[src]
+    from_here = bars["ts"] >= when if entry_bar else later
+    f.loc[later, "open"] = turn(later, "open")
+    for k, src in (("high", "low"), ("low", "high"), ("close", "close")):
+        f.loc[from_here, k] = turn(from_here, src)
     if "volume" in f:
         f["volume"] = f["volume"].astype(float)
-        f.loc[~past, "volume"] *= 2
+        f.loc[from_here, "volume"] *= 2
     return f
 
 def futures(base, n):
     entries = sorted({a for a, _, _ in base})
     picks = sorted({entries[(2 * i + 1) * len(entries) // (2 * n)] for i in range(n)}) if entries else []
-    out = {"probes": 0, "changed": 0, "compared": 0, "first": None}
+    stamps = set(bars["ts"])
+    out = {"probes": 0, "changed": 0, "compared": 0, "entry_bar": 0, "first": None}
     for when in picks:
+        if when not in stamps:
+            raise ValueError("entry_time must be the ts of the bar the trade was filled on")
+        a = known(base, when)
+
+        def gap(entry_bar):
+            b = known(run(other_future(when, entry_bar)), when)
+            return sum(((a - b) + (b - a)).values())
+
         if time.monotonic() > slow:
             break
         try:
-            other = run(other_future(when))
+            # The first run also changes the entry bar after its open, so no difference clears both.
+            whole = gap(True)
+            later = gap(False) if whole else 0
         except Exception:
             continue  # prices this odd can break honest code, which says nothing about look ahead
-        a, b = known(base, when), known(other, when)
-        gap = sum(((a - b) + (b - a)).values())
         out["probes"] += 1
         out["compared"] += sum(a.values())
-        out["changed"] += gap
-        if gap and out["first"] is None:
+        out["changed"] += later
+        out["entry_bar"] += whole if not later else 0
+        if whole and out["first"] is None:
             out["first"] = when.isoformat()
     return out
 
@@ -352,7 +367,7 @@ export async function runPythonGrid(code: string, barsCsv: string, execution: Re
 }
 
 export type CodeJob = { name: string; cut?: string; execution?: Record<string, unknown>; futures?: number };
-export type FutureTest = { probes: number; changed: number; compared: number; first: string | null };
+export type FutureTest = { probes: number; changed: number; compared: number; /** Picked with the entry bar's own high, low, close or volume. */ entry_bar: number; first: string | null };
 export type CodeJobsRun = { ok: true; runs: Record<string, { trades: [string, number][]; entries: string[]; last_ts: string | null; futures?: FutureTest }> } | { ok: false; error: string; trace: string };
 
 /** Several runs of one version in one fork. A crash is returned, not thrown, so the model can fix its code. */

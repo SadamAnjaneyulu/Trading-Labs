@@ -477,6 +477,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
       const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
 
+      // No end from the plan means it kept every day it was shown, which may already stop at the end asked for.
+      const end = w.end ?? a.end ?? auto.end;
+
       const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
       const wrongLot = checkExecution(found.symbol, a.execution ?? {}, saved);
       if ("error" in wrongLot) throw new ToolInputError(wrongLot.error);
@@ -484,7 +487,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       ctx.sources = sources;
 
       const request: IdeaRequest = {
-        ...found, start: w.start, ...(w.end ? { end: w.end } : {}), ...(template ? { template } : { code }), params, execution,
+        ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,
         is_end: w.is_end, in_sample_end: w.in_sample_end, lowest_price: w.lowest_price,
       };
       const before = await searchSize(ctx.userId, found);

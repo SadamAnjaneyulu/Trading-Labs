@@ -141,9 +141,10 @@ checks apply, because code works out its own profit:
 - **Look ahead**: besides the two cuts, up to 10 entries spread over the test. For each, every price after that entry bar
   is replaced by c^3 / p^2 (c is the last close, so each later move is turned around and doubled) and volume is doubled.
   Entries up to that bar, and the profit of trades closed before it, must not change. This catches use of the same day's
-  close, the next day, or an average of the whole test. It cannot catch code that uses the entry bar's own high, low or
-  close before filling at its open, or prices that a language model remembers from the past. Only paper trading rules
-  those out. `check_strategy_code` makes the cuts only.
+  close, the next day, or an average of the whole test. The same runs also change the entry bar after its open: code that
+  picks entries with that bar's own high, low, close or volume is sent back with no result. So a stop, limit or closing
+  order is tested as a fill at the next open. `check_strategy_code` makes the cuts only.
+  A language model may know how a market moved in the past, which no rerun can show.
 
 ## Deeper statistics (get_run_trades, series_stats)
 

@@ -12,7 +12,8 @@ type Row = { params: Record<string, unknown>; metrics?: Seven; in_sample?: Seven
 type Summary = {
   kind?: string; rows?: Row[]; score?: { all?: Seven; in_sample?: Seven } | null; pbo?: { pbo?: number } | null; walk_forward?: { efficiency?: { wfe: number | null } | null } | null;
   deflated_sharpe?: { n_trials?: number }; oos_looks_before?: number;
-  is_idea?: boolean; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
+  /** On a tested idea and on every later run that carried it on. */
+  idea?: unknown; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
   steps?: { key: string; status: string; checks: { name: string; value: number | null }[] }[];
 };
 
@@ -34,7 +35,7 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     return (combination ?? 1) === 1 ? { backtest: desk(m), validation: { from: { backtest: run.id } } } : bad;
   }
   // A tested idea is one version whose steps hold the checks.
-  if (s.kind === "checks" && s.is_idea && s.report) {
+  if (s.kind === "checks" && s.idea && s.report) {
     if ((combination ?? 1) !== 1) return bad;
     const find = (name: string) => s.steps?.flatMap((x) => x.checks).find((c) => c.name === name)?.value ?? null;
     return computedEvidence(run.id, s.report.metrics, {

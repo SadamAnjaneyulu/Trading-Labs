@@ -20,7 +20,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
   const card = storedResult(run);
-  const summary = (run.summary ?? {}) as { via?: string; kind?: string; is_idea?: boolean; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
+  const summary = (run.summary ?? {}) as { via?: string; kind?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
   const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
@@ -28,7 +28,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   // The same rule the attach action applies: a single run of code is one combination; grids list their rows.
   const combinations =
     summary.kind === "code" ? (summary.score ? ["this run"] : [])
-    : summary.is_idea ? ["this idea"]
+    : summary.idea ? ["this idea"]
     : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => Object.entries(r.params ?? {}).map(([k, v]) => `${k}=${v}`).join(", ") || "no parameters")
     : [];
   const strategies = combinations.length ? (await listStrategies()).filter((s) => !s.hasTrades) : [];
@@ -76,7 +76,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
             <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
           ))}
         </dl>
-        {settings.length > 0 && !summary.is_idea && (
+        {settings.length > 0 && !summary.idea && (
           <ul className="mt-3 flex flex-wrap gap-2" aria-label="Settings used">
             {settings.map((t) => <li key={t} className="chip">{t}</li>)}
           </ul>
