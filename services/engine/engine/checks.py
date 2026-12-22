@@ -208,11 +208,16 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         return checks, _rule_status(checks, rule_mode), note
 
     def held_back_step():
-        full = [t for t, _ in _trades(template, p, b, ex) if t.day > is_end]
-        hm = _seven(_metrics(full, ex, (held[0], held[-1])))
+        # A position open at the cutoff was already closed at that price for steps 1 to 5. Only the rest of its
+        # result belongs to the held back days, or the earlier part would count twice.
+        counted = {d["entry_ts"]: t.pnl for t, d in _trades(template, p, dev, ex) if d["reason"] == "data_end"}
+        full = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted)
+                for t, d in _trades(template, p, b, ex) if t.day > is_end]
+        hm = _seven(_metrics([t for t, _ in full], ex, (held[0], held[-1])))
         checks = _rule_checks(hm, rule)
         steps[-1]["metrics"] = hm
-        return checks, _rule_status(checks, rule_mode), None
+        note = "A position open at the cutoff counts here only from its cutoff price." if any(c for _, c in full) else None
+        return checks, _rule_status(checks, rule_mode), note
 
     runners = (backtest_step, lookahead_step, overfitting_step, walk_forward_step, stress_step, held_back_step)
     for step, run in zip(steps, runners):

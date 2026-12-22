@@ -420,11 +420,17 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       let seen = 0;
       if (r.opened_held_back) {
         const earlier = await db.searchRun.findMany({
-          where: { userId: ctx.userId, AND: [{ dataset: { path: ["market"], equals: series.market } }, { dataset: { path: ["symbol"], equals: series.symbol } }, { dataset: { path: ["timeframe"], equals: series.timeframe } }] },
+          where: {
+            userId: ctx.userId,
+            OR: [
+              { AND: [{ dataset: { path: ["market"], equals: series.market } }, { dataset: { path: ["symbol"], equals: series.symbol } }, { dataset: { path: ["timeframe"], equals: series.timeframe } }] },
+              { label: { startsWith: "Bulk: " } },
+            ],
+          },
           select: { dataset: true, summary: true },
         });
         const looks = await oosLook(ctx.userId, seriesKey(series), r.held_back.first, r.held_back.last, label);
-        seen = looks.looksBefore + sawAfter(earlier, isEnd);
+        seen = looks.looksBefore + sawAfter(earlier, isEnd, lockSeries(series));
         const last = r.steps.at(-1)!;
         if (seen) {
           last.status = "contaminated";

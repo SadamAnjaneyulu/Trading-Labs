@@ -77,9 +77,15 @@ export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: Che
 }
 
 /** Sessions after is_end that an earlier run already showed: they can no longer count as unseen. */
-export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string): number {
+export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, series: string): number {
   return runs.filter((r) => {
-    const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown };
+    const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown; status?: string };
+    // A bulk run searches every session up to its own is_end, and lists its series under ideas.
+    if (s.kind === "bulk") {
+      const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
+      if (s.status === "failed_to_start" || !b.ideas?.some((k) => k === series || k.startsWith(`${series}@`))) return false;
+      return !b.is_end || b.is_end.slice(0, 10) > isEnd;
+    }
     // Validations are counted by the out of sample log itself.
     if (s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
     if (s.in_sample) return false;

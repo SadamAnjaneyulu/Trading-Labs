@@ -141,3 +141,13 @@ def test_held_back_days_open_after_a_fail_only_when_asked_by_name():
     b = bars()
     r = run(b, rule=ANYTHING, limits=NO_LIMITS | {"dsr": 1.01}, go_past=("overfitting", "held_back"))
     assert states(r) == ["pass", "pass", "fail", "pass", "pass", "pass"] and r["opened_held_back"] is True
+
+
+def test_a_position_open_at_the_cutoff_is_not_counted_twice():
+    b = bars()
+    params = PARAMS | {"intraday": False}   # ma_cross with no stop always holds something, so one trade spans the cutoff
+    r = run(b, rule=ANYTHING, params=params)
+    held, before = r["steps"][-1]["metrics"], r["report"]["metrics"]
+    whole = run_backtest("ma_cross", params, b, EX)["rows"][0]["metrics"]
+    assert held["total_trades"] > 0 and before["return_pct"] + held["return_pct"] == pytest.approx(whole["return_pct"], abs=1e-9)
+    assert "cutoff" in r["steps"][-1]["note"]

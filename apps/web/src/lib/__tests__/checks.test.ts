@@ -35,7 +35,16 @@ describe("what the gated tests say", () => {
   it("counts earlier runs that already showed the held back days", () => {
     const run = (kind: string, to: string | null, extra = {}) => ({ summary: { kind, ...extra }, dataset: { to } });
     const earlier = [run("backtest", "2025-12-31"), run("backtest", "2025-06-30"), run("code", null), run("validation", "2025-12-31"), run("series_stats", null)];
-    expect(sawAfter(earlier, "2025-06-30")).toBe(2);
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY/5m")).toBe(2);
+  });
+
+  it("counts a bulk search of the same series that went past the cutoff", () => {
+    const bulk = (is_end: string, ideas: string[], status = "done") => ({ summary: { kind: "bulk", status }, dataset: { is_end, ideas } });
+    const earlier = [
+      bulk("2025-09-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m@15m"], "queued"),
+      bulk("2025-06-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/SENSEX/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m"], "failed_to_start"),
+    ];
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY/5m")).toBe(2);
   });
 });
 
