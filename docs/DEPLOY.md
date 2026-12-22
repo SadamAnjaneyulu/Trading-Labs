@@ -115,12 +115,12 @@ To restore a backup: download it from `backups/` in the bucket, then `gpg -d fil
 
 ### 8. Research agent
 
-The in-desk agent is available to `ADMIN_EMAILS`. It answers questions about financial markets, quantitative research and Trading Labs. Obvious unrelated requests are declined before any model call. Brief confirmations can follow a market question. If the desk asks for context, include the instrument or research task in the request.
+The in-desk agent is available to `ADMIN_EMAILS`. It answers questions about financial markets, quantitative research and Trading Labs. The model itself decides whether a request is about markets or the desk, so short answers and rough wording are fine.
 
-The desk uses GPT-OSS 120B and tries configured providers in order. Limits and costs depend on the account and plan attached to each key.
+The desk tries the configured providers in order: Groq (GPT-OSS 120B), NVIDIA (Nemotron 3.5 Super VL 120B), Cloudflare (GPT-OSS 120B), then a smaller Groq model. Limits and costs depend on the account and plan attached to each key.
 
 1. Keep or add `GROQ_API_KEY` in the Vercel **trading-labs** web project. The model's free tier is published on [Groq's rate-limit page](https://console.groq.com/docs/rate-limits).
-2. Create a key from the [NVIDIA GPT-OSS 120B model page](https://build.nvidia.com/openai/gpt-oss-120b) using **Get API Key**. Add the key as a sensitive `NVIDIA_API_KEY` in the web project's Production environment. NVIDIA documents the [chat and tool-call API](https://docs.api.nvidia.com/nim/reference/openai-gpt-oss-120b-infer). If Groq reaches quota or fails, the desk tries NVIDIA.
+2. For the NVIDIA fallback, sign in at [build.nvidia.com](https://build.nvidia.com/settings/api-keys), generate an API key (it starts with `nvapi-`) and add it as a secret named `NVIDIA_API_KEY` in the **trading-labs** web project's Production environment. The desk uses it when Groq reaches its quota or fails. NVIDIA's free endpoints are for trial use, it can log prompts and answers, and it retires free models without much notice: if the desk reports `NVIDIA NIM error 404` or `410`, check the [model page](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) and change `nvidiaModel` in `apps/web/src/lib/ai.ts`.
 3. For an optional Cloudflare Workers AI fallback, add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers AI access.
 4. Redeploy the web project after changing environment variables. Open **Research → Agent** and test a market question.
 

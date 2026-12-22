@@ -134,6 +134,11 @@ describe("runAgent", () => {
       expect(body.model).toBe(AI_SETTINGS.nvidiaModel);
       expect(body.max_tokens).toBe(AI_SETTINGS.maxOutputTokens);
       expect(body.max_completion_tokens).toBeUndefined();
+      // Values the NVIDIA model page documents: one opening system message, low effort, tools.
+      expect(body.reasoning_effort).toBe("low");
+      expect(body.tools.length).toBeGreaterThan(0);
+      expect(body.messages.filter((m: { role: string }) => m.role === "system")).toHaveLength(1);
+      expect(body.messages[0].content).toContain("Today is ");
       expect(body.messages.at(-1)).toEqual({ role: "tool", tool_call_id: "test", content: "180 trades" });
       return reply({ content: "The backtest produced 180 trades." });
     };
