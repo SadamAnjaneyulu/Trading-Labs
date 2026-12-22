@@ -21,6 +21,6 @@ it("labels a backtest curve that stops at the engine's trade cap", () => {
   render(<BacktestRunTable r={{ template: "gap", combinations: 1, bars: 10, sessions: 2, first_session: "a", last_session: "b",
     execution: { point_value: 1, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "skip", capital: 1000 },
     rows: [{ params: { gap_pct: 1 }, metrics, exit_reasons: {}, ambiguous_bars: 0 }],
-    trades: [{ exit_ts: "2026-01-01T10:00:00Z", pnl: 1 }] } as unknown as BacktestResult} />);
+    trades: [{ entry_ts: "2026-01-01T09:00:00Z", exit_ts: "2026-01-01T10:00:00Z", side: "long", entry: 1, exit: 2, reason: "target", pnl: 1 }] } as unknown as BacktestResult} />);
   expect(screen.getByText(/Only 1 of 7000 trades/)).toBeTruthy();
 });
