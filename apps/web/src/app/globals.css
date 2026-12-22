@@ -5,7 +5,7 @@
 
   Direction: a trading terminal. A neutral near black canvas with no colour tint, grey text, white for
   the primary action, and fixed width figures. Green and red are reserved for P&L and pass or fail
-  outcomes, amber for warnings. Research charts use labelled scales for quantitative data.
+  outcomes, amber for warnings. Data charts use labelled scales for quantitative data.
 */
 @theme {
   /* surfaces, darkest to lightest */

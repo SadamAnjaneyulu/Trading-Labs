@@ -1,0 +1,178 @@
+import { deflateRawSync } from "node:zlib";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { applyMessage, isoDay, market, nearStrikes, openExpiries, readCloses, readContracts, streamName, unzip } from "../live/breeze";
+import { openStream, streamAuth } from "../live/breezeStream";
+import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
+import { atTheMoney, modelTrust, sideImbalance, surface } from "../live/view";
+import type { Analysis, AnalyzedSlice, Quote, Row } from "../live/types";
+
+/** A one file zip, deflated, as small as the format allows. */
+function zipOf(name: string, text: string) {
+  const body = deflateRawSync(Buffer.from(text)), file = Buffer.from(name);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8); local.writeUInt32LE(body.length, 18); local.writeUInt16LE(file.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10); central.writeUInt32LE(body.length, 20); central.writeUInt16LE(file.length, 28);
+  const start = Buffer.concat([local, file, body]);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 10); end.writeUInt32LE(start.length, 16);
+  return Buffer.concat([start, central, file, end]);
+}
+
+const csv = [
+  '"Token","InstrumentName","ShortName","Series","ExpiryDate","StrikePrice","OptionType"',
+  '"101","OPTIDX","NIFTY","OPTION","24-Dec-2026","24000","CE"',
+  '"102","OPTIDX","NIFTY","OPTION","24-Dec-2026","24000","PE"',
+  '"103","OPTIDX","NIFTY","OPTION","31-Dec-2026","24500","CE"',
+  '"104","FUTIDX","NIFTY","FUTURE","31-Dec-2026","0","XX"',
+  '"105","OPTIDX","CNXBAN","OPTION","31-Dec-2026","52000","CE"',
+].join("\r\n");
+
+describe("ICICI Breeze instrument list", () => {
+  it("reads a file out of the zip", () => {
+    expect(unzip(zipOf("FONSEScripMaster.txt", csv), (f) => f.endsWith("ScripMaster.txt"))).toBe(csv);
+    expect(() => unzip(zipOf("other.txt", "x"), () => false)).toThrow(/options list/);
+    expect(() => unzip(Buffer.from("not a zip at all, only some text here"), () => true)).toThrow(/not a zip/);
+  });
+
+  it("keeps the options of one underlying", () => {
+    const list = readContracts(csv, "NIFTY");
+    expect(list.map((c) => [c.token, c.expiry, c.strike, c.right])).toEqual([
+      ["101", "2026-12-24", 24000, "C"], ["102", "2026-12-24", 24000, "P"], ["103", "2026-12-31", 24500, "C"]]);
+    expect(openExpiries(list, new Date("2026-12-24T09:00:00Z"))).toEqual(["2026-12-24", "2026-12-31"]);
+    // 15:30 IST is 10:00 UTC.
+    expect(openExpiries(list, new Date("2026-12-24T10:00:00Z"))).toEqual(["2026-12-31"]);
+    expect(isoDay("3-Jan-2027")).toBe("2027-01-03");
+    expect(isoDay("2027-01-03")).toBe("");
+  });
+
+  it("takes the strikes around the price", () => {
+    const list = [1, 2, 3, 4, 5, 6].map((strike) => ({ token: String(strike), expiry: "d", strike, right: "C" as const }));
+    expect(nearStrikes(list, "d", 3.5, 1).map((c) => c.strike)).toEqual([3, 4, 5]);
+    expect(nearStrikes(list, "d", 99, 1).map((c) => c.strike)).toEqual([5, 6]);
+  });
+
+  it("knows Sensex trades on BSE", () => {
+    expect(market("BSESEN")).toMatchObject({ options: "BFO", cash: "BSE" });
+    expect(market("NIFTY")).toMatchObject({ options: "NFO", cash: "NSE" });
+    expect(streamName("BFO", "depth", "7")).toBe("8.2!7");
+  });
+});
+
+describe("ICICI Breeze stream messages", () => {
+  const quoteMessage = (name: string) => [name, 0, 101, 0, 0, 0, 100.5, 75, 101.5, 150, 0, 0, 5000, 10, 900, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  it("reads a derivative quote", () => {
+    const quote: Quote = { strike: 1, right: "C" };
+    expect(applyMessage(quote, quoteMessage("4.1!101"))).toBe(true);
+    expect(quote).toMatchObject({ ltp: 101, bid: 100.5, bid_size: 75, ask: 101.5, ask_size: 150, oi: 5000, volume: 900 });
+    expect(applyMessage(quote, ["4.1!101", 1])).toBe(false);
+  });
+
+  it("reads the five level book, whose columns differ on BSE", () => {
+    const nse: Quote = { strike: 1, right: "C" }, bse: Quote = { strike: 1, right: "C" };
+    applyMessage(nse, ["4.2!101", 0, [[100, 50, 2, "", 101, 25, 1, ""], [99, 10, 1, "", 102, 5, 1, ""]]]);
+    applyMessage(bse, ["8.2!101", 0, [[100, 50, 2, 101, 25, 1]]]);
+    expect(nse.depth).toEqual([[100, 50, 101, 25], [99, 10, 102, 5]]);
+    expect(nse).toMatchObject({ bid: 100, ask: 101, bid_size: 50, ask_size: 25 });
+    expect(bse.depth).toEqual([[100, 50, 101, 25]]);
+  });
+
+  it("uses only completed days for the closes", () => {
+    const rows = [{ datetime: "2026-12-21 00:00:00", close: "10" }, { datetime: "2026-12-18 00:00:00", close: 9 },
+      { datetime: "2026-12-22 00:00:00", close: 11 }, { datetime: "bad", close: 1 }];
+    expect(readCloses(rows, new Date("2026-12-22T06:00:00Z"))).toEqual({ closes: [9, 10], first: "2026-12-18", last: "2026-12-21" });
+  });
+
+  it("joins every stream and reports what has been heard", async () => {
+    const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [];
+    const socket = {
+      connected: true,
+      on: (e: string, f: (arg?: unknown) => void) => handlers.set(e, f),
+      once: (e: string, f: () => void) => { if (e === "connect") queueMicrotask(() => { handlers.get("connect")?.(); f(); }); },
+      emit: (_: string, name: string) => joined.push(name),
+      connect: () => {}, close: () => {},
+    };
+    const token = Buffer.from("USER1:abc123").toString("base64");
+    expect(streamAuth(token)).toEqual({ user: "USER1", token: "abc123" });
+    expect(() => streamAuth("bm9jb2xvbg==")).toThrow(/Log in again/);
+    const feed = await openStream("NFO", [
+      { contract: { token: "101", expiry: "2026-12-24", strike: 24000, right: "C" }, depth: true },
+      { contract: { token: "102", expiry: "2026-12-24", strike: 24000, right: "P" }, depth: false },
+    ], token, (() => socket) as never);
+    expect(joined).toEqual(["4.1!101", "4.2!101", "4.1!102"]);
+    expect(feed.state().chain.slices).toEqual([]);
+    handlers.get("stock")!(quoteMessage("4.1!101"));
+    handlers.get("stock")!(quoteMessage("4.1!999"));
+    const state = feed.state();
+    expect(state).toMatchObject({ heard: 1, contracts: 2, messages: 1, unknown: 0 });
+    expect(state.chain.slices[0].expiry).toBe("2026-12-24T15:30:00+05:30");
+    expect(state.chain.slices[0].quotes).toHaveLength(1);
+  });
+});
+
+describe("Binance options", () => {
+  it("reads symbols and drops expired ones", () => {
+    expect(parseSymbol("BTC-261225-90000-C")).toMatchObject({ base: "BTC", expiry: "2026-12-25T08:00:00Z", strike: 90000, right: "C" });
+    expect(parseSymbol("BTCUSDT")).toBeNull();
+    const quotes = readTicker([
+      { symbol: "BTC-261225-90000-C", bidPrice: "10", askPrice: "0", lastPrice: "11", volume: "2" },
+      { symbol: "BTC-260101-90000-C", bidPrice: "10" },
+    ], Date.parse("2026-12-22T00:00:00Z"));
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]).toMatchObject({ bid: 10, ask: undefined, ltp: 11, volume: 2 });
+  });
+
+  it("pairs the two sides of a book, best first", () => {
+    expect(readDepth({ bids: [["9", "1"], ["10", "2"]], asks: [["11", "3"]] })).toEqual([[10, 2, 11, 3], [9, 1, 0, 0]]);
+    expect(readDepth({})).toEqual([]);
+  });
+
+  it("builds slices with books where they were read", () => {
+    const quotes = readTicker([50, 90, 100, 110, 200].map((k) => ({ symbol: `BTC-261225-${k}-C`, bidPrice: "1", askPrice: "2" })), 0);
+    expect(nearest(quotes, "2026-12-25T08:00:00Z", 100, 1).map((q) => q.strike)).toEqual([90, 100, 110]);
+    const [slice] = buildSlices(quotes, ["2026-12-25T08:00:00Z"], new Map([["BTC-261225-100-C", [[1.5, 4, 1.7, 6]]]]), new Map(), 100);
+    expect(slice.quotes.map((q) => q.strike)).toEqual([90, 100, 110]);
+    expect(slice.quotes[1]).toMatchObject({ bid: 1.5, ask: 1.7, bid_size: 4, ask_size: 6 });
+  });
+
+  it("uses only finished daily bars", () => {
+    const bar = (day: string, close: string) => [Date.parse(day), "0", "0", "0", close, "0", Date.parse(day) + 86_399_999];
+    expect(readKlines([bar("2026-12-20", "5"), bar("2026-12-21", "6"), bar("2026-12-22", "7")], Date.parse("2026-12-22T12:00:00Z")))
+      .toMatchObject({ closes: [5, 6], first: "2026-12-20", last: "2026-12-21" });
+  });
+});
+
+describe("what the page reads off an analysis", () => {
+  const row = (strike: number, beyond: boolean): Row => ({
+    strike, iv: 0.2, otm: "C", put: null,
+    call: { mid: 1, iv: 0.2, bid_size: 30, ask_size: 10 },
+    model: { price: 1, iv: 0.2, mispricing: 0.1, beyond_spread: beyond, iv_points: 0.1 },
+  });
+  const slice = (expiry: string, T: number, beyond: number): AnalyzedSlice => ({
+    expiry, T, forward: 101, forward_strikes: 3, atm_iv: 0.2,
+    rows: [90, 100, 110].map((k, i) => row(k, i < beyond)),
+  });
+  const analysis = (beyond: number): Analysis => ({
+    at: "", rate: 0, skipped: [], heston_skipped: null, slices: [slice("a", 0.02, beyond), slice("b", 0.1, beyond)],
+    heston: { params: { v0: 0.04, kappa: 2, theta: 0.04, xi: 0.5, rho: -0.5 }, rmse_vol_points: 1, quotes: 6, expiries: 2, iterations: 3, at_bound: [], feller: true },
+  });
+
+  it("finds the money, the imbalance and a surface", () => {
+    expect(atTheMoney(slice("a", 0.02, 0))!.strike).toBe(100);
+    expect(sideImbalance(slice("a", 0.02, 0), "call")).toEqual({ value: 0.5, strikes: 3 });
+    expect(sideImbalance(slice("a", 0.02, 0), "put")).toEqual({ value: null, strikes: 0 });
+    expect(surface(analysis(0))).toMatchObject({ x: [90, 100, 110] });
+    expect(surface({ ...analysis(0), slices: [slice("a", 0.02, 0)] })).toBeNull();
+  });
+
+  it("calls gaps model error when too many quotes are off the line", () => {
+    expect(modelTrust(analysis(1), analysis(1).slices[0]).ok).toBe(true);
+    const bad = modelTrust(analysis(2), analysis(2).slices[0]);
+    expect(bad.ok).toBe(false);
+    expect(bad.why).toMatch(/not mispricing/);
+  });
+});
