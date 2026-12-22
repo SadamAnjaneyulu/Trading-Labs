@@ -44,7 +44,7 @@ export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; stri
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
   return (
     <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[10px] border border-line bg-panel">
-      <table className="table text-xs [&_td]:px-2 [&_th]:px-2">
+      <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-panel">
         <thead>
           <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
           <tr>
