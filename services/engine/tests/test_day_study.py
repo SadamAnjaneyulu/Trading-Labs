@@ -1,6 +1,7 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
+import pyarrow as pa
 import pytest
 
 from engine import day_study as ds
@@ -86,3 +87,19 @@ def test_a_chance_that_knows_something_is_found():
     got = ds.score_call(p, y, ds.past_share(y, np.ones(900, bool)), np.ones(900, bool))
     assert got["useful"] and got["auc"] > 0.7
     assert got["calls"]["trend call"]["trended"] > got["calls"]["range call"]["trended"]
+
+
+def test_a_missing_minute_never_moves_a_later_price_earlier():
+    def day(on, skip):
+        opened = datetime(on.year, on.month, on.day, 3, 45, tzinfo=timezone.utc)          # 09:15 in India
+        return [(opened + timedelta(minutes=m), on, 100.0 + m) for m in range(375) if m not in skip]
+
+    gap, late = date(2020, 1, 2), date(2020, 1, 3)
+    rows = day(gap, set(range(5, 10))) + day(late, set(range(0, 5)))
+    price = [r[2] for r in rows]
+    d = ds.to_days(pa.table({"ts": pa.array([r[0] for r in rows], pa.timestamp("us", tz="UTC")),
+                             "session_date": pa.array([r[1] for r in rows]),
+                             "open": price, "high": price, "low": price, "close": price}))
+    assert d.dates == [gap] and d.filled == 1                       # no 09:15 bar: left out
+    assert d.c[0, 0] == 104 and d.c[0, 1] == 104                    # 09:20 has nothing: the last price, held
+    assert d.o[0, 2] == 110 and d.c[0, 2] == 114 and d.bars[0] == 75

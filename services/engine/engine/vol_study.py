@@ -136,7 +136,7 @@ def sizes(rule: str, value: np.ndarray) -> np.ndarray:
 # ------------------------------------------------------------------ the strategy
 def trade_days(b: Bars, symbol: str) -> dict:
     """The strategy's trade of each session: money after costs, money before fees, return on the value traded,
-    the width of the risk at entry, and whether there was a trade."""
+    the opening range's width, and whether there was a trade."""
     cost = COSTS[symbol]
     first, last = b.session_bounds()
     ex = Execution(cost["point_value"], 1.0, cost["cost_per_contract"], SLIPPAGE_POINTS, "stop_first",
@@ -152,10 +152,12 @@ def trade_days(b: Bars, symbol: str) -> dict:
         value = d["entry"] * cost["point_value"]
         fee = cost["cost_per_contract"] + (d["entry"] + d["exit"]) * cost["point_value"] * cost["fee_pct"] / 100
         net[i], gross[i], notional[i], traded[i] = tr.pnl, tr.pnl + fee, value, True
-    risk = np.full(n, np.nan)
-    for j in np.flatnonzero(entry):
-        risk[b.session[j]] = abs(b.o[j] - stop[j]) / b.o[j]
-    return {"net": net, "gross": gross, "notional": notional, "traded": traded, "risk": risk,
+    k = PARAMS["range_bars"]
+    width = np.full(n, np.nan)          # every session's opening range, traded or not
+    for i, (a, z) in enumerate(zip(first, last)):
+        if z - a + 1 >= k:
+            width[i] = (b.h[a:a + k].max() - b.l[a:a + k].min()) / b.o[a]
+    return {"net": net, "gross": gross, "notional": notional, "traded": traded, "width": width,
             "capital": ex.capital, "reasons": reasons, "ambiguous": ambiguous}
 
 
@@ -256,9 +258,12 @@ def range_study(b: Bars, fc: dict[str, np.ndarray], start: int) -> dict:
             opening[i] = math.log(max(b.h[a:a + 3].max() / b.l[a:a + 3].min() - 1, 1e-6))
             rest[i] = math.log(max(b.h[a + 3:z + 1].max() / b.l[a + 3:z + 1].min() - 1, 1e-6))
 
+    har, garch = 0.5 * np.log(fc["HAR"]), 0.5 * np.log(fc["GARCH"])
+    # Every predictor is fitted and scored on the same days, against the same average.
+    ok = np.isfinite(np.column_stack([rest, opening, har, garch])).all(axis=1)
+
     def score(*cols):
         X = np.column_stack([np.ones(n), *cols])
-        ok = np.isfinite(X).all(axis=1) & np.isfinite(rest)
         miss, base = [], []
         for t in range(start, n):
             use = ok[:t]
@@ -268,7 +273,6 @@ def range_study(b: Bars, fc: dict[str, np.ndarray], start: int) -> dict:
                 base.append(rest[t] - rest[:t][use].mean())
         return 1 - float(np.square(miss).sum() / np.square(base).sum())
 
-    har, garch = 0.5 * np.log(fc["HAR"]), 0.5 * np.log(fc["GARCH"])
     return {"Opening range only": score(opening), "HAR only": score(har), "GARCH only": score(garch),
             "Opening range and HAR": score(opening, har), "Opening range and GARCH": score(opening, garch)}
 
@@ -280,9 +284,9 @@ def study(b: Bars, symbol: str, fc: dict[str, np.ndarray] | None = None) -> dict
     t = trade_days(b, symbol)
     vol = {k: np.sqrt(v) for k, v in fc.items()}
     all_w = {f"{rule}: {name}": sizes(rule, vol[name]) for name in (*FORECASTS, NO_MODEL) for rule in RULES}
-    all_w["size: opening range"] = sizes("size", t["risk"])
-    # Every rule is measured on the same days: the first day all of them have a value onwards. A day without
-    # a breakout has no range width and no trade, so its size does not matter.
+    all_w["size: opening range"] = sizes("size", t["width"])
+    # Every rule is measured on the same days: the first day all of them have a value onwards. A day too short
+    # to have an opening range has no trade, so its size does not matter.
     all_w["size: opening range"] = np.where(~t["traded"] & (np.arange(len(var)) >= MIN_GARCH_RETURNS), 1.0,
                                             all_w["size: opening range"])
     ready = np.all([np.isfinite(w) for w in all_w.values()], axis=0)
@@ -301,6 +305,9 @@ def study(b: Bars, symbol: str, fc: dict[str, np.ndarray] | None = None) -> dict
         out = {"after_costs": metrics(days, w, net, traded, t["capital"], tries),
                "before_costs": metrics(days, w, gross, traded, t["capital"], tries),
                "mean_size": float(w[traded].mean())}
+        # One calendar for every Sharpe: a weekend session a rule skips still counts, as a day with nothing.
+        out["after_costs"]["sharpe"] = float(sharpes(w * net, length))
+        out["before_costs"]["sharpe"] = float(sharpes(w * gross, length))
         for label, part in (("first_half", slice(0, half)), ("second_half", slice(half, None))):
             at, size = weekday_slots(days[part])
             out[label] = float(sharpes(w[part] * net[part], size))

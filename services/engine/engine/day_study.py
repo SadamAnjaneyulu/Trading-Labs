@@ -5,8 +5,10 @@ already printed that day, then compared with what happened.
 The rules below were fixed before the first run on real data.
 
 Data      NIFTY (primary), BANKNIFTY and SENSEX (same rules, each fitted on itself): stored 1 minute spot index
-          bars, 09:15 to 15:30, built into 5 minute bars, up to but not including 2024-11-18, where NIFTY's held
-          back days start. Sessions with fewer than 70 of the 75 bars are left out. India VIX is its previous close.
+          bars, 09:15 to 15:30, built into 5 minute bars by clock time, up to but not including 2024-11-18, where
+          NIFTY's held back days start. A 5 minute slot with no minute bar is a flat bar at the last price, so no
+          later price moves into an earlier slot. Sessions with fewer than 70 of the 75 slots, or none at 09:15,
+          are left out. India VIX is its previous close.
 Labels    Trend day: the close is at least half of the day's high to low distance away from the 09:15 open.
           Range day: anything else. Strong trend day: at least 0.7 of it. At 09:30, 09:45 and 10:15 the same is
           also asked of the rest of the day, from the price at that moment.
@@ -34,6 +36,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import numpy as np
+import pyarrow as pa
 
 from .groww_history import GrowwApi, _candle_params, _rows
 from .lake import Lake
@@ -41,6 +44,7 @@ from .nextday import qlike
 from .vol_study import HOURS, START, CUT, _clean, newey_west_chance
 
 BARS_A_DAY, LEAST_BARS = 75, 70
+OPEN_UTC = 3 * 3600 + 45 * 60                                   # 09:15 in India, in seconds after UTC midnight
 TIMES = {"09:15": 0, "09:30": 3, "09:45": 6, "10:15": 12}       # label: 5 minute bars already printed
 TREND, STRONG = 0.5, 0.7
 FIT_VARIANCE, FIT_CHANCE, REFIT, PAST, LEAST, RIDGE = 100, 200, 20, 250, 60, 1.0
@@ -60,6 +64,7 @@ class Days:
     l: np.ndarray
     c: np.ndarray
     bars: np.ndarray         # bars each day has
+    filled: int = 0          # days with at least one slot that had no minute bar
 
     @property
     def n(self) -> int:
@@ -68,20 +73,40 @@ class Days:
 
 # ------------------------------------------------------------------ data
 def to_days(t) -> Days:
+    """1 minute bars in time order, built into 5 minute bars by the clock: slot 0 is 09:15 to 09:20."""
     days = t["session_date"].to_pylist()
+    second = np.asarray(t["ts"].cast(pa.timestamp("s", tz="UTC"), safe=False).cast(pa.int64()).to_numpy(zero_copy_only=False))
+    slot = (second % 86400 - OPEN_UTC) // 300
     cols = {k: np.asarray(t[k].to_numpy(zero_copy_only=False), dtype=float) for k in ("open", "high", "low", "close")}
     first = [0] + [i for i in range(1, len(days)) if days[i] != days[i - 1]] + [len(days)]
-    keep = [(a, z) for a, z in zip(first[:-1], first[1:]) if LEAST_BARS <= z - a <= BARS_A_DAY]
-    out = {k: np.full((len(keep), BARS_A_DAY), np.nan) for k in cols}
-    for i, (a, z) in enumerate(keep):
-        for k, v in cols.items():
-            out[k][i, : z - a] = v[a:z]
-    return Days([days[a] for a, _ in keep], out["open"], out["high"], out["low"], out["close"],
-                np.array([z - a for a, z in keep]))
+    dates, rows, bars, filled = [], {k: [] for k in cols}, [], 0
+    for a, z in zip(first[:-1], first[1:]):
+        at = slot[a:z]
+        inside = (at >= 0) & (at < BARS_A_DAY)
+        have, start = np.unique(at[inside], return_index=True)
+        if len(have) < LEAST_BARS or have[0] != 0:
+            continue
+        o, h, l, c = (cols[k][a:z][inside] for k in cols)
+        last = int(have[-1]) + 1
+        day = {k: np.full(BARS_A_DAY, np.nan) for k in cols}
+        day["open"][have] = o[start]
+        day["high"][have] = np.maximum.reduceat(h, start)
+        day["low"][have] = np.minimum.reduceat(l, start)
+        day["close"][have] = c[np.r_[start[1:], len(c)] - 1]
+        for j in range(1, last):
+            if np.isnan(day["close"][j]):
+                for k in cols:
+                    day[k][j] = day["close"][j - 1]
+        dates.append(days[a])
+        bars.append(last)
+        filled += len(have) < last
+        for k in cols:
+            rows[k].append(day[k])
+    return Days(dates, *(np.array(rows[k]) for k in cols), np.array(bars), int(filled))
 
 
 def load(lake: Lake, market: str, symbol: str) -> Days:
-    return to_days(lake.resample_bars(market, symbol, "1m", 5, START, CUT, HOURS))
+    return to_days(lake.read_bars(market, symbol, "1m", START, CUT, hours=HOURS))
 
 
 def vix_closes(lake: Lake) -> tuple[dict[date, float], str]:
@@ -406,7 +431,7 @@ def study(d: Days, vix_by_day: dict[date, float]) -> dict:
     last = d.n - 1
     point = lambda k: float(s["open"][last] * math.exp(k * sigma[last]))
     return {
-        "sessions": d.n, "first": d.dates[0].isoformat(), "last": d.dates[-1].isoformat(),
+        "sessions": d.n, "sessions_with_a_missing_slot": d.filled, "first": d.dates[0].isoformat(), "last": d.dates[-1].isoformat(),
         "scored_from": d.dates[start].isoformat(), "scored_days": int(use.sum()),
         "trend_share_all_days": float(day_trend.mean()), "strong_share_all_days": float(labels["09:15 strong"].mean()),
         "calls": calls, "levels": levels, "errors": errors,

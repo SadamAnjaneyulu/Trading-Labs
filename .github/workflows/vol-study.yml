@@ -8,6 +8,9 @@ permissions:
 
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-0mtvot]
+    paths: [services/engine/engine/vol_study.py, .github/workflows/vol-study.yml]
 
 jobs:
   study:

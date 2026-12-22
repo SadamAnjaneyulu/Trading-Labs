@@ -56,7 +56,7 @@ def test_nothing_uses_the_future(data):
             np.testing.assert_array_equal(vs.sizes(rule, np.sqrt(fc[name]))[:k + 1], vs.sizes(rule, np.sqrt(fc2[name]))[:k + 1])
     a, z = vs.trade_days(b, "NIFTY"), vs.trade_days(changed, "NIFTY")
     np.testing.assert_array_equal(a["net"][:k], z["net"][:k])
-    np.testing.assert_array_equal(a["risk"][:k], z["risk"][:k])
+    np.testing.assert_array_equal(a["width"][:k], z["width"][:k])
 
 
 def test_sizes_follow_the_fixed_rules():
