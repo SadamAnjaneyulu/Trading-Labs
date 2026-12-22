@@ -409,6 +409,29 @@ def lake_coverage():
     return {"series": Lake.from_env().coverage()}
 
 
+@app.get("/lake/holdings")
+def lake_holdings():
+    """Bars series and options expiries for the Data page. Answers in bounded time while a download is running."""
+    return Lake.from_env().holdings()
+
+
+class ExpiryQuery(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    underlying: str = Field(min_length=1, max_length=64)
+    expiry: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.post("/lake/option-expiry")
+def lake_option_expiry(q: ExpiryQuery):
+    try:
+        out = Lake.from_env().option_expiry(q.market, q.underlying, q.expiry)
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    if out is None:
+        raise HTTPException(404, f"No options are stored for {q.underlying} expiring {q.expiry}")
+    return out
+
+
 @app.post("/lake/bars")
 def lake_bars(q: BarsQuery):
     if q.timeframe not in TIMEFRAMES:
