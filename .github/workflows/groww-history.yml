@@ -4,7 +4,7 @@ run-name: "Groww history: ${{ inputs.action }}"
 # Downloads Groww's minute history into the private Hugging Face bucket. Started by hand from the Actions tab.
 # See docs/GROWW_HISTORY.md.
 # Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY, and for
-# everything except check-storage and rebuild also GROWW_API_KEY and GROWW_API_SECRET (approve the key that day).
+# everything except check-storage, rebuild and coverage also GROWW_API_KEY and GROWW_API_SECRET (approve the key that day).
 
 permissions:
   contents: read
@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "sample first, then download. rebuild needs no Groww"
+        description: "sample first, then download. rebuild and coverage need no Groww"
         type: choice
-        options: [check-storage, sample, plan, download, rebuild]
+        options: [check-storage, sample, plan, download, rebuild, coverage]
         default: sample
       datasets:
         description: "all, or some of indices,futures,stocks,options,other-indices,other-futures,other-options,other-stocks"

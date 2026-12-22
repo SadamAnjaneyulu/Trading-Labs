@@ -739,6 +739,51 @@ def universe(lake: Lake, api: GrowwApi, shares: dict[str, str], start: date, end
     return out
 
 
+# ---------------------------------------------------------------- what is saved
+def coverage(lake: Lake, start: date = START) -> dict:
+    """Which of the chosen stocks are saved, how far back each goes, and which of the most traded are not saved.
+
+    A stock is saved once the download recorded it. "Most traded" is the order inside each year of the saved
+    choice. Also rebuilds the catalog, which a run stopped half way did not.
+    """
+    chosen = lake.store.get(UNIVERSE_KEY)
+    if not chosen:
+        raise GrowwError("no stock list has been saved yet")
+    u = json.loads(chosen)
+    ledger = json.loads(lake.store.get(LEDGER_KEY) or b"{}")
+    lake.build_catalog()
+    spans: dict[str, list] = {}
+    for key, part in json.loads(lake.store.get("catalog/stats.json")).items():
+        found = re.match(r"bars/market=nse/symbol=([^/]+)/timeframe=1m/", key)
+        if found and part["rows"]:
+            first, last = spans.get(found[1], (part["first"], part["last"]))
+            spans[found[1]] = [min(first, part["first"]), max(last, part["last"])]
+    names = {s: lake_name(s) for s in u["symbols"]}
+    saved = {s for s, n in names.items() if ledger.get(f"stocks/nse/{n}", {}).get("status") == "done" and n in spans}
+    newest = max((spans[names[s]][1][:10] for s in saved), default=str(start))
+    early, recent = str(start + timedelta(days=10)), str(date.fromisoformat(newest) - timedelta(days=10))
+    from_start = sorted(s for s in saved if spans[names[s]][0][:10] <= early)
+    latest = u["years"][-1]["symbols"]
+    by_year = {}
+    for year in u["years"]:
+        ranked = year["symbols"]
+        by_year[year["from"][:4]] = {
+            "listed": len(ranked), "saved": sum(s in saved for s in ranked),
+            "saved_of_top_100": sum(s in saved for s in ranked[:100]),
+            "saved_of_top_500": sum(s in saved for s in ranked[:500]),
+            "top_missing": [s for s in ranked if s not in saved][:25]}
+    dropped = set(u["symbols"]) - set(latest)
+    missing = [s for s in latest if s not in saved]
+    missing += sorted(set(u["symbols"]) - saved - set(latest))
+    return {"chosen": len(u["symbols"]), "saved": len(saved),
+            "half_saved": sorted(s for s, n in names.items() if n in spans and s not in saved),
+            "from_the_start": len(from_start), "started_later": len(saved) - len(from_start),
+            "stopped_trading": sum(spans[names[s]][1][:10] < recent for s in saved), "newest_bar": newest,
+            "by_year": by_year,
+            "dropped_from_latest_year": {"total": len(dropped), "saved": len(dropped & saved)},
+            "missing_by_latest_rank": missing}
+
+
 # ---------------------------------------------------------------- command line
 def sample(api: GrowwApi, shares: dict[str, str], end: date, stock: str = "RELIANCE", log=print) -> dict:
     """10 recent days and 10 days of January 2020, six option strikes per expiry, into a temp folder."""
@@ -777,7 +822,7 @@ def estimate(lake: Lake, api: GrowwApi, jobs: list[Job], start: date, end: date)
 def main(argv: list[str] | None = None) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="python -m engine.groww_history", description="Groww minute history to the lake")
-    ap.add_argument("cmd", choices=("check-storage", "plan", "sample", "download", "rebuild"))
+    ap.add_argument("cmd", choices=("check-storage", "plan", "sample", "download", "rebuild", "coverage"))
     ap.add_argument("--datasets", default="all", help="all, or some of " + ",".join(DATASETS))
     ap.add_argument("--start", type=date.fromisoformat, default=START)
     ap.add_argument("--end", type=date.fromisoformat, help="default: yesterday in India")
@@ -793,6 +838,9 @@ def main(argv: list[str] | None = None) -> int:
             out = rebuild(Lake.from_env())
             print(json.dumps(out, indent=2))
             return 1 if out["failed"] else 0
+        if a.cmd == "coverage":
+            print(json.dumps(coverage(Lake.from_env(), a.start), indent=1))
+            return 0
         end = a.end or datetime.now(IST).date() - timedelta(days=1)
         if a.start > end:
             raise GrowwError("the start date is after the end date")
