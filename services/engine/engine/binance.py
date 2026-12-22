@@ -22,6 +22,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -90,6 +91,10 @@ def _from_zip(data: bytes) -> pa.Table:
     return _table({c: t[c].combine_chunks() for c in COLUMNS[:6]})
 
 
+# Downloads run in parallel. Making room and writing are one step, or each makes room before any has written.
+_CACHE_LOCK = threading.Lock()
+
+
 def _cached(url: str) -> tuple[int, bytes]:
     folder = Path(tempfile.gettempdir()) / "binance-months"
     path = folder / url.split("/data/", 1)[1].replace("/", "_")
@@ -100,17 +105,18 @@ def _cached(url: str) -> tuple[int, bytes]:
     status, data = _get(url)
     if status == 200:
         try:
-            folder.mkdir(exist_ok=True)
-            files = sorted((p.stat().st_mtime, p.stat().st_size, p) for p in folder.glob("*.zip"))
-            size = sum(f[1] for f in files) + len(data)
-            for _, n, p in files:
-                if size <= CACHE_BYTES:
-                    break
-                p.unlink(missing_ok=True)
-                size -= n
-            tmp = path.with_suffix(f".{os.getpid()}.{id(data)}.tmp")
-            tmp.write_bytes(data)
-            tmp.replace(path)
+            with _CACHE_LOCK:
+                folder.mkdir(exist_ok=True)
+                files = sorted((p.stat().st_mtime, p.stat().st_size, p) for p in folder.glob("*.zip"))
+                size = sum(f[1] for f in files) + len(data)
+                for _, n, p in files:
+                    if size <= CACHE_BYTES:
+                        break
+                    p.unlink(missing_ok=True)
+                    size -= n
+                tmp = path.with_suffix(f".{os.getpid()}.{id(data)}.tmp")
+                tmp.write_bytes(data)
+                tmp.replace(path)
         except OSError:
             pass                            # the cache only saves time
     return status, data
