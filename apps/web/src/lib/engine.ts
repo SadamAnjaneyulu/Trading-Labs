@@ -174,7 +174,7 @@ export type BacktestExecution = {
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
 };
 export type BacktestRequest = {
-  market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number;
+  market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number; hours?: string;
   template: "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion";
   params: Record<string, string | number | boolean | (string | number | boolean)[]>;
   execution: BacktestExecution;
@@ -300,7 +300,7 @@ export const engine = {
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
-  lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number }) =>
+  lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number; hours?: string }) =>
     post<BarsResult>("/lake/bars", b),
   lakeIngest: (b: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) =>
     post<{ rows_by_year: Record<string, number>; rows_in: number }>("/lake/ingest", b),

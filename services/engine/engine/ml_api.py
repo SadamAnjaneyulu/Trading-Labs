@@ -20,6 +20,7 @@ class MLIn(Strict):
     start: date | None = None
     end: date | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
     mode: Literal["signal", "filter"]
     model: Literal["linear", "logistic", "boosted_trees"]
     model_params: dict[str, ParamValue] = Field(max_length=10)

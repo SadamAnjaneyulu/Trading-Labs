@@ -92,6 +92,7 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | --- | --- | --- |
 | Fields | Name (required), market, stage, instruments, execution timeframe, account, hypothesis, mechanism, exact rules, falsification, backtest metrics, validation evidence, forward results, notes. Long stored numbers are shown to four decimals; the full value is kept unless you edit that field. | Passed |
 | Create strategy | Server action `saveStrategy` validates every field (zod), refuses more than 1,000 strategies per account, creates the row and opens its page, which shows "Strategy created". | Passed (empty name is stopped by the required check) |
+| Backtest these rules, or Backtest this idea | Saves unsaved edits, then sends the strategy's rules, hypothesis and notes to the research agent. Off only while all three are empty, and says so. Shown to desk admins when a model key is set. | Passed on a local copy with a scripted model |
 | Save changes | Same action with the id: updates only if the strategy is yours. The bar shows Unsaved changes while you edit and Changes saved after. | Passed (stage, metrics and validation edits persisted) |
 | Cancel (new only) | Back to the list without saving. | Passed |
 | Delete strategy | Asks "Delete this strategy and its ledger for good?" with Delete for good and Keep it. Delete for good runs `deleteStrategy`, which removes the strategy and its ledger, then returns to the list. | Passed |

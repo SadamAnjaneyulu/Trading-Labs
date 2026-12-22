@@ -127,3 +127,14 @@ def test_bad_specs_are_refused(tmp_path, monkeypatch):
     with pytest.raises(bulk.SpecError):
         spec(ideas=[{"market": "cme", "symbol": "TEST", "timeframe": "5m", "template": "ma_cross", "params": GRID,
                      "execution": {k: v for k, v in EXD.items() if k != "capital"}}])
+
+
+def test_exchange_hours_apply_to_bulk_ideas(tmp_path, monkeypatch):
+    lake, t = setup_lake(tmp_path, monkeypatch)
+    idea = spec()["ideas"][0]
+    full = bulk._bars(lake, idea, None)
+    cut = bulk._bars(lake, idea | {"hours": "15:00-15:30 UTC"}, None)
+    assert 0 < len(cut.c) < len(full.c)
+    bad = json.dumps({"run_id": "r1", "is_end": "2024-05-20", "ideas": [{k: v for k, v in idea.items() if not k.startswith("_")} | {"hours": "all day"}]})
+    with pytest.raises(bulk.SpecError, match="hours"):
+        bulk.load_spec(bad)

@@ -185,7 +185,11 @@ class Lake:
         return sorted(out)
 
     def read_bars(self, market: str, symbol: str, timeframe: str, start: str | None = None,
-                  end: str | None = None, limit: int | None = None) -> pa.Table:
+                  end: str | None = None, limit: int | None = None, hours: str | None = None) -> pa.Table:
+        """`hours` ("09:15-15:30 Asia/Kolkata") keeps only the bars that open inside those exchange hours."""
+        window = parse_hours(hours) if hours else None
+        if window and market in ON_DEMAND:
+            raise LakeError("hours is for stored exchange data; crypto trades around the clock")
         s, e = (_utc_bound(start) if start else None), (_utc_bound(end) if end else None)
         if market in ON_DEMAND:
             from . import binance
@@ -205,8 +209,8 @@ class Lake:
                 t = pq.read_table(pa.BufferReader(data), schema=BARS_SCHEMA)
                 tables.append(t)
                 have += t.num_rows
-                # Only without bounds is every row read also a row returned, so the count is exact.
-                if limit and not (s or e) and full_at is None and have >= limit:
+                # Only without bounds or hours is every row read also a row returned, so the count is exact.
+                if limit and not (s or e or window) and full_at is None and have >= limit:
                     full_at = y         # years are ascending, so the first `limit` rows are in hand
 
         if not tables:
@@ -222,21 +226,26 @@ class Lake:
             params.append(e)
         sql = (f"SELECT ts, session_date, open, high, low, close, volume, open_interest FROM b"
                f"{' WHERE ' + ' AND '.join(where) if where else ''} ORDER BY ts")
-        if limit:
+        if limit and not window:
             sql += f" LIMIT {int(limit)}"
-        return con.execute(sql, params).to_arrow_table().cast(BARS_SCHEMA)
+        t = con.execute(sql, params).to_arrow_table().cast(BARS_SCHEMA)
+        if window:
+            t = _in_hours(t, *window)
+            t = t.slice(0, limit) if limit else t
+        return t
 
     def resample_bars(self, market: str, symbol: str, source_tf: str, minutes: int,
-                      start: str | None = None, end: str | None = None) -> pa.Table:
+                      start: str | None = None, end: str | None = None, hours: str | None = None) -> pa.Table:
         """Aggregate bars to N minute bars inside each session_date, so no bar spans two sessions.
 
         Buckets are aligned to the session's first bar: bucket = floor((ts - first ts of the session) / N).
         open = first open, high = max, low = min, close = last close, volume = sum,
-        open interest = last non empty value in the bucket.
+        open interest = last non empty value in the bucket. `hours` drops rows before bucketing, so the
+        first bucket starts at the exchange open and not at a pre-open row.
         """
         if minutes < 1:
             raise LakeError("minutes must be at least 1")
-        src = self.read_bars(market, symbol, source_tf, start, end, limit=MAX_RESAMPLE_SOURCE_ROWS + 1)
+        src = self.read_bars(market, symbol, source_tf, start, end, limit=MAX_RESAMPLE_SOURCE_ROWS + 1, hours=hours)
         if src.num_rows > MAX_RESAMPLE_SOURCE_ROWS:
             raise LakeError(f"more than {MAX_RESAMPLE_SOURCE_ROWS:,} source bars; narrow the date range")
         con = self._con()
@@ -473,6 +482,32 @@ def read_bars_csv(path_or_buf, tz: str, session_cutover: str | None = None) -> p
         FROM n""", {"tz": tz}).to_arrow_table()
     ts = pc.cast(out["ts"], pa.timestamp("us", tz="UTC"))
     return out.set_column(0, "ts", ts)
+
+
+_HOURS = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2}) (\S{1,64})$")
+
+
+def parse_hours(v: str) -> tuple[int, int, str]:
+    """"09:15-15:30 Asia/Kolkata" as (first minute, end minute, zone). The end is not included."""
+    from zoneinfo import ZoneInfo
+    m = _HOURS.match(v.strip())
+    if not m:
+        raise LakeError("hours must look like 09:15-15:30 Asia/Kolkata")
+    h1, m1, h2, m2 = (int(m[i]) for i in range(1, 5))
+    lo, hi = h1 * 60 + m1, h2 * 60 + m2
+    if m1 > 59 or m2 > 59 or hi > 1440 or lo >= hi:
+        raise LakeError("hours must start before they end, on one calendar day")
+    try:
+        ZoneInfo(m[5])
+    except Exception as e:
+        raise LakeError(f"unknown time zone {m[5]!r}") from e
+    return lo, hi, m[5]
+
+
+def _in_hours(t: pa.Table, lo: int, hi: int, tz: str) -> pa.Table:
+    local = t["ts"].cast(pa.timestamp("us", tz=tz))
+    minute = pc.add(pc.multiply(pc.hour(local), 60), pc.minute(local))
+    return t.filter(pc.and_(pc.greater_equal(minute, lo), pc.less(minute, hi)))
 
 
 def _utc_bound(v: str) -> str:

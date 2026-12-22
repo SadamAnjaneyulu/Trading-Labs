@@ -9,7 +9,7 @@ import { useOutput } from "./Output";
 import { StrategyForm } from "./StrategyForm";
 import { ErrorNote } from "./ui";
 
-const IDEA_EXAMPLE = "Backtest a long-only 15-minute opening range breakout on MNQ 5-minute bars from 2023-01-01 through 2025-12-31. Use the 9:30–9:45 a.m. New York range. Enter on the first break above the range, stop at the range low, target twice the initial risk, and close by the end of the regular session. Take at most one trade per session. Use data through 2024-12-31 in sample and hold out 2025. Check data coverage and my saved commission and slippage first. Report both periods separately with the rules frozen on the holdout.";
+const IDEA_EXAMPLE = "Backtest a long-only 15-minute opening range breakout on the NIFTY index, 5-minute bars built from 1-minute data, from 2023-01-01 through 2025-12-31. Use the 9:15–9:30 a.m. India time range and exchange hours only. Enter on the first break above the range, stop at the range low, target twice the initial risk, and close by the end of the regular session. Take at most one trade per session. Use data through 2024-12-31 in sample and hold out 2025. Check data coverage and my saved commission and slippage first. Report both periods separately with the rules frozen on the holdout.";
 
 const EMPTY_STRATEGY = {
   name: "",
@@ -105,7 +105,7 @@ export function NewStrategyClient({ agent }: { agent: "ready" | "unconfigured" |
       )}
       <details className="panel" open={agent !== "ready" && !strategyIdea}>
         <summary className="cursor-pointer font-medium">Enter strategy manually</summary>
-        <div className="mt-4"><StrategyForm init={EMPTY_STRATEGY} /></div>
+        <div className="mt-4"><StrategyForm init={EMPTY_STRATEGY} agent={agent === "ready"} /></div>
       </details>
     </div>
   );

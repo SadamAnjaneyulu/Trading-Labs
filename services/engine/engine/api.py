@@ -392,6 +392,7 @@ class BarsQuery(Strict):
     end: datetime | None = None
     limit: int = Field(10_000, ge=1, le=MAX_BAR_ROWS)
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
 
 
 def _columns(t) -> dict:
@@ -417,8 +418,8 @@ def lake_bars(q: BarsQuery):
     s = q.start.isoformat() if q.start else None
     e = q.end.isoformat() if q.end else None
     try:
-        t = lake.resample_bars(q.market, q.symbol, q.timeframe, q.resample_minutes, s, e) if q.resample_minutes \
-            else lake.read_bars(q.market, q.symbol, q.timeframe, s, e, q.limit + 1)
+        t = lake.resample_bars(q.market, q.symbol, q.timeframe, q.resample_minutes, s, e, q.hours) if q.resample_minutes \
+            else lake.read_bars(q.market, q.symbol, q.timeframe, s, e, q.limit + 1, q.hours)
     except LakeError as err:
         raise HTTPException(422, str(err))
     truncated = t.num_rows > q.limit
@@ -507,6 +508,7 @@ class BacktestIn(Strict):
     start: datetime | None = None
     end: datetime | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
     template: Literal["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"]
     params: dict[str, ParamValue] = Field(max_length=20)
     execution: ExecutionIn
@@ -524,9 +526,10 @@ def _load_bars(body):
     lake = Lake.from_env()
     s = body.start.isoformat() if body.start else None
     e = body.end.isoformat() if body.end else None
+    hours = getattr(body, "hours", None)
     try:
-        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e) \
-            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1)
+        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e, hours) \
+            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1, hours)
     except LakeError as err:
         raise HTTPException(422, str(err))
     if t.num_rows > MAX_BACKTEST_BARS:
@@ -566,6 +569,7 @@ class SeriesStatsIn(Strict):
     start: datetime | None = None
     end: datetime | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
     level: Literal["bars", "sessions"]
     max_lag: int = Field(ge=3, le=500)
     vr_lags: list[int] = Field(min_length=1, max_length=8)
@@ -628,6 +632,7 @@ class CodeValidateIn(Strict):
     start: datetime | None = None
     end: datetime | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
     combos: list[dict[str, Scalar]] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
     trades_csv: list[str] = Field(min_length=1, max_length=MAX_CODE_COMBOS)
     execution: ExecutionIn
@@ -670,6 +675,7 @@ class ProfileIn(Strict):
     start: datetime | None = None
     end: datetime | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
     tz: str = Field(min_length=1, max_length=64)
     group: Literal["time_of_day", "weekday"]
     bucket_minutes: int = Field(ge=1, le=1440)

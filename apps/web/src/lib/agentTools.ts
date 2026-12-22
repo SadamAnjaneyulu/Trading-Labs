@@ -6,6 +6,6 @@ import { runTool, type ToolContext } from "@/lib/research/tools";
 export function makeToolRunner(userId: string, via: ToolContext["via"] = "agent"): ToolRunner {
   return async (name, args): Promise<ToolOutput> => {
     const r = await runTool({ userId, via }, name, args);
-    return { forModel: r.summary, forUser: r.data };
+    return { forModel: r.summary, forUser: r.data, runId: r.runId };
   };
 }

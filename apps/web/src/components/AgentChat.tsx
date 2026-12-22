@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
+import { withSteps } from "@/lib/agentHistory";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { ErrorNote } from "./ui";
@@ -31,6 +32,9 @@ type Chat = {
 };
 
 const Ctx = createContext<Chat | null>(null);
+
+/** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
+const AGENT_MAX_STEPS = 8;
 
 export const NEW_STRATEGY_PATH = "/app/strategies/new";
 
@@ -66,7 +70,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch("/api/assistant", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })), page }),
+          body: JSON.stringify({ messages: next.map(({ role, content, steps }) => ({ role, content: withSteps(content, steps) })), page }),
         });
         const j = await res.json().catch(() => null);
         if (j?.ok) {
@@ -114,14 +118,15 @@ const STEP_NAMES: Record<string, string> = {
   get_example_code: "Read example strategy code",
   get_run_trades: "Listed one combination's trades and deeper stats",
   series_stats: "Ran random walk and mean reversion tests",
+  order_book_study: "Ran an order book study",
   run_python_strategy: "Ran AI written code in a sandbox",
   score_trades: "Scored a trade list",
 };
 
 export const STARTERS = [
   "What market data is in the lake right now?",
-  "Is there a time of day bias on MNQ? Test every 5 minute slot, in sample up to the end of 2024.",
-  "Backtest a 15 minute opening range breakout on NIFTYFUT 5 minute bars, stop at the opposite side of the range, targets 1, 1.5 and 2 times risk.",
+  "Is there an intraday bias on BTCUSDT? Take the 5 minute return for every 5 minute slot over the past year.",
+  "Backtest a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the opposite side of the range, targets 1, 1.5 and 2 times risk.",
 ];
 
 /** The conversation and the message box. compact fits the side panel. */
@@ -215,7 +220,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           {busy && (
             <p role="status" className="flex items-center gap-2 text-[13px] text-mute">
               <span aria-hidden className="size-2 animate-pulse rounded-full bg-accent" />
-              Working on it. A backtest or validation can take a minute.
+              Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits.
             </p>
           )}
           {err && <ErrorNote>{err}</ErrorNote>}
@@ -255,7 +260,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </button>
           )}
           {!compact && (
-            <span className="hint">Ctrl or Cmd and Enter sends. Chats are not saved, but every run is recorded in the research ledger. One question can use up to 6 of the free daily requests.</span>
+            <span className="hint">Ctrl or Cmd and Enter sends. Chats are not saved, but every run is recorded in the research ledger. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.</span>
           )}
         </div>
       </form>

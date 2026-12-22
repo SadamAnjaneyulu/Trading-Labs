@@ -88,3 +88,42 @@ def test_unconfigured_lake_on_serverless_says_what_is_missing(monkeypatch):
     r = c.post("/lake/ingest", json={"market": "cme", "symbol": "MNQ", "timeframe": "1m", "tz": "America/Chicago",
                                      "csv": CSV.decode()})
     assert r.status_code == 502 and "not set up" in r.json()["detail"]
+
+
+# Two days shaped like Groww rows: pre-open at 09:00 and 09:08, the session from 09:15, a row after the close.
+GROWW = ("datetime,open,high,low,close,volume\n" + "".join(
+    f"2025-01-0{d} {hm}:00,{o},{o + 1},{o - 1},{o},1\n"
+    for d in (2, 3) for hm, o in (("09:00", 50), ("09:08", 60), ("09:15", 100), ("09:16", 101), ("09:20", 105), ("15:29", 110), ("15:30", 900), ("15:45", 950)))).encode()
+
+
+def test_hours_keep_only_the_exchange_session(lake):
+    lake.write_bars(read_bars_csv(GROWW, "Asia/Kolkata"), "nse", "NIFTY", "1m")
+    h = "09:15-15:30 Asia/Kolkata"
+    assert lake.read_bars("nse", "NIFTY", "1m", hours=h)["open"].to_pylist() == [100, 101, 105, 110] * 2
+    # The first 5 minute bar starts at the exchange open, not at the pre-open row.
+    r = lake.resample_bars("nse", "NIFTY", "1m", 5, hours=h).to_pylist()
+    assert [(x["open"], x["close"]) for x in r[:2]] == [(100, 101), (105, 105)]
+    assert lake.resample_bars("nse", "NIFTY", "1m", 5).to_pylist()[0]["open"] == 50
+    # A row limit counts the rows that are kept.
+    assert lake.read_bars("nse", "NIFTY", "1m", limit=6, hours=h).num_rows == 6
+    for bad in ("9:15-15:30 Asia/Kolkata", "15:30-09:15 Asia/Kolkata", "09:15-15:30 Mars/Base", "09:15-15:30"):
+        with pytest.raises(LakeError):
+            lake.read_bars("nse", "NIFTY", "1m", hours=bad)
+    with pytest.raises(LakeError, match="around the clock"):
+        lake.read_bars("binance", "BTCUSDT", "1m", hours=h)
+
+
+def test_hours_reach_the_research_routes(lake):
+    from engine.api import app
+    lake.write_bars(read_bars_csv(GROWW, "Asia/Kolkata"), "nse", "NIFTY", "1m")
+    c = TestClient(app)
+    ex = {"point_value": 1, "contracts": 1, "cost_per_contract": 0, "slippage_points": 0, "intrabar": "stop_first", "capital": 1000}
+    q = {"market": "nse", "symbol": "NIFTY", "timeframe": "1m"}
+    gap = {"gap_pct": 1.0, "mode": "follow", "direction": "both", "stop_type": "none", "stop_value": 0, "target_type": "none", "target_value": 0, "intraday": True}
+    run = lambda **k: c.post("/backtest/run", json={**q, "template": "gap", "params": gap, "execution": ex, **k})
+    assert run().json()["bars"] == 16
+    r = run(hours="09:15-15:30 Asia/Kolkata")
+    assert r.status_code == 200 and r.json()["bars"] == 8
+    assert run(hours="nonsense").status_code == 422
+    b = c.post("/lake/bars", json={**q, "limit": 100, "resample_minutes": 5, "hours": "09:15-15:30 Asia/Kolkata"}).json()
+    assert b["columns"]["open"][0] == 100

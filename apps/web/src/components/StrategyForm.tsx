@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { deleteStrategy, saveStrategy, type StrategyInput } from "@/app/actions";
 import { DESK_METRICS, MARKETS, STAGES, type DeskMetrics, type Validation } from "@/lib/constants";
+import { BacktestRulesButton } from "./BacktestRulesButton";
 import { useOutput } from "./Output";
 import Link from "next/link";
 import { ErrorNote, Saved } from "./ui";
@@ -43,7 +44,8 @@ function MetricInputs({ prefix, value, onChange }: { prefix: string; value: Desk
   );
 }
 
-export function StrategyForm({ init, created = false }: { init: Init; created?: boolean }) {
+/** `agent` shows the button that hands the strategy to the research agent. */
+export function StrategyForm({ init, created = false, agent = false }: { init: Init; created?: boolean; agent?: boolean }) {
   const router = useRouter();
   const { log } = useOutput();
   const [s, setS] = useState<Init>(init);
@@ -53,6 +55,7 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
   const [dirty, setDirty] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
+  const form = useRef<HTMLFormElement>(null);
   const touch = () => {
     setSaved(false);
     setDirty(true);
@@ -66,18 +69,33 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
     setS((p) => ({ ...p, validation: { ...p.validation, [k]: v } }));
   };
 
-  const save = () =>
-    start(async () => {
-      setError(null);
+  const save = async (): Promise<boolean> => {
+    setError(null);
+    try {
       const r = await saveStrategy(s as StrategyInput);
-      if (!r.ok) return setError(r.error);
+      if (!r.ok) {
+        setError(r.error);
+        return false;
+      }
       log(`${s.id ? "Saved" : "Created"} strategy: ${s.name}`);
       setDirty(false);
       setSavedText(s.id ? "Changes saved" : "Strategy created");
       setSaved(true);
       if (!s.id) router.replace(`/app/strategies/${r.data.id}?created=1`);
       else router.refresh();
-    });
+      return true;
+    } catch {
+      setError("Could not save the strategy. Try again.");
+      return false;
+    }
+  };
+
+  /** The agent is sent what is on screen, so save it first: the record and the test then say the same thing. */
+  const saveBeforeTest = async () => {
+    if (!form.current?.reportValidity()) return false;
+    if (s.id && !dirty) return true;
+    return new Promise<boolean>((done) => start(async () => done(await save())));
+  };
 
   const remove = () => {
     if (!s.id) return;
@@ -101,9 +119,10 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
 
   return (
     <form
+      ref={form}
       onSubmit={(e) => {
         e.preventDefault();
-        save();
+        start(async () => void (await save()));
       }}
       className="space-y-5"
     >
@@ -224,7 +243,7 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
 
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="sticky bottom-12 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-desk/95 px-4 py-3 backdrop-blur">
-        <button className="btn-primary" type="submit" disabled={pending}>
+        <button className={agent ? "btn" : "btn-primary"} type="submit" disabled={pending}>
           {pending && !confirming ? "Saving" : s.id ? "Save changes" : "Create strategy"}
         </button>
         {!s.id && (
@@ -232,6 +251,7 @@ export function StrategyForm({ init, created = false }: { init: Init; created?: 
             Cancel
           </Link>
         )}
+        {agent && <BacktestRulesButton s={s} before={saveBeforeTest} disabled={pending} />}
         {saved && !dirty && <Saved>{savedText}</Saved>}
         {dirty && s.id && <span className="text-[13px] text-mute">Unsaved changes</span>}
         {s.id && (
