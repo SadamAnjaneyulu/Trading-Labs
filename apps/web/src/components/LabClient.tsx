@@ -163,7 +163,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         <section className="panel space-y-5">
           {m.rejected_lines > 0 && (
             <p className="text-[14.5px] text-caution">
-              {m.rejected_lines} line(s) were skipped because they are not date,pnl. First one: <code>{m.rejected_examples[0]}</code>
+              {m.rejected_lines} line(s) were skipped: not a date and a number, or a figure like 1,250 that could mean 1250 or 1.25. First one: <code>{m.rejected_examples[0]}</code>
             </p>
           )}
           <div>

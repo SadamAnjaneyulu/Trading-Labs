@@ -63,6 +63,19 @@ def test_semicolon_decimal_comma_and_quotes():
     assert [t.pnl for t in parse_trades("2025-01-02\t10\n2025-01-03\t-4")] == [10, -4]
 
 
+def test_a_comma_is_never_read_as_the_wrong_thing():
+    pnl = lambda text: [t.pnl for t in parse_trades(text)]
+    # A spreadsheet paste with thousands: a dot anywhere, or two commas, settles it.
+    assert pnl("2025-01-02\t1,250\n2025-01-03\t-2,000.00") == [1250, -2000]
+    assert pnl("2025-01-02\t1,250\n2025-01-03\t1,000,000") == [1250, 1000000]
+    # A decimal comma file, told by a value that has no other reading.
+    assert pnl("2025-01-02;1,250\n2025-01-03;-3,5") == [1.25, -3.5]
+    assert pnl("2025-01-02;1.234,50") == [1234.5]
+    # Nothing settles it: skipped and counted, not guessed.
+    rep = parse_trades_report("2025-01-02\t1,250\n2025-01-03\t900")
+    assert [t.pnl for t in rep.trades] == [900] and rep.rejected_lines == 1
+
+
 # M3: min_days counts days with trades only
 def test_min_days_counts_traded_days_only():
     days = np.array([1500.0] + [0.0] * 19)
