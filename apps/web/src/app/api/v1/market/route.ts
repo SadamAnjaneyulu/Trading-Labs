@@ -7,7 +7,7 @@ import { maxAge, validateRows } from "@/lib/market";
 const kind = z.enum(["depth","iv"]);
 const input = z.object({
   kind, symbol: z.string().trim().min(1).max(150).regex(/^[A-Za-z0-9|:_./ &+-]+$/),
-  provider: z.enum(["Dhan","Zerodha","ICICI Direct"]), clock: z.enum(["exchange","observed"]).default("observed"),
+  provider: z.enum(["Groww","Zerodha","ICICI Direct"]), clock: z.enum(["exchange","observed"]).default("observed"),
   at: z.iso.datetime({offset:true}), rows: z.array(z.array(z.number()).max(4)).max(3600),
 }).strict();
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -20,8 +20,8 @@ export async function POST(req: Request) {
   const parsed = input.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return reply({error:"Invalid market snapshot."},400);
   const {kind,provider,symbol,at,clock,rows} = parsed.data;
-  if (kind === "iv" && (provider !== "Dhan" || !/:(CE|PE)$/.test(symbol)))
-    return reply({error:"Include a Dhan option side in the IV stream key."},400);
+  if (kind === "iv" && (provider !== "Groww" || !/:(CE|PE)$/.test(symbol)))
+    return reply({error:"Include a Groww option side in the IV stream key."},400);
   const observed = new Date(at);
   const age = Date.now()-observed.getTime();
   if (age < -2000 || age > maxAge(kind)) return reply({error:"Stale or future snapshot."},409);

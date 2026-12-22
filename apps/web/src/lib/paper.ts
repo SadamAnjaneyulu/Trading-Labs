@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const providers = ["Manual", "Dhan", "Zerodha", "ICICI Direct", "ProjectX"] as const;
+export const providers = ["Manual", "Groww", "Zerodha", "ICICI Direct", "ProjectX"] as const;
 export const provider = z.enum(providers);
 export const symbol = z.string().trim().min(1).max(150).regex(/^[A-Za-z0-9|:_./ &+-]+$/);
 const price = z.number().positive().max(1e9);

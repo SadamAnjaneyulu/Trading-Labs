@@ -9,7 +9,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Area | Page | What it does |
 | --- | --- | --- |
 | Desk | Status, Live and paper | Counts by stage and market; forward results against the backtest with Sharpe retention |
-| Trade | [Paper trading](docs/PAPER_RESEARCH.md) | Simulated fills, daily stops and quote adapters for Dhan, Zerodha, ICICI Direct and ProjectX |
+| Trade | [Paper trading](docs/PAPER_RESEARCH.md) | Simulated fills, daily stops and quote adapters for Groww, Zerodha, ICICI Direct and ProjectX |
 | Research | [Research charts](docs/PAPER_RESEARCH.md) | Strategy diagnostics, factor tests, market regimes, IV surfaces, visible depth and prop rule comparisons |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
 | Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |

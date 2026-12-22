@@ -6,11 +6,11 @@
     "iad1"
   ],
   "functions": {
-    "src/app/api/queues/dhan/route.ts": {
+    "src/app/api/queues/groww/route.ts": {
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
-          "topic": "dhan-market"
+          "topic": "groww-market"
         }
       ]
     }

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { dhanCredentials, json, need } from "./adapters.mjs";
-import { dhanInstrument, maxAge, readMarket, validExpiry } from "./market-adapters.mjs";
+import { growwInstrument, json, need } from "./adapters.mjs";
+import { maxAge, readMarket, validExpiry } from "./market-adapters.mjs";
 import { breezeFeed, breezeStream } from "./breeze-feed.mjs";
 import { createRecording } from "./market-recording.mjs";
 
@@ -14,20 +14,21 @@ function settings() {
   const kind = need("MARKET_KIND");
   const symbol = need("MARKET_SYMBOL");
   if (kind !== "depth" && kind !== "iv") throw new Error("Use depth or iv for MARKET_KIND");
-  const provider = process.env.MARKET_PROVIDER || (kind === "iv" ? "Dhan" : need("MARKET_PROVIDER"));
-  if (kind === "iv" && provider !== "Dhan") throw new Error("Use Dhan for live IV");
+  const provider = process.env.MARKET_PROVIDER || (kind === "iv" ? "Groww" : need("MARKET_PROVIDER"));
+  if (kind === "iv" && provider !== "Groww") throw new Error("Use Groww for live IV");
   if (symbol.length > 150) throw new Error("Use a market symbol of at most 150 characters");
   let expiries;
-  if (provider === "Dhan") {
-    const { side } = dhanInstrument(symbol);
+  if (provider === "Groww") {
+    const { side } = growwInstrument(symbol);
     if (kind === "iv") {
-      if (!side) throw new Error("Add :CE or :PE to the Dhan IV symbol");
+      if (!side) throw new Error("Add :CE or :PE to the Groww IV symbol");
       expiries = need("MARKET_EXPIRIES").split(",").map(expiry => expiry.trim());
       if (expiries.length < 2 || expiries.length > 60 || new Set(expiries).size !== expiries.length || !expiries.every(validExpiry)) {
         throw new Error("Use 2–60 distinct YYYY-MM-DD dates for MARKET_EXPIRIES");
       }
-    } else if (side) throw new Error("Use SEGMENT:SECURITY_ID for Dhan depth");
-    dhanCredentials();
+    } else if (side) throw new Error("Use EXCHANGE:TRADING_SYMBOL for Groww depth");
+    need("GROWW_API_KEY");
+    need("GROWW_API_SECRET");
   } else if (provider === "Zerodha") {
     if (!/^[A-Z]+:[A-Za-z0-9|_./&+-]+$/.test(symbol)) throw new Error("Use EXCHANGE:TRADINGSYMBOL for Zerodha depth");
     need("KITE_API_KEY");
@@ -36,7 +37,7 @@ function settings() {
     breezeStream(symbol);
     need("BREEZE_KEY");
     if (!process.env.BREEZE_SESSION) need("BREEZE_API_SESSION");
-  } else throw new Error("Use Dhan, Zerodha or ICICI Direct for MARKET_PROVIDER");
+  } else throw new Error("Use Groww, Zerodha or ICICI Direct for MARKET_PROVIDER");
 
   const levels = kind === "depth" ? integerSetting("MARKET_LEVELS", 5, 1, 50) : undefined;
   const interval = integerSetting("MARKET_INTERVAL_MS", kind === "iv" ? 15_000 : 5_000, kind === "iv" ? 3_000 : 1_000, 2_147_483_647);

@@ -26,9 +26,9 @@ export default async function Settings() {
           <ApiKeysPanel />
           <ConventionsPanel template={conventionsFile()} />
           <section className="panel">
-            <h2 className="panel-title">Dhan recording</h2>
-            <p className="mb-4 leading-relaxed text-dim">Connect Dhan and manage cloud recording for market depth and options IV.</p>
-            <Link href="/app/dhan" className="btn">Manage Dhan recording</Link>
+            <h2 className="panel-title">Groww live</h2>
+            <p className="mb-4 leading-relaxed text-dim">Connect your Groww API key to record the order book and options IV in the cloud.</p>
+            <Link href="/app/groww" className="btn">Open Groww live</Link>
           </section>
         </div>
       )}

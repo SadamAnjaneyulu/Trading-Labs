@@ -24,7 +24,6 @@ export const NAV: { group: string; items: Item[] }[] = [
       { href: "/app/charts", label: "Research charts", icon: "live" },
       { href: "/app/strategies", label: "Strategies", icon: "strategies" },
       { href: "/app/assistant", label: "Agent", icon: "assistant" },
-      { href: "/app/demo", label: "Research demo", icon: "lab" },
     ],
   },
   {
@@ -40,22 +39,22 @@ export const NAV: { group: string; items: Item[] }[] = [
     group: "Data",
     items: [
       { href: "/app/data", label: "Data", icon: "data" },
-      { href: "/app/crypto", label: "Crypto", icon: "live" },
-      { href: "/app/dhan", label: "Dhan recording", icon: "live", admin: true },
+      { href: "/app/crypto", label: "Crypto order book", icon: "live" },
+      { href: "/app/groww", label: "Groww live", icon: "live", admin: true },
     ],
   },
 ];
 
 const isActive = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
 
-function NavList({ path, showDhan, onNavigate }: { path: string; showDhan: boolean; onNavigate?: () => void }) {
+function NavList({ path, showGroww, onNavigate }: { path: string; showGroww: boolean; onNavigate?: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       {NAV.map((g) => (
         <div key={g.group}>
           <p className="px-2.5 pb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{g.group}</p>
           <ul className="flex flex-col gap-0.5">
-            {g.items.filter((i) => !i.admin || showDhan).map((i) => {
+            {g.items.filter((i) => !i.admin || showGroww).map((i) => {
               const on = isActive(path, i.href);
               return (
                 <li key={i.href}>
@@ -110,7 +109,7 @@ function Account({ user, signOutAction, path, onNavigate }: { user: { name: stri
   );
 }
 
-export function Sidebar({ user, signOutAction, showDhan = false }: { user: { name: string; email: string }; signOutAction: () => Promise<void>; showDhan?: boolean }) {
+export function Sidebar({ user, signOutAction, showGroww = false }: { user: { name: string; email: string }; signOutAction: () => Promise<void>; showGroww?: boolean }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -141,7 +140,7 @@ export function Sidebar({ user, signOutAction, showDhan = false }: { user: { nam
               <Mark size={22} />
               Trading Labs
             </span>
-            <NavList path={path} showDhan={showDhan} onNavigate={() => setOpen(false)} />
+            <NavList path={path} showGroww={showGroww} onNavigate={() => setOpen(false)} />
             <div className="mt-auto">
               <Account user={user} signOutAction={signOutAction} path={path} onNavigate={() => setOpen(false)} />
             </div>
@@ -155,7 +154,7 @@ export function Sidebar({ user, signOutAction, showDhan = false }: { user: { nam
           <Mark size={22} />
           Trading Labs
         </Link>
-        <NavList path={path} showDhan={showDhan} />
+        <NavList path={path} showGroww={showGroww} />
         <div className="mt-auto">
           <Account user={user} signOutAction={signOutAction} path={path} />
         </div>

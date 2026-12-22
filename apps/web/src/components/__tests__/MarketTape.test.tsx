@@ -19,7 +19,7 @@ it("clearly separates a disconnected feed from historical examples", async () =>
 });
 
 it("labels an old IV feed and retains the exact values in 3D", async () => {
-  const selected = {provider:"Dhan",symbol:"IDX_I:13:CE",clock:"observed",at:"2020-01-01T00:00:00Z",
+  const selected = {provider:"Groww",symbol:"NSE:NIFTY:CE",clock:"observed",at:"2020-01-01T00:00:00Z",
     rows:[[7,95,22],[7,100,27],[7,105,20],[14,100,18]]};
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({sources:[selected],selected})));
   render(<MarketTape kind="iv" />);

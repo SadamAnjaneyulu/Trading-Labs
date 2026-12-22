@@ -11,7 +11,8 @@ Timeframes: 1m, 3m, 5m, 15m, 30m, 1h, 4h, 1d, and 1s for spot. Resampling works 
 
 ## Use it
 
-- **Crypto page**: live candles straight from Binance to your browser. It reconnects by itself and refills what it missed.
+- **Crypto order book page**: the live level 2 order book, straight from Binance to your browser, and a test of months of order book
+  history. See below. There is no price chart.
 - **Agent, API and bulk runs**: give market, symbol, timeframe and a start date, as for any stored series.
 - **Data page, Look at bars**: the same keys show the raw rows.
 
@@ -19,10 +20,33 @@ Timeframes: 1m, 3m, 5m, 15m, 30m, 1h, 4h, 1d, and 1s for spot. Resampling works 
 
 The engine reads finished months from Binance's public archive (`data.binance.vision`) and the current month from the
 market-data-only API (`data-api.binance.vision`). Binance's futures API refuses US addresses, and the engine runs in the US,
-so perpetuals stop at the last published daily file. The chart connects from your own browser, so it has live perpetuals
+so perpetuals stop at the last published daily file. The live order book connects from your own browser, so it has perpetuals
 wherever Binance serves you.
 
 Downloaded months stay in the server's temporary folder (up to 250 MB) while it is warm, so repeat runs are faster.
+
+## Order book
+
+**Live.** One snapshot (5,000 levels a side for spot, 1,000 for perpetuals), then every change, ten times a second. Each change must
+join the one before; if one is missed, the page takes a new snapshot instead of showing a wrong book. Prices beyond the snapshot are
+left blank, never guessed.
+
+- The heatmap shows resting size by price and second. Below it are the lean, `(bids - asks) / (bids + asks)`, and what traded.
+- The signal test compares four signals with the move over the next 1 to 60 seconds of what the page has collected. It is a first look.
+- The page keeps one hour in the browser and nothing on a server. **Save CSV** keeps it: the best 20 levels a side, once a second.
+  There is no free full history to go back to, so what is not saved is gone.
+
+**History.** The only free history is `bookDepth`: total size within 0.2% (recent files) and 1% to 5% of the price, about every
+30 seconds, perpetuals only, from 2023. Not single price levels. **Test the lean over months of history**, or the agent tool
+`order_book_study`, samples the lean every 5 minutes and compares it with the return over the next 5, 15, 60 and 240 minutes:
+
+- the sample at a time uses only what was published by then, and the return starts there;
+- t uses samples whose returns do not overlap, and the pass level allows for the number of tests in the run;
+- up to 120 days at a time; days missing from Binance are listed; every run goes in the research ledger, and a locked out of sample
+  window on the same perpetual is refused;
+- it is a statistical link before spread, fees and funding, not a strategy. Running it over many coins and periods is itself a search.
+
+Binance's archive is licensed for non commercial use (CC BY-NC-SA 4.0).
 
 ## Rules
 
@@ -39,5 +63,6 @@ Downloaded months stay in the server's temporary folder (up to 250 MB) while it 
 
 ## Check it
 
-`python -m engine.binance`, or the **Binance check** workflow in GitHub Actions, reads real data, compares the archive with the live API
-and times five years of 1m bars.
+`python -m engine.binance`, or the **Binance check** workflow in GitHub Actions, reads real data, compares the archive with the live API,
+times five years of 1m bars and runs the order book study. It also keeps a live spot order book for 40 seconds and compares every price
+level with a fresh one from Binance. Perpetuals cannot be checked live from there, because Binance refuses US servers.

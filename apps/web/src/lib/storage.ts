@@ -16,8 +16,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 export const UPLOAD_URL_SECONDS = 600;
 export const MAX_UPLOAD_BYTES = 100_000_000; // the engine parses and merges it inside a 2 GB function
-const MAX_DHAN_CSV_BYTES = 3_000_000;
-const MAX_DHAN_GZIP_BYTES = MAX_DHAN_CSV_BYTES + 64_000;
+const MAX_GROWW_CSV_BYTES = 3_000_000;
+const MAX_GROWW_GZIP_BYTES = MAX_GROWW_CSV_BYTES + 64_000;
 
 type Bucket = { endpoint: string; bucket: string; prefix: string; region: string; key: string; secret: string };
 
@@ -46,19 +46,19 @@ function objectUrl(b: Bucket, key: string): URL {
   return new URL(`${b.endpoint}/${[b.bucket, b.prefix, key].filter(Boolean).join("/")}`);
 }
 
-function dhanKey(owner: string, id: string): string {
+function growwKey(owner: string, id: string): string {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(owner) || !/^[A-Za-z0-9_-]{1,64}$/.test(id))
-    throw new Error("Invalid Dhan archive identifier");
-  return `recordings/dhan/${owner}/${id}.csv.gz`;
+    throw new Error("Invalid Groww archive identifier");
+  return `recordings/groww/${owner}/${id}.csv.gz`;
 }
 
 /** Store a bounded CSV archive as gzip in the private market data bucket. */
-export async function putDhanArchive(owner: string, id: string, csv: string): Promise<void> {
-  const key = dhanKey(owner, id);
+export async function putGrowwArchive(owner: string, id: string, csv: string): Promise<void> {
+  const key = growwKey(owner, id);
   const b = bucketConfig();
   if (!b) throw new Error("Market data storage is unavailable");
   const input = Buffer.from(csv, "utf8");
-  if (input.byteLength > MAX_DHAN_CSV_BYTES) throw new Error("Dhan archive exceeds 3 MB");
+  if (input.byteLength > MAX_GROWW_CSV_BYTES) throw new Error("Groww archive exceeds 3 MB");
   const body = gzipSync(input);
   const client = new AwsClient({ accessKeyId: b.key, secretAccessKey: b.secret, service: "s3", region: b.region });
   try {
@@ -68,7 +68,7 @@ export async function putDhanArchive(owner: string, id: string, csv: string): Pr
     });
     if (!response.ok) throw new Error("put failed");
   } catch {
-    throw new Error("Could not store Dhan archive");
+    throw new Error("Could not store Groww archive");
   }
 }
 
@@ -80,8 +80,8 @@ function fromCdn(location: string | null, signal: AbortSignal): Promise<Response
 }
 
 /** Read and safely decompress a bounded CSV archive from the private bucket. */
-export async function getDhanArchive(owner: string, id: string): Promise<string> {
-  const key = dhanKey(owner, id);
+export async function getGrowwArchive(owner: string, id: string): Promise<string> {
+  const key = growwKey(owner, id);
   const b = bucketConfig();
   if (!b) throw new Error("Market data storage is unavailable");
   const client = new AwsClient({ accessKeyId: b.key, secretAccessKey: b.secret, service: "s3", region: b.region });
@@ -91,7 +91,7 @@ export async function getDhanArchive(owner: string, id: string): Promise<string>
     if (response.status === 302) response = await fromCdn(response.headers.get("location"), signal);
     if (!response.ok) throw new Error("get failed");
     const length = Number(response.headers.get("content-length"));
-    if (Number.isFinite(length) && length > MAX_DHAN_GZIP_BYTES) throw new Error("archive too large");
+    if (Number.isFinite(length) && length > MAX_GROWW_GZIP_BYTES) throw new Error("archive too large");
     if (!response.body) throw new Error("empty archive");
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -100,13 +100,13 @@ export async function getDhanArchive(owner: string, id: string): Promise<string>
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_DHAN_GZIP_BYTES) { await reader.cancel(); throw new Error("archive too large"); }
+      if (size > MAX_GROWW_GZIP_BYTES) { await reader.cancel(); throw new Error("archive too large"); }
       chunks.push(value);
     }
     const compressed = Buffer.concat(chunks.map(chunk => Buffer.from(chunk)));
-    return gunzipSync(compressed, { maxOutputLength: MAX_DHAN_CSV_BYTES }).toString("utf8");
+    return gunzipSync(compressed, { maxOutputLength: MAX_GROWW_CSV_BYTES }).toString("utf8");
   } catch {
-    throw new Error("Could not read Dhan archive");
+    throw new Error("Could not read Groww archive");
   }
 }
 

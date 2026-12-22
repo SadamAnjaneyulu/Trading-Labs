@@ -37,22 +37,57 @@ export function indiaTime(value) {
   return new Date(value.replace(" ", "T") + "+05:30").toISOString();
 }
 
-export function dhanCredentials() {
-  return { "client-id": need("DHAN_CLIENT_ID"), "access-token": need("DHAN_ACCESS_TOKEN") };
+const GROWW = "https://api.groww.in/v1/";
+let growwSession;
+
+/** Groww trading symbols: a dated name ending in FUT, CE or PE is a contract, anything else a share. */
+export function growwInstrument(symbol) {
+  const match = /^(NSE|BSE):([A-Z0-9][A-Z0-9&_-]*)(?::(CE|PE))?$/.exec(symbol);
+  if (!match) throw new Error("Use the Groww exchange and trading symbol, such as NSE:RELIANCE");
+  const [, exchange, name, side] = match;
+  return { exchange, name, side, segment: /\d.*(?:FUT|CE|PE)$/.test(name) ? "FNO" : "CASH" };
+}
+
+// One login lasts until 06:00 IST and Groww allows 150 a day, so every request shares it.
+function growwLogin(call) {
+  if (growwSession && growwSession.endsAt > Date.now()) return growwSession.token;
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const checksum = createHash("sha256").update(need("GROWW_API_SECRET") + timestamp).digest("hex");
+  const day = 86_400_000, ends = 30 * 60_000;      // 06:00 IST is 00:30 UTC
+  const token = call(GROWW + "token/api/access", { Authorization: "Bearer " + need("GROWW_API_KEY"), Accept: "application/json" },
+    JSON.stringify({ key_type: "approval", checksum, timestamp }), "POST").then(reply => {
+    const value = reply?.token ?? reply?.payload?.token;
+    if (!value) throw new Error("Groww refused the login. Approve the API key for today.");
+    return value;
+  });
+  const session = growwSession = { token, endsAt: Math.floor((Date.now() - ends) / day) * day + day + ends };
+  token.catch(() => { if (growwSession === session) growwSession = undefined; });
+  return token;
+}
+
+export async function growwRead(path, params, call = json) {
+  const token = await growwLogin(call);
+  const session = growwSession;
+  try {
+    const packet = await call(GROWW + path + "?" + new URLSearchParams(params),
+      { Authorization: "Bearer " + token, Accept: "application/json", "X-API-VERSION": "1.0" });
+    if (packet?.status !== "SUCCESS" || !packet.payload) throw new Error("Groww returned no market data");
+    return packet.payload;
+  } catch (error) {
+    if (/HTTP 40[13]/.test(error.message) && growwSession === session) growwSession = undefined;
+    throw error;
+  }
 }
 
 export function depthQuoteRow(provider, symbol, packet) {
   if (provider === "Zerodha") return packet?.data?.[symbol];
-  const [segment, id] = symbol.split(":");
-  return packet?.data?.[segment]?.[id];
+  return packet;
 }
 
 export function requestDepthQuote(provider, symbol, call = json) {
-  if (provider === "Dhan") {
-    if (!/^[A-Z_]+:\d+$/.test(symbol)) throw new Error("Use SEGMENT:SECURITY_ID");
-    const [segment, id] = symbol.split(":");
-    return call("https://api.dhan.co/v2/marketfeed/quote",
-      dhanCredentials(), JSON.stringify({ [segment]: [Number(id)] }), "POST");
+  if (provider === "Groww") {
+    const { exchange, segment, name } = growwInstrument(symbol);
+    return growwRead("live-data/quote", { exchange, segment, trading_symbol: name }, call);
   }
   if (provider === "Zerodha") {
     return call("https://api.kite.trade/quote?i=" + encodeURIComponent(symbol),
@@ -79,7 +114,11 @@ export function normalize(provider, symbol, packet) {
     const row = depthQuoteRow(provider, symbol, packet);
     bid = row.depth.buy[0].price;
     ask = row.depth.sell[0].price;
-    at = indiaTime(provider === "Zerodha" ? row.timestamp : row.last_trade_time);
+    if (provider === "Zerodha") at = indiaTime(row.timestamp);
+    else {
+      if (!(row.last_trade_time > 0)) throw new Error("Missing last trade time");
+      at = new Date(row.last_trade_time).toISOString();
+    }
   }
   bid = Number(bid); ask = Number(ask);
   if (!(bid > 0 && Number.isFinite(ask) && ask >= bid)) throw new Error("No valid two-sided quote");
@@ -88,7 +127,7 @@ export function normalize(provider, symbol, packet) {
 
 export async function poll(provider, symbol, call = json) {
   let packet;
-  if (provider === "Dhan" || provider === "Zerodha") {
+  if (provider === "Groww" || provider === "Zerodha") {
     packet = await requestDepthQuote(provider, symbol, call);
   } else if (provider === "ICICI Direct") {
     const [exchange_code, stock_code, product_type, expiry_date, right, strike_price] = symbol.split("|");

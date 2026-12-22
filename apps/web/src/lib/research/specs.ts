@@ -87,6 +87,12 @@ export const timeProfileSchema = z.object({
   fdr_alpha: z.number().gt(0).lt(1).describe("False discovery rate for flagging buckets (Benjamini Hochberg), for example 0.05"),
 });
 
+export const orderBookSchema = z.object({
+  symbol: z.string().regex(/^[A-Z0-9]{2,30}$/, "Capitals, for example BTCUSDT").describe("Binance USD-M perpetual, for example BTCUSDT"),
+  start: day.describe("First day (UTC), 2023-01-01 at the earliest"),
+  end: day.describe("Last day, included. Yesterday (UTC) at the latest. At most 120 days in one call"),
+});
+
 export const pythonSchema = z.object({
   ...series,
   code: z.string().min(20).max(20_000).optional().describe("Python defining strategy(bars, ex) that returns a list of {exit_time, pnl}. Declare tunable values as PARAMS = {...} and read them from ex['params']. Leave out when code_name is given"),
@@ -262,6 +268,16 @@ export const TOOL_SPECS = {
       "with t stats, hit rates, Benjamini Hochberg q values across buckets, and an out of sample sign check when is_end is given. " +
       "Use it for questions like 'is there a bias at certain 5 minute slots'.",
     input: timeProfileSchema,
+    readOnly: true,
+  },
+  order_book_study: {
+    title: "Order book lean against the next move",
+    description:
+      "Statistical study on crypto perpetuals, not a strategy: does the lean of the order book, (bids - asks) / (bids + asks) within 0.2% to 5% of the price, " +
+      "say anything about the return over the next 5, 15, 60 and 240 minutes? Sampled every 5 minutes from Binance's free depth history. Returns rank correlations, " +
+      "t from non overlapping samples, both halves of the period, and mean returns by fifth of the lean, before any cost. This history has totals per band about every 30 seconds, " +
+      "not single price levels; live level 2 data is on the Crypto order book page.",
+    input: orderBookSchema,
     readOnly: true,
   },
   check_strategy_code: {

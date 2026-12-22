@@ -33,11 +33,11 @@ it("checks currency on the server before retrieving trade lists", async () => {
 it("replaces normalized paper trades with the metrics atomically and rejects a partial import", async () => {
   mock.strategy.findFirst.mockResolvedValue({ id: strategyId, name: "Alpha" });
   mock.parse.mockResolvedValue({ trades: [{ day: "2026-01-02", pnl: -2 }], rejected_lines: 1 });
-  const input = { strategyId, as: "forward", mode: "paper", source: "Dhan", metrics: { trades: 1 } } as const;
+  const input = { strategyId, as: "forward", mode: "paper", source: "Groww", metrics: { trades: 1 } } as const;
   expect((await saveLabResult({ ...input, tradesCsv: "broken\n2026-01-02,-2" })).ok).toBe(false);
   expect(mock.strategy.update).not.toHaveBeenCalled();
   expect((await saveLabResult({ ...input, tradesCsv: "date,pnl\n2026-01-02,-2" })).ok).toBe(true);
-  const snapshot = { mode: "paper", source: "Dhan", tradesCsv: "2026-01-02,-2", count: 1 };
+  const snapshot = { mode: "paper", source: "Groww", tradesCsv: "2026-01-02,-2", count: 1 };
   expect(mock.strategy.update).toHaveBeenCalledWith({ where: { id: strategyId }, data: {
     forward: { trades: 1, since: "2026-01-02" }, forwardSnapshot: { upsert: { create: snapshot, update: snapshot } },
   } });
