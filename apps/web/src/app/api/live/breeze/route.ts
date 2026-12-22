@@ -78,7 +78,7 @@ export async function GET(req: Request) {
             centred = spot;
             movedAt = Date.now();
             feed.watch(wants(spot));
-            meta();                                    // the page reconnects around this centre next time
+            meta();                                    // the page opens its next connection around this centre
           }
         }
       } catch (e) {

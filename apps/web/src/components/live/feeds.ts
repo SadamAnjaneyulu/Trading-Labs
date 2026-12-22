@@ -74,10 +74,19 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
         if (!m.login && !stopped && ++failed <= 3) timer = setTimeout(open, 5000 * failed);
       });
       // The server ends each connection after a few minutes; EventSource opens the next one by itself.
-      // CLOSED means it was refused and will not try again, as after the desk's own sign in runs out.
-      source.onerror = () => setFeed((f) => source.readyState === EventSource.CLOSED && !f.error
-        ? { ...f, status: "", error: "The desk refused the live connection. Reload the page and sign in again." }
-        : { ...f, status: f.error ? "" : "Reconnecting…" });
+      source.onerror = () => {
+        // CLOSED means it was refused and will not try again, as after the desk's own sign in runs out.
+        if (source.readyState === EventSource.CLOSED) {
+          setFeed((f) => f.error ? f : { ...f, status: "", error: "The desk refused the live connection. Reload the page and sign in again." });
+          return;
+        }
+        // The server ends each connection after a few minutes. The next is opened here, because EventSource's
+        // own retry would reuse the first address, without the centre the strikes have since moved to.
+        source.close();
+        setFeed((f) => ({ ...f, status: "Reconnecting…" }));
+        clearTimeout(timer);
+        timer = setTimeout(open, 3000);
+      };
     }
     open();
     return () => { stopped = true; clearTimeout(timer); source.close(); };
