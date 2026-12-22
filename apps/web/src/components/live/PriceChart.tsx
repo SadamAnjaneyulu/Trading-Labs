@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Candle } from "@/lib/live/candles";
 import { TIMEFRAMES, tfName } from "@/lib/live/candles";
-import { ticks } from "../Plots";
+import { ticks } from "@/lib/ticks";
 
 export const price = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : n < 10 ? 4 : 2 });
 

@@ -1,4 +1,4 @@
-import { ticks } from "./Plots";
+import { ticks } from "@/lib/ticks";
 
 const fmt = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 10 ? 4 : Math.abs(n) < 1000 ? 2 : 0 });
 

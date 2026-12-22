@@ -5,12 +5,14 @@ The look and voice of the web app, and the rules that keep every page consistent
 
 ## Direction
 
-A broker terminal you can read. The site is used for hours by one person who reads quickly, so pages are white
-panes on a cool grey, with one action colour, large plain type and thin lines instead of shadows.
+A broker terminal you can read. The site is used for hours by one person who reads quickly, so pages have one action
+colour, large plain type and thin lines instead of shadows. Light is white panes on a cool grey. Dark is neutral black.
 
-1. **Green and red only ever mean money, or pass and fail.** Amber is a warning.
-2. **One colour acts.** Petrol blue is the main button, the open tab, links and the first line in a plot. Orange is
-   the second line, and sellers against buyers in an order book.
+1. **Green and red only ever mean money, pass and fail, or buyers against sellers in an order book.** The `caution`
+   colour is a warning: brown in light, pale yellow in dark.
+2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: petrol blue in light,
+   amber in dark. The second line is brown in light and pale grey in dark. Dark has no blue anywhere: its surfaces are
+   greys with equal red, green and blue.
 3. **Every plot carries a plain note**: what it shows, and what it cannot tell you. Use `Note`, or the plot's `hint`.
 4. **The answer comes first.** A result page opens with its verdict, then the numbers, then the evidence.
 
@@ -24,17 +26,19 @@ Components never name a hex colour. They use the tokens, which hold a light and 
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `ink` | `#f3f6f7` | `#0c1418` | The page |
-| `desk` | `#f3f6f7` | `#0f1a1f` | Table heads and tinted areas inside a pane |
-| `panel` | `#ffffff` | `#131e23` | Panes, tables, the top bar |
-| `raise` | `#ebf0f2` | `#1c2a30` | Hover, selected, notes |
-| `line` / `line-soft` / `line-strong` | `#dce3e6` / `#ebf0f2` / `#b4c1c7` | `#2b3a41` / `#1f2d33` / `#465a63` | Borders, row dividers, controls |
-| `text` / `dim` / `mute` | `#12232c` / `#435660` / `#5a6c76` | `#e6edf0` / `#b0bec4` / `#93a3aa` | Text, from strong to quiet |
-| `accent` / `accent-soft` | `#0b5f7a` / `#e2f0f4` | `#58b9d6` / `#16343f` | Actions, links, first series |
-| `second` | `#9e5406` | `#e5a24a` | Second series |
-| `bid` / `ask` | as `accent` / `second` | as `accent` / `second` | Order book sides |
-| `gain` / `loss` / `caution` | `#0a7446` / `#be2e27` / `#8a5a00` | `#45c486` / `#f27c72` / `#e0b04c` | Outcomes only |
-| `scale-low` / `scale-high` | `#e2f0f4` / `#0b5f7a` | `#1c3039` / `#58b9d6` | Heatmaps and surfaces, one hue |
+| `ink` | `#f3f6f7` | `#050505` | The page |
+| `desk` | `#f3f6f7` | `#171717` | Table heads and tinted areas inside a pane |
+| `panel` | `#ffffff` | `#0f0f0f` | Panes, tables, the top bar |
+| `raise` | `#ebf0f2` | `#222222` | Hover, selected, notes |
+| `line` / `line-soft` / `line-strong` | `#dce3e6` / `#ebf0f2` / `#b4c1c7` | `#2e2e2e` / `#1f1f1f` / `#525252` | Borders, row dividers, controls |
+| `text` / `dim` / `mute` | `#12232c` / `#435660` / `#5a6c76` | `#ededed` / `#b9b9b9` / `#999999` | Text, from strong to quiet |
+| `accent` / `accent-soft` | `#0b5f7a` / `#e2f0f4` | `#ffa028` / `#2e1f08` | Actions, links, first series |
+| `second` | `#9e5406` | `#cfcfcf` | Second series |
+| `bid` / `ask` | as `gain` / `loss` | as `gain` / `loss` | Order book sides |
+| `gain` / `loss` / `caution` | `#0a7446` / `#be2e27` / `#8a5a00` | `#26b089` / `#f6605c` / `#ffe066` | Outcomes only |
+
+Heatmaps and surfaces take their colours from `lib/heat.ts`: Rainbow (blue low, red high) or Viridis, picked beside the
+plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number printed on them.
 
 Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
 focus shows a 2 px outline on every control.
