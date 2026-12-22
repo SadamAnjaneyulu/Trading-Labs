@@ -28,8 +28,8 @@ from .trades import daily_map, daily_series_with_mask, date_range, has_excursion
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
-from .backtest import MAX_COMBOS, TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .checks import Sessions, plan_window, run_checks, run_code_checks
+from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .checks import MAX_SEARCH, Sessions, plan_window, run_checks, run_code_checks
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -603,7 +603,8 @@ class LimitsIn(Strict):
 
 class ChecksIn(BacktestIn):
     is_end: date
-    combination: int = Field(1, ge=1, le=MAX_COMBOS)
+    combination: int = Field(1, ge=1, le=MAX_SEARCH)
+    trial_sharpe_sd_annual: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
     rule: list[RuleIn] = Field(min_length=1, max_length=10)
     rule_mode: Literal["all", "any"] = "all"
     limits: LimitsIn
@@ -623,7 +624,8 @@ def research_checks(body: ChecksIn):
             body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
             body.combination, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode,
             limits=body.limits.model_dump(), prior_trials=body.prior_trials, folds=body.folds,
-            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
+            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past),
+            trial_sharpe_sd_annual=body.trial_sharpe_sd_annual)
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}

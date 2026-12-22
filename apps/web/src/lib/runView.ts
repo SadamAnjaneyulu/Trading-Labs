@@ -3,6 +3,14 @@ import { checksVerdict } from "@/lib/checks";
 import type { ChecksResult } from "@/lib/engine";
 import type { GateThresholds } from "@/lib/constants";
 
+export const TEMPLATE_NAMES: Record<string, string> = {
+  opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion",
+  ai_code: "AI written code",
+};
+
+/** The stored name with the rule in words. */
+export const runTitle = (label: string) => label.replace(/: (\w+) on /, (all, t: string) => (TEMPLATE_NAMES[t] ? `: ${TEMPLATE_NAMES[t]} on ` : all)) || "Stored run";
+
 type Seven = { total_trades: number; sharpe: number | null; return_pct: number | null };
 type Row = {
   metrics?: Seven; in_sample?: Seven; out_of_sample?: Seven; dsr?: number | null;

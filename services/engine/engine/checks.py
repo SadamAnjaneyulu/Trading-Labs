@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate
+from .backtest import MAX_COMBOS, MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate
 from .metrics import expected_max_sharpe, probabilistic_sharpe
 from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, code_trades, daily_matrix, session_regimes
 from .trades import Trade
@@ -30,6 +30,7 @@ STEPS = ("backtest", "lookahead", "overfitting", "walk_forward", "stress", "held
 
 
 MAX_CURVE = 5000      # trades listed for the charts
+MAX_SEARCH = 20_000   # largest grid of one idea in a bulk search, engine.bulk.MAX_COMBOS_PER_IDEA
 
 
 def _head(b: Bars, sessions: int) -> Bars:
@@ -110,13 +111,19 @@ def _split(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
 
 
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
-               rule: list[dict], stress_multiple: float = 2.0, **kw) -> dict:
-    """One version of a template grid through the tests."""
+               rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, **kw) -> dict:
+    """One version of a template grid through the tests.
+    trial_sharpe_sd_annual: for a version picked from a bulk search, the spread of annual Sharpe over that search. Its
+    grid may be too big to run again here. Then only the one version runs, the tries still count the whole grid, and the
+    tests that need every version are reported as not measured."""
     if ex.intrabar not in ("stop_first", "target_first", "skip"):
         raise BacktestError("intrabar must be stop_first, target_first or skip")
-    combos = expand_grid(template, params)
+    combos = expand_grid(template, params, MAX_COMBOS if trial_sharpe_sd_annual is None else MAX_SEARCH)
     if not 1 <= combination <= len(combos):
         raise BacktestError(f"combination must be 1 to {len(combos)}")
+    number, searched = combination, len(combos)
+    if trial_sharpe_sd_annual is not None and (len(combos) > MAX_COMBOS or len(combos) * b.n > MAX_WORK):
+        combos, combination = [combos[combination - 1]], 1
     if len(combos) * b.n > MAX_WORK:
         raise BacktestError(f"{len(combos)} combinations x {b.n:,} bars is too much for one run. Narrow the dates or the grid.")
     is_s, held = _split(b, is_end)
@@ -133,10 +140,12 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
                 for t, d in _trades(template, p, b, ex) if t.day > is_end]
         return [t for t, _ in full], any(c for _, c in full)
 
-    return _gates(
+    r = _gates(
         combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
+        searched=searched, trial_sharpe_sd_annual=trial_sharpe_sd_annual,
         lookahead=lambda: _lookahead(template, p, dev, ex, chosen),
         stressed=lambda hard: [t for t, _ in _trades(template, p, dev, hard)], held_trades=held_trades, **kw)
+    return r | {"combination": number, "combinations": searched}
 
 
 def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: int | None, compared: int, b: Bars, ex: Execution,
@@ -184,7 +193,8 @@ def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: i
 def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars, ex: Execution, is_s: list[date], held: list[date],
            combination: int, *, lookahead, stressed, held_trades, rule: list[dict], rule_mode: str = "all", limits: dict,
            prior_trials: int = 0, folds: int = 5, regime_lookback: int = 20, stress_multiple: float = 2.0, pbo_blocks: int = 16,
-           n_boot: int = 2000, seed: int = 0, go_past: tuple[str, ...] = ()) -> dict:
+           n_boot: int = 2000, seed: int = 0, go_past: tuple[str, ...] = (), searched: int | None = None,
+           trial_sharpe_sd_annual: float | None = None) -> dict:
     if not rule:
         raise BacktestError("Say what a backtest must show before the other tests run.")
     p = combos[combination - 1]
@@ -194,10 +204,12 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
     metrics = _seven(m)
 
     # Deflated Sharpe: every version in this grid, plus what was tried before on the same series, counts as a try.
-    n_trials = len(combos) + prior_trials
+    n_trials = (searched or len(combos)) + prior_trials
+    # Picked from a grid that is too big to run again: what needs every version of it cannot be measured here.
+    cut = searched is not None and searched > len(combos)
     all_m = [_metrics(t, ex, window) for t in per_combo]
     sharpes = np.array([x.sharpe for x in all_m if x is not None and math.isfinite(x.sharpe)])
-    sd_annual = float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else 0.5
+    sd_annual = trial_sharpe_sd_annual if trial_sharpe_sd_annual is not None else float(sharpes.std(ddof=1)) if len(sharpes) >= 2 else 0.5
     dsr = None
     if m is not None and math.isfinite(m.sharpe):
         sr_star = expected_max_sharpe(n_trials, sd_annual / math.sqrt(ex.days_per_year))
@@ -206,7 +218,9 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
 
     matrix = daily_matrix(per_combo, is_s, ex.capital)
     pbo, pbo_note = None, None
-    if len(combos) < 2:
+    if cut:
+        pbo_note = f"Not measured: this version was picked from {searched:,}, too many to run again here."
+    elif len(combos) < 2:
         pbo_note = "Does not apply: one version was run, so nothing was picked from a set."
     elif len(is_s) < 2 * pbo_blocks:
         pbo_note = f"Needs at least {2 * pbo_blocks} in sample sessions."
@@ -234,7 +248,7 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
 
     def overfitting_step():
         checks = [_check("dsr", dsr, ">=", limits.get("dsr"))]
-        if len(combos) >= 2:
+        if cut or len(combos) >= 2:
             checks.append(_check("pbo", pbo, "<=", limits.get("pbo")))
         share = None if m is None or math.isnan(m.top5_share) else m.top5_share
         checks.append(_check("top5", share, "<=", limits.get("top5")))
@@ -242,7 +256,7 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
             pct = None
             col = matrix[:, combination - 1]
             sd = col.std(ddof=1)
-            if len(is_s) >= 10 and sd > 0:
+            if not cut and len(is_s) >= 10 and sd > 0:
                 nulls = null_best_sharpes(matrix, n_boot=n_boot, seed=seed)
                 pct = float((nulls < col.mean() / sd).mean() * 100)
             checks.append(_check("null", pct, ">=", limits.get("null")))

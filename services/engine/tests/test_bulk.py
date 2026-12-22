@@ -72,18 +72,32 @@ def test_reduce_counts_every_trial_and_validates_only_survivors(tmp_path, monkey
     assert r["survivors"] == len(surv) and 0 < len(surv) <= 9
     v = r["validation"][0]
     assert len(v["rows"]) == len(surv)
+    assert r["ideas"][0]["trial_sharpe_sd_annual"] == v["deflated_sharpe"]["trial_sharpe_sd_annual"]
     assert v["deflated_sharpe"]["n_trials"] == 14
     for row, sv in zip(v["rows"], surv):
         assert row["params"] == sv["params"]
-        # Discovery closes a trade still open at is_end at the last in sample bar; validation on the full
-        # bars lets it run, so at most that one trade moves to out of sample.
-        assert 0 <= sv["in_sample"]["total_trades"] - row["in_sample"]["total_trades"] <= 1
+        # The same bars as the search, so the same trades.
+        assert sv["in_sample"]["total_trades"] == row["in_sample"]["total_trades"]
     import numpy as np
     full_sd = float(np.std([x["in_sample"]["sharpe"] for x in r["rows"] if x["in_sample"]["sharpe"] is not None], ddof=1))
     assert v["deflated_sharpe"]["trial_sharpe_sd_annual"] == pytest.approx(full_sd)
     s2 = spec(gates=[{"metric": "total_trades", "op": ">=", "value": 10_000}])
     r2 = bulk.reduce(s2, lake, [bulk.run_shard(s2, lake, 0, 1)])
     assert r2["survivors"] == 0 and r2["validation"] == []
+
+
+def test_a_bulk_run_never_reads_or_reports_the_held_back_days(tmp_path, monkeypatch):
+    lake, t = setup_lake(tmp_path, monkeypatch)
+    checks = {"walk_forward": {"folds": 3, "mode": "rolling", "select_by": "sharpe"}, "extra_costs": [5.0], "monte_carlo_runs": 100, "regime_lookback": 5}
+    s = spec(gates=[], validate=checks)
+    full = lake.read_bars("cme", "TEST", "5m")
+    assert max(full["session_date"].to_pylist()) > s["is_end_date"]
+    seen, make = [], Bars.from_table
+    monkeypatch.setattr(bulk.Bars, "from_table", lambda x: seen.append(max(x["session_date"].to_pylist())) or make(x))
+    r = bulk.reduce(s, lake, [bulk.run_shard(s, lake, 0, 1)])
+    v = r["validation"][0]
+    assert "skipped" not in v and v["walk_forward"] and v["rows"][0]["cost_stress"] and v["rows"][0]["monte_carlo"] and v["rows"][0]["regimes"]
+    assert "out_of_sample" not in json.dumps(bulk._clean(r)) and seen and max(seen) <= s["is_end_date"]
 
 
 def test_one_survivor_still_gets_a_deflated_sharpe(tmp_path, monkeypatch):

@@ -2,15 +2,16 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { AgentReply, AgentStep, ChatMessage, Provider } from "@/lib/ai";
 import { freshHistory, stepsNote, testedNew } from "@/lib/agentHistory";
+import { chatAccess, type ChatAccess } from "@/lib/runAccess";
 import { fitSteps, pickPage, UNFINISHED, type ChatListItem, type OpenChat } from "@/lib/chatView";
 
 /** A little over the 300 s limit of the function that works out an answer. */
 const BUSY_MS = 310_000;
 const PAGE = 20;
 
-export type Started = { ok: true; history: ChatMessage[] } | { ok: false; status: number; error: string };
+export type Started = { ok: true; history: ChatMessage[]; access: ChatAccess } | { ok: false; status: number; error: string };
 
-/** Saves the question, marks the chat as working and returns what the model may see of it. */
+/** Saves the question, marks the chat as working and returns what the model may see of it, earlier results included. */
 export async function startAnswer(userId: string, id: string, question: string): Promise<Started> {
   const title = question.trim().split("\n")[0].slice(0, 90);
   await db.chatSession.createMany({ data: [{ id, userId, title }], skipDuplicates: true });
@@ -25,7 +26,8 @@ export async function startAnswer(userId: string, id: string, question: string):
   }
   await db.chatMessage.create({ data: { chatId: id, role: "user", content: question } });
   const rows = await db.chatMessage.findMany({ where: { chatId: id }, orderBy: { id: "desc" }, take: 40, select: { role: true, content: true, note: true, tested: true } });
-  return { ok: true, history: freshHistory(rows.reverse()).map((r) => ({ role: r.role as "user" | "assistant", content: r.content + r.note })) };
+  const seen = freshHistory(rows.reverse());
+  return { ok: true, access: chatAccess(seen), history: seen.map((r) => ({ role: r.role as "user" | "assistant", content: r.content + r.note })) };
 }
 
 /** Saves the answer with everything its page shows, and frees the chat. False when it could not be saved. */

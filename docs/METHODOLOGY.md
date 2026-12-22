@@ -83,13 +83,15 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, discovery runs (`run_backtest`, time profiles and code runs without `is_end`, whatever the resampling) must set `end` before it, and validations (`validate_strategy`, code grids, time profiles and ML with `is_end`) must set `is_end` before it, so no in sample ever contains locked data. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
+
+**What the agent may read.** Each chat starts fresh. The app, not the prompt, refuses the agent a stored run, job, trade list, rerun, gated test or checked code from another chat, and leaves out the saved results of a strategy the user has not named in the chat. A result opens when this chat made it, or when the user writes its id, which the button under the refusal does. The permission ends when the chat forgets that message, after two more tests. Lists of runs show names and sizes, never results. The API and MCP server have no chats, so this does not apply to them.
 
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series (at any resampled bar size; a separately stored timeframe counts as its own series) reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
 ## Gated tests (run_checks)
 
-One version of a stored template backtest or validation goes through these in order and stops at the first fail.
+One version of a stored template backtest, validation or bulk run goes through these in order and stops at the first fail.
 Steps 1 to 5 read only sessions up to `is_end`.
 
 1. **Backtest**: return above 0 and profit factor above 1.
@@ -169,6 +171,20 @@ checks apply, because code works out its own profit:
   then must keep its exit and its profit, so an exit chosen with later bars fails too. An exit filled at a bar's open but
   chosen with that same bar's close is not caught. `check_strategy_code` makes the cuts only.
   A language model may know how a market moved in the past, which no rerun can show.
+
+### Editing and deleting a stored test
+
+Edit starts from a stored run and always makes a new one, which names the run it came from and what changed.
+
+- **One value for each rule** goes through test_idea: every gated test in order, one new try.
+- **Several values** are a search: every combination (up to 500, or 200 for AI written code) on the in sample days only.
+  All are shown and none is picked. Each counts as a try, the ones that trade exactly like another included. One version
+  then goes through the gated tests, which open the held back days last.
+- The start date, the split and the costs stay those of the first run unless they are changed. Another instrument
+  brings its own costs and split.
+
+Delete takes a run out of the lists and can be undone. The run still counts as a try and as a look at the held back days,
+because that is what it was.
 
 ## Deeper statistics (get_run_trades, series_stats)
 

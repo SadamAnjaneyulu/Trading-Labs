@@ -2,15 +2,13 @@ import { LinePlot, ParameterPlot } from "./Plots";
 import { EquityCharts } from "./ResultCharts";
 import type { BacktestResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
+import { TEMPLATE_NAMES } from "@/lib/runView";
 
 export const LABELS: Record<string, string> = {
   range_bars: "Range bars", direction: "Direction", gap_pct: "Gap threshold", mode: "Mode", fast: "Fast MA",
   slow: "Slow MA", period: "RSI period", lower: "RSI lower", upper: "RSI upper", exit_level: "RSI exit", intraday: "Intraday",
 };
-export const TEMPLATE_NAMES: Record<string, string> = {
-  opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion",
-  ai_code: "AI written code",
-};
+export { TEMPLATE_NAMES };
 
 type P = Record<string, string | number | boolean>;
 

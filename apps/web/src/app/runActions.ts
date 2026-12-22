@@ -1,10 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUserId } from "@/auth";
 import { db } from "@/lib/db";
-import { runTool } from "@/lib/research/tools";
+import { lockStart, runTool } from "@/lib/research/tools";
 import { toolError } from "@/lib/research/errors";
+import { editPlan, editRequest, type EditForm } from "@/lib/runEdit";
 import { sameResult } from "@/lib/runView";
 
 export type RunCharts = {
@@ -38,6 +40,47 @@ export async function runCharts(input: { runId: string; combination: number }): 
     const row = (stored?.summary as { rows?: { metrics?: Stored; in_sample?: Stored }[] } | null)?.rows?.[d.combination - 1];
     const before = row?.in_sample ?? row?.metrics;
     return { ok: true, data: { curve: x.curve, capital: x.capital, total: x.all, exit_reasons: x.exit_reasons ?? {}, in_sample_to: x.in_sample_to, matches: Boolean(before && sameResult(before, x.metrics)) } };
+  } catch (e) {
+    return { ok: false, error: toolError(e).message };
+  }
+}
+
+const scalar = z.union([z.number(), z.string().max(40), z.boolean()]);
+const short = z.string().max(64);
+const formSchema = z.object({
+  market: short, symbol: short, timeframe: z.string().trim().max(16), start: z.union([z.literal(""), z.iso.date()]), end: z.union([z.literal(""), z.iso.date()]),
+  code: z.string().max(20_000).optional(), params: z.record(z.string().max(80), z.union([scalar, z.array(scalar).max(500)])),
+  cost_per_contract: short, slippage_points: short, fee_pct: short,
+});
+
+/** Tests a stored run again with the changes of its form: one version through every test, several as a search. Always a new run and a new try. */
+export async function editRun(input: { runId: string; version?: number; form: EditForm }): Promise<{ ok: true; data: { runId: string } } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    const d = z.object({ runId: z.string().min(1).max(40), version: z.number().int().min(1).optional(), form: formSchema }).parse(input);
+    const run = await db.searchRun.findFirst({ where: { id: d.runId, userId }, select: { grid: true, dataset: true, summary: true } });
+    const first = run && editPlan(run, d.version);
+    if (!run || !first) return { ok: false, error: "That run has no rules on file to change. Ask the agent instead." };
+    const locked = Boolean(await lockStart(userId, first));
+    const made = editRequest(editPlan(run, d.version, locked)!, d.form, locked);
+    if ("error" in made) return { ok: false, error: made.error };
+    const r = await runTool({ userId, via: "app", editedFrom: d.runId }, "test_idea", made.args);
+    if (!r.runId) return { ok: false, error: "The test ran but could not be saved. Try again." };
+    revalidatePath("/app", "layout");
+    return { ok: true, data: { runId: r.runId } };
+  } catch (e) {
+    return { ok: false, error: e instanceof z.ZodError ? e.issues[0].message : toolError(e).message };
+  }
+}
+
+/** Takes a run out of every list, or puts it back. The row stays, because every try must keep counting. */
+export async function setRunDeleted(id: string, deleted: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    const r = await db.searchRun.updateMany({ where: { id: z.string().min(1).max(40).parse(id), userId }, data: { deletedAt: deleted ? new Date() : null } });
+    if (!r.count) return { ok: false, error: "Run not found" };
+    revalidatePath("/app", "layout");
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: toolError(e).message };
   }

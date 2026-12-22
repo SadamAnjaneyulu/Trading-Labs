@@ -267,8 +267,9 @@ export type BulkRow = {
 export type BulkResult = {
   run_id: string; is_end: string; combinations: number; prior_trials: number; n_trials: number; survivors: number;
   gates: { metric: string; op: ">=" | "<="; value: number }[]; gate_rule: "all" | "any";
-  ideas: { name: string | null; market: string; symbol: string; timeframe: string; template: string; combinations: number }[];
-  validation: ({ idea: number; name: string; survivors: number; skipped?: string; series?: string } & Partial<ValidateResult>)[];
+  ideas: { name: string | null; market: string; symbol: string; timeframe: string; template: string; combinations: number; trial_sharpe_sd_annual: number | null }[];
+  /** In sample only: a bulk run never reads the held back days. */
+  validation: ({ idea: number; name: string; survivors: number; skipped?: string; series?: string } & Partial<Pick<ValidateResult, "in_sample" | "deflated_sharpe" | "pbo" | "walk_forward">>)[];
   rows_total: number; offset: number; rows: BulkRow[];
 };
 

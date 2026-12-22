@@ -4,6 +4,7 @@ import { MARKETS, STAGES } from "@/lib/constants";
 import { Kpi, PageHeader } from "@/components/ui";
 import { StrategyTable } from "@/components/StrategyTable";
 import { Icon } from "@/components/Icon";
+import { RowActions } from "@/components/RowActions";
 
 export const metadata = { title: "Desk" };
 
@@ -52,7 +53,7 @@ export default async function Overview() {
         <Kpi label="Strategies" value={rows.length} accent />
         <Kpi label="Live" value={count("live")} />
         <Kpi label="Paper" value={count("paper")} />
-        <Kpi label="Validate or locked OOS" value={count("validate") + count("oos")} />
+        <Kpi label="Validate or locked" value={count("validate") + count("oos")} />
         <Kpi label="Research or develop" value={count("research") + count("develop") + count("idea")} note={count("idea") ? `${count("idea")} still ideas` : undefined} />
         <Kpi label="Killed" value={count("killed")} />
       </div>
@@ -82,12 +83,14 @@ export default async function Overview() {
           </div>
           <ul className="panel divide-y divide-line !py-1">
             {runs.rows.slice(0, 5).map((r) => (
-              <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3">
+              <li key={r.id} className="flex flex-col items-start gap-x-6 gap-y-2 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <Link href={`/app/runs/${r.id}`} className="underline">{r.label || "Stored run"}</Link>
+                  <Link href={`/app/runs/${r.id}`} className="font-medium hover:text-accent">{r.title}</Link>
+                  {r.rules && <p className="text-[13px] text-dim">{r.rules}</p>}
                   <p className={`text-[13px] ${r.outcome?.bad ? "text-loss" : "text-dim"}`}>{r.outcome?.text ?? "Open the run to read its result."}</p>
+                  <p className="num mt-0.5 text-[12.5px] text-mute">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</p>
                 </div>
-                <span className="num text-[12.5px] text-mute">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</span>
+                <div className="shrink-0"><RowActions kind="run" id={r.id} name={r.title} /></div>
               </li>
             ))}
           </ul>
