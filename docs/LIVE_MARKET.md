@@ -1,6 +1,6 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Pick an instrument on the left, or type its name in the search box. Each view is a tab: Day view, Next day, Option chain, Volatility surface, GARCH and Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Next day, Option chain, Volatility surface, GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
@@ -33,9 +33,21 @@ It reads stored past sessions, not the live feed, so it works when the market is
 - **Probabilities.** Plain counts with the number of days. They are not a forecast of direction.
 - **Not included.** Option open interest, news, events and other markets. Which level wins when several sit together has not been tested.
 
+## GARCH
+
+It reads stored past sessions, never today and never a held back out of sample window, so it works with the market closed. The maths is in `services/engine/engine/garch.py`, on the GARCH(1,1) fit in `options.py`. It forecasts the size of the next move, not its direction.
+
+- **3D bars.** One bar is the size of the real move in one equal part of one session (25 minutes for India, 30 for US shares, 60 for crypto and US futures). A day is a high volatility day when its forecast is above the volatility of the whole period, so no threshold was picked by hand. The line is the daily forecast scaled to one bar: `σ × √(mean squared bar move ÷ mean squared daily move)`. Overnight gaps count in the forecast and have no bar.
+- **Bands.** Each day's move inside ±2σ, once with one constant volatility and once with that day's GARCH forecast. The fit has seen these days.
+- **Risk limit.** The last ten forecasts and the next one against a limit the reader sets. It opens at the instrument's own average. Position size is limit ÷ forecast, at most full size.
+- **After a shock.** The forecast for the following sessions, now and after a move of a chosen size.
+- **Fair check.** From the 251st move on, the model is refitted every 20 sessions on earlier days only and scored on the next ones: days outside ±2σ and days worse than the 1.645σ loss, beside one constant volatility measured on the same earlier days.
+- **Against options.** With a live option chain, GARCH volatility to expiry beside ATM IV.
+- **Limits.** Falls and rises of one size count alike, shocks are taken as bell shaped, and it cannot see an event coming.
+
 ## Monte Carlo
 
-On the GARCH and Monte Carlo tab, four methods draw future daily closes from stored days (bell curve, shuffled days, blocks of 5 days, GARCH with past shocks). Each shows how often its 8 in 10 band held from earlier starting days. On a stored run's page, four replays of its trades (new order, drawn again, runs of 5, 1 in 10 missed). Replays measure luck, not edge.
+On the Monte Carlo tab, four methods draw future daily closes from stored days (bell curve, shuffled days, blocks of 5 days, GARCH with past shocks). Each shows how often its 8 in 10 band held from earlier starting days. 150 paths are drawn, and the 3D bars, the end counts and the chance of a price use all 10,000. With a live option chain the tab also simulates prices at expiry. On a stored run's page, four replays of its trades (new order, drawn again, runs of 5, 1 in 10 missed). Replays measure luck, not edge.
 
 ## Reading options
 
@@ -45,7 +57,7 @@ On the GARCH and Monte Carlo tab, four methods draw future daily closes from sto
 - **Pricing** compares the bid, ask and midpoint with a Heston fit to the current chain. Select a strike to see the Greeks and available book. The forward comes from put-call parity. IV and Greeks use Black-76 at each strike's own implied volatility. Check the editable rate before interpreting prices.
 - **Volatility** opens on a 3D surface that turns and tilts; the other view is a table of numbers with the same colours. The floor is strike as a percent of each expiry's forward against days to expiry on a square root scale. The sheet passes through every out of the money quote: a monotone cubic between strikes, a straight line in total variance between expiries, and nothing beyond the quotes. Crypto sends up to six expiries spread from the nearest to the furthest, India three. `lib/solid.ts` builds the sheet and `Surface3D` draws it with WebGL. The table keeps the 15 shared strikes nearest the money, so its range can be narrower. The notes compare near and later expiries and similarly distant put and call wings. A near-term premium can point to an event. Skew alone cannot establish direction.
 - **Depth** shows visible size across up to five levels. Positive imbalance means larger displayed bids. This measure cannot identify hidden orders or predict whether resting orders will stay.
-- **Forecast** shows expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
+- **GARCH and Monte Carlo** show expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
 
 With one expiry, the model fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. A price gap is an in-sample residual. The desk suppresses gap flags on stale or disconnected feeds, too few strikes or forward pairs, parameter limits, or when over a third of comparable prices fall outside their spread. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.
 

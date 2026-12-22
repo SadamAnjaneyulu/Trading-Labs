@@ -37,6 +37,10 @@
   --color-bid: #0a7446;
   --color-ask: #be2e27;
 
+  /* calm and high volatility days. Data colours, the same in both themes */
+  --color-calm: #2b8fd9;
+  --color-storm: #e07f0a;
+
   /* outcomes only */
   --color-gain: #0a7446;
   --color-gain-soft: #e3f3ea;

@@ -416,7 +416,8 @@ def _nelder_mead(f, x0: np.ndarray, step: float = 0.5, iters: int = 600, tol: fl
     return pts[int(np.argmin(vals))]
 
 
-def fit_garch(closes, days_per_year: int = 252) -> dict:
+def fit_garch(closes, days_per_year: int = 252, near: tuple[float, float, float] | None = None) -> dict:
+    """`near` is an earlier fit as (omega in percent squared, alpha, beta). The search then starts there."""
     closes = np.asarray(closes, dtype=float)
     if closes.ndim != 1 or not np.isfinite(closes).all() or (closes <= 0).any():
         raise OptionsError("Closes must be positive numbers")
@@ -441,6 +442,11 @@ def fit_garch(closes, days_per_year: int = 252) -> dict:
 
     starts = [np.array([math.log(var * 0.05), math.log(0.95 / 0.05), math.log(0.1 / 0.9)]),
               np.array([math.log(var * 0.2), math.log(0.8 / 0.2), math.log(0.2 / 0.8)])]
+    if near and near[0] > 0 and near[1] > 0 and near[2] > 0:
+        share, held = near[1] / (near[1] + near[2]), (near[1] + near[2]) / 0.9999
+        if held < 1:
+            logit = lambda v: math.log(max(v, 1e-12) / max(1 - v, 1e-12))
+            starts = [np.array([math.log(near[0]), logit(held), logit(share)])]
     best = min((_nelder_mead(nll, z) for z in starts), key=nll)
     omega, alpha, beta = unpack(best)
     h = _garch_path(x, omega, alpha, beta, var)

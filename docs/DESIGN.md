@@ -11,7 +11,7 @@ colour, large plain type and thin lines instead of shadows. Light is white panes
 1. **Green and red only ever mean money, pass and fail, or buyers against sellers in an order book.** The `caution`
    colour is a warning: brown in light, pale yellow in dark.
 2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: petrol blue in light,
-   amber in dark. The second line is brown in light and pale grey in dark. Dark has no blue anywhere: its surfaces are
+   amber in dark. The second line is brown in light and pale grey in dark. Dark has no blue outside plots: its surfaces are
    greys with equal red, green and blue.
 3. **Every plot carries a plain note**: what it shows, and what it cannot tell you. Use `Note`, or the plot's `hint`.
 4. **The answer comes first.** A result page opens with its verdict, then the numbers, then the evidence.
@@ -40,6 +40,10 @@ Components never name a hex colour. They use the tokens, which hold a light and 
 Heatmaps and surfaces take their colours from `lib/heat.ts`: Rainbow (blue low, red high) or Viridis, picked beside the
 plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number printed on them.
 
+`calm` and `storm` (blue and orange) mark calm and high volatility days. They are data colours too, the same in both themes, and are used nowhere else.
+
+3D plots share `Box3D`: the axes, the turning and the sliders. `Surface3D` puts a sheet in it and `Bars3D` puts bars.
+
 Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
 focus shows a 2 px outline on every control.
 
@@ -52,7 +56,7 @@ Corners are 6 px on controls and 8 px on panes.
 | Section | Pages |
 | --- | --- |
 | Desk | What to test, strategy counts, what needs you, latest runs |
-| Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH and Monte Carlo, Order book, Past days |
+| Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH, Monte Carlo, Order book, Past days |
 | Research | Agent, New test, Runs, Robustness, Performance, Factors, Import trades |
 | Strategies | All strategies, Pipeline, Paper trading, Live |
 | Portfolio | Brokers, Prop desk, Prop sim |

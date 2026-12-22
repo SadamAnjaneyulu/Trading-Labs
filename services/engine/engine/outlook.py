@@ -428,6 +428,14 @@ def simulate_returns(method: str, r: np.ndarray, horizon: int, paths: int, rng: 
     return out
 
 
+SHOWN, STEPS = 150, 40       # paths sent to be drawn, and price steps in the picture of all of them
+
+
+def _short(v: np.ndarray) -> list:
+    """Six figures are enough to draw with, and keep the answer small."""
+    return np.vectorize(lambda x: float(f"{x:.6g}"), otypes=[float])(v).tolist()
+
+
 def price_monte_carlo(close: np.ndarray, horizon: int, paths: int = 10_000, seed: int = 7, origins: int = 40) -> dict:
     """Four ways of drawing the next `horizon` closes, each checked on past starting days."""
     r = np.diff(np.log(close))
@@ -441,6 +449,9 @@ def price_monte_carlo(close: np.ndarray, horizon: int, paths: int = 10_000, seed
     # Past starting days, far enough apart that their outcomes do not overlap.
     starts = list(range(len(r) - horizon, warm - 1, -horizon))[:origins][::-1]
     out = []
+    # One set of price steps for every method and day, so the drawings can be compared. The far tails go in the end steps.
+    reach = 3.2 * float(r.std()) * math.sqrt(horizon)
+    edges = last * np.exp(np.linspace(-reach, reach, STEPS + 1))
     for key, name in methods.items():
         paths_ = last * np.exp(np.cumsum(simulate_returns(key, r, horizon, paths, rng), axis=1))
         q = np.percentile(paths_, [5, 25, 50, 75, 95], axis=0)
@@ -455,11 +466,14 @@ def price_monte_carlo(close: np.ndarray, horizon: int, paths: int = 10_000, seed
         out.append({
             "key": key, "name": name,
             "bands": {p: [last] + q[i].tolist() for i, p in enumerate(("p5", "p25", "p50", "p75", "p95"))},
+            "sample": _short(paths_[:SHOWN]), "density": np.array([np.histogram(np.clip(d, edges[0], edges[-1]), bins=edges)[0] for d in paths_.T]).tolist(),
+            "quantiles": {k: _short(np.percentile(v, np.arange(0, 101))) for k, v in (("end", end), ("high", paths_.max(axis=1)), ("low", paths_.min(axis=1)))},
             "end": {"p5": float(np.percentile(end, 5)), "p50": float(np.percentile(end, 50)), "p95": float(np.percentile(end, 95))},
             "highest": float(np.percentile(paths_.max(axis=1), 95)), "lowest": float(np.percentile(paths_.min(axis=1), 5)),
             "checked": {"inside": inside, "of": len(starts)},
         })
     return {"close": last, "horizon": horizon, "paths": paths, "returns": int(len(r)), "methods": out,
+            "edges": _short(edges), "history": _short(close[-60:]),
             "garch_needs": None if "garch" in methods else MIN_GARCH_RETURNS}
 
 

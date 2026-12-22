@@ -52,14 +52,19 @@ export function StoredUS({product}: {product: string}) {
   </>;
 }
 
-/** The next session of a stored US series. */
-export function StoredNext({product}: {product: string}) {
+/** Pick a stored US series, then draw what `children` makes of it. */
+export function StoredSeries({product, children}: {product: string; children: (row: LakeSeries) => React.ReactNode}) {
   const {list, status} = useStored(product);
   const [index, select] = useState(0);
   const row = list[index];
   if (!row) return <Missing status={status}/>;
   return <>
     <Series list={list} index={index} select={select}/>
-    <NextSession key={`${row.market}:${row.symbol}`} market={row.market} symbol={row.symbol} name={row.symbol} india={false}/>
+    {children(row)}
   </>;
 }
+
+/** The next session of a stored US series. */
+export const StoredNext = ({product}: {product: string}) => <StoredSeries product={product}>
+  {row => <NextSession key={`${row.market}:${row.symbol}`} market={row.market} symbol={row.symbol} name={row.symbol} india={false}/>}
+</StoredSeries>;
