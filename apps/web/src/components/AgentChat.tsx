@@ -9,6 +9,7 @@ import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
+import { openRequest } from "@/lib/runAccess";
 import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
@@ -386,6 +387,11 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     {STEP_NAMES[st.tool] ?? st.tool}
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
+                  {st.closed && !msgs.slice(i + 1).some((x) => x.role === "user" && x.content.includes(st.closed!.id)) && (
+                    <button type="button" disabled={busy} onClick={() => submit(openRequest(st.closed!))} className="btn btn-sm mt-2">
+                      Open &quot;{st.closed.label}&quot; in this chat
+                    </button>
+                  )}
                   {st.ok && <LotWarning args={st.args} />}
                   {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
                   {st.ok ? <ToolResultView tool={st.tool} result={st.result} runId={st.runId} /> : null}

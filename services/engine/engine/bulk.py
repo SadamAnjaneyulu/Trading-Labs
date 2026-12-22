@@ -9,10 +9,11 @@ shard   runs its share of the combinations (every Nth one) on in sample bars onl
         Writes bulk/<run_id>/shard-<i>.json to the lake.
 reduce  reads every shard, computes the deflated Sharpe with every combination of the job (plus
         prior_trials) as trials, applies the user's kill gates to the in sample metrics, then runs the
-        full validation (in and out of sample, PBO, and the optional checks) on the survivors only.
+        further in sample checks (PBO, and the optional ones) on the survivors only.
         Writes bulk/<run_id>/result.json, which the web app reads and saves to the research ledger.
 
-Discovery never sees out of sample bars: shards drop every session after is_end before simulating.
+No step reads the sessions after is_end: a search that showed them for every survivor would use them up. One
+version the user picks goes on to the gated tests (engine.checks), which open them only when it has passed the rest.
 The gates are the user's own rule, applied exactly as given; nothing here ranks or picks a best.
 """
 from __future__ import annotations
@@ -120,7 +121,7 @@ def _bars(lake: Lake, idea: dict, is_end: date | None) -> Bars:
     s, e = idea.get("start"), idea.get("end")
     t = lake.resample_bars(idea["market"], idea["symbol"], idea["timeframe"], idea["resample_minutes"], s, e, idea.get("hours")) \
         if idea.get("resample_minutes") else lake.read_bars(idea["market"], idea["symbol"], idea["timeframe"], s, e, hours=idea.get("hours"))
-    if is_end is not None:                              # discovery: in sample sessions only
+    if is_end is not None:                              # in sample sessions only
         t = t.filter(pc.less_equal(t["session_date"], is_end))
     return Bars.from_table(t)
 
@@ -221,10 +222,10 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         if not with_validation:
             continue
         if len(surv) > MAX_VALIDATE_PER_IDEA or n_surv > MAX_VALIDATE:
-            validation.append(head | {"skipped": f"{len(surv)} survivors here and {n_surv} in all; validation runs on up to "
+            validation.append(head | {"skipped": f"{len(surv)} survivors here and {n_surv} in all; these checks run on up to "
                                                   f"{MAX_VALIDATE_PER_IDEA} per idea and {MAX_VALIDATE} in all. Tighten the gates."})
             continue
-        b = _bars(lake, idea, None)
+        b = _bars(lake, idea, spec["is_end_date"])
         first, last = b.session_bounds()
         ex, cache = idea["_ex"], {}
         per, amb = [], []
@@ -239,7 +240,7 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
                                       regime_lookback=v_spec.get("regime_lookback"),
                                       prior_trials=n_trials - len(surv),
                                       # survivors are a selected subset: use the spread of every tested combination
-                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year))
+                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year), held_back=False)
         except (BacktestError, ValueError) as e:
             validation.append(head | {"skipped": str(e)})
             continue
@@ -251,7 +252,9 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         "prior_trials": spec["prior_trials"], "n_trials": n_trials, "gates": spec["gates"], "gate_rule": spec["gate_rule"],
         "survivors": n_surv,
         "ideas": [{"name": i.get("name"), "market": i["market"], "symbol": i["symbol"], "timeframe": i["timeframe"],
-                   "template": i["template"], "combinations": len(i["_combos"]), "execution": i["_ex"].to_dict()}
+                   "template": i["template"], "combinations": len(i["_combos"]), "execution": i["_ex"].to_dict(),
+                   # what the gated tests need to judge a version picked from this search
+                   "trial_sharpe_sd_annual": sd_annual.get(i["_ex"].days_per_year)}
                   for i in spec["ideas"]],
         "rows": rows, "validation": validation,
     }

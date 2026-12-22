@@ -19,7 +19,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "m = ex['point_value'] * ex['contracts'], and ex['slippage_points'] against you on both fills. Settings of the rule are in ex['params'].",
   run_backtest: "Discovery: a template of test_idea over a parameter grid, seven metrics per combination. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
-  run_checks: "Gated tests on one version of a stored backtest or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
+  run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
@@ -29,7 +29,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
   series_stats: "Hurst exponent, variance ratios and half life of mean reversion on one series.",
   get_example_code: "Example strategy code: no name gives the list, a name gives the code.",
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
-  start_bulk_backtest: "A large search run on GitHub Actions. Kill gates use in sample metrics; survivors get full validation. Returns a run id.",
+  start_bulk_backtest: "A large search run on GitHub Actions. In sample days only: kill gates, then more checks on the survivors. Returns a run id.",
   get_bulk_backtest: "Status and results of a bulk run.",
   rerun_research_run: "Run a ledger entry again and check it reproduces.",
   set_oos_lock: "Lock a series' out of sample window from a date the user gave.",

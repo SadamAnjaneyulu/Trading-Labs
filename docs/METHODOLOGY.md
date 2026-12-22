@@ -83,13 +83,15 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, discovery runs (`run_backtest`, time profiles and code runs without `is_end`, whatever the resampling) must set `end` before it, and validations (`validate_strategy`, code grids, time profiles and ML with `is_end`) must set `is_end` before it, so no in sample ever contains locked data. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
+
+**What the agent may read.** Each chat starts fresh. The app, not the prompt, refuses the agent a stored run, job, trade list, rerun, gated test or checked code from another chat, and leaves out the saved results of a strategy the user has not named in the chat. A result opens when this chat made it, or when the user writes its id, which the button under the refusal does. The permission ends when the chat forgets that message, after two more tests. Lists of runs show names and sizes, never results. The API and MCP server have no chats, so this does not apply to them.
 
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series (at any resampled bar size; a separately stored timeframe counts as its own series) reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
 ## Gated tests (run_checks)
 
-One version of a stored template backtest or validation goes through these in order and stops at the first fail.
+One version of a stored template backtest, validation or bulk run goes through these in order and stops at the first fail.
 Steps 1 to 5 read only sessions up to `is_end`.
 
 1. **Backtest**: return above 0 and profit factor above 1.

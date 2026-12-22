@@ -1,11 +1,31 @@
 import "server-only";
 import type { ToolOutput, ToolRunner } from "@/lib/ai";
-import { runTool, type ToolContext } from "@/lib/research/tools";
+import { db } from "@/lib/db";
+import { ClosedRunError, runTool } from "@/lib/research/tools";
+import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
 
-/** The in app agent uses the same research tools as the API and MCP server; see lib/research. */
-export function makeToolRunner(userId: string, via: ToolContext["via"] = "agent"): ToolRunner {
+/** The in app agent uses the same research tools as the API and MCP server, but only the results its own chat may see. */
+export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
   return async (name, args): Promise<ToolOutput> => {
-    const r = await runTool({ userId, via }, name, args);
+    for (const id of readsRuns(name, args)) {
+      if (mayOpen(access, id)) continue;
+      const run = await db.searchRun.findFirst({ where: { id, userId }, select: { label: true } });
+      const job = run ? null : await db.job.findFirst({ where: { id, userId }, select: { tool: true } });
+      // An id that does not exist is left to the tool, which says so.
+      if (run || job) throw new ClosedRunError({ id, label: run?.label || job?.tool || "a run" });
+    }
+    const r = await runTool({ userId, via: "agent" }, name, args);
+    if (r.runId) access.ids.add(r.runId);
+    if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
+    if (name === "get_strategy") return withoutResults(r, access);
     return { forModel: r.summary, forUser: r.data, runId: r.runId };
   };
+}
+
+/** A saved strategy holds the results of the runs attached to it. They stay closed unless the user named it here. */
+function withoutResults(r: { data: unknown }, access: ChatAccess): ToolOutput {
+  const { backtest, forward, validation, ledger, ...rules } = r.data as Record<string, unknown>;
+  const s = rules as { id: string; name: string };
+  if (mayOpen(access, s.id) || named(access, s.name)) return { forModel: JSON.stringify(r.data), forUser: r.data };
+  return { forModel: `${JSON.stringify(rules)}\nIts saved results are left out: the user has not named this strategy in this chat.`, forUser: rules };
 }

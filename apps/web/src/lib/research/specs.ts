@@ -325,12 +325,12 @@ export const TOOL_SPECS = {
   run_checks: {
     title: "Run the gated tests on a stored run",
     description:
-      "Takes one version of a stored template backtest or validation, or a stopped test_idea run, through the tests in order and stops at the first fail: backtest " +
+      "Takes one version of a stored template backtest, validation or bulk run, or a stopped test_idea run, through the tests in order and stops at the first fail: backtest " +
       "(return above 0 and profit factor above 1), look ahead, overfitting (the user's gate limits), walk forward, costs and slippage doubled, " +
       "then the held back sessions after is_end. Reports every metric, deflated Sharpe, probability of overfitting and regimes. Held back " +
       "sessions are read only when every step before passes. For a clean held back test, backtest only up to a date first.",
     input: z.object({
-      id: z.string().min(1).max(40).describe("Run id of the backtest or validation"),
+      id: z.string().min(1).max(40).describe("Run id of the backtest, validation, bulk run or idea"),
       combination: z.number().int().min(1).optional().describe("Version in that run, from 1. Needed when it has several"),
       is_end: isEnd.optional().describe("Sessions after this date are held back. Left out: the run's is_end or last session"),
       go_past: z.array(z.enum(["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"])).max(6).optional()
@@ -398,16 +398,17 @@ export const TOOL_SPECS = {
   start_bulk_backtest: {
     title: "Start a bulk backtest (thousands of combinations)",
     description:
-      "Runs many ideas and large grids on GitHub Actions in parallel (free runner minutes), for searches too big for run_backtest. Discovery uses in sample " +
+      "Runs many ideas and large grids on GitHub Actions in parallel (free runner minutes), for searches too big for run_backtest. It reads in sample " +
       "bars only, with the same fills and costs as run_backtest. The user's kill gates then drop combinations on their in sample metrics, and only the survivors " +
-      "get the full validation (out of sample, deflated Sharpe counting every combination of the run plus earlier bulk runs, PBO, optional checks). " +
+      "get further in sample checks (deflated Sharpe counting every combination of the run, earlier bulk runs and other tests on its instruments, PBO, optional checks). " +
+      "The days after is_end are never read here: run_checks opens them for one version the user picks. " +
       "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
     input: bulkSchema,
     readOnly: false,
   },
   get_bulk_backtest: {
     title: "Get a bulk backtest",
-    description: "Status of a bulk run, and when finished its discovery rows (seven in sample metrics and deflated Sharpe per combination, paged) and the survivors' validation.",
+    description: "Status of a bulk run, and when finished its discovery rows (seven in sample metrics and deflated Sharpe per combination, paged) and the survivors' in sample checks. The number before each row is the combination run_checks takes.",
     input: z.object({ id: z.string().min(1).max(40), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(200).optional(), only: z.enum(["all", "survivors"]).optional() }),
     readOnly: true,
   },

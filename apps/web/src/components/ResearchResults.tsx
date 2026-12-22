@@ -1,6 +1,6 @@
 import { ParameterPlot, LinePlot } from "./Plots";
 import { EquityCharts } from "./ResultCharts";
-import type { BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
+import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 import type { FundedRun } from "@/lib/engine";
@@ -601,7 +601,7 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
   if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
   if (tool === "get_research_run") return <StoredRows rows={(result as { summary?: { rows?: object[] } }).summary?.rows} />;
   if (tool === "run_funded_lab") return <StoredRows rows={fundedRows((result as { runs?: FundedRun[] }).runs ?? [])} />;
-  if (tool === "get_bulk_backtest") return <StoredRows rows={(result as { rows?: object[] }).rows} />;
+  if (tool === "get_bulk_backtest") return <StoredRows rows={(result as Partial<BulkResult>).rows?.map(({ i, idea, ...x }) => ({ version: i + 1, idea: idea + 1, ...x }))} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   return null;
 }

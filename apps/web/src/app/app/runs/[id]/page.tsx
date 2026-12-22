@@ -20,7 +20,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
   const card = storedResult(run);
-  const summary = (run.summary ?? {}) as { via?: string; kind?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
+  const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
   const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
@@ -98,6 +98,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       {(summary.kind === "backtest" || summary.kind === "validation") && Boolean(dataset.request) && combinations.length > 0 && (
         <RunChecks runId={run.id} combinations={combinations} isEnd={dataset.is_end ?? dataset.to ?? ""} />
       )}
+      {summary.kind === "bulk" && summary.status !== "failed_to_start" && <RunChecks runId={run.id} combinations={[]} count={run.combinations} isEnd={dataset.is_end ?? ""} />}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <details className="mt-4">
         <summary className="cursor-pointer text-[13px] text-dim">Everything stored for this run</summary>

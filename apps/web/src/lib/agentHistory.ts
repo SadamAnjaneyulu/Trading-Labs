@@ -4,14 +4,21 @@ import type { AgentStep } from "./ai";
  * What an earlier answer did, in one short note the agent gets back with the chat. Without it a follow up such as
  * "now with a 2% stop" reached a model that no longer knew which run it was about. Pure.
  */
+const id = (s: AgentStep) => {
+  const job = s.ok && s.tool === "submit_job" ? (s.result as { id?: string } | undefined)?.id : undefined;
+  return s.runId ? ` (run id ${s.runId})` : job ? ` (job id ${job})` : "";
+};
+
 export function stepsNote(steps?: AgentStep[]): string {
   if (!steps?.length) return "";
+  // Every step keeps its line, so no run id is lost: a long answer gets shorter settings instead.
+  const room = Math.min(600, Math.max(60, Math.floor(2400 / steps.length) - 120));
   const lines = steps.map((s) => {
     const { code: _code, ...args } = (s.args && typeof s.args === "object" ? s.args : {}) as Record<string, unknown>;
     const text = JSON.stringify(args);
-    return `${s.tool} ${text.length > 600 ? `${text.slice(0, 600)}...` : text}${s.ok ? "" : ` failed: ${(s.error ?? "").slice(0, 200)}`}${s.runId ? ` (run id ${s.runId})` : ""}`;
+    return `${s.tool} ${text.length > room ? `${text.slice(0, room)}...` : text}${s.ok ? "" : ` failed: ${(s.error ?? "").slice(0, room).replaceAll("\n", " ")}`}${id(s)}`;
   });
-  return `\n\n[App note, not shown to the user. Tools used for this answer:\n${lines.join("\n").slice(0, 2500)}]`;
+  return `\n\n[App note, not shown to the user. Tools used for this answer:\n${lines.join("\n")}]`;
 }
 
 /** Tools that test something new. Checks, trade lists and other looks at an earlier run stay with that run's idea. */
