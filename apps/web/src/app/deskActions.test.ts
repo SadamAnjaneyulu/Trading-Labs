@@ -40,6 +40,6 @@ it("replaces normalized paper trades with the metrics atomically and rejects a p
   expect((await saveLabResult({ ...input, tradesCsv: "date,pnl\n2026-01-02,-2" })).ok).toBe(true);
   const snapshot = { mode: "paper", source: "Groww", tradesCsv: "2026-01-02,-2", count: 1 };
   expect(mock.strategy.update).toHaveBeenCalledWith({ where: { id: strategyId }, data: {
-    forward: { trades: 1, since: "2026-01-02" }, forwardSnapshot: { upsert: { create: snapshot, update: snapshot } },
+    forward: { trades: 1, since: "2026-01-02" }, validation: { from: { forward: "import" } }, forwardSnapshot: { upsert: { create: snapshot, update: snapshot } },
   } });
 });

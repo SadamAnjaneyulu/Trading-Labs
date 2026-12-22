@@ -16,34 +16,49 @@ type Init = Omit<StrategyInput, "backtest" | "forward" | "validation"> & {
   validation: Validation;
 };
 
-const toNum = (v: string): number | null => {
-  if (v.trim() === "") return null;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : null;
-};
-// Shown to four decimals so stored values like 1.548918511066398 read cleanly. The full value stays in state and is
-// saved unchanged unless the field is edited.
-const str = (v: unknown) => (v == null ? "" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
+type Source = string | undefined;
 
-function MetricInputs({ prefix, value, onChange }: { prefix: string; value: DeskMetrics; onChange: (m: DeskMetrics) => void }) {
+/** Where a stored number came from, so a typed one from before is never mistaken for a result. */
+function From({ source }: { source: Source }) {
+  if (!source) return <span className="text-[11px] text-mute">no source recorded</span>;
+  if (source === "import") return <span className="text-[11px] text-mute">imported trades</span>;
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
-      {DESK_METRICS.map((m) => (
-        <label key={m.key} className="field">
-          {m.label}
-          {m.unit ? ` (${m.unit})` : ""}
-          <input
-            className="input num"
-            inputMode="decimal"
-            name={`${prefix}-${m.key}`}
-            defaultValue={str(value[m.key])}
-            onChange={(e) => onChange({ ...value, [m.key]: toNum(e.target.value), ...(m.key === "pf" ? { pfInfinite: false } : {}) })}
-          />
-        </label>
-      ))}
+    <Link href={`/app/runs/${source}`} className="text-[11px] text-dim underline">
+      stored run
+    </Link>
+  );
+}
+
+function Value({ label, value, source }: { label: string; value: string | null; source: Source }) {
+  return (
+    <div>
+      <dt className="text-[13px] text-mute">{label}</dt>
+      <dd className="num text-[15px]">{value ?? <span className="text-mute">not filled</span>}</dd>
+      {value !== null && <dd>{<From source={source} />}</dd>}
     </div>
   );
 }
+
+function Metrics({ value, source }: { value: DeskMetrics; source: Source }) {
+  return (
+    <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">
+      {DESK_METRICS.map((m) => {
+        const v = value[m.key];
+        const text = m.key === "pf" && value.pfInfinite ? "Infinite" : v == null ? null : v.toFixed(m.dp);
+        return <Value key={m.key} label={`${m.label}${m.unit ? ` (${m.unit})` : ""}`} value={text} source={source} />;
+      })}
+    </dl>
+  );
+}
+
+const CHECKS = [
+  ["trials", "Combinations searched"],
+  ["dsr", "DSR (0 to 1)"],
+  ["pbo", "PBO (0 to 1)"],
+  ["wfe", "Walk forward efficiency"],
+  ["null", "Null percentile (%)"],
+  ["top5", "Top 5 trades share (%)"],
+] as const;
 
 /** `agent` shows the button that hands the strategy to the research agent. */
 export function StrategyForm({ init, created = false, agent = false }: { init: Init; created?: boolean; agent?: boolean }) {
@@ -102,7 +117,9 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
       return false;
     }
     try {
-      const r = await saveStrategy(s as StrategyInput);
+      // Only the judgements are sent. The server ignores any number from this form.
+      const { cost, cross, oos } = s.validation;
+      const r = await saveStrategy({ ...s, backtest: {}, forward: {}, validation: { cost, cross, oos } } as StrategyInput);
       if (!r.ok) {
         setError(r.error);
         return false;
@@ -207,29 +224,20 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
 
       <section className="panel">
         <h2 className="panel-title">Backtest metrics</h2>
-        <MetricInputs prefix="bt" value={s.backtest} onChange={(m) => set("backtest", m)} />
-        <p className="hint mt-3">Performance fills these for you from a trade list, which keeps the definitions the same across strategies.</p>
+        <Metrics value={s.backtest} source={s.validation.from?.backtest} />
+        <p className="hint mt-3">
+          Filled only by a test: attach a stored run from <Link href="/app/runs" className="underline">Runs</Link>, or import a trade list in Performance.
+        </p>
       </section>
 
       <section className="panel">
         <h2 className="panel-title">Validation evidence</h2>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-          {(
-            [
-              ["trials", "Combinations searched"],
-              ["dsr", "DSR (0 to 1)"],
-              ["pbo", "PBO (0 to 1)"],
-              ["wfe", "Walk forward efficiency"],
-              ["null", "Null percentile (%)"],
-              ["top5", "Top 5 trades share (%)"],
-            ] as const
-          ).map(([k, label]) => (
-            <label key={k} className="field">
-              {label}
-              <input className="input num" inputMode="decimal" defaultValue={str(s.validation[k])} onChange={(e) => setV(k, toNum(e.target.value))} />
-            </label>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+          {CHECKS.map(([k, label]) => (
+            <Value key={k} label={label} value={s.validation[k] == null ? null : String(Number(s.validation[k]!.toFixed(4)))} source={s.validation.from?.[k]} />
           ))}
-        </div>
+        </dl>
+        <p className="hint mt-3">Attached runs and the Robustness page fill these. The three below are your own judgement.</p>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           <label className="field">
             Cost and slippage stress
@@ -250,22 +258,21 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
           </label>
           <label className="field">
             Locked out of sample
-            <select className="input" value={s.validation.oos ?? ""} onChange={(e) => setV("oos", e.target.value as Validation["oos"])}>
+            <select className="input" disabled={Boolean(s.validation.from?.oos)} value={s.validation.oos ?? ""} onChange={(e) => setV("oos", e.target.value as Validation["oos"])}>
               <option value="">Not run</option>
               <option value="untouched">Run once, untouched</option>
               <option value="contaminated">Contaminated, not independent evidence</option>
             </select>
+            {s.validation.from?.oos && <From source={s.validation.from.oos} />}
           </label>
         </div>
       </section>
 
       <section className="panel">
         <h2 className="panel-title">Forward results, paper or live</h2>
-        <MetricInputs prefix="fw" value={s.forward} onChange={(m) => set("forward", { ...m, since: s.forward.since })} />
-        <label className="field mt-3 max-w-xs">
-          Forward since
-          <input className="input" type="date" value={s.forward.since ?? ""} onChange={(e) => set("forward", { ...s.forward, since: e.target.value })} />
-        </label>
+        <Metrics value={s.forward} source={s.validation.from?.forward} />
+        {s.forward.since && <p className="num mt-2 text-[13px] text-dim">Forward since {s.forward.since}</p>}
+        <p className="hint mt-3">Filled by saving a forward trade list in Performance.</p>
       </section>
 
       <section className="panel">

@@ -41,11 +41,11 @@ it("keeps what was typed while the agent's change was still loading", () => {
   expect(screen.getByDisplayValue("Mine")).toBeTruthy();
 });
 
-it("redraws the number boxes with the agent's change", () => {
+it("redraws the numbers with the agent's change", () => {
   const view = render(<StrategyForm init={{ ...init, backtest: { sharpe: 1 } }} />);
   changed();
   view.rerender(<StrategyForm init={{ ...init, backtest: { sharpe: 2 } }} />);
-  expect(screen.getByDisplayValue("2")).toBeTruthy();
+  expect(screen.getByText("2.00")).toBeTruthy();
 });
 
 it("shows stored rows with readable headings", () => {

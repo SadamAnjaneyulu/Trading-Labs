@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { runCostStress, runPbo, runRealityCheck, runWalkForward } from "@/app/actions";
+import { runCostStress, runPbo, runRealityCheck, runWalkForward, saveRobustness } from "@/app/actions";
 import type { EngineMetrics, PboResult, RealityCheck } from "@/lib/engine";
 import { num, pct, pct01, pf } from "@/lib/format";
 import { useOutput } from "./Output";
@@ -21,7 +21,34 @@ function Section({ title, intro, children }: { title: string; intro: string; chi
 
 const MATRIX_HINT = "One row per period (for example per day), one column per parameter combination, same rows for every column. An optional first column of dates is ignored.";
 
-export function ValidateClient({ strategies }: { strategies: { id: string; name: string }[] }) {
+/** Saving runs the test again on the server, so the strategy never receives a number from the browser. */
+function SaveCheck({ strategies, label, pending, onSave }: { strategies: { id: string; name: string }[]; label: string; pending: boolean; onSave: (id: string) => Promise<string> }) {
+  const [id, setId] = useState("");
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  if (!strategies.length) return null;
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="field">
+        {label}
+        <select className="input" value={id} onChange={(e) => { setId(e.target.value); setNote(null); }}>
+          <option value="">Choose a strategy</option>
+          {strategies.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className="btn" type="button" disabled={!id || pending || busy} onClick={() => start(async () => setNote(await onSave(id)))}>
+        {busy ? "Saving" : "Save to strategy"}
+      </button>
+      {note && <span className="text-[13px] text-dim" role="status">{note}</span>}
+    </div>
+  );
+}
+
+export function ValidateClient({ strategies, all }: { strategies: { id: string; name: string }[]; all: { id: string; name: string }[] }) {
   const { log } = useOutput();
   const [pending, start] = useTransition();
 
@@ -56,7 +83,7 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
       >
         <label className="field">
           {MATRIX_HINT}
-          <textarea className="input num h-40 text-[12px]" value={matrix} onChange={(e) => setMatrix(e.target.value)} placeholder={"2025-01-02,0.0012,-0.0004,0.0021\n2025-01-03,-0.0008,0.0011,-0.0002"} />
+          <textarea className="input num h-40 text-[12px]" value={matrix} onChange={(e) => { setMatrix(e.target.value); setPbo(null); setRc(null); }} placeholder={"2025-01-02,0.0012,-0.0004,0.0021\n2025-01-03,-0.0008,0.0011,-0.0002"} />
         </label>
         <div className="flex flex-wrap items-end gap-3">
           <label className="field">
@@ -91,6 +118,17 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
             <Kpi label="Winner loses out of sample" value={pct01(pbo.prob_oos_loss)} />
             <Kpi label="Splits and combinations" value={`${pbo.n_splits} / ${pbo.n_strategies}`} />
           </div>
+        )}
+        {pbo && (
+          <SaveCheck
+            strategies={all}
+            label="Record this PBO on"
+            pending={pending}
+            onSave={async (strategyId) => {
+              const r = await saveRobustness({ strategyId, test: "pbo", csv: matrix, n_blocks: Number(blocks) });
+              return r.ok ? `Saved PBO ${num(r.data.value, 3)} to ${r.data.name}.` : r.error;
+            }}
+          />
         )}
         <h3 className="pt-2 text-[14px] font-semibold">White&apos;s Reality Check on the same search</h3>
         <p className="max-w-3xl text-[14px] leading-relaxed text-dim">
@@ -137,6 +175,17 @@ export function ValidateClient({ strategies }: { strategies: { id: string; name:
             <Kpi label="Noise best Sharpe, 95th" value={num(rc.null_best_sharpe_p95)} />
             <Kpi label="Percentile vs noise" value={pct(rc.sharpe_percentile)} />
           </div>
+        )}
+        {rc && (
+          <SaveCheck
+            strategies={all}
+            label="Record the noise percentile on"
+            pending={pending}
+            onSave={async (strategyId) => {
+              const r = await saveRobustness({ strategyId, test: "reality_check", csv: matrix, n_boot: Number(boot), mean_block: Number(meanBlock), periods_per_year: Number(ppy) });
+              return r.ok ? `Saved null percentile ${pct(r.data.value)} to ${r.data.name}.` : r.error;
+            }}
+          />
         )}
         {mErr && <ErrorNote>{mErr}</ErrorNote>}
       </Section>
