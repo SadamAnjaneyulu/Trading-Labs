@@ -654,6 +654,7 @@ describe("a finished all stocks test", () => {
   beforeEach(() => {
     h.engine.bulkResult = vi.fn(async () => ({ ...result, rows: [{ symbol: "SBIN", ...split }], rows_total: 1, offset: 0 }));
     h.db.oosLock.upsert = vi.fn(async () => ({}));
+    h.db.searchRun.updateMany = vi.fn(async () => ({ count: 1 }));
   });
 
   it("keeps every held back number closed, from the page, the ledger and the model", async () => {
@@ -661,7 +662,9 @@ describe("a finished all stocks test", () => {
     const view = await readUniverse("u", { id: "run1", summary: { kind: "universe", status: "queued" } });
     expect(view.head?.closed).toBe(true);
     expect(JSON.stringify(view)).not.toContain(':9}');
-    expect(JSON.stringify(h.db.searchRun.update.mock.calls)).not.toContain(':9}');
+    expect(JSON.stringify(h.db.searchRun.updateMany.mock.calls)).not.toContain(':9}');
+    // A slower second read must not save over a result the user has opened since.
+    expect(h.db.searchRun.updateMany.mock.calls[0][0].where).toEqual({ id: "run1", NOT: { summary: { path: ["status"], equals: "done" } } });
     expect(h.db.oosLock.upsert).toHaveBeenCalled();          // still locked, so nothing else builds on those days
     expect(h.db.oosLook.create).not.toHaveBeenCalled();
   });

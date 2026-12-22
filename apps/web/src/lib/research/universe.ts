@@ -119,7 +119,8 @@ export async function readUniverse(userId: string, run: { id: string; summary: u
   }
   const result = s.opened ? full : inSampleOnly(full);
   if (s.status !== "done") {
-    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", head: result.head } as object } });
+    // Only if it is still not done: a slower read must not put back a closed result over one the user has since opened.
+    await db.searchRun.updateMany({ where: { id: run.id, NOT: { summary: { path: ["status"], equals: "done" } } }, data: { summary: { ...s, status: "done", head: result.head } as object } });
     await db.oosLock.upsert({
       where: { userId_series: { userId, series: `${ALL_SHARES_SERIES}1m` } }, update: {},
       create: { userId, series: `${ALL_SHARES_SERIES}1m`, oosStart: new Date(`${full.head.cut}T00:00:00Z`), reason: "Held back by the all stocks test" },
