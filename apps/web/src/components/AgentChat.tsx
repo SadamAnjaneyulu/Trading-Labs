@@ -139,6 +139,13 @@ const STEP_NAMES: Record<string, string> = {
   get_job: "Read a queued run",
   cancel_job: "Cancelled a queued run",
   set_oos_lock: "Locked an out of sample window",
+  list_paper_books: "Read your paper books",
+  create_paper_book: "Created a paper book",
+  paper_order: "Changed a paper order",
+  get_gates: "Read your gates",
+  set_gates: "Changed your gates",
+  list_rule_sets: "Read your prop rule sets",
+  run_funded_lab: "Ran a prop sim",
 };
 
 export const STARTERS = [

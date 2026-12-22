@@ -3,6 +3,7 @@
  * MCP server (/api/mcp). This file holds only names, descriptions and input schemas, so it has no
  * server dependencies and can be unit tested. The handlers are in tools.ts.
  */
+import { order, provider, settings, symbol } from "@/lib/paper";
 import { MARKETS, STAGE_IDS } from "@/lib/constants";
 import { z } from "zod";
 
@@ -230,6 +231,7 @@ export const scoreSchema = z.object({
   monte_carlo_runs: mcRuns.optional(),
 });
 
+const gate = z.number().finite().nullable().optional();
 const prose = (max: number) => z.string().max(max).optional();
 export const saveStrategySchema = z.object({
   id: z.string().max(40).optional().describe("Strategy to change, from list_strategies. Leave out to create one."),
@@ -387,6 +389,55 @@ export const TOOL_SPECS = {
       "Creates a strategy in the registry, or changes the one with the given id. Only the fields given are changed, and a given text field replaces the old text. " +
       "Performance numbers cannot be set here: they come from runs and imports. Change the stage only when the user asks.",
     input: saveStrategySchema,
+    readOnly: false,
+  },
+  list_paper_books: {
+    title: "List paper trading books",
+    description: "The user's simulated paper books: strategy, feed, symbol, settings, open position, pending order and realised P&L.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  create_paper_book: {
+    title: "Create a paper trading book",
+    description: "A new simulated book on a saved strategy. No real orders are ever sent. Every setting decides the forward record, so each must come from the user.",
+    input: z.object({ strategyId: z.string().max(40), provider, symbol, settings }),
+    readOnly: false,
+  },
+  paper_order: {
+    title: "Queue or cancel a paper order",
+    description: "Queues a simulated order (it fills on the next quote) or cancels the pending one. No real orders. It writes to the forward record, so use it only when the user asks for that order.",
+    input: z.object({ id: z.string().max(40), command: z.discriminatedUnion("kind", [z.object({ kind: z.literal("order"), order }), z.object({ kind: z.literal("cancel") })]) }),
+    readOnly: false,
+  },
+  get_gates: {
+    title: "Read the gates and each strategy's verdict",
+    description: "The user's promotion thresholds and whether each saved strategy passes, fails or lacks evidence.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  set_gates: {
+    title: "Change gate thresholds",
+    description: "Changes only the thresholds given; null turns a gate off. Gates decide what counts as passing, so change them only to values the user gave.",
+    input: z.object({ dsr: gate, pbo: gate, wfe: gate, null: gate, top5: gate }),
+    readOnly: false,
+  },
+  list_rule_sets: {
+    title: "List saved prop firm rule sets",
+    description: "The prop firm rules the user saved on the Prop sim page.",
+    input: z.object({}),
+    readOnly: true,
+  },
+  run_funded_lab: {
+    title: "Simulate a prop evaluation",
+    description: "Monte Carlo of saved strategies' trade lists against a saved rule set: pass rate, breach rate and days to pass. Rules are never made up: the rule set must be saved.",
+    input: z.object({
+      rule_set: z.string().min(1).max(80).describe("Name from list_rule_sets"),
+      lists: z.array(z.object({ strategy_id: z.string().max(40), contracts: z.number().positive().max(1000) })).min(1).max(10),
+      n_sims: z.number().int().min(100).max(100_000).optional().describe("Default 20000"),
+      seed: z.number().int().min(0).max(4294967295).optional().describe("Default 1"),
+      block: z.number().int().min(1).max(60).optional().describe("Days per resampled block, default 1"),
+      oos_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Use only trades from this date"),
+    }),
     readOnly: false,
   },
   list_research_runs: {

@@ -171,3 +171,21 @@ describe("strategy registry tools", () => {
     await expect(runTool(ctx, "save_strategy", { id: "other", notes: "n" })).rejects.toThrow(/No strategy with that id/);
   });
 });
+
+describe("site control tools", () => {
+  it("changes only the gates given", async () => {
+    h.db.settings = { findUnique: vi.fn(async () => ({ gates: { dsr: 0.95, pbo: 0.2 } })), upsert: vi.fn() };
+    await runTool(ctx, "set_gates", { pbo: 0.1 });
+    expect(h.db.settings.upsert.mock.calls[0][0].update.gates).toEqual({ dsr: 0.95, pbo: 0.1 });
+  });
+  it("never simulates a prop evaluation with rules that are not saved", async () => {
+    h.db.ruleSet = { findUnique: vi.fn(async () => null) };
+    await expect(runTool(ctx, "run_funded_lab", { rule_set: "Apex 50k", lists: [{ strategy_id: "s1", contracts: 1 }] })).rejects.toThrow(/No saved rule set/);
+  });
+  it("refuses a paper book on someone else's strategy, and a quote is not a command", async () => {
+    h.db.strategy = { findFirst: vi.fn(async () => null) };
+    const settings = { currency: "USD", point: 2, tick: 0.25, max: 1, fee: 1, slip: 1, loss: 100 };
+    await expect(runTool(ctx, "create_paper_book", { strategyId: "x", provider: "Manual", symbol: "MNQ", settings })).rejects.toThrow(/No strategy/);
+    await expect(runTool(ctx, "paper_order", { id: "b", command: { kind: "tick", quote: { at: "2026-12-22T00:00:00Z", bid: 1, ask: 1 } } })).rejects.toThrow(/Invalid paper_order/);
+  });
+});

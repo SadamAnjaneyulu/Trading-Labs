@@ -1,5 +1,11 @@
 import "server-only";
 import { z } from "zod";
+import { GATES, type GateThresholds, type Validation } from "@/lib/constants";
+import { evaluateGates } from "@/lib/gates";
+import { initial, PaperError } from "@/lib/paper";
+import { applyPaper, books } from "@/lib/paperStore";
+import { currencyFor } from "@/lib/propDesk";
+import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS } from "@/lib/baseCosts";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
@@ -802,6 +808,69 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       if ((await db.strategy.count({ where: { userId: ctx.userId } })) >= 1000) throw new ToolInputError("The registry has reached 1,000 strategies.");
       const s = await db.strategy.create({ data: { ...rest, name: title, market, userId: ctx.userId }, select: { id: true } });
       return { summary: `Saved new strategy "${title}" with id ${s.id}.`, data: { id: s.id, name: title } };
+    }
+    case "list_paper_books": {
+      parse(name, args);
+      const rows = (await books(ctx.userId)).map(({ events: _events, ...b }) => b);
+      return { summary: rows.length ? JSON.stringify(rows) : "No paper books yet.", data: rows };
+    }
+    case "create_paper_book": {
+      const d = parse(name, args);
+      const s = await db.strategy.findFirst({ where: { userId: ctx.userId, id: d.strategyId }, select: { market: true } });
+      if (!s) throw new ToolInputError("No strategy with that id. Call list_strategies.");
+      if (currencyFor(s.market) !== d.settings.currency) throw new ToolInputError(`That strategy trades in ${currencyFor(s.market)}.`);
+      if (d.provider !== "Manual" && (d.provider === "ProjectX" ? s.market !== "US futures prop" : !s.market.startsWith("Indian ")))
+        throw new ToolInputError("Indian feeds need an Indian strategy and ProjectX needs a US futures prop strategy.");
+      if ((await db.paperBook.count({ where: { strategy: { userId: ctx.userId } } })) >= 30) throw new ToolInputError("Maximum 30 paper books.");
+      const b = await db.paperBook.create({ data: { ...d, state: initial }, select: { id: true } });
+      return { summary: `Created paper book ${b.id} for ${d.symbol} on the ${d.provider} feed. Simulated only.`, data: { id: b.id } };
+    }
+    case "paper_order": {
+      const a = parse(name, args);
+      try {
+        const r = await applyPaper(ctx.userId, a.id, a.command);
+        return { summary: `${r.event?.action ?? "Done"}. Simulated only; it fills on the next quote.`, data: r };
+      } catch (e) {
+        if (e instanceof PaperError) throw new ToolInputError(e.message);
+        throw e;
+      }
+    }
+    case "get_gates": {
+      parse(name, args);
+      const thresholds = ((await db.settings.findUnique({ where: { userId: ctx.userId } }))?.gates ?? {}) as GateThresholds;
+      const rows = (await db.strategy.findMany({ where: { userId: ctx.userId }, orderBy: { updatedAt: "desc" }, take: 100, select: { id: true, name: true, stage: true, validation: true } }))
+        .map((r) => ({ id: r.id, name: r.name, stage: r.stage, verdict: evaluateGates((r.validation ?? {}) as Validation, thresholds).text }));
+      const set = GATES.filter((g) => thresholds[g.key] != null).map((g) => `${g.label} ${thresholds[g.key]}`);
+      return { summary: `Gates: ${set.join("; ") || "no thresholds set"}.\n${rows.map((r) => `${r.name} (${r.stage}): ${r.verdict}`).join("\n") || "No saved strategies."}`, data: { thresholds, strategies: rows } };
+    }
+    case "set_gates": {
+      const d = parse(name, args);
+      if (!Object.keys(d).length) throw new ToolInputError("Give at least one threshold.");
+      const before = ((await db.settings.findUnique({ where: { userId: ctx.userId } }))?.gates ?? {}) as Record<string, number | null>;
+      const gates = { ...before, ...d };
+      await db.settings.upsert({ where: { userId: ctx.userId }, create: { userId: ctx.userId, gates }, update: { gates } });
+      return { summary: `Gates changed from ${JSON.stringify(before)} to ${JSON.stringify(gates)}.`, data: { before, after: gates } };
+    }
+    case "list_rule_sets": {
+      parse(name, args);
+      const rows = await db.ruleSet.findMany({ where: { userId: ctx.userId }, orderBy: { name: "asc" }, select: { name: true, rules: true } });
+      return { summary: rows.length ? rows.map((r) => `${r.name}: ${JSON.stringify(r.rules)}`).join("\n") : "No saved rule sets. The user adds one on the Prop sim page.", data: rows };
+    }
+    case "run_funded_lab": {
+      const a = parse(name, args);
+      const set = await db.ruleSet.findUnique({ where: { userId_name: { userId: ctx.userId, name: a.rule_set } } });
+      if (!set) throw new ToolInputError(`No saved rule set named ${a.rule_set}. Call list_rule_sets.`);
+      const found = await db.strategy.findMany({ where: { userId: ctx.userId, id: { in: a.lists.map((l) => l.strategy_id) } }, select: { id: true, name: true, daysPerYear: true } });
+      const lists = a.lists.map((l) => {
+        const s = found.find((x) => x.id === l.strategy_id);
+        if (!s) throw new ToolInputError(`No strategy with id ${l.strategy_id}.`);
+        return { name: s.name, contracts: l.contracts, strategyId: s.id };
+      });
+      const calendars = new Set(found.map((s) => s.daysPerYear));
+      if (calendars.size > 1) throw new ToolInputError("Use one trading calendar per simulation.");
+      const used = { n_sims: a.n_sims ?? 20_000, seed: a.seed ?? 1, block: a.block ?? 1, oos_start: a.oos_start ?? null };
+      const res = await simulateFunded(ctx.userId, { lists, rules: set.rules as RulesInput, ...used, days_per_year: found[0].daysPerYear === 365 ? 365 : 252, label: a.rule_set });
+      return { summary: `Prop sim with rule set ${a.rule_set}, ${JSON.stringify(used)}. The page shows no table for this, so report the numbers.\n${JSON.stringify(res.runs.map(({ funded: _f, ...r }) => r))}`, data: res };
     }
     case "list_research_runs": {
       const a = parse(name, args);
