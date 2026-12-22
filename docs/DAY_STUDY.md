@@ -1,12 +1,15 @@
 # Morning forecast study: what a trader can be told at 09:15
 
 Question: at 09:15, will Nifty trend or stay in a range, and how far can it go? Code and rules:
-`services/engine/engine/day_study.py`, committed before the run. Run on real data:
-https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51177340880
+`services/engine/engine/day_study.py`, committed before the first run. Final run on real data:
+https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51179084595
 Report with charts: https://claude.ai/artifact/APRCiQwwwUWEY9W9hjuCdU
 
 Data: stored 1 minute spot bars built into 5 minute bars, India VIX (Groww daily candles), January 2020 to
 14 November 2024. The held back days (from 18 November 2024) were not read.
+
+A code review after the first run (51177340880) found two ways a missing minute could move a later price into an
+earlier forecast. Both are fixed. One NIFTY session had a gap, and no number below changed.
 
 ## Result
 
