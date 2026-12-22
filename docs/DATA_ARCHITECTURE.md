@@ -64,6 +64,7 @@ The underlying is a folder key, not a column.
 - Local times that occur twice or not at all because of a daylight saving change are rejected with examples, never guessed. Export those bars in UTC or with an offset.
 - Re-ingesting the same bars is safe: rows are merged by `ts` and the newest write wins. On disk a write goes to a temporary file that is renamed into place under a file lock; in a bucket one PUT replaces the object whole, and the web app lets only one ingest per series run at a time, so a parallel upload never loses rows.
 - Each partition has a small `stats.json` next to it, so the coverage table reads a few hundred bytes per year instead of the data itself.
+- The Data page (`/lake/holdings`) reads the stats that are not in `catalog/stats.json` yet for at most 8 seconds, and shows the rest as not counted. It never writes to the bucket.
 - Resampling (for example 1 minute to 5 minutes) happens inside each session, aligned to the session's first bar, so no bar spans two sessions.
 
 Load from the Market data page (admin only; with a bucket the browser uploads the file straight to `inbox/` with a 10 minute signed link, up to 100 MB, and the engine merges it and deletes it), or from the command line (no size limit, but not while web uploads run on the same bucket):

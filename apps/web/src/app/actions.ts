@@ -508,6 +508,26 @@ export async function marketCoverage() {
   });
 }
 
+/** Reads the stored series again instead of using the copy kept for a minute. */
+export async function refreshHoldings() {
+  return run(async () => {
+    await requireUserId();
+    revalidatePath("/app/data");
+  });
+}
+
+export async function optionExpiry(input: { market: string; underlying: string; expiry: string }) {
+  return run(async () => {
+    const userId = await requireUserId();
+    const body = {
+      market: keySchema.parse(input.market),
+      underlying: keySchema.parse(input.underlying),
+      expiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(input.expiry),
+    };
+    return withEngineSlot(userId, () => engine.lakeOptionExpiry(body));
+  });
+}
+
 export async function marketBars(input: { market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number | null }) {
   return run(async () => {
     const userId = await requireUserId();

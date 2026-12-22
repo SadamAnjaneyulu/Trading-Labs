@@ -114,6 +114,16 @@ export type PayoutResult = {
 
 export type ParsedTrade = { ts: string; day: string; secs: number; pnl: number; mae: number | null; mfe: number | null };
 export type LakeSeries = { market: string; symbol: string; timeframe: string; rows: number; first: string; last: string; sessions: number; bytes?: number };
+/** A series on the Data page. rows, first, last and sessions are null until the engine has counted all of its years. */
+export type StoredSeries = Pick<LakeSeries, "market" | "symbol" | "timeframe"> & {
+  rows: number | null; first: string | null; last: string | null; sessions: number | null; bytes: number; from_year: number; to_year: number;
+};
+export type OptionExpiry = { market: string; underlying: string; expiry: string; bytes: number };
+export type Holdings = { series: StoredSeries[]; options: OptionExpiry[]; uncounted: number; as_of: string };
+export type ExpiryStrikes = {
+  rows: number; first: string; last: string;
+  strikes: { strike: number; call_bars: number; call_volume: number; put_bars: number; put_volume: number }[];
+};
 export type EngineFingerprint = { engine: string; data: { sha256: string; rows: number; first: string | null; last: string | null } };
 export type BarsResult = { rows: number; truncated: boolean; columns: Record<string, (number | string | null)[]>; fingerprint?: EngineFingerprint };
 export type CodeIssue = { line: number | null; col: number | null; code: string; message: string };
@@ -130,12 +140,12 @@ export type RealityCheck = {
   sharpe_percentile: number; n_boot: number; n_strategies: number;
 };
 
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, cacheSeconds?: number): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${ENGINE}${path}`, {
       headers: process.env.ENGINE_TOKEN ? { authorization: `Bearer ${process.env.ENGINE_TOKEN}` } : {},
-      cache: "no-store",
+      ...(cacheSeconds ? { next: { revalidate: cacheSeconds } } : { cache: "no-store" as const }),
       signal: AbortSignal.timeout(60_000),
     });
   } catch (e) {
@@ -143,7 +153,10 @@ async function get<T>(path: string): Promise<T> {
       throw new EngineTimeoutError("The quant engine did not answer in time. Try a smaller run.");
     throw new EngineError("The quant engine is not reachable. Check ENGINE_URL.");
   }
-  if (!res.ok) throw new EngineError(`Engine error ${res.status}`);
+  if (!res.ok) {
+    const d = (await res.json().catch(() => null))?.detail;
+    throw new EngineError(typeof d === "string" ? d : `Engine error ${res.status}`);
+  }
   return res.json() as Promise<T>;
 }
 
@@ -300,6 +313,9 @@ export const engine = {
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
+  /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
+  lakeHoldings: () => get<Holdings>("/lake/holdings", 60),
+  lakeOptionExpiry: (b: { market: string; underlying: string; expiry: string }) => post<ExpiryStrikes>("/lake/option-expiry", b),
   lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number }) =>
     post<BarsResult>("/lake/bars", b),
   lakeIngest: (b: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) =>
