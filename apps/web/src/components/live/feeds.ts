@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  buildSlices, DEPTH_MS, fetchBooks, fetchCloses, fetchIndex, fetchOpenInterest, fetchTicker, nearest, TICKER_MS, type TickerQuote,
-} from "@/lib/live/binanceOptions";
-import type { Chain, Closes, Level, Slice } from "@/lib/live/types";
+import { BINANCE_POLL_MS, type BinanceSnapshot } from "@/lib/live/binanceOptions";
+import type { Chain, Closes } from "@/lib/live/types";
 
 export type Feed = {
   chain: Chain | null;
@@ -16,6 +14,7 @@ export type Feed = {
   error: string;
   /** The user has to log in to the broker first. */
   login: boolean;
+  disconnected?: boolean;
 };
 
 const empty: Feed = { chain: null, expiries: [], expiry: "", closes: null, status: "", error: "", login: false };
@@ -62,6 +61,7 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
           ...f,
           // A new connection starts empty, so the last picture stays until it has something.
           chain: chain.slices.length ? chain : f.chain,
+          disconnected: !m.connected || !chain.slices.length,
           status: !m.connected ? "ICICI's stream dropped. Reconnecting…"
             : m.heard ? `${m.heard} of ${m.contracts} contracts have quoted${m.unknown ? `, ${m.unknown} messages not understood` : ""}`
               : "Connected. Waiting for the first quote. Outside 09:15 to 15:30 IST none arrive.",
@@ -83,7 +83,7 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
         // The server ends each connection after a few minutes. The next is opened here, because EventSource's
         // own retry would reuse the first address, without the centre the strikes have since moved to.
         source.close();
-        setFeed((f) => ({ ...f, status: "Reconnecting…" }));
+        setFeed((f) => ({ ...f, disconnected: true, status: "Reconnecting…" }));
         clearTimeout(timer);
         timer = setTimeout(open, 3000);
       };
@@ -94,7 +94,7 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
   return feed;
 }
 
-/** Binance European options, straight from the browser. */
+/** Binance European options through the desk's authenticated feed. */
 export function useCryptoFeed(on: boolean, base: string, expiry: string): Feed {
   const [feed, setFeed] = useFeedState(on, `${base}/${expiry}`);
   useEffect(() => {
@@ -103,36 +103,37 @@ export function useCryptoFeed(on: boolean, base: string, expiry: string): Feed {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
-    let quotes: TickerQuote[] = [], tickerAt = 0, oi = new Map<string, number>(), oiAt = 0;
-    let closes: Closes | null = null;
+    const params = new URLSearchParams({ base });
+    if (expiry) params.set("expiry", expiry);
     async function poll() {
-      let wait = DEPTH_MS;
+      let wait = BINANCE_POLL_MS;
       try {
-        closes ??= await fetchCloses(base, signal).catch(() => null);
-        if (Date.now() - tickerAt >= TICKER_MS) {
-          quotes = (await fetchTicker(signal)).filter((q) => q.base === base);
-          tickerAt = Date.now();
-        }
-        const all = [...new Set(quotes.map((q) => q.expiry))].sort();
-        const chosen = expiry && all.includes(expiry) ? expiry : all[0];
-        if (!chosen) throw new Error(`Binance lists no open ${base} options.`);
-        const shown = all.filter((e) => e >= chosen).slice(0, 3);
-        const price = await fetchIndex(base, signal);
-        if (Date.now() - oiAt >= 60_000) {
-          oi = await fetchOpenInterest(base, chosen, signal).catch(() => new Map<string, number>());
-          oiAt = Date.now();
-        }
-        const books: Map<string, Level[]> = await fetchBooks(nearest(quotes, chosen, price).map((q) => q.symbol), signal);
-        if (signal.aborted) return;
-        const slices: Slice[] = buildSlices(quotes, shown, books, oi, price);
-        setFeed({
-          chain: { at: new Date().toISOString(), slices }, closes, error: "", login: false, expiry: chosen,
-          expiries: all.map((e) => ({ value: e, label: day(e) })),
-          status: `${books.size} books read · index ${price.toLocaleString("en-US")}`,
+        const response = await fetch("/api/live/binance?" + params, {
+          cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
         });
+        const body = await response.json().catch(() => null) as (BinanceSnapshot & { error?: string }) | null;
+        if (signal.aborted) return;
+        if (!response.ok || !body?.chain) {
+          const error = body?.error ?? "The desk could not load Binance options.";
+          setFeed((f) => ({ ...f, error, status: "" }));
+          if (response.status === 401 || response.status === 400) return;
+          const retry = Number(response.headers.get("Retry-After"));
+          wait = Number.isFinite(retry) && retry > 0 ? Math.min(retry * 1000, 2_147_483_647) : 30_000;
+        } else {
+          const { chain, closes, expiry: chosen, expiries, price, books } = body;
+          const bookStatus = books ? `${books} books read` : "Top-of-book quotes only";
+          setFeed((f) => ({
+            chain, closes: closes ?? f.closes, expiry: chosen, error: "", login: false,
+            expiries: expiries.map((e) => ({ value: e, label: day(e) })),
+            status: `${bookStatus} · index ${price.toLocaleString("en-US")}${closes || f.closes ? "" : " · daily closes unavailable"}`,
+          }));
+        }
       } catch (e) {
         if (signal.aborted) return;
-        setFeed((f) => ({ ...f, error: e instanceof Error ? e.message : "The Binance feed failed.", status: "" }));
+        const error = e instanceof Error && e.name === "TimeoutError"
+          ? "The desk's Binance feed timed out. Retrying shortly."
+          : "The browser could not reach the desk's Binance feed. Retrying shortly.";
+        setFeed((f) => ({ ...f, error, status: "" }));
         wait = 30_000;
       }
       timer = setTimeout(poll, wait);

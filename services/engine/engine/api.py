@@ -1004,4 +1004,4 @@ def factor_panel(body: FactorsIn):
 
 # Registered here so that `uvicorn engine.api:app` (README, Docker) serves every route. At the end, because these
 # modules import `app` from this one.
-from . import bulk_api, ml_api, options_api  # noqa: E402,F401
+from . import bulk_api, ml_api, options_api, session_profile  # noqa: E402,F401

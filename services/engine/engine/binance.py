@@ -47,14 +47,17 @@ WORKERS = 8
 CACHE_BYTES = 250_000_000       # finished months kept in the temp folder while this server stays warm
 COLUMNS = ["open_time", "open", "high", "low", "close", "volume", "close_time", "quote_volume", "trades",
            "taker_base", "taker_quote", "ignore"]
-_http = urllib3.PoolManager(maxsize=WORKERS, timeout=urllib3.Timeout(connect=10, read=30),
-                            retries=urllib3.Retry(total=3, backoff_factor=0.5, status_forcelist=(500, 502, 503, 504),
-                                                  raise_on_status=False, respect_retry_after_header=False))
+# urllib3 does not pick up a managed runtime's outbound proxy on its own.
+_proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+_http = urllib3.proxy_from_url(_proxy, maxsize=WORKERS) if _proxy else urllib3.PoolManager(maxsize=WORKERS)
+_timeout = urllib3.Timeout(connect=10, read=30)
+_retries = urllib3.Retry(total=3, backoff_factor=0.5, status_forcelist=(500, 502, 503, 504),
+                         raise_on_status=False, respect_retry_after_header=False)
 
 
 def _get(url: str, fields: dict | None = None) -> tuple[int, bytes]:
     try:
-        r = _http.request("GET", url, fields=fields)
+        r = _http.request("GET", url, fields=fields, timeout=_timeout, retries=_retries)
     except urllib3.exceptions.HTTPError as e:
         raise LakeError("Binance could not be reached. Try again in a minute.") from e
     if r.status in (418, 429):

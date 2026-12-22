@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 const actions = vi.hoisted(() => ({
@@ -9,7 +9,7 @@ vi.mock("@/app/brokerActions", () => actions);
 import { BrokerDesk, totals } from "@/components/BrokerDesk";
 import { BROKER_IDS, type BrokerId, type BrokerStatus } from "@/lib/brokers/types";
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
 
 const status = (id: BrokerId, over: Partial<BrokerStatus> = {}): BrokerStatus =>
   ({ id, saved: false, masked: "", account: "", loggedInUntil: null, hasSecret: false, ...over });
@@ -47,4 +47,23 @@ it("reads and shows the portfolio of a logged in broker", async () => {
   expect(screen.getByText("16,000.00")).toBeTruthy();
   expect(screen.getByText("No positions.")).toBeTruthy();
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(1);
+});
+
+it("refreshes only when opted in and suspends after a failed portfolio read", async () => {
+  const list = all({ dhan: { saved: true, loggedInUntil: new Date(Date.now() + 600_000).toISOString() } });
+  actions.loadPortfolio.mockResolvedValueOnce({ ok: true, data: { statuses: list, portfolio: {
+    positions: [], notes: [],
+  } } }).mockResolvedValue({ ok: false, error: "Unavailable" });
+  actions.brokerStatus.mockResolvedValue({ ok: true, data: list });
+  render(<BrokerDesk initial={list} redirects={redirects} justConnected={null} loginError={null} />);
+  await screen.findByText("No positions.");
+  vi.useFakeTimers();
+  const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(60_000); }); };
+  await tick();
+  expect(actions.loadPortfolio).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText("Refresh every minute"));
+  await tick();
+  expect(screen.getByText(/Auto-refresh suspended/)).toBeTruthy();
+  await tick();
+  expect(actions.loadPortfolio).toHaveBeenCalledTimes(2);
 });

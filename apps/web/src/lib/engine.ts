@@ -327,6 +327,7 @@ export type DataWindow = {
 };
 
 export const engine = {
+  sessionProfile: (b: { market: string; symbol: string; before: string }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[] }) =>
     post<Analysis>("/options/analyze", b),

@@ -24,7 +24,7 @@ export default async function BrokersPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader title="Brokers">
-        Connect your own broker to see your holdings, positions and profit or loss here. This page only reads. It cannot place, change or cancel an order.
+        Review holdings, positions and P&amp;L from your broker. Connections are read-only. ICICI Direct also supplies the Indian market monitor.
       </PageHeader>
       <BrokerDesk initial={initial} redirects={redirects} justConnected={isBroker(connected) ? connected : null} loginError={reason} />
     </>

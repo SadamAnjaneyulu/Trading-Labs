@@ -2,6 +2,7 @@
  * ICICI Breeze market data for the live options page: the instrument list, daily closes and the shape of the
  * stream messages, as in ICICI's breeze-connect SDK. Reading only: no secret key, so nothing can sign an order.
  */
+import { bseCodes } from "./session";
 import { inflateRawSync } from "node:zlib";
 import type { Level, Quote, Right } from "./types";
 
@@ -16,7 +17,7 @@ const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 
 /** ICICI's short code, its option exchange and the cash exchange of the index or share. */
 export function market(code: string): { code: string; options: "NFO" | "BFO"; cash: "NSE" | "BSE" } {
-  return code === "BSESEN" ? { code, options: "BFO", cash: "BSE" } : { code, options: "NFO", cash: "NSE" };
+  return bseCodes.has(code) ? { code, options: "BFO", cash: "BSE" } : { code, options: "NFO", cash: "NSE" };
 }
 
 // ---------------------------------------------------------------- the instrument list
@@ -82,7 +83,7 @@ async function download(exchange: "NFO" | "BFO"): Promise<string> {
   throw new BreezeFeedError("ICICI's instrument list could not be downloaded.");
 }
 
-export async function contracts(code: string, now = new Date()): Promise<Contract[]> {
+async function master(code: string, now: Date) {
   const { options } = market(code);
   const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   const key = `${options}/${day}`;
@@ -93,7 +94,26 @@ export async function contracts(code: string, now = new Date()): Promise<Contrac
     masters.set(key, text);
     text.catch(() => masters.delete(key));
   }
-  const found = readContracts(await text, code);
+  return text;
+}
+
+export function futureDates(text: string, code: string, now: Date) {
+  const days = new Set<string>();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.includes(code) || !line.includes("FUTIND") && !line.includes("FUTIDX")) continue;
+    const [, kind, name, , date] = line.split(",", 5).map(c => c.trim().replace(/^"|"$/g, ""));
+    const day = isoDay(date ?? "");
+    if (name === code && (kind === "FUTIDX" || kind === "FUTIND") && day && Date.parse(expiryMoment(day)) > now.getTime()) days.add(day);
+  }
+  return [...days].sort();
+}
+
+export async function listedFutures(code: string, now = new Date()) {
+  return futureDates(await master(code, now), code, now);
+}
+
+export async function contracts(code: string, now = new Date()): Promise<Contract[]> {
+  const found = readContracts(await master(code, now), code);
   if (!found.length) throw new BreezeFeedError(`ICICI lists no options for ${code}. Use ICICI's short code, such as NIFTY, CNXBAN or RELIND.`);
   return found;
 }
@@ -160,7 +180,12 @@ export function applyMessage(quote: Quote, message: unknown[]): boolean {
       if (row.every((v) => Number.isFinite(v) && v >= 0) && (row[1] > 0 || row[3] > 0)) depth.push(row);
     }
     quote.depth = depth.slice(0, 5);
-    if (depth.length) {
+    if (!depth.length) {
+      delete quote.bid;
+      delete quote.ask;
+      delete quote.bid_size;
+      delete quote.ask_size;
+    } else {
       quote.bid = positive(depth[0][0]);
       quote.ask = positive(depth[0][2]);
       quote.bid_size = depth[0][1];

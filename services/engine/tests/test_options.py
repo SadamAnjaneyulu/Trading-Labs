@@ -219,3 +219,31 @@ def test_the_documented_start_command_serves_every_route():
     for route in ("/options/analyze", "/options/forecast"):
         assert route in out.stdout
 
+
+
+@pytest.mark.parametrize("minutes", [1, 5])
+def test_short_dated_prices_are_bounded_or_withheld(minutes):
+    p = dict(v0=.01, kappa=3, theta=.01, xi=.1, rho=-.5)
+    K = np.arange(18000., 26001., 10)
+    T = minutes / (365 * 1440)
+    prices = heston_price(22000., K, T, .06, p, K >= 22000.)
+    assert np.all(prices[np.isfinite(prices)] >= 0)
+    assert prices[400] == pytest.approx(22000 * .1 * math.sqrt(T / (2 * math.pi)), rel=1e-4)
+    assert not np.isfinite(prices[450]) or prices[450] < .0001
+
+
+def test_one_expiry_holds_term_parameters_fixed():
+    result = analyze_chain([chain()], NOW, .06, start=TRUE)
+    assert result["heston"]["params"]["kappa"] == pytest.approx(3)
+    assert result["heston"]["params"]["theta"] == pytest.approx(result["slices"][0]["atm_iv"] ** 2)
+
+
+def test_fractional_variances_stay_in_chronological_order():
+    from engine.options import session_weights
+
+    weights = session_weights(datetime(2026, 3, 2, 12, 22, 30, tzinfo=IST),
+                              datetime(2026, 3, 3, 15, 30, tzinfo=IST), 252)
+    assert weights == pytest.approx([.5, 1])
+    utc = timezone.utc
+    assert session_weights(datetime(2026, 3, 2, 6, tzinfo=utc),
+                           datetime(2026, 3, 3, 8, tzinfo=utc), 365) == pytest.approx([.75, 1 / 3])

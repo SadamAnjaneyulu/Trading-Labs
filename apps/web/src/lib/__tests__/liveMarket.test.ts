@@ -133,6 +133,16 @@ describe("ICICI Breeze stream messages", () => {
     expect(feed.subscribed()).toBe(3);
     expect(feed.state()).toMatchObject({ heard: 1, contracts: 2 });
     expect(feed.state().chain.slices[0].quotes[0].ltp).toBe(101);
+    const now = vi.spyOn(Date, "now").mockReturnValue(state.last + 20_000);
+    try {
+      expect(feed.state().chain.at).toBe(state.chain.at);
+      now.mockReturnValue(state.last + 31_000);
+      expect(feed.state().chain.slices).toEqual([]);
+      handlers.get("stock")!(quoteMessage("4.1!101"));
+      expect(feed.state().heard).toBe(1);
+      handlers.get("disconnect")!("transport close");
+      expect(feed.state().heard).toBe(0);
+    } finally { now.mockRestore(); }
   });
 });
 

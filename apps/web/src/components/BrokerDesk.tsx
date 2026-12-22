@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { brokerStatus, connectBroker, disconnectBroker, loadPortfolio, saveBrokerKeys, startBrokerLogin } from "@/app/brokerActions";
 import { BROKER_IDS, type BrokerId, type BrokerStatus, type Holding, type Portfolio } from "@/lib/brokers/types";
@@ -130,6 +131,17 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
   const guide = GUIDES[status.id];
   const p = data?.portfolio;
   const t = p?.holdings ? totals(p.holdings) : null;
+  const [watch, setWatch] = useState(false);
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
+  const marketOnly = status.id === "icici" && !status.hasSecret;
+  useEffect(() => {
+    if (!watch || busy || data?.loading || data?.error || marketOnly) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible" && Date.parse(status.loggedInUntil!) > Date.now()) refresh.current();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [watch, busy, data?.loading, data?.error, marketOnly, status.loggedInUntil]);
   return (
     <section className="panel space-y-4" aria-label={`${guide.name} portfolio`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -139,12 +151,16 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
             Logged in until {when.format(new Date(status.loggedInUntil!))} IST{data?.at ? `. Read at ${data.at}.` : "."}
           </p>
         </div>
-        <div className="flex gap-2">
-          <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={data?.loading}>{data?.loading ? "Reading…" : "Refresh"}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          {status.id === "icici" && <Link className="btn btn-sm" href="/app/charts">Open market monitor</Link>}
+          {!marketOnly && <label className="flex items-center gap-2 text-xs text-dim">
+            <input type="checkbox" checked={watch} onChange={e => setWatch(e.target.checked)}/>Refresh every minute
+          </label>}
+          {!marketOnly && <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={busy || data?.loading}>{data?.loading ? "Reading…" : "Refresh"}</button>}
           <button type="button" className="btn btn-sm btn-ghost" onClick={onDisconnect} disabled={busy}>Disconnect</button>
         </div>
       </div>
-      {data?.error && <ErrorNote>{data.error}</ErrorNote>}
+      {data?.error && <ErrorNote>{data.error} {p && "Showing the previous snapshot."} {watch && "Auto-refresh suspended until a successful refresh."}</ErrorNote>}
       {p?.notes.map((note) => <p key={note} className="text-[13px] text-caution">{note}</p>)}
       {(t || p?.funds?.length) ? (
         <div className="grid gap-3 sm:grid-cols-3">
@@ -156,6 +172,7 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
       ) : null}
       {p?.holdings && <Rows caption="Holdings" rows={p.holdings} />}
       {p?.positions && <Rows caption="Positions" rows={p.positions} />}
+      {p?.positions && p.positions.length > 0 && <p className="hint">Positions and P&amp;L are account totals. The broker snapshot does not identify which strategy placed each order.</p>}
     </section>
   );
 }

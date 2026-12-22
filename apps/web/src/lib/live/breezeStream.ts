@@ -36,16 +36,27 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
   const socket: Socket = connect("https://livestream.icicidirect.com", {
     auth: streamAuth(sessionToken), transports: ["websocket"], extraHeaders: { "User-Agent": "python-socketio[client]/socket" },
   });
-  const heard = new Set<Quote>();
+  // Arrival time is local to this socket. Heartbeats must never renew quotes.
+  const heard = new WeakMap<Quote, number>(), depthAt = new WeakMap<Quote, number>();
+  const ttl = 30_000;
   let messages = 0, unknown = 0, last = 0;
   socket.on("connect", () => { for (const name of byStream.keys()) socket.emit("join", name); });   // also after a reconnect
   socket.on("stock", (message: unknown[]) => {
     const quote = byStream.get(String(message?.[0]));
     if (!quote) return;
-    if (applyMessage(quote, message)) { heard.add(quote); messages++; last = Date.now(); }
+    if (applyMessage(quote, message)) {
+      messages++;
+      last = Date.now();
+      heard.set(quote, last);
+      if (String(message[0]).includes(".2!")) depthAt.set(quote, last);
+    }
     else unknown++;
   });
   socket.on("disconnect", (reason: string) => {
+    for (const { quote } of quotes.values()) {
+      heard.delete(quote);
+      depthAt.delete(quote);
+    }
     if (reason === "io server disconnect") socket.connect();     // the client does not reconnect from this by itself
   });
   await new Promise<void>((resolve, reject) => {
@@ -70,14 +81,20 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
     },
     state() {
       const slices = new Map<string, Quote[]>();
+      const now = Date.now();
+      let newest = 0;
       for (const { quote, expiry } of quotes.values()) {
-        if (!heard.has(quote)) continue;
+        const at = heard.get(quote);
+        if (!at || now - at > ttl) continue;
+        newest = Math.max(newest, at);
         const list = slices.get(expiry) ?? [];
-        list.push(quote);
+        const snapshot = { ...quote };
+        if (now - (depthAt.get(quote) ?? 0) > ttl) delete snapshot.depth;
+        list.push(snapshot);
         slices.set(expiry, list);
       }
       const chain: Chain = {
-        at: new Date().toISOString(),
+        at: new Date(newest || now).toISOString(),
         slices: [...slices].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => ({ expiry: expiryMoment(day), quotes: list })),
       };
       return { chain, connected: socket.connected, contracts: quotes.size, heard: [...slices.values()].reduce((n, l) => n + l.length, 0), messages, unknown, last };

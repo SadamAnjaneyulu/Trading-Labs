@@ -13,9 +13,9 @@ import { num, pct01 } from "@/lib/format";
 import { Empty, ErrorNote, Kpi } from "./ui";
 import { LinePlot, Snapshot } from "./Plots";
 import { useOutput } from "./Output";
-import { LiveOptions } from "./live/LiveOptions";
+import { MarketMonitor } from "./live/MarketMonitor";
 
-const views = ["Live options", "Performance", "Factors", "Market regime", "IV surface", "Order book"] as const;
+const views = ["Market monitor", "Performance", "Factors", "Market regime", "IV surface", "Order book"] as const;
 type Mode = typeof views[number];
 
 export function Diagnostics({ data, currency }: { data: PerformanceChart; currency: Currency }) {
@@ -79,7 +79,7 @@ function RegimeView({ data }: { data: RegimeChart }) {
 
 export function ResearchCharts({ sources, agent, admin, initialKind, history }: { sources: DeskSource[]; agent: boolean; admin:boolean; initialKind?:string; history:boolean }) {
   const { setDockOpen } = useAgentChat();
-  const [mode, setMode] = useState<Mode>(initialKind==="iv"?"IV surface":initialKind==="depth"?"Order book":"Live options");
+  const [mode, setMode] = useState<Mode>(initialKind==="iv"?"IV surface":initialKind==="depth"?"Order book":"Market monitor");
   const [pending,start] = useTransition();
   const [error,setError] = useState("");
   const [series,setSeries] = useState<LakeSeries[]>([]);
@@ -112,10 +112,10 @@ export function ResearchCharts({ sources, agent, admin, initialKind, history }: 
   const d = result?.data;
   const ready = mode === "Performance" ? !!source : mode !== "Market regime" || series.length > 0;
   return <div className="space-y-5">
-    <div className="flex flex-wrap gap-1">{views.map(m => <button key={m} disabled={pending} aria-pressed={mode === m} className={m === mode ? "btn" : "btn-ghost"} onClick={() => choose(m)}>{m}</button>)}
+    <div className="flex flex-wrap gap-1 border-b border-line pb-3">{views.map(m => <button key={m} disabled={pending} aria-pressed={mode === m} className={m === mode ? "btn" : "btn-ghost"} onClick={() => choose(m)}>{m === "Market regime" ? "Regime history" : m}</button>)}
       {agent && <button className="btn ml-auto" onClick={() => setDockOpen(true)}>Ask the agent</button>}
     </div>
-    {mode === "Live options" ? <LiveOptions /> : mode === "Factors" ? <FactorPanel /> : mode === "IV surface" || mode === "Order book" ?
+    {mode === "Market monitor" ? <MarketMonitor /> : mode === "Factors" ? <FactorPanel /> : mode === "IV surface" || mode === "Order book" ?
       <MarketTape key={mode} admin={admin} history={history} kind={mode === "IV surface" ? "iv" : "depth"} /> : <form key={mode} onChange={reset} onSubmit={e => {e.preventDefault(); generate(new FormData(e.currentTarget));}}>
       <fieldset disabled={pending} className="panel flex min-w-0 flex-wrap items-end gap-4">
         {mode === "Performance" && (source ? <>
