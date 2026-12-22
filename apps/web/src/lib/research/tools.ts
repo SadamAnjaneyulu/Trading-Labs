@@ -7,13 +7,15 @@ import { applyPaper, books } from "@/lib/paperStore";
 import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS } from "@/lib/baseCosts";
+import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
+import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
-import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
+import { inTurn } from "@/lib/turns";
+import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
   pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
@@ -25,6 +27,9 @@ import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } fro
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
+import { barsToCsv, codeBars, type Slot } from "./bars";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries } from "./idea";
+import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
@@ -39,8 +44,8 @@ export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
 export class ToolInputError extends Error {}
+export { barsToCsv };
 
-const MAX_CODE_BARS = 200_000;
 const MAX_STORED_CHARS = 1_500_000;
 const PAGE = 25;
 
@@ -51,15 +56,6 @@ function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof TOOL
       `Invalid ${name} request: ${r.error.issues.slice(0, 6).map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`,
     );
   return r.data as z.infer<(typeof TOOL_SPECS)[N]["input"]>;
-}
-
-/** Bars from the engine's column layout to the CSV the sandbox harness reads. */
-export function barsToCsv(b: BarsResult): string {
-  const c = b.columns;
-  const cols = ["ts", "session_date", "open", "high", "low", "close", "volume"];
-  const lines = [cols.join(",")];
-  for (let i = 0; i < b.rows; i++) lines.push(cols.map((k) => String(c[k]?.[i] ?? "")).join(","));
-  return lines.join("\n");
 }
 
 /** Keep a stored result under the size limit by dropping per row extras first, then rows. */
@@ -89,11 +85,12 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
   return row?.id;
 }
 
-/** Count earlier looks at an overlapping out of sample window on the same series, then log this one. */
+/** Count earlier looks at an overlapping out of sample window on the same instrument, then log this one.
+ * 5 minute and 15 minute bars are the same days and the same prices, so every bar size counts. */
 async function oosLook(userId: string, series: string, first: string, last: string, label: string): Promise<OosLookInfo> {
   const f = new Date(`${first}T00:00:00Z`);
   const l = new Date(`${last}T00:00:00Z`);
-  const looksBefore = await db.oosLook.count({ where: { userId, series, oosFirst: { lte: l }, oosLast: { gte: f } } });
+  const looksBefore = await db.oosLook.count({ where: { userId, series: { startsWith: `${series.split("/").slice(0, 2).join("/")}/` }, oosFirst: { lte: l }, oosLast: { gte: f } } });
   await db.oosLook.create({ data: { userId, series, oosFirst: f, oosLast: l, label: label.slice(0, 200) } }).catch(() => null);
   return { looksBefore };
 }
@@ -102,27 +99,40 @@ const seriesKey = (a: { market: string; symbol: string; timeframe: string; resam
   `${a.market}/${a.symbol}/${a.timeframe}${a.resample_minutes ? `@${a.resample_minutes}m` : ""}`;
 
 const lockSeries = (a: { market: string; symbol: string; timeframe: string }) => `${a.market}/${a.symbol}/${a.timeframe}`;
+const instrument = (a: { market: string; symbol: string }) => `${a.market}/${a.symbol}`;
 
-async function lockStart(userId: string, a: { market: string; symbol: string; timeframe: string }): Promise<string | null> {
-  const l = await db.oosLock.findUnique({ where: { userId_series: { userId, series: lockSeries(a) } }, select: { oosStart: true } });
+/** The earliest lock on any bar size of the instrument: other bar sizes show the same days. */
+async function lockStart(userId: string, a: { market: string; symbol: string }): Promise<string | null> {
+  const l = await db.oosLock.findFirst({ where: { userId, series: { startsWith: `${instrument(a)}/` } }, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
   return l ? l.oosStart.toISOString().slice(0, 10) : null;
 }
 
 /** Refuses a run that would read a locked out of sample window outside a validation. */
 async function enforceLock(userId: string, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
-  const r = checkLock(await lockStart(userId, a), a, lockSeries(a));
+  const r = checkLock(await lockStart(userId, a), a, instrument(a));
   if (!r.ok) throw new ToolInputError(r.message);
 }
 
-const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid"];
+/** How long a run waits for its turn when others are going, so several chats can test at the same time. */
+const WAIT_MS = 90_000;
 
-/** Combinations already tested on this series (strategy, ML and bulk runs), for the search size gauge. */
-async function searchSize(userId: string, a: { market: string; symbol: string; timeframe: string }) {
+/** Only one test at a time counts tries on an instrument, or two chats would both miss the other's. */
+const takeTurn = <T,>(ctx: ToolContext, a: { market: string; symbol: string }, fn: () => Promise<T>) =>
+  inTurn(ctx.userId, instrument(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
+const TURN_TOOLS = new Set(["run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "train_ml_model"]);
+
+const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile"];
+
+/**
+ * Everything already tried on this instrument, on any bar size: strategies, ideas, ML and bulk runs, and each time slot
+ * of a time of day study, since a strategy can be built from the slot that looked strongest.
+ */
+async function searchSize(userId: string, a: { market: string; symbol: string }) {
   const r = await db.searchRun.aggregate({
     where: {
       userId,
-      AND: [{ dataset: { path: ["market"], equals: a.market } }, { dataset: { path: ["symbol"], equals: a.symbol } }, { dataset: { path: ["timeframe"], equals: a.timeframe } }],
-      OR: [...TRIAL_KINDS.map((k) => ({ summary: { path: ["kind"], equals: k } })), { label: { startsWith: "ML: " } }],
+      AND: [{ dataset: { path: ["market"], equals: a.market } }, { dataset: { path: ["symbol"], equals: a.symbol } }],
+      OR: [...TRIAL_KINDS.map((k) => ({ summary: { path: ["kind"], equals: k } })), { summary: { path: ["is_idea"], equals: true } }, { label: { startsWith: "ML: " } }],
     },
     _sum: { combinations: true },
     _count: { _all: true },
@@ -132,15 +142,14 @@ async function searchSize(userId: string, a: { market: string; symbol: string; t
   return { combinations: (r._sum.combinations ?? 0) + bulk.combinations, runs: r._count._all + bulk.runs };
 }
 
-const gauge = (a: { market: string; symbol: string; timeframe: string }, before: { combinations: number; runs: number }, now: number, counted: boolean) =>
-  `\nSearch size on ${lockSeries(a)}: ${before.combinations + now} combinations over ${before.runs + 1} runs, this one included.` +
+const gauge = (a: { market: string; symbol: string }, before: { combinations: number; runs: number }, now: number, counted: boolean) =>
+  `\nSearch size on ${instrument(a)}, every bar size: ${before.combinations + now} combinations over ${before.runs + 1} runs, this one included.` +
   (counted ? " The deflated Sharpe counts all of them." : ` The deflated Sharpe counts this run's ${now} only; count_prior_trials counts all.`);
 
 const dataset = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number; hours?: string; start?: string; end?: string }, extra: Record<string, unknown>) => ({
   market: a.market, symbol: a.symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes ?? null, ...(a.hours ? { hours: a.hours } : {}), start: a.start ?? null, end: a.end ?? null, ...extra,
 });
 
-type Slot = <T>(fn: () => Promise<T>) => Promise<T>;
 type WithCode<T> = T & { code: string };
 type PythonArgs = WithCode<z.infer<(typeof TOOL_SPECS)["run_python_strategy"]["input"]>>;
 type CheckArgs = WithCode<z.infer<(typeof TOOL_SPECS)["check_strategy_code"]["input"]>>;
@@ -185,15 +194,6 @@ async function saveCode(ctx: ToolContext, name: string, code: string) {
   };
 }
 
-async function codeBars(slot: Slot, a: { market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number; hours?: string }) {
-  const bars = await slot(() =>
-    engine.lakeBars({ market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: a.start, end: a.end, limit: MAX_CODE_BARS, resample_minutes: a.resample_minutes, hours: a.hours }),
-  );
-  if (!bars.rows) throw new EngineError("No bars for that market, symbol, timeframe and date range.");
-  if (bars.truncated) throw new EngineError(`More than ${MAX_CODE_BARS.toLocaleString("en-US")} bars; narrow the dates or resample.`);
-  return bars;
-}
-
 /** Run AI code and score its trades. Shared by run_python_strategy and its rerun. */
 async function pythonRun(slot: Slot, a: PythonArgs) {
   const bars = await codeBars(slot, a);
@@ -205,6 +205,8 @@ async function pythonRun(slot: Slot, a: PythonArgs) {
         engine.score({
           trades_csv: run.tradesCsv, capital: a.execution.capital, days_per_year: a.execution.days_per_year ?? 252, n_trials: a.n_trials,
           is_end: a.is_end, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0,
+          // The days tested, so Sharpe and trades per day cover the whole period and not first trade to last.
+          sessions: [...new Set(bars.columns.session_date as string[])],
         }),
       )
     : null;
@@ -279,6 +281,83 @@ async function effectiveGates(userId: string): Promise<GateThresholds> {
   return s ? (s.gates as GateThresholds) : DEFAULT_GATES;
 }
 
+/** Everything needed to run an idea again exactly. The dates, split and settings are the ones the first run used. */
+type IdeaRequest = IdeaSeries & {
+  start: string; end?: string; template?: string; code?: string; params: Record<string, unknown>; execution: FilledExecution;
+  is_end: string; in_sample_end: string; lowest_price: number;
+};
+
+function runIdea(slot: Slot, q: IdeaRequest, gates: Record<string, unknown>): Promise<ChecksResult> {
+  const { template, code, params, execution, is_end, in_sample_end, lowest_price, ...series } = q;
+  if (code)
+    return runCodeIdea(slot, { series, isEnd: is_end, inSampleEnd: in_sample_end, code, params: params as Record<string, string | number | boolean>, execution, lowestPrice: lowest_price }, gates);
+  return slot(() => engine.checks({ ...series, template, params, execution, is_end, combination: 1, stress_multiple: STRESS_MULTIPLE, ...gates }));
+}
+
+type GatedRun = {
+  series: IdeaSeries & { start?: string; end?: string }; isEnd: string; label: string; grid: unknown; request: object; code?: string;
+  /** Everything tried on the instrument before this version. */
+  prior: number; goPast: string[]; of?: string; summary: Record<string, unknown>; done?: () => Promise<void>;
+  run: (gates: Record<string, unknown>) => Promise<ChecksResult>;
+};
+
+/** The tests in order on one version, then the record: whether the held back days were opened, and whether they were seen before. */
+async function gatedTests(ctx: ToolContext, a: GatedRun): Promise<{ result: ChecksResult; runId?: string }> {
+  const r = await a.run({ rule: BACKTEST_RULE, limits: await effectiveGates(ctx.userId), prior_trials: a.prior, go_past: a.goPast });
+  await a.done?.();
+  let seen = 0;
+  if (r.opened_held_back) {
+    const earlier = await db.searchRun.findMany({
+      where: {
+        userId: ctx.userId,
+        OR: [
+          { AND: [{ dataset: { path: ["market"], equals: a.series.market } }, { dataset: { path: ["symbol"], equals: a.series.symbol } }] },
+          { label: { startsWith: "Bulk: " } },
+        ],
+      },
+      select: { dataset: true, summary: true, grid: true },
+    });
+    const looks = await oosLook(ctx.userId, seriesKey(a.series), r.held_back.first, r.held_back.last, a.label);
+    seen = looks.looksBefore + sawAfter(earlier, a.isEnd, instrument(a.series), r.held_back.last);
+    const last = r.steps.at(-1)!;
+    if (seen) {
+      last.status = "contaminated";
+      last.note = `These days were already shown by ${seen} earlier run${seen === 1 ? "" : "s"}. CONTAMINATED OOS: not independent evidence.`;
+    }
+  }
+  const { fingerprint: engineFp, held_back_due: _due, ...result } = r;
+  const runId = await ledger(ctx, {
+    label: a.label, grid: a.grid, combinations: r.combinations,
+    dataset: dataset(a.series, { ...(a.of ? { of: a.of } : {}), is_end: a.isEnd, execution: r.execution, request: a.request, fingerprint: makeFingerprint({ engine: engineFp, code: a.code, request: a.request, result }) }),
+    summary: { kind: "checks", ...(a.of ? { of: a.of } : {}), seen_before: seen, ...result, ...a.summary },
+  });
+  return { result, runId };
+}
+
+const savedInstrument = (userId: string, market: string, symbol: string) =>
+  db.instrument.findFirst({
+    where: { userId, market: { equals: market, mode: "insensitive" }, symbol: { equals: symbol, mode: "insensitive" } },
+    select: { pointValue: true, costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true },
+  });
+
+const FILLED = new Set<ToolName>(["run_backtest", "validate_strategy", "check_strategy_code", "run_python_strategy", "train_ml_model"]);
+const NEEDED = ["point_value", "contracts", "cost_per_contract", "slippage_points", "intrabar", "capital"];
+
+/** The in app agent may leave execution settings out: a trader testing an idea has not chosen capital or lots yet. */
+async function fillMissing(ctx: ToolContext, name: ToolName, args: unknown): Promise<{ args: unknown; sources?: Record<string, SettingSource> }> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  if (ctx.via !== "agent" || !FILLED.has(name) || typeof a.market !== "string" || typeof a.symbol !== "string" || typeof a.timeframe !== "string") return { args };
+  const given = executionSchema.partial().safeParse(a.execution ?? {});
+  if (!given.success || NEEDED.every((k) => k in given.data)) return { args };
+  const text = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : undefined);
+  const bar = await engine.lakeBars({ market: a.market, symbol: a.symbol, timeframe: a.timeframe, start: text("start"), end: text("end"), hours: text("hours"), limit: 1 });
+  const price = Number(bar.columns.open?.[0]);
+  if (!(price > 0)) throw new ToolInputError("No bars for that market, symbol, timeframe and date range.");
+  const intraday = [a.params, a.exits, a.template_params].some((p) => (p as { intraday?: unknown } | undefined)?.intraday === true);
+  const { execution, sources } = fillExecution(a.market, a.symbol, given.data, await savedInstrument(ctx.userId, a.market, a.symbol), price, !intraday);
+  return { args: { ...a, execution }, sources };
+}
+
 /** Refuses a wrong lot size before anything runs. Returns where each setting came from for a single series request. */
 async function checkSettings(userId: string, args: unknown): Promise<Record<string, SettingSource> | undefined> {
   const a = (args ?? {}) as { ideas?: unknown };
@@ -286,10 +365,7 @@ async function checkSettings(userId: string, args: unknown): Promise<Record<stri
   for (const item of Array.isArray(a.ideas) ? a.ideas : [a]) {
     const { market, symbol, execution } = (item ?? {}) as { market?: unknown; symbol?: unknown; execution?: unknown };
     if (typeof market !== "string" || typeof symbol !== "string" || !execution || typeof execution !== "object") continue;
-    const saved = await db.instrument.findFirst({
-      where: { userId, market: { equals: market, mode: "insensitive" }, symbol: { equals: symbol, mode: "insensitive" } },
-      select: { pointValue: true, costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true },
-    });
+    const saved = await savedInstrument(userId, market, symbol);
     const r = checkExecution(symbol, execution as Record<string, unknown>, saved);
     if ("error" in r) throw new ToolInputError(r.error);
     if (!Array.isArray(a.ideas)) sources = r.sources;
@@ -300,10 +376,23 @@ async function checkSettings(userId: string, args: unknown): Promise<Record<stri
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
-  if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
-  const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
-  ctx.sources = await checkSettings(ctx.userId, args);
+  if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(ctx.userId, args);
+  const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
+  const filled = await fillMissing(ctx, name, args);
+  args = filled.args;
+  // A crypto test given no fee is charged the exchange's published one, and the run says so.
+  const priced = ["run_backtest", "validate_strategy", "train_ml_model", "start_bulk_backtest"].includes(name) ? withExchangeFee(args) : { args, added: false };
+  args = priced.args;
+  ctx.sources = name === "test_idea" ? undefined : await checkSettings(ctx.userId, args);
+  if (filled.sources) ctx.sources = { ...ctx.sources, ...filled.sources };
+  if (priced.added && ctx.sources) ctx.sources.fee_pct = "published exchange fee";
 
+  const on = args as { market?: unknown; symbol?: unknown } | null;
+  const run = () => runNamed(ctx, slot, name, args);
+  return TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run();
+}
+
+async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -330,9 +419,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const saved = new Set(rows.map((r) => r.symbol.toUpperCase()));
       const published = Object.entries(BASE_COSTS).filter(([k]) => !saved.has(k) && !saved.has(k.replace(/FUT$/, "")));
       const base = published.length
-        ? `\n\nPublished base costs for instruments not saved, per contract. ${ctx.via === "agent" ? "Use one when the user gave no cost, and list it as an assumption." : "Suggestions: use one only after the user confirms it, and say slippage is an assumption."}\n${published.map(([k, b]) => `${k}: point value ${b.pointValue}, round trip cost ${b.costPerContract} ${b.currency}, slippage ${b.slippagePoints} points, ${b.timezone}`).join("\n")}\nStill the user's own choice: contracts, capital, intrabar rule.`
+        ? `\n\nPublished base costs for instruments not saved, per contract. ${ctx.via === "agent" ? "Use one when the user gave no cost, and list it as an assumption." : "Suggestions: use one only after the user confirms it, and say slippage is an assumption."}\n${published.map(([k, b]) => `${k}: point value ${b.pointValue}, round trip cost ${b.costPerContract} ${b.currency}, slippage ${b.slippagePoints} points, ${b.timezone}`).join("\n")}${ctx.via === "agent" ? "" : "\nStill the user's own choice: contracts, capital, intrabar rule."}`
         : "";
-      return { summary: (rows.length ? JSON.stringify(rows) : "No instrument is saved yet. Ask the user for the execution settings a backtest needs.") + base, data: rows };
+      return { summary: (rows.length ? JSON.stringify(rows) : ctx.via === "agent" ? "No instrument is saved yet. Leave execution settings out: the desk fills them in." : "No instrument is saved yet. Ask the user for the execution settings a backtest needs.") + base, data: rows };
     }
     case "list_templates": {
       parse(name, args);
@@ -371,7 +460,149 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       });
       return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, Boolean(count_prior_trials)), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
     }
+    case "test_idea": {
+      const a = parse(name, args);
+      const { template, code } = a;
+      const missing = missingRules(a);
+      if (ctx.via === "agent" && missing) throw new ToolInputError(missing);
+      if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.");
+      const versions = gridSize(a.params ?? {});
+      if (versions > 1)
+        throw new ToolInputError(`test_idea takes one version, and these params make ${versions}. Give one value each. To search a range, use run_backtest, let the user pick a version, then run_checks.`);
+      let params = a.params ?? {}, warnings: string[] = [];
+      if (code) {
+        const check = await engine.codeCheck({ code });
+        const say = (x: { line: number | null; message: string }) => `${x.line ? `line ${x.line}: ` : ""}${x.message}`;
+        if (!check.ok) throw new ToolInputError(`The code has errors. Fix them and call test_idea again.\n${check.errors.map(say).join("\n")}`);
+        warnings = check.warnings.map(say);
+        const one = oneVersion(check.params ?? {}, params);
+        if ("error" in one) throw new ToolInputError(one.error);
+        params = one.params as typeof params;
+      }
+      let filled: string[] = [];
+      if (template) {
+        const whole = fillTemplate(template, params, a.overnight);
+        ({ filled } = whole);
+        params = whole.params as typeof params;
+      }
+      const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
+      if ("error" in found) throw new ToolInputError(found.error);
+      return takeTurn(ctx, found, async () => {
+        if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
+        const lock = await lockStart(ctx.userId, found);
+        const holdFrom = a.is_end ? nextDay(a.is_end) : lock;
+        const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
+        const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
+        const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
+
+        // No end from the plan means it kept every day it was shown, which may already stop at the end asked for.
+        const end = w.end ?? a.end ?? auto.end;
+
+        const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
+        const wrongLot = checkExecution(found.symbol, a.execution ?? {}, saved);
+        if ("error" in wrongLot) throw new ToolInputError(wrongLot.error);
+        const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
+        ctx.sources = sources;
+
+        const request: IdeaRequest = {
+          ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,
+          is_end: w.is_end, in_sample_end: w.in_sample_end, lowest_price: w.lowest_price,
+        };
+        const before = await searchSize(ctx.userId, found);
+        const idea = {
+          instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
+          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings,
+          ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
+          settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
+        };
+        const label = `Idea: ${template ?? "own rule"} on ${found.symbol} ${found.resample_minutes ? `${found.resample_minutes}m` : found.timeframe}`;
+        const out = await gatedTests(ctx, {
+          series: request, isEnd: w.is_end, label, grid: { template: template ?? null, params, ...(code ? { code } : {}) }, request, code, prior: before.combinations, goPast: [],
+          summary: { is_idea: true, idea }, run: (gates) => runIdea(slot, request, gates),
+          // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
+          done: async () => {
+            if (!lock)
+              await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
+          },
+        });
+        return { summary: `${summariseIdea(idea)}\n${summariseChecks(out.result, out.runId)}`, data: { ...out.result, idea, ...(code ? { code } : {}) }, runId: out.runId };
+      });
+    }
+    case "run_checks": {
+      const a = parse(name, args);
+      // Seeing the held back days early cannot be undone, so only the user's own button does it.
+      if (ctx.via !== "app" && a.go_past?.includes("held_back"))
+        throw new ToolInputError("Only the user can open the held back days after a fail: the button on the run page does it.");
+      const find = (id: string) => db.searchRun.findFirst({ where: { id, userId: ctx.userId } });
+      let src = await find(a.id);
+      const goPast = [...(a.go_past ?? [])];
+      // A run that already went past a step carries on from there, with the version, the split and the steps it used.
+      const of = (src?.dataset as { of?: string } | null)?.of;
+      if (src && of && (src.summary as { kind?: string } | null)?.kind === "checks") {
+        const last = src.grid as { combination?: number; is_end?: string } | null;
+        a.combination ??= last?.combination;
+        a.is_end ??= last?.is_end;
+        for (const step of (src.summary as { go_past?: typeof goPast }).go_past ?? [])
+          if (step !== "held_back" && !goPast.includes(step)) goPast.push(step);
+        src = await find(of);
+      }
+      if (!src) throw new ToolInputError("No research run with that id.");
+      const from = (src.summary ?? {}) as { kind?: string; rows?: unknown[]; is_idea?: boolean; idea?: IdeaInfo };
+      const ds = (src.dataset ?? {}) as { request?: unknown; to?: string; is_end?: string; sources?: Record<string, SettingSource> };
+      if (from.is_idea) {
+        // The same idea again, on the same days, past the step that stopped it. It is not a new try.
+        const request = ds.request as IdeaRequest;
+        if (a.is_end && a.is_end !== request.is_end) throw new ToolInputError(`This idea was split at ${request.is_end}, and the split stays.`);
+        ctx.sources = ds.sources;
+        await enforceLock(ctx.userId, request);
+        const before = await searchSize(ctx.userId, request);
+        const idea = from.idea && { ...from.idea, new_split: false, tries: Math.max(1, before.combinations) };
+        const out = await takeTurn(ctx, request, () => gatedTests(ctx, {
+          series: request, isEnd: request.is_end, label: src.label.replace(/^Idea/, "Checks"), grid: { of: src.id, combination: 1, is_end: request.is_end }, request, code: request.code,
+          prior: Math.max(0, before.combinations - 1), goPast, of: src.id, summary: { idea }, run: (gates) => runIdea(slot, request, gates),
+        }));
+        return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id, idea, ...(request.code ? { code: request.code } : {}) }, runId: out.runId };
+      }
+      if (from.kind !== "backtest" && from.kind !== "validation")
+        throw new ToolInputError("These tests cover ideas, template backtests and validations. For AI written code, call test_idea with the code.");
+      if (ds.request === undefined) throw new ToolInputError("This run was saved before reruns were recorded, so its settings are not on file. Run the backtest again.");
+      const versions = from.rows?.length ?? src.combinations;
+      if (a.combination === undefined && versions > 1) throw new ToolInputError(`This run has ${versions} versions. Say which one with combination.`);
+      const combination = a.combination ?? 1;
+      const stored = withExchangeFee(ds.request);
+      const sources = await checkSettings(ctx.userId, stored.args);
+      ctx.sources = sources && stored.added ? { ...sources, fee_pct: "published exchange fee" } : sources;
+      const req = parse("run_backtest", stored.args);
+      const isEnd = a.is_end ?? ds.is_end ?? ds.to;
+      if (!isEnd) throw new ToolInputError("Give is_end: the sessions after it are held back.");
+      // No end: the held back sessions are the ones after is_end, which the first backtest may have stopped short of.
+      const { end: _end, ...series } = req;
+      await enforceLock(ctx.userId, { ...series, is_end: isEnd });
+      const before = await searchSize(ctx.userId, series);
+      try {
+        const out = await takeTurn(ctx, series, () => gatedTests(ctx, {
+          series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination, is_end: isEnd },
+          request: { ...series, id: src.id, combination, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations - src.combinations), goPast, of: src.id, summary: {},
+          run: (gates) => slot(() => engine.checks({ ...series, is_end: isEnd, combination, ...gates })),
+        }));
+        return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id }, runId: out.runId };
+      } catch (e) {
+        if (e instanceof Error && e.message.includes("is_end must leave"))
+          throw new ToolInputError(`There are no sessions after ${isEnd} to hold back. Give an earlier is_end. Because the first backtest already showed those days, the last step will be marked as seen.`);
+        throw e;
+      }
+    }
     case "time_of_day_profile": {
+      let stops: string | undefined;
+      if (ctx.via === "agent") {
+        const given = studySeries((args ?? {}) as Record<string, unknown>);
+        const found = resolveSeries(given, isCryptoMarket(given.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
+        if ("error" in found) throw new ToolInputError(found.error);
+        const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
+        const whole = fillStudy((args ?? {}) as Record<string, unknown>, found, await lockStart(ctx.userId, found), saved?.timezone);
+        if ("error" in whole) throw new ToolInputError(whole.error);
+        ({ args, stops } = whole);
+      }
       const a = parse(name, args);
       await enforceLock(ctx.userId, a);
       const r: TimeProfileResult = await slot(() => engine.timeProfile(a));
@@ -385,6 +616,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         summary: { kind: "time_profile", ...r, oos_looks_before: oos?.looksBefore ?? null },
       });
       let summary = summariseProfile(r, { offset: 0, limit: 120 }, runId, ctx.via === "agent" ? 15 : undefined);
+      if (stops) summary += `\n${stops}`;
       if (oos?.looksBefore) summary += `\nCONTAMINATED OOS: this out of sample window on this series was looked at ${oos.looksBefore} times before.`;
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
     }
@@ -419,9 +651,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const a = parse(name, args);
       await enforceLock(ctx.userId, a);
       const key = seriesKey(a);
-      // Every earlier ML combination on this series counts toward the deflated Sharpe's trials.
-      const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: `ML: ` }, dataset: { path: ["series"], equals: key } }, _sum: { combinations: true } });
-      const priorTrials = prior._sum.combinations ?? 0;
+      // Everything tried on this instrument counts toward the deflated Sharpe's trials.
+      const priorTrials = (await searchSize(ctx.userId, a)).combinations;
       const r: MlResult = await slot(() => engine.ml({ ...a, prior_trials: priorTrials, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0 }));
       const label = `ML: ${a.model} ${a.mode} on ${a.symbol} ${a.timeframe}`;
       const oos = await oosLook(ctx.userId, key, r.out_of_sample.first, r.out_of_sample.last, label);
@@ -440,7 +671,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
           return `Model ${JSON.stringify(m.model_settings)}${m.intraday_label ? " (intraday label)" : ""}: hit rate IS ${pct(d.in_sample.hit_rate)} OOS ${pct(d.out_of_sample.hit_rate)}, information coefficient IS ${ic(d.in_sample.information_coefficient)} OOS ${ic(d.out_of_sample.information_coefficient)}, top features ${top.join(", ") || "none"}`;
         })
         .join("\n");
-      const head = `Prior ML combinations on this series: ${priorTrials} (counted in the deflated Sharpe).${r.unfiltered ? `\nTemplate without the filter: IS ${JSON.stringify(r.unfiltered.in_sample)} | OOS ${JSON.stringify(r.unfiltered.out_of_sample)}` : ""}`;
+      const head = `Earlier tries on ${instrument(a)}: ${priorTrials} (counted in the deflated Sharpe).${r.unfiltered ? `\nTemplate without the filter: IS ${JSON.stringify(r.unfiltered.in_sample)} | OOS ${JSON.stringify(r.unfiltered.out_of_sample)}` : ""}`;
       return {
         summary: `${models}\n${head}\n${summariseValidation({ ...r, template: `ML ${a.model} (${a.mode})` }, oos, { offset: 0, limit: PAGE }, runId)}`,
         data: { ...r, prior_trials: priorTrials, oos_looks_before: oos.looksBefore },

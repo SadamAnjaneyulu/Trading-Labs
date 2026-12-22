@@ -1,12 +1,11 @@
 import type { GateVerdict } from "@/lib/gates";
 
 /** Page title block. `section` is the nav group the page lives in, shown as a quiet breadcrumb. */
-export function PageHeader({ section, title, children, actions }: { section: string; title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
+export function PageHeader({ title, children, actions }: { title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line pb-6">
       <div className="max-w-3xl">
-        <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-mute">{section}</p>
-        <h1 className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.02em] md:text-[32px]">{title}</h1>
+        <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] md:text-[32px]">{title}</h1>
         {children && <div className="mt-2.5 max-w-[68ch] text-[15px] leading-relaxed text-dim">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

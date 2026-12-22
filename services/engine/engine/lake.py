@@ -188,8 +188,10 @@ class Lake:
         return sorted(out)
 
     def read_bars(self, market: str, symbol: str, timeframe: str, start: str | None = None,
-                  end: str | None = None, limit: int | None = None, hours: str | None = None) -> pa.Table:
-        """`hours` ("09:15-15:30 Asia/Kolkata") keeps only the bars that open inside those exchange hours."""
+                  end: str | None = None, limit: int | None = None, hours: str | None = None,
+                  year: int | None = None) -> pa.Table:
+        """`hours` ("09:15-15:30 Asia/Kolkata") keeps only the bars that open inside those exchange hours.
+        `year` reads one stored file, which holds whole sessions."""
         window = parse_hours(hours) if hours else None
         if window and market in ON_DEMAND:
             raise LakeError("hours is for stored exchange data; crypto trades around the clock")
@@ -201,6 +203,8 @@ class Lake:
         hi = int(e[:4]) + 1 if e else None
         tables, have, full_at = [], 0, None
         for y, key in self._year_keys(market, symbol, timeframe):    # ascending years
+            if year is not None and y != year:
+                continue
             if (lo is not None and y < lo) or (hi is not None and y > hi):
                 continue
             # With a row limit, stop reading once later years cannot reach the first `limit` rows.
@@ -237,8 +241,13 @@ class Lake:
             t = t.slice(0, limit) if limit else t
         return t
 
+    def years(self, market: str, symbol: str, timeframe: str) -> list[int]:
+        """Years stored for a series. Empty for markets that are downloaded on demand."""
+        return [] if market in ON_DEMAND else [y for y, _ in self._year_keys(market, symbol, timeframe)]
+
     def resample_bars(self, market: str, symbol: str, source_tf: str, minutes: int,
-                      start: str | None = None, end: str | None = None, hours: str | None = None) -> pa.Table:
+                      start: str | None = None, end: str | None = None, hours: str | None = None,
+                      year: int | None = None) -> pa.Table:
         """Aggregate bars to N minute bars inside each session_date, so no bar spans two sessions.
 
         Buckets are aligned to the session's first bar: bucket = floor((ts - first ts of the session) / N).
@@ -248,7 +257,7 @@ class Lake:
         """
         if minutes < 1:
             raise LakeError("minutes must be at least 1")
-        src = self.read_bars(market, symbol, source_tf, start, end, limit=MAX_RESAMPLE_SOURCE_ROWS + 1, hours=hours)
+        src = self.read_bars(market, symbol, source_tf, start, end, limit=MAX_RESAMPLE_SOURCE_ROWS + 1, hours=hours, year=year)
         if src.num_rows > MAX_RESAMPLE_SOURCE_ROWS:
             raise LakeError(f"more than {MAX_RESAMPLE_SOURCE_ROWS:,} source bars; narrow the date range")
         con = self._con()

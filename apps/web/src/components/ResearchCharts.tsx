@@ -122,7 +122,7 @@ export function ResearchCharts({ sources, agent, admin, initialKind, history }: 
             {sources.map(s => <option key={s.id} value={s.id}>{s.name} · {currencyFor(s.market)}</option>)}</select></label>
           <label className="field">Starting capital<input className="input num" required min=".01" step="any" name="capital" type="number" /></label>
           <label className="field">Extra cost per trade<input className="input num" required min="0" step="any" defaultValue="0" name="extra" type="number" /></label>
-        </> : <Empty title="No saved backtest yet" action={<Link href="/app/lab" className="btn">Open Performance</Link>}>Import a closed trade list. You can try the IV surface and order book examples without data.</Empty>)}
+        </> : <Empty title="No saved backtest yet" action={<Link href="/app/lab" className="btn">Import trades</Link>}>Import a closed trade list. You can try the IV surface and order book examples without data.</Empty>)}
         {mode === "Market regime" && (series.length ? <>
           <label className="field grow">Market data<select name="series" className="input">{series.map((s,i) => <option value={i} key={i}>{s.market} / {s.symbol} / {s.timeframe}</option>)}</select></label>
           <label className="field">From UTC<input className="input" type="date" name="start" required /></label>

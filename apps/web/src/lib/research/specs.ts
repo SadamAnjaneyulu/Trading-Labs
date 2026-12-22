@@ -19,6 +19,7 @@ export const executionSchema = z
     intrabar: z.enum(["stop_first", "target_first", "skip"]).describe("When one bar touches both stop and target"),
     capital: z.number().positive().describe("Starting capital for returns, Sharpe and drawdown"),
     days_per_year: z.union([z.literal(252), z.literal(365)]).optional().describe("252 for exchange calendars (default), 365 for crypto"),
+    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on binance markets, the published taker fee is used"),
   })
   .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
 
@@ -66,6 +67,25 @@ const walkForward = z
   .describe("Walk forward inside the in sample window. Leave out to skip.");
 
 export const backtestSchema = z.object({ ...series, template, params, execution: executionSchema });
+
+/** One idea, tested end to end. Only what the user said is needed; the desk works out the dates, the split and the costs. */
+export const ideaSchema = z.object({
+  market: series.market,
+  symbol: series.symbol,
+  timeframe: z.string().min(1).max(16).describe("Bar size of the idea, for example 5m, 15m or 1h. Built from smaller stored bars when needed"),
+  template: template.optional(),
+  params: z.record(z.string(), z.union([scalar, z.array(scalar).max(500)])).optional().describe("One value for each parameter of the template or of the code's PARAMS"),
+  code: z.string().min(20).max(20_000).optional().describe("Python for a rule no template has. PARAMS = {...} and strategy(bars, ex)"),
+  code_name: codeName.optional().describe("Code saved with save_strategy_code, in place of code"),
+  entry: z.string().max(400).optional().describe("When a trade opens, in the user's words"),
+  exit: z.string().max(400).optional().describe("When it closes. Left out if they did not say"),
+  overnight: z.boolean().optional().describe("false when every trade closes the same day. Sets share charges in India"),
+  start: z.string().max(40).optional().describe("Only a date the user gave"),
+  end: z.string().max(40).optional().describe("Only a date the user gave"),
+  is_end: day.optional().describe("Only a split the user gave: last in sample day"),
+  hours: series.hours,
+  execution: executionSchema.partial().optional().describe("Only settings the user gave"),
+});
 
 export const validateSchema = z.object({
   ...series,
@@ -148,7 +168,7 @@ export const codeCheckSchema = z.object({
     .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
 });
 
-export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run"] as const;
+export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run", "run_checks", "test_idea"] as const;
 export const jobIdSchema = z.object({ id: z.string().min(1).max(40).describe("Job id from submit_job") });
 
 export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
@@ -270,6 +290,17 @@ export const TOOL_SPECS = {
     input: z.object({}),
     readOnly: true,
   },
+  test_idea: {
+    title: "Test an idea from start to finish",
+    description:
+      "The first tool for any trading idea. Takes the instrument, the bar size and the rule, and does the rest: finds the data and its dates, holds back the newest 30% of the days " +
+      "(the first idea fixes that split for every later idea on the instrument), fills in costs, slippage and capital from the saved instrument, published charges or plain defaults, and says where each came from. " +
+      "Then runs the tests in order and stops at the first fail: backtest after costs, look ahead, overfitting, walk forward, costs doubled, held back days. Everything tried before on the instrument, " +
+      "on any bar size, counts in the deflated Sharpe. Give a template with one value per parameter (the templates of run_backtest), or code: PARAMS = {...} and strategy(bars, ex) returning [{entry_time, exit_time, pnl}] (times are the ts of the bars filled on), otherwise as for " +
+      "run_python_strategy. Code that looks ahead or leaves out a cost is refused. Give dates, a split or execution settings only when the user did.",
+    input: ideaSchema,
+    readOnly: false,
+  },
   run_backtest: {
     title: "Run a backtest grid (discovery)",
     description:
@@ -289,6 +320,22 @@ export const TOOL_SPECS = {
       "walk forward inside the in sample window, cost stress, Monte Carlo and volatility and trend regimes. Each call is logged, and a repeat look " +
       "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them.",
     input: validateSchema,
+    readOnly: false,
+  },
+  run_checks: {
+    title: "Run the gated tests on a stored run",
+    description:
+      "Takes one version of a stored template backtest or validation, or a stopped test_idea run, through the tests in order and stops at the first fail: backtest " +
+      "(return above 0 and profit factor above 1), look ahead, overfitting (the user's gate limits), walk forward, costs and slippage doubled, " +
+      "then the held back sessions after is_end. Reports every metric, deflated Sharpe, probability of overfitting and regimes. Held back " +
+      "sessions are read only when every step before passes. For a clean held back test, backtest only up to a date first.",
+    input: z.object({
+      id: z.string().min(1).max(40).describe("Run id of the backtest or validation"),
+      combination: z.number().int().min(1).optional().describe("Version in that run, from 1. Needed when it has several"),
+      is_end: isEnd.optional().describe("Sessions after this date are held back. Left out: the run's is_end or last session"),
+      go_past: z.array(z.enum(["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"])).max(6).optional()
+        .describe("Only when the user asks to carry on after a fail: the failed steps to go past. Opening the held back days after a fail is the user's own button, not yours"),
+    }),
     readOnly: false,
   },
   time_of_day_profile: {
@@ -328,7 +375,7 @@ export const TOOL_SPECS = {
     description:
       "For ideas no template can express. Runs Python strategy(bars, ex) in an isolated sandbox with no network (numpy and pandas only, 2 minute limit) " +
       "on lake bars. bars is a pandas DataFrame sorted by time with ts (UTC), session_date, open, high, low, close, volume; ex holds the execution " +
-      "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage and costs from ex and " +
+      "settings. Decide each trade only from bars before the entry bar, fill entries at the next bar open, apply slippage, costs and fee_pct (percent of value per fill) from ex and " +
       "follow ex['intrabar']. Return [{exit_time: ISO string, pnl: number after costs}]. The engine scores the trades, split at is_end when given. " +
       "Code that declares PARAMS runs once per combination of the params grid, with ex['params'] set to it: without is_end every combination gets the " +
       "seven desk metrics (like run_backtest); with is_end it gets the full validation (in and out of sample, deflated Sharpe with trials = combinations, " +
@@ -513,7 +560,7 @@ export const TOOL_SPECS = {
   submit_job: {
     title: "Queue a long research call",
     description:
-      "Queues one call of a heavy tool (run_backtest, validate_strategy, time_of_day_profile, check_strategy_code, run_python_strategy, train_ml_model, " +
+      "Queues one call of a heavy tool (test_idea, run_backtest, validate_strategy, time_of_day_profile, check_strategy_code, run_python_strategy, train_ml_model, " +
       "rerun_research_run) with exactly the arguments that tool takes, and returns a job id at once. The same checks, ledger entry and out of sample " +
       "counting apply as when the tool is called directly. A queued job waits for a free engine slot instead of being refused. Read it with get_job, " +
       "waiting about a minute between reads. Each job still has the 300 second limit of one run.",
@@ -563,7 +610,8 @@ export function toolJsonSchema(name: ToolName): Record<string, unknown> {
 /** Rules every AI that drives the lab must follow. Sent as MCP server instructions and in the agent's prompt. */
 export const RESEARCH_RULES = `Trading Labs research rules:
 - When writing strategy code, start from get_example_code and save code you reuse with save_strategy_code.
-- Never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
+- For a trading idea, start with test_idea. It works out the data, the split, costs and capital itself, so do not ask the user for them. Say which values it filled in.
+- With the other tools, never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
 - Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
@@ -571,5 +619,5 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
 - AI written code can contain look ahead the checks miss; say so and show the code.
 - A series may have a locked out of sample window (list_market_data shows it). Discovery must end before it and validation must set is_end before it; never move a lock unless the user asks, and say a moved lock contaminates the old window.
-- Every run reports the search size on its series so far. Tell the user that number next to the deflated Sharpe.
+- Every run reports the search size on its instrument so far, over all bar sizes. Do not keep changing an idea until it passes: every try makes a lucky pass more likely. Tell the user that number next to the deflated Sharpe.
 - Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;

@@ -44,7 +44,7 @@ const STEPS = [
 const TOOLS = [
   { name: "Strategy registry", body: "Each strategy with its hypothesis, mechanism, exact rules and falsification test, and the same seven desk metrics on every row." },
   { name: "Research ledger", body: "Every change, the reason for it, the data it touched and the combinations it added. Reusing the same data shows up in the count." },
-  { name: "Performance", body: "Paste a trade list and get the desk metrics, selection bias checks and fragility checks in one pass, then save them to a strategy." },
+  { name: "Import trades", body: "Paste a trade list and get the desk metrics, selection bias checks and fragility checks in one pass, then save them to a strategy." },
   { name: "Gates", body: "Set your own pass marks. A strategy reads as passing only when every gate you set has evidence that clears it. Missing evidence is never a pass." },
   { name: "Prop sim", body: "Run your trade lists through the prop firm rules you enter: pass rate, failures by drawdown and daily limit, cost per funded account and expected payouts." },
   { name: "Agent", body: "Describe a test in plain words. The agent reads your market data, runs the backtest grid on the engine and returns every combination's metrics." },

@@ -159,6 +159,7 @@ gates.
 | Control | What it does | Result |
 | --- | --- | --- |
 | Starter questions, message box, Send, Ctrl or Cmd + Enter | Sends your request to the model (gpt-oss-120b through Groq). The agent can read market data coverage, run the backtest grid on the engine and show every combination's metrics. | Not clicked: the preview has no model key. The page shows the setup note instead |
+| New chat, the list of past chats, Search chats, Show older chats | Every question and answer is saved with its results and charts (`ChatSession`, `ChatMessage`). The list shows 8 chats at a time, newest first. Several chats can work at once: each shows Working, then New answer. The answer is saved even when the page is closed. The model gets only the chat that asked. The side panel on every page has the same list under Chats | Passed in a browser on a local copy with a stand in model: three ideas on one instrument at the same time, page closed while they ran, reopened, reloaded, searched, desktop and 390 px |
 | Copy answer | Copies the answer text and shows Copied. | Not clicked, same reason |
 
 ## Data `/app/data`

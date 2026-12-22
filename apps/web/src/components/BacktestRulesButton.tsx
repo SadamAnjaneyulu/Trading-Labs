@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useAgentChat } from "./AgentChat";
 import { Icon } from "./Icon";
 
@@ -25,9 +26,11 @@ export function rulesPrompt(s: RulesInput): string {
   ].filter(Boolean).join("\n");
 }
 
-/** Sends the strategy to the research agent. `before` saves unsaved edits first, and stops the request when it returns false. */
+/** Sends the strategy to the research agent in a chat of its own. `before` saves unsaved edits first, and stops the request when it returns false. */
 export function BacktestRulesButton({ s, before, disabled = false }: { s: RulesInput; before?: () => Promise<boolean>; disabled?: boolean }) {
-  const { busy, send, setDockOpen } = useAgentChat();
+  const { isBusy, send, setDockOpen } = useAgentChat();
+  const [chat, setChat] = useState<string | null>(null);
+  const busy = isBusy(chat);
   const ready = canBacktest(s);
   return (
     <span className="flex flex-wrap items-center gap-2">
@@ -39,7 +42,7 @@ export function BacktestRulesButton({ s, before, disabled = false }: { s: RulesI
         onClick={async () => {
           if (before && !(await before())) return;
           setDockOpen(true);
-          void send(rulesPrompt(s));
+          setChat(send(rulesPrompt(s), { fresh: true }));
         }}
       >
         <Icon name="assistant" size={14} />

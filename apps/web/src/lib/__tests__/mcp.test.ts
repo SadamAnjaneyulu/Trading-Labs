@@ -42,7 +42,7 @@ describe("MCP server", () => {
   it("works with the official MCP client: handshake, tool list, tool call", async () => {
     const client = await connect("tl_good_key_for_tests_000000");
     expect(client.getServerVersion()?.name).toBe("trading-labs");
-    expect(client.getInstructions()).toContain("Never guess anything that changes a result");
+    expect(client.getInstructions()).toContain("never guess anything that changes a result");
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["list_market_data", "run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "score_trades", "get_research_run"]));

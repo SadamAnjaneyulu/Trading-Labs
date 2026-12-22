@@ -16,6 +16,7 @@ Execution rules, the same for every template (stated here so results can be read
 * With intraday = true every position is closed at the close of the last bar of its session.
 * P&L per trade = (exit - entry) x side x point_value x contracts - cost_per_contract x contracts,
   where cost_per_contract is the round trip commission and fees per contract.
+  fee_pct, when set, is also charged on the value of each fill (crypto exchanges charge this way).
 """
 from __future__ import annotations
 
@@ -71,6 +72,14 @@ class Execution:
     intrabar: str               # stop_first | target_first | skip
     capital: float
     days_per_year: int = 252
+    fee_pct: float = 0.0        # exchange fee in percent of the value traded, charged on entry and on exit
+
+    def to_dict(self) -> dict:
+        """As reported with a result. A fee that was not set is left out, so reruns of older results still match."""
+        d = dict(self.__dict__)
+        if not d["fee_pct"]:
+            del d["fee_pct"]
+        return d
 
 
 @dataclass
@@ -412,6 +421,7 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
         if skip:
             continue
         pnl = (px_out - px_in) * side * mult - ex.cost_per_contract * ex.contracts
+        pnl -= (abs(px_in) + abs(px_out)) * mult * ex.fee_pct / 100
         if side > 0:
             mae = (mae_lo.min() - px_in) * mult
             mfe = (mae_hi.max() - px_in) * mult
@@ -444,7 +454,8 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
     rows, single_trades, cache = [], None, {}
     for p in combos:
         tr, reasons, ambiguous = simulate(template, p, b, ex, first, last, cache)
-        m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos)) if tr else None
+        m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos),
+                            window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
         rows.append({
             "params": p,
@@ -463,7 +474,7 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
         "sessions": len(b.session_date),
         "first_session": b.session_date[0].isoformat(),
         "last_session": b.session_date[-1].isoformat(),
-        "execution": ex.__dict__,
+        "execution": ex.to_dict(),
         "rows": rows,
         "trades": single_trades,
     }

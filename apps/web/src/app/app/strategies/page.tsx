@@ -33,7 +33,6 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
   return (
     <>
       <PageHeader
-        section="Research"
         title="Strategies"
         actions={
           <Link href="/app/strategies/new" className="btn-primary">

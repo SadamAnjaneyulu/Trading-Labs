@@ -17,7 +17,7 @@ export default async function Settings() {
   }
   return (
     <>
-      <PageHeader section="Account" title="Settings and backup">
+      <PageHeader title="Settings and backup">
         Your lab is stored under your account and only you can read it.
       </PageHeader>
       <SettingsClient signOutAction={doSignOut} user={{ name: session?.user?.name ?? "", email: session?.user?.email ?? "" }} />

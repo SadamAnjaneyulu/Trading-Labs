@@ -13,7 +13,6 @@ export default async function Pipeline() {
   return (
     <>
       <PageHeader
-        section="Research"
         title="Pipeline"
         actions={
           <Link href="/app/strategies/new" className="btn-primary">

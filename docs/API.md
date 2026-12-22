@@ -65,6 +65,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | Tool | Stage | What it does |
 | --- | --- | --- |
 | `list_market_data` | Any | Series in the data lake with bar counts and date ranges. `search` finds names; a long list is grouped |
+| `test_idea` | All stages | One idea, start to finish: finds the data, holds back the newest 30% of days, fills in costs and capital, counts every earlier try on the instrument, then runs the six tests in order and stops at the first fail. Takes a template with one value per parameter, or Python code. See [METHODOLOGY.md](METHODOLOGY.md) |
 | `list_instruments` | Any | Point value, lot size, tick size, time zone and session cutover per instrument |
 | `list_templates` | Any | The backtest templates and their parameters |
 | `run_backtest` | Discovery | A template over a parameter grid (up to 500 combinations), seven desk metrics for every combination |
@@ -112,7 +113,7 @@ curl -X POST $BASE/api/v1/tools/time_of_day_profile \
        "bucket_minutes":5,"return_kind":"bar","is_end":"2023-12-29","fdr_alpha":0.05}'
 ```
 
-Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you) or 502 (the engine failed).
+Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you, after waiting up to 90 seconds for one to finish) or 502 (the engine failed).
 
 ## 5. Limits on the free plan
 

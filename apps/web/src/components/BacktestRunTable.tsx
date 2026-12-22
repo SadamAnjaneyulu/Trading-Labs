@@ -66,7 +66,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
       <p className="hint mb-2">
         {TEMPLATE_NAMES[r.template] ?? r.template}: {r.combinations} combination{r.combinations === 1 ? "" : "s"}, {r.bars.toLocaleString("en-US")} bars,{r.sessions ? ` ${r.sessions} sessions,` : ""} {r.first_session} to {r.last_session}.
         {" "}Fixed: {[...fixed.map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`), ...(stopVaries ? [] : [`Stop ${stop(p0)}`]), ...(targetVaries ? [] : [`Target ${target(p0)}`])].join(", ")}.
-        {" "}Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
+        {" "}Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
       </p>
       <div className="table-scroll max-h-96 overflow-auto rounded-[10px] border border-line bg-panel">
         <table className="table">

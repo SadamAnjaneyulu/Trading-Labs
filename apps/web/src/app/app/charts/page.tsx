@@ -10,7 +10,7 @@ export default async function Charts({searchParams}:{searchParams:Promise<{kind?
   const admin=isAdminEmail((await auth())?.user?.email);
   const agent = agentReady() && admin;
   return <>
-    <PageHeader section="Research" title="Research charts">
+    <PageHeader title="Research charts">
       Review a backtest, follow a market feed or replay a recorded session.
     </PageHeader>
     <ResearchCharts key={kind+"-"+history} initialKind={kind} history={history==="1"} admin={admin} agent={agent} sources={await listDeskSources()} />

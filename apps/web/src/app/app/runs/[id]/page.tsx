@@ -4,6 +4,10 @@ import { getGates, getSearchRun, listStrategies } from "@/lib/data";
 import { RunEvidence } from "@/components/RunEvidence";
 import { checkRows, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
+import { RunChecks } from "@/components/RunChecks";
+import { CarryOn } from "@/components/CarryOn";
+import { ChecksCard, type ChecksView } from "@/components/ChecksCard";
+import { carryOn } from "@/lib/checks";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { PageHeader } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
@@ -16,20 +20,22 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
   const card = storedResult(run);
-  const summary = (run.summary ?? {}) as { via?: string; kind?: string; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
-  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown> }; sources?: Record<string, string> };
+  const summary = (run.summary ?? {}) as { via?: string; kind?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
   const lot = dataset.sources?.point_value === "saved instrument" ? null : lotWarning(dataset.symbol, dataset.execution);
   // The same rule the attach action applies: a single run of code is one combination; grids list their rows.
   const combinations =
     summary.kind === "code" ? (summary.score ? ["this run"] : [])
+    : summary.idea ? ["this idea"]
     : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => Object.entries(r.params ?? {}).map(([k, v]) => `${k}=${v}`).join(", ") || "no parameters")
     : [];
   const strategies = combinations.length ? (await listStrategies()).filter((s) => !s.hasTrades) : [];
-  const line = verdict(run.summary);
+  // A checks run's card says where it stopped, so the page does not say it a second time.
+  const line = summary.kind === "checks" ? null : verdict(run.summary);
   // Charts and checks are per combination, so only for tests that list their combinations.
-  const perCombination = summary.kind !== "code" && combinations.length > 0;
+  const perCombination = summary.kind !== "code" && summary.kind !== "checks" && combinations.length > 0;
   const gates = perCombination ? await getGates() : null;
   const checks = gates ? combinations.map((_, i) => checkRows(run.summary, i + 1, gates)) : [];
   const noCharts =
@@ -43,14 +49,25 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     ["Combinations", String(run.combinations)],
     ...proof(run.dataset),
   ];
+  const next = card?.tool === "run_checks" ? carryOn(card.result as ChecksView) : null;
+  // An idea is its own source. A later run of it points back to it.
+  const source = dataset.of ?? (summary.is_idea ? run.id : null);
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
   return (
     <>
-      <PageHeader section="Research ledger" title={run.label || "Stored run"} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
+      <PageHeader title={run.label || "Stored run"} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
         Saved by the server when the test ran. The model cannot write or change it.
       </PageHeader>
       {line && (
         <p className={`mb-4 rounded-[6px] border px-3 py-2 text-[14px] ${line.bad ? "border-loss/40 bg-loss/10 text-loss" : "border-line bg-panel"}`}>{line.text}</p>
+      )}
+      {card?.tool === "run_checks" && (
+        <div className="mb-4">
+          <ChecksCard
+            r={{ ...(card.result as ChecksView), code: summary.kind === "checks" ? dataset.request?.code : undefined }}
+            action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : null}
+          />
+        </div>
       )}
       <section className="panel mb-4">
         <h2 className="panel-title">Proof this ran</h2>
@@ -59,13 +76,16 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
             <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
           ))}
         </dl>
-        {settings.length > 0 && (
+        {settings.length > 0 && !summary.idea && (
           <ul className="mt-3 flex flex-wrap gap-2" aria-label="Settings used">
             {settings.map((t) => <li key={t} className="chip">{t}</li>)}
           </ul>
         )}
         {lot && <p className="mt-3 text-[13px] text-loss">{lot}</p>}
       </section>
+      {summary.kind === "checks" && dataset.of && (
+        <p className="mb-4 text-[13px] text-dim">Tests of <Link href={`/app/runs/${dataset.of}`} className="underline">this run</Link>.</p>
+      )}
       {combinations.length > 0 && (
         <div className="mb-4">
           <AttachRun
@@ -74,7 +94,10 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
           />
         </div>
       )}
-      {card ? <ToolResultView tool={card.tool} result={card.result} /> : <StoredRows rows={summary.rows} />}
+      {card?.tool !== "run_checks" && (card ? <ToolResultView tool={card.tool} result={card.result} /> : <StoredRows rows={summary.rows} />)}
+      {(summary.kind === "backtest" || summary.kind === "validation") && Boolean(dataset.request) && combinations.length > 0 && (
+        <RunChecks runId={run.id} combinations={combinations} isEnd={dataset.is_end ?? dataset.to ?? ""} />
+      )}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <details className="mt-4">
         <summary className="cursor-pointer text-[13px] text-dim">Everything stored for this run</summary>

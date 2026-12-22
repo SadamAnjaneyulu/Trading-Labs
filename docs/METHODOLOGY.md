@@ -8,7 +8,7 @@ A trade list is one `date,pnl` row per trade, P&L after commission and slippage.
 
 ## Daily series
 
-For a list, the daily series covers every calendar day from the first trade date to the last. A day's value is the sum of that day's trade P&L, or 0 when no trade happened. Saturdays and Sundays are dropped unless a trade happened on them (exchange calendar, 252 days a year), or kept (crypto, 365). For several lists combined on one account, P&L is multiplied by each list's contracts and summed per day over the period all lists share.
+For a backtest or validation, the daily series covers every day of the period tested, so quiet days at either end count as flat days. A pasted or imported trade list carries no test period, so its series runs from the first trade date to the last. A day's value is the sum of that day's trade P&L, or 0 when no trade happened. Saturdays and Sundays are dropped unless a trade happened on them (exchange calendar, 252 days a year), or kept (crypto, 365). For several lists combined on one account, P&L is multiplied by each list's contracts and summed per day over the period all lists share.
 
 ## Desk metrics
 
@@ -83,15 +83,98 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, discovery runs (`run_backtest`, time profiles and code runs without `is_end`, whatever the resampling) must set `end` before it, and validations (`validate_strategy`, code grids, time profiles and ML with `is_end`) must set `is_end` before it, so no in sample ever contains locked data. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market, symbol and timeframe (backtests, validations, code runs and ML runs from the ledger; code checks, reruns and time profiles are not trials). The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
 
-**Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
+**Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series (at any resampled bar size; a separately stored timeframe counts as its own series) reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
+
+## Gated tests (run_checks)
+
+One version of a stored template backtest or validation goes through these in order and stops at the first fail.
+Steps 1 to 5 read only sessions up to `is_end`.
+
+1. **Backtest**: return above 0 and profit factor above 1.
+2. **Look ahead**: rerun with the data cut at one third and two thirds. Trades that closed before the cut must be identical.
+3. **Overfitting**: the user's gate limits for deflated Sharpe, probability of backtest overfitting (grids only), share of
+   profit from the 5 best trades, and the null percentile (this version's Sharpe against the best of the grid in
+   block bootstrap resamples with no edge). A gate without a limit is skipped.
+4. **Walk forward**: 5 rolling folds picking by Sharpe, efficiency against the user's limit. For a grid this judges
+   picking from the grid, not the one version. No ratio because training lost money counts as a fail.
+5. **Costs doubled**: commission, exchange fee and slippage times 2, judged by the rule of step 1.
+6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
+   measured and passed. If any earlier run already showed those days (bulk searches, return statistics, order book studies, the earlier steps of another gated test and any resampled bar size of the same stored series included), the step
+   is marked contaminated. A position open at `is_end` counts here only from the price it was marked at on `is_end`.
+
+**Carrying on after a fail.** The user may go past a failed step (`go_past`). It stays marked failed and the run can never
+read as passed. Opening the held back days after a fail or an unmeasured step is always a separate, confirmed choice, made only
+with the button on the run page: the agent, API and MCP cannot do it.
+
+Every metric, deflated Sharpe, probability of overfitting and regimes (20 sessions of history, in sample terciles) are
+reported whether or not a step fails. The trial count is this grid plus earlier combinations tested on the same series;
+with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
+
+**Exchange fee.** A backtest on `binance` or `binance-perp` that gives no `fee_pct` is charged the published regular
+user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
+run_python_strategy pays `fee_pct` only if the code subtracts it, as every worked example does.
+
+## Edge research or a strategy test
+
+The agent first decides which one a message asks for:
+
+- **Edge research** asks how a market behaves ("NIFTY, 9:15 to 3:30, every 5 minutes, past 3 years: the average return").
+  It needs an instrument and what to measure. There is no entry or exit, so none is asked for. For a study by time of day
+  the desk fills in the time zone, the exchange hours, open to close returns and a false discovery rate of 0.05. When the
+  instrument has held back days, the study stops before them and says so.
+- **A strategy test** needs an instrument, a bar size, an entry and an exit. When one is missing or can mean two things the
+  agent asks for all of it in one message. test_idea refuses to run for the agent until both the entry and the exit are
+  given, and the result repeats them as they were understood.
+
+Capital, costs and the split are never asked for.
+
+## One idea, start to finish (test_idea)
+
+Takes an instrument, a bar size and a rule (a template with one value per parameter, or Python code), then:
+
+1. **Data**: finds the stored series and builds the asked bar size from the largest stored size that fits. Indian series
+   use 09:15 to 15:30. Limits: the newest 500,000 bars for a template and 200,000 for code.
+2. **Split**: unless the user gave one, the oldest 70% of sessions build the idea and the newest 30% are held back. The
+   split uses dates and bar counts only, never prices. The first idea locks it for the instrument, on every bar size, so
+   later ideas cannot move it.
+3. **Settings**: each one comes from the request, else the saved instrument, else a published cost, else a default, and
+   the result names the source. Defaults: one contract, slippage 0.01% of price per fill, capital equal to the value of
+   the position (so a return is the move without leverage), the stop first when one bar touches both. An exit the idea
+   did not mention is none, and is marked as not in the request. With nothing said about holding, an opening range or
+   gap trade closes at the end of its session, and a moving average or RSI trade is held until its own exit signal.
+4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
+   delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
+5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
+6. **One at a time per instrument**: tests on the same instrument wait for each other (up to 90 seconds, then the second
+   is refused and nothing runs), so chats working side by side never count the same earlier tries or set two splits.
+
+**What the model remembers.** Each chat is its own memory: the model never gets another chat. Inside a chat it gets the
+newest test, the words that led to it and what was said since; once a later idea is tested, older results are not sent
+again. So the first message about a second idea in the same chat still reaches the model next to the previous result: a
+new chat is the clean start. The desk itself remembers every try, because the count is what makes the pass mark stricter.
+
+**Code** gets the in sample bars only. The held back bars are sent in a second run, after steps 1 to 5 passed. Two extra
+checks apply, because code works out its own profit:
+
+- **Costs**: rerun with a higher cost, slippage and fee. If the total does not fall by what the trades should pay, the run
+  is refused and nothing is recorded.
+- **Look ahead**: besides the two cuts, up to 10 entries spread over the test. For each, every price after that entry bar
+  is replaced by c^3 / p^2 (c is the last close, so each later move is turned around and doubled) and volume is doubled.
+  Entries up to that bar, and the profit of trades closed before it, must not change. This catches use of the same day's
+  close, the next day, or an average of the whole test. The same runs also change the entry bar after its open: code that
+  picks entries with that bar's own high, low, close or volume is sent back with no result. So a stop, limit or closing
+  order is tested as a fill at the next open. The later prices are changed again after up to 10 exits: a trade closed by
+  then must keep its exit and its profit, so an exit chosen with later bars fails too. An exit filled at a bar's open but
+  chosen with that same bar's close is not caught. `check_strategy_code` makes the cuts only.
+  A language model may know how a market moved in the past, which no rerun can show.
 
 ## Deeper statistics (get_run_trades, series_stats)
 
 The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.
 
-One combination (`get_run_trades`), on the same daily series as the desk Sharpe (first to last trade day, flat days as 0, daily return = P&L / capital):
+One combination (`get_run_trades`), on a daily series from the first trade day to the last (flat days as 0, daily return = P&L / capital), which can be shorter than the tested period the desk Sharpe uses:
 
 - **Sortino**: mean daily return over the root mean square of the negative days (target 0), times the square root of days per year.
 - **Skew and excess kurtosis**: of the daily returns and of the trade P&Ls. Negative skew means rare large losses; excess kurtosis above 0 means fatter tails than a normal distribution.

@@ -14,7 +14,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
 | Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
 | API | REST and MCP | The same research tools for Claude Code, Codex, Gemini or any program: [docs/API.md](docs/API.md) |
-| Backtest | Performance | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
+| Backtest | Import trades | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |
 | Backtest | Gates | Your own thresholds; missing evidence never counts as a pass |
 | Prop firm | [Prop desk](docs/PROP_DESK.md) | Forward trade imports, historical replay, drawdown alerts, portfolio sizing and payout milestones |

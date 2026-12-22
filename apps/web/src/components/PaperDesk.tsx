@@ -16,7 +16,8 @@ const fields = [
   ["fee", "Round trip fee per unit", "any", "0"], ["slip", "Slippage ticks per side", "1", "0"],
   ["max", "Maximum units", "1", "1"], ["loss", "Daily stop per book", "any", "0.01"],
 ];
-export function PaperDesk({ initial, strategies }: { initial: Book[]; strategies: Strategy[] }) {
+/** `only` keeps the desk to one strategy's books, for the tab on that strategy. */
+export function PaperDesk({ initial, strategies, only }: { initial: Book[]; strategies: Strategy[]; only?: string }) {
   const [list, setList] = useState(initial);
   const [id, setId] = useState(initial[0]?.id);
   const [creating, setCreating] = useState(!initial.length);
@@ -34,8 +35,9 @@ export function PaperDesk({ initial, strategies }: { initial: Book[]; strategies
     start(async () => {
       const r = await paperAction(input);
       if (!r.ok) return setError(r.error);
-      setList(r.data);
-      if (input && "create" in input) { setId(r.data[0].id); setCreating(false); }
+      const mine = only ? r.data.filter(b => b.strategyId === only) : r.data;
+      setList(mine);
+      if (input && "create" in input) { setId(mine[0].id); setCreating(false); }
       if (input) log(`Paper · ${"create" in input ? "Book created" : input.command.kind + " recorded"}`);
     });
   }
@@ -121,7 +123,7 @@ export function PaperDesk({ initial, strategies }: { initial: Book[]; strategies
       <div className="table-wrap"><table className="table"><thead><tr><th>Time</th><th>Event</th><th>Units</th><th>Fill</th><th>Net P&amp;L</th></tr></thead>
         <tbody>{book.events.map((e, i) => <tr key={i}><td>{e.at}</td><td>{e.action}</td><td>{e.qty ?? "—"}</td><td>{e.price ?? "—"}</td><td>{e.pnl == null ? "—" : money(e.pnl)}</td></tr>)}</tbody>
       </table></div>
-      <p className="hint">Import the CSV in <Link className="underline" href="/app/lab">Performance</Link> as a paper forward history for comparison in Prop desk.</p>
+      <p className="hint">Import the CSV in <Link className="underline" href="/app/lab">Import trades</Link> as a paper forward history for comparison in Prop desk.</p>
     </>}
   </fieldset>;
 }

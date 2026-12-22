@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getGates, listStrategies } from "@/lib/data";
+import { getGates, listSearchRuns, listStrategies } from "@/lib/data";
 import { MARKETS, STAGES } from "@/lib/constants";
 import { Kpi, PageHeader } from "@/components/ui";
 import { StrategyTable } from "@/components/StrategyTable";
@@ -31,12 +31,12 @@ const START = [
 ];
 
 export default async function Overview() {
-  const [rows, gates] = await Promise.all([listStrategies(), getGates()]);
+  const [rows, gates, runs] = await Promise.all([listStrategies(), getGates(), listSearchRuns(1)]);
+  const unwritten = rows.filter((r) => r.stage === "idea" && !r.rules.trim()).slice(0, 5);
   const count = (stage: string) => rows.filter((r) => r.stage === stage).length;
   return (
     <>
       <PageHeader
-        section="Trade"
         title="Desk"
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
@@ -56,6 +56,43 @@ export default async function Overview() {
         <Kpi label="Research or develop" value={count("research") + count("develop") + count("idea")} note={count("idea") ? `${count("idea")} still ideas` : undefined} />
         <Kpi label="Killed" value={count("killed")} />
       </div>
+
+      {unwritten.length > 0 && (
+        <section aria-labelledby="needs" className="panel mb-8">
+          <h2 id="needs" className="panel-title">Needs you</h2>
+          <ul className="space-y-3">
+            {unwritten.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3">
+                <span>
+                  <span className="block font-medium">{s.name}</span>
+                  <span className="hint">Still an idea. No rules written yet.</span>
+                </span>
+                <Link href={`/app/strategies/${s.id}`} className="btn">Write the rules</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {runs.total > 0 && (
+        <section aria-labelledby="latest" className="mb-8">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 id="latest" className="text-[15px] font-semibold">Latest runs</h2>
+            <Link href="/app/runs" className="text-[13px] text-dim hover:text-accent">All runs</Link>
+          </div>
+          <ul className="panel divide-y divide-line !py-1">
+            {runs.rows.slice(0, 5).map((r) => (
+              <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-3">
+                <div className="min-w-0">
+                  <Link href={`/app/runs/${r.id}`} className="underline">{r.label || "Stored run"}</Link>
+                  <p className={`text-[13px] ${r.outcome?.bad ? "text-loss" : "text-dim"}`}>{r.outcome?.text ?? "Open the run to read its result."}</p>
+                </div>
+                <span className="num text-[12.5px] text-mute">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {rows.length === 0 ? (
         <section aria-labelledby="start" className="panel">

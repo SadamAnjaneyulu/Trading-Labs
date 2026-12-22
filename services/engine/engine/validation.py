@@ -162,6 +162,15 @@ def reality_check(returns: np.ndarray, n_boot: int = 2000, mean_block: float = 5
     )
 
 
+def null_best_sharpes(returns: np.ndarray, n_boot: int = 2000, mean_block: float = 5.0, seed: int = 0) -> np.ndarray:
+    """Per period Sharpe of the best of the N columns in each resample where no column has any edge."""
+    m = np.asarray(returns, dtype=float)
+    centred = m - m.mean(axis=0)
+    rng = np.random.default_rng(seed)
+    return np.array([_sharpe_cols(centred[stationary_bootstrap_indices(len(m), mean_block, rng)]).max()
+                     for _ in range(n_boot)])
+
+
 def walk_forward_efficiency(folds: list[tuple[float, int, float, int]]) -> dict:
     """folds: (in_sample_total_return, in_sample_days, out_of_sample_total_return, oos_days) per fold.
 

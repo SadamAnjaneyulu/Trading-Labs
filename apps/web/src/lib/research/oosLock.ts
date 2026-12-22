@@ -8,14 +8,14 @@
  */
 export type LockCheck = { ok: true } | { ok: false; message: string };
 
-const dayBefore = (d: string) => {
+export const dayBefore = (d: string) => {
   const x = new Date(`${d}T00:00:00Z`);
   x.setUTCDate(x.getUTCDate() - 1);
   return x.toISOString().slice(0, 10);
 };
 
 /** The end bound as epoch ms, read the way the engine reads it; null when missing or unreadable. */
-function endInstant(end?: string): number | null {
+export function endInstant(end?: string): number | null {
   const v = end?.trim();
   if (!v) return null;
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00:00Z` : /(Z|[+-]\d{2}(:?\d{2})?)$/i.test(v) ? v : `${v}Z`;

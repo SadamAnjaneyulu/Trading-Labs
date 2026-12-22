@@ -6,11 +6,11 @@ import { agentTools } from "./agentSchema";
 import { estimateTokens } from "./agentTokens";
 import { TOOL_NAMES, type ToolName } from "./research/specs";
 
-export const BASE_TOOLS = ["list_market_data", "list_instruments"] as const satisfies readonly ToolName[];
+export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies readonly ToolName[];
 
 export const TOOL_GROUPS = {
-  backtest: ["run_backtest", "time_of_day_profile"],
-  validate: ["validate_strategy"],
+  backtest: ["run_backtest", "time_of_day_profile", "list_instruments"],
+  validate: ["validate_strategy", "run_checks"],
   code: ["check_strategy_code", "run_python_strategy", "get_example_code"],
   code_files: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
   study: ["order_book_study", "series_stats", "list_templates"],
@@ -30,7 +30,7 @@ const GROUP_NAMES = Object.keys(TOOL_GROUPS) as ToolGroup[];
 export const isToolGroup = (x: unknown): x is ToolGroup => typeof x === "string" && Object.hasOwn(TOOL_GROUPS, x);
 
 /** Room for tool definitions in one request. The newest group is always sent, even if it alone is larger. */
-export const MAX_TOOL_TOKENS = 2_400;
+export const MAX_TOOL_TOKENS = 2_700;
 
 const LOAD_TOOLS = {
   type: "function" as const,

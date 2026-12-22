@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const refresh = vi.hoisted(() => vi.fn());
 const save = vi.hoisted(() => vi.fn(async () => ({ ok: true, data: { id: "s1" } })));
+vi.mock("@/app/runActions", () => ({ runAllChecks: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, replace: vi.fn() }), usePathname: () => "/app/strategies/s1" }));
 vi.mock("@/app/actions", () => ({ saveStrategy: save, deleteStrategy: vi.fn() }));
 vi.mock("../Output", () => ({ useOutput: () => ({ log: vi.fn() }) }));

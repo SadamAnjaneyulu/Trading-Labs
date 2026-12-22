@@ -115,11 +115,9 @@ def deep_backtest(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         for _, d in tr:
             reasons[d["reason"]] = reasons.get(d["reason"], 0) + 1
     trades = [t for t, _ in tr]
-    # The validation measures Sharpe and trades per day over every in sample session, so this must too.
-    window = None
-    if is_end is not None:
-        inside = [d for d in b.session_date if d <= is_end]
-        window = (inside[0], inside[-1]) if inside else None
+    # Backtests and validations measure Sharpe and trades per day over every session tested, so this must too.
+    inside = [d for d in b.session_date if is_end is None or d <= is_end]
+    window = (inside[0], inside[-1]) if inside else None
     m = compute_metrics(trades, ex.capital, ex.days_per_year, 1, window=window) if trades else None
     md = m.to_dict() if m else None
     return {

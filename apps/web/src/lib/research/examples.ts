@@ -1,6 +1,6 @@
 /**
  * Worked strategy code for run_python_strategy: each one follows the code contract (decide from
- * earlier bars, fill at the next open, slippage and costs from ex) and passes the code check with no
+ * earlier bars, fill at the next open, slippage, costs and the percentage fee from ex) and passes the code check with no
  * warnings. An engine test reads this file and checks every example, so keep each code block in
  * String.raw with no backticks and no dollar braces.
  *
@@ -22,6 +22,7 @@ def strategy(bars, ex):
     n = int(ex["params"]["range_bars"])
     mult = ex["point_value"] * ex["contracts"]
     cost = ex["cost_per_contract"] * ex["contracts"]
+    fee = ex.get("fee_pct", 0) / 100 * mult
     slip = ex["slippage_points"]
     trades = []
     for _, s in bars.groupby("session_date", sort=True):
@@ -39,7 +40,7 @@ def strategy(bars, ex):
                 if l[j] <= lo:
                     exit_px, exit_ts = min(o[j], lo) - slip, ts[j]
                     break
-            trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+            trades.append({"entry_time": ts[i + 1].isoformat(), "exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost - fee * (entry + exit_px)})
             break
     return trades
 `,
@@ -59,6 +60,7 @@ def strategy(bars, ex):
     n, z_in = int(p["lookback"]), float(p["entry_z"])
     mult = ex["point_value"] * ex["contracts"]
     cost = ex["cost_per_contract"] * ex["contracts"]
+    fee = ex.get("fee_pct", 0) / 100 * mult
     slip = ex["slippage_points"]
     trades = []
     for _, s in bars.groupby("session_date", sort=True):
@@ -77,7 +79,7 @@ def strategy(bars, ex):
                     if np.isfinite(z[j]) and z[j] >= 0:
                         exit_px, exit_ts, nxt = o[j + 1] - slip, ts[j + 1], j + 1
                         break
-                trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+                trades.append({"entry_time": ts[i + 1].isoformat(), "exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost - fee * (entry + exit_px)})
                 i = nxt
             else:
                 i += 1
@@ -97,6 +99,7 @@ def strategy(bars, ex):
     g = float(ex["params"]["gap_pct"]) / 100.0
     mult = ex["point_value"] * ex["contracts"]
     cost = ex["cost_per_contract"] * ex["contracts"]
+    fee = ex.get("fee_pct", 0) / 100 * mult
     slip = ex["slippage_points"]
     trades = []
     prev_close = None
@@ -121,7 +124,7 @@ def strategy(bars, ex):
                     if hit:
                         exit_px, exit_ts = target, ts[j]
                         break
-                trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * side * mult - cost})
+                trades.append({"entry_time": ts[1].isoformat(), "exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * side * mult - cost - fee * (entry + exit_px)})
         prev_close = c[-1]
     return trades
 `,
@@ -142,6 +145,7 @@ def strategy(bars, ex):
         raise ValueError("Use positive stop and target multiples")
     mult = ex["point_value"] * ex["contracts"]
     cost = ex["cost_per_contract"] * ex["contracts"]
+    fee = ex.get("fee_pct", 0) / 100 * mult
     slip = ex["slippage_points"]
     local = pd.to_datetime(bars["ts"], utc=True).dt.tz_convert("America/Chicago")
     minutes = local.dt.hour * 60 + local.dt.minute
@@ -188,7 +192,7 @@ def strategy(bars, ex):
                         exit_px = target
                     break
                 if exit_px is not None:
-                    trades.append({"exit_time": exit_time.isoformat(), "pnl": (exit_px - entry) * side * mult - cost})
+                    trades.append({"entry_time": ts[i + 1].isoformat(), "exit_time": exit_time.isoformat(), "pnl": (exit_px - entry) * side * mult - cost - fee * (entry + exit_px)})
                 break
         # Today's cash range is available only to subsequent sessions.
         if prior is not None:
@@ -211,6 +215,7 @@ def strategy(bars, ex):
     e, hold = int(p["entry_bar"]), int(p["hold_bars"])
     mult = ex["point_value"] * ex["contracts"]
     cost = ex["cost_per_contract"] * ex["contracts"]
+    fee = ex.get("fee_pct", 0) / 100 * mult
     slip = ex["slippage_points"]
     trades = []
     for _, s in bars.groupby("session_date", sort=True):
@@ -224,7 +229,7 @@ def strategy(bars, ex):
             exit_px, exit_ts = o[k] - slip, ts[k]
         else:
             exit_px, exit_ts = c[-1] - slip, ts[-1]
-        trades.append({"exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost})
+        trades.append({"entry_time": ts[e].isoformat(), "exit_time": exit_ts.isoformat(), "pnl": (exit_px - entry) * mult - cost - fee * (entry + exit_px)})
     return trades
 `,
   },

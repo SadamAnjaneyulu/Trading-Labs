@@ -287,11 +287,11 @@ export async function monitorStrategy(input: { strategyId: string; cutoff: strin
     const userId = await requireUserId();
     const { strategyId, cutoff } = z.object({ strategyId: z.string().cuid(), cutoff: splitDate.nullable() }).parse(input);
     const { csv } = await storedTradesCsv(userId, strategyId);
-    if (!csv) throw new EngineError("Save a backtest trade list in Performance first.");
+    if (!csv) throw new EngineError("Save a backtest trade list in Import trades first.");
     const forward = cutoff ? null : await db.forwardSnapshot.findFirst({
       where: { strategyId, strategy: { userId } }, select: { tradesCsv: true },
     });
-    if (!cutoff && !forward) throw new EngineError("Save a forward trade list in Performance first.");
+    if (!cutoff && !forward) throw new EngineError("Save a forward trade list in Import trades first.");
     const body = { trades_csv: csv, ...(cutoff ? { cutoff } : { forward_csv: forward!.tradesCsv }) };
     checkDeskSize(body);
     return withEngineSlot(userId, () => engine.monitor(body));
@@ -468,7 +468,7 @@ export async function runCostStress(input: { strategyId: string; capital: number
   return run(async () => {
     const userId = await requireUserId();
     const s = await storedTradesCsv(userId, input.strategyId);
-    if (!s.csv) throw new EngineError("That strategy has no stored trade list. Save one from Performance first.");
+    if (!s.csv) throw new EngineError("That strategy has no stored trade list. Save one in Import trades first.");
     const body = {
       trades_csv: s.csv,
       capital: finite.positive().parse(input.capital),

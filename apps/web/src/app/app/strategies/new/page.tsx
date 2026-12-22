@@ -10,7 +10,7 @@ export default async function NewStrategy() {
   const agent = isAdminEmail(session?.user?.email) ? (agentReady() ? "ready" : "unconfigured") : "restricted";
   return (
     <>
-      <PageHeader section="Research / Strategies" title="New strategy">
+      <PageHeader title="New strategy">
         {agent === "ready"
           ? "Describe what you want to backtest in plain language. Use Save as strategy on your message when you want to keep the idea."
           : "Record your hypothesis, trading rules and what result would disprove the idea."}

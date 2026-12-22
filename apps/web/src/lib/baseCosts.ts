@@ -10,6 +10,7 @@
  * Slippage has no published source. The values below are an assumption (two ticks per market fill)
  * and are labelled as one.
  */
+import { INDICES, parseFuture } from "./holdings";
 export type BaseCost = {
   name: string;
   assetClass: "Index future" | "Commodity future";
@@ -70,4 +71,45 @@ export function lotWarning(symbol: unknown, execution: unknown): string | null {
   const base = baseCostFor(symbol);
   if (!base || base.pointValue === used) return null;
   return `CHECK THE LOT SIZE: this run used point value ${used}, but the published value for ${symbol} is ${base.pointValue}. Profit, loss, return and drawdown change with it.`;
+}
+
+/**
+ * Crypto exchanges charge a percentage of the value of each fill, which a fixed amount per contract cannot
+ * express. Binance fee pages, regular user, no BNB discount, read 22 Dec 2026. The backtest fills at market,
+ * so these are the taker rates. Funding on perpetuals is not included.
+ */
+export const EXCHANGE_FEE_PCT: Record<string, number> = { binance: 0.1, "binance-perp": 0.05 };
+
+/**
+ * Indian charges as a percentage of each fill, for series with no fixed cost of their own. Read 22 Dec 2026 from the
+ * Zerodha charges page and NSE's levies page: half of the round trip, so buy and sell add up to the real total.
+ * Delivery: STT 0.1% each side, NSE 0.00307% each side, stamp 0.015%, SEBI, GST; the flat depository fee is not included.
+ * Intraday: STT 0.025% on the sale, brokerage 0.03% each side (its cap of Rs 20 an order is ignored, which is the dearer case).
+ * Index: the futures round trip used for NIFTYFUT above, Rs 990 on Rs 16.67 lakh.
+ */
+export const INDIA_FEE_PCT = { delivery: 0.111, intraday: 0.053, index: 0.03 };
+
+/** An index or any future. NIFTYBEES starts like an index but is a share, and pays share charges. */
+const paysFutures = (symbol: string) => symbol in INDICES || parseFuture(symbol) !== null;
+
+/** The published charge per fill for an Indian series, or null when the market is not Indian. */
+export function indiaFee(market: string, symbol: string, overnight: boolean): { pct: number; what: string } | null {
+  if (!/^(nse|bse)$/i.test(market)) return null;
+  if (paysFutures(symbol.toUpperCase())) return { pct: INDIA_FEE_PCT.index, what: "index futures" };
+  return overnight ? { pct: INDIA_FEE_PCT.delivery, what: "share delivery" } : { pct: INDIA_FEE_PCT.intraday, what: "intraday share" };
+}
+
+type Priced = { market?: unknown; execution?: unknown };
+
+/** The request with the published fee filled in where a crypto market was given none. A given fee, 0 included, is kept. */
+export function withExchangeFee<T>(args: T): { args: T; added: boolean } {
+  const a = (args ?? {}) as Priced & { ideas?: unknown };
+  if (Array.isArray(a.ideas)) {
+    const ideas = a.ideas.map((i) => withExchangeFee(i));
+    return ideas.some((i) => i.added) ? { args: { ...a, ideas: ideas.map((i) => i.args) } as T, added: true } : { args, added: false };
+  }
+  const fee = typeof a.market === "string" ? EXCHANGE_FEE_PCT[a.market] : undefined;
+  if (fee === undefined || !a.execution || typeof a.execution !== "object" || (a.execution as { fee_pct?: unknown }).fee_pct !== undefined)
+    return { args, added: false };
+  return { args: { ...a, execution: { ...a.execution, fee_pct: fee } } as T, added: true };
 }

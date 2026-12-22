@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ChatThread, NEW_STRATEGY_PATH, useAgentChat } from "./AgentChat";
+import { ChatList } from "./ChatList";
 import { Icon } from "./Icon";
 
 /** The research agent docked beside every app page: a button at the bottom right opens it as a side panel. */
 export function AgentDock() {
   const path = usePathname();
-  const { busy, msgs, dockOpen: open, setDockOpen: setOpen } = useAgentChat();
+  const { running, msgs, unread, newChat, dockOpen: open, setDockOpen: setOpen } = useAgentChat();
+  const [listing, setListing] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -31,7 +33,7 @@ export function AgentDock() {
           aria-label="Open the research agent"
         >
           <Icon name="assistant" size={16} />
-          {busy ? "Agent working" : msgs.length ? "Back to the agent" : "Ask the agent"}
+          {running > 1 ? `Agent working on ${running} chats` : running ? "Agent working" : unread.size ? "New answer" : msgs.length ? "Back to the agent" : "Ask the agent"}
         </button>
       )}
       {open && (
@@ -42,6 +44,16 @@ export function AgentDock() {
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
             <Icon name="assistant" size={16} className="text-accent" />
             <h2 className="flex-1 text-[15px] font-semibold">Agent</h2>
+            {!listing && (
+              <button type="button" onClick={newChat} className="btn-ghost btn-sm">
+                <Icon name="plus" size={14} />
+                New chat
+              </button>
+            )}
+            <button type="button" onClick={() => setListing((l) => !l)} aria-expanded={listing} className="btn-ghost btn-sm">
+              <Icon name="log" size={14} />
+              Chats
+            </button>
             <Link href="/app/assistant" onClick={() => setOpen(false)} className="btn-ghost btn-sm" aria-label="Open the agent full page">
               <Icon name="expand" size={14} />
               Full page
@@ -50,7 +62,7 @@ export function AgentDock() {
               <Icon name="close" size={14} />
             </button>
           </div>
-          <ChatThread compact />
+          {listing ? <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3"><ChatList onPick={() => setListing(false)} /></div> : <ChatThread compact />}
         </aside>
       )}
     </>

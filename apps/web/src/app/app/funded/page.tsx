@@ -8,7 +8,7 @@ export default async function Funded() {
   const [sources, ruleSets] = await Promise.all([listTradeSources(), listRuleSets()]);
   return (
     <>
-      <PageHeader section="Prop" title="Prop sim">
+      <PageHeader title="Prop sim">
         Run your trade lists through the prop firm rules you enter: how often the evaluation passes, what each funded account costs,
         how many trading days the next one takes and what the funded account is likely to pay out.
       </PageHeader>

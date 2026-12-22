@@ -28,7 +28,8 @@ from .trades import daily_map, daily_series_with_mask, date_range, has_excursion
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
-from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .backtest import MAX_COMBOS, TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .checks import Sessions, plan_window, run_checks, run_code_checks
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -522,6 +523,7 @@ class ExecutionIn(Strict):
     intrabar: Literal["stop_first", "target_first", "skip"]
     capital: float = Field(gt=0)
     days_per_year: Literal[252, 365] = 252
+    fee_pct: float = Field(0, ge=0, le=5)
 
 
 class BacktestIn(Strict):
@@ -543,7 +545,7 @@ def backtest_templates():
                           for k, v in TEMPLATES.items()}}
 
 
-def _load_bars(body):
+def _load_bars(body, year: int | None = None):
     if body.timeframe not in TIMEFRAMES:
         raise HTTPException(422, f"timeframe must be one of {', '.join(TIMEFRAMES)}")
     lake = Lake.from_env()
@@ -551,8 +553,8 @@ def _load_bars(body):
     e = body.end.isoformat() if body.end else None
     hours = getattr(body, "hours", None)
     try:
-        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e, hours) \
-            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1, hours)
+        t = lake.resample_bars(body.market, body.symbol, body.timeframe, body.resample_minutes, s, e, hours, year) \
+            if body.resample_minutes else lake.read_bars(body.market, body.symbol, body.timeframe, s, e, MAX_BACKTEST_BARS + 1, hours, year)
     except LakeError as err:
         raise HTTPException(422, str(err))
     if t.num_rows > MAX_BACKTEST_BARS:
@@ -583,6 +585,115 @@ def research_deep_stats(body: DeepStatsIn):
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class RuleIn(Strict):
+    metric: Literal["total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day"]
+    op: Literal[">", ">=", "<="]
+    value: float
+
+
+class LimitsIn(Strict):
+    dsr: float | None = None
+    pbo: float | None = None
+    wfe: float | None = None
+    null: float | None = None
+    top5: float | None = None
+
+
+class ChecksIn(BacktestIn):
+    is_end: date
+    combination: int = Field(1, ge=1, le=MAX_COMBOS)
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    rule_mode: Literal["all", "any"] = "all"
+    limits: LimitsIn
+    prior_trials: int = Field(0, ge=0, le=10**7)
+    folds: int = Field(5, ge=2, le=20)
+    regime_lookback: int = Field(20, ge=5, le=250)
+    stress_multiple: float = Field(2.0, ge=1, le=10)
+    go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
+
+
+@app.post("/research/checks")
+def research_checks(body: ChecksIn):
+    """One version through the tests in order, stopping at the first that fails."""
+    t = _load_bars(body)
+    try:
+        r = run_checks(
+            body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
+            body.combination, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode,
+            limits=body.limits.model_dump(), prior_trials=body.prior_trials, folds=body.folds,
+            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class CodeChecksIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    params: dict[str, float | int | str | bool] = Field(default_factory=dict, max_length=40)
+    trades_csv: str = Field(max_length=20_000_000)
+    stressed_csv: str = Field(max_length=20_000_000)
+    entries: list[str] = Field(max_length=1_000_000)
+    held_csv: str | None = Field(None, max_length=20_000_000)
+    held_entries: list[str] | None = Field(None, max_length=1_000_000)
+    lookahead_changed: int | None = Field(None, ge=0)
+    lookahead_compared: int = Field(ge=0)
+    execution: ExecutionIn
+    is_end: date
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    limits: LimitsIn
+    prior_trials: int = Field(0, ge=0, le=10**7)
+    stress_multiple: float = Field(2.0, ge=1, le=10)
+    go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
+
+
+@app.post("/research/code-checks")
+def research_code_checks(body: CodeChecksIn):
+    """The gated tests for AI written code, from the trade lists the sandbox produced."""
+    t = _load_bars(body)
+    try:
+        r = run_code_checks(
+            body.params, body.trades_csv, body.stressed_csv, body.lookahead_changed, body.lookahead_compared, Bars.from_table(t),
+            Execution(**body.execution.model_dump()), body.is_end, entries=body.entries, held_csv=body.held_csv, held_entries=body.held_entries, rule=[x.model_dump() for x in body.rule],
+            limits=body.limits.model_dump(), prior_trials=body.prior_trials, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class WindowIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    share: float = Field(0.7, ge=0.5, le=0.9)
+    max_bars: int = Field(200_000, ge=100, le=2_000_000)
+    hold_from: date | None = None
+
+
+@app.post("/research/window")
+def research_window(body: WindowIn):
+    """How much data a series has, and where to split it. Returns dates and one price level, no returns."""
+    # One year at a time, so a history longer than one backtest may read can still be cut down to what fits.
+    try:
+        years = Lake.from_env().years(body.market, body.symbol, body.timeframe) or [None]
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    parts = [Sessions.of(Bars.from_table(t)) for t in (_load_bars(body, y) for y in years) if t.num_rows]
+    try:
+        return plan_window(Sessions.join(parts), share=body.share, max_bars=body.max_bars, hold_from=body.hold_from)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
 
 
 class SeriesStatsIn(Strict):
@@ -742,6 +853,8 @@ class ScoreIn(Strict):
     extra_costs: list[float] = Field(default_factory=list, max_length=10)
     monte_carlo_runs: int = Field(0, ge=0, le=5000)
     seed: int = Field(0, ge=0, le=2**32 - 1)
+    # The days that were tested, when the caller knows them. A pasted list has none.
+    sessions: list[date] | None = Field(None, max_length=200_000)
 
 
 @app.post("/research/score")
@@ -751,7 +864,7 @@ def research_score(body: ScoreIn):
     try:
         return score_trades(rep.trades, body.capital, body.days_per_year, is_end=body.is_end, n_trials=body.n_trials,
                             trial_sharpe_sd_annual=body.trial_sharpe_sd_annual, extra_costs=body.extra_costs,
-                            monte_carlo_runs=body.monte_carlo_runs, seed=body.seed) | {
+                            monte_carlo_runs=body.monte_carlo_runs, seed=body.seed, sessions=body.sessions) | {
             "rejected_lines": rep.rejected_lines}
     except ValueError as err:
         raise HTTPException(422, str(err))

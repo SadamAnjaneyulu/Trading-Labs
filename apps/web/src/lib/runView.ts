@@ -1,4 +1,6 @@
 /** What the run page says about a stored run, worked out from its stored numbers. Pure. */
+import { checksVerdict } from "@/lib/checks";
+import type { ChecksResult } from "@/lib/engine";
 import type { GateThresholds } from "@/lib/constants";
 
 type Seven = { total_trades: number; sharpe: number | null; return_pct: number | null };
@@ -25,6 +27,7 @@ const sentence = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}.`;
 /** One factual line. It counts losing versions and never ranks them or calls one good. */
 export function verdict(summary: unknown): { bad: boolean; text: string } | null {
   const s = (summary ?? {}) as Summary;
+  if (s.kind === "checks") return checksVerdict(summary as ChecksResult);
   const rows = s.rows ?? [];
   if (!rows.length) return null;
   const split = rows.every((r) => r.in_sample && r.out_of_sample);

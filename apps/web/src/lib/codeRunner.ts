@@ -154,6 +154,131 @@ open("grid.json", "w").write(json.dumps(res))
 print(json.dumps({"ok": res["ok"]}))
 `;
 
+/**
+ * Idea mode: the same code and settings run several times in one fork, each with some bars cut off or some costs raised.
+ * The web app compares the runs, and the engine scores them.
+ *
+ * A job with "futures" tests for look ahead inside a day too, which cutting at a session start cannot see. It takes that
+ * many entries spread over the bars, and for each one turns every later price move upside down and doubles it. Code
+ * that uses only the past still makes the same entries up to that bar, so any difference means it read ahead. A change
+ * that only shows when the entry bar itself differs after its open is counted apart: the code chose the entry with it.
+ * The same is done after as many exits: a trade that was closed by then must keep its exit and its profit.
+ */
+const JOBS_HARNESS = `import copy, json, math, time, traceback
+from collections import Counter
+from itertools import zip_longest
+import pandas as pd
+
+bars = pd.read_csv("bars.csv")
+bars["ts"] = pd.to_datetime(bars["ts"], utc=True)
+bars["session_date"] = pd.to_datetime(bars["session_date"]).dt.date
+ex = json.load(open("execution.json"))
+params = json.load(open("params.json"))
+jobs = json.load(open("jobs.json"))
+ns = {"__name__": "strategy"}
+deadline, slow = time.monotonic() + 105, time.monotonic() + 80
+res = {"ok": True, "runs": {}}
+name = "first"
+
+def at(t):
+    t = pd.Timestamp(t)
+    return t.tz_localize("UTC") if t.tzinfo is None else t
+
+def run(frame, changes=None):
+    e = copy.deepcopy(ex)
+    e.update(changes or {})
+    e["params"] = dict(params)
+    rows = []
+    for t in list(ns["strategy"](frame.copy(), e) or []):
+        if "entry_time" not in t:
+            raise ValueError("every trade needs entry_time, the ts of the bar it was filled on, next to exit_time and pnl")
+        pnl = float(t["pnl"])
+        if not math.isfinite(pnl):
+            raise ValueError("a trade has a pnl that is not a finite number")
+        a, b = at(t["entry_time"]), at(t["exit_time"])
+        if a > b:
+            raise ValueError("a trade has an entry_time after its exit_time")
+        rows.append((a, b, pnl))
+    return rows
+
+def known(rows, when, closed):
+    """What is settled by the end of this bar: every entry up to it, and the exit and profit of trades closed by then."""
+    return Counter((a, b, round(pnl, 6)) if closed(b) else (a, None, None) for a, b, pnl in rows if a <= when)
+
+def spread(times, n):
+    times = sorted(times)
+    return sorted({times[(2 * i + 1) * len(times) // (2 * n)] for i in range(n)}) if times else []
+
+def other_future(when, entry_bar):
+    """Every price after this bar turned around and doubled. With entry_bar, also what this bar did after its open."""
+    f, later = bars.copy(), bars["ts"] > when
+    c = float(bars.loc[bars["ts"] == when, "open"].iloc[0]) if entry_bar else float(bars.loc[~later, "close"].iloc[-1])
+    turn = lambda rows, k: c ** 3 / bars.loc[rows, k].astype(float) ** 2
+    for k in ("open", "high", "low", "close"):
+        f[k] = f[k].astype(float)
+    from_here = bars["ts"] >= when if entry_bar else later
+    f.loc[later, "open"] = turn(later, "open")
+    for k, src in (("high", "low"), ("low", "high"), ("close", "close")):
+        f.loc[from_here, k] = turn(from_here, src)
+    if "volume" in f:
+        f["volume"] = f["volume"].astype(float)
+        f.loc[from_here, "volume"] *= 2
+    return f
+
+def futures(base, n):
+    entries = [(t, False) for t in spread({a for a, _, _ in base}, n)]
+    exits = [(t, True) for t in spread({b for _, b, _ in base}, n)]
+    # One of each in turn, so a slow strategy that runs out of time has still been tested on both.
+    picks = [p for pair in zip_longest(entries, exits) for p in pair if p]
+    stamps = set(bars["ts"])
+    out = {"probes": 0, "changed": 0, "compared": 0, "entry_bar": 0, "first": None}
+    for t, leaving in picks:
+        if not leaving and t not in stamps:
+            raise ValueError("entry_time must be the ts of the bar the trade was filled on")
+        # An exit_time inside a bar belongs to that bar.
+        when = t if t in stamps else bars.loc[bars["ts"] <= t, "ts"].iloc[-1]
+        closed = (lambda b: b <= t) if leaving else (lambda b: b < when)
+        a = known(base, when, closed)
+
+        def gap(entry_bar):
+            b = known(run(other_future(when, entry_bar)), when, closed)
+            return sum(((a - b) + (b - a)).values())
+
+        if time.monotonic() > slow:
+            break
+        try:
+            # The first run also changes the entry bar after its open, so no difference clears both.
+            # An exit may use its own bar, so there only the later bars change.
+            whole = gap(not leaving)
+            later = whole if leaving else gap(False) if whole else 0
+        except Exception:
+            continue  # prices this odd can break honest code, which says nothing about look ahead
+        out["probes"] += 1
+        out["compared"] += sum(a.values())
+        out["changed"] += later
+        out["entry_bar"] += whole if not later else 0
+        if whole and out["first"] is None:
+            out["first"] = when.isoformat()
+    return out
+
+try:
+    exec(compile(open("strategy.py").read(), "strategy.py", "exec"), ns)
+    if not callable(ns.get("strategy")):
+        raise ValueError("strategy.py must define strategy(bars, ex)")
+    for job in jobs:
+        name = job["name"]
+        if time.monotonic() > deadline:
+            raise TimeoutError("the code is too slow for this many bars; use numpy arrays instead of row by row pandas, or fewer bars")
+        frame = bars[bars["session_date"] < pd.Timestamp(job["cut"]).date()] if job.get("cut") else bars
+        rows = run(frame, job.get("execution"))
+        res["runs"][name] = {"trades": [[b.isoformat(), pnl] for _, b, pnl in rows], "entries": [a.isoformat() for a, _, _ in rows], "last_ts": frame["ts"].iloc[-1].isoformat() if len(frame) else None}
+        if job.get("futures"):
+            res["runs"][name]["futures"] = futures(rows, int(job["futures"]))
+except Exception as e:
+    res = {"ok": False, "error": f"{type(e).__name__}: {e} (in the {name} run)", "trace": traceback.format_exc()[-1500:]}
+open("jobs_out.json", "w").write(json.dumps(res))
+`;
+
 export type CodeRun = { tradesCsv: string; trades: number; stdout: string };
 export type CodeCheckRun =
   | { ok: true; full: [string, number][]; cuts: { cut: string; last_ts: string | null; trades: [string, number][]; error?: string }[]; stdout: string }
@@ -250,5 +375,30 @@ export async function runPythonGrid(code: string, barsCsv: string, execution: Re
     if (!buf) return { ok: false, error: `The code crashed: ${(await run.stderr()).slice(-800)}`, trace: "" };
     const res = JSON.parse(buf.toString("utf8"));
     return res.ok ? { ok: true, tradesCsv: res.trades, total: res.total, stdout: (await run.stdout()).trim().slice(0, 2000) } : { ok: false, error: res.error, trace: res.trace ?? "" };
+  });
+}
+
+export type CodeJob = { name: string; cut?: string; execution?: Record<string, unknown>; futures?: number };
+export type FutureTest = { probes: number; changed: number; compared: number; /** Picked with the entry bar's own high, low, close or volume. */ entry_bar: number; first: string | null };
+export type CodeJobsRun = { ok: true; runs: Record<string, { trades: [string, number][]; entries: string[]; last_ts: string | null; futures?: FutureTest }> } | { ok: false; error: string; trace: string };
+
+/** Several runs of one version in one fork. A crash is returned, not thrown, so the model can fix its code. */
+export async function runPythonJobs(code: string, barsCsv: string, execution: Record<string, unknown>, params: Record<string, unknown>, jobs: CodeJob[]): Promise<CodeJobsRun> {
+  return withFork(async (sb) => {
+    await sb.writeFiles([
+      { path: `${DIR}/bars.csv`, content: Buffer.from(barsCsv) },
+      { path: `${DIR}/execution.json`, content: Buffer.from(JSON.stringify(execution)) },
+      { path: `${DIR}/params.json`, content: Buffer.from(JSON.stringify(params)) },
+      { path: `${DIR}/jobs.json`, content: Buffer.from(JSON.stringify(jobs)) },
+      { path: `${DIR}/strategy.py`, content: Buffer.from(code) },
+      { path: `${DIR}/jobs.py`, content: Buffer.from(JOBS_HARNESS) },
+    ]);
+    const run = await sb.runCommand({ cmd: `${DIR}/venv/bin/python`, args: ["jobs.py"], cwd: DIR, signal: AbortSignal.timeout(RUN_TIMEOUT_MS) }).catch((e) => {
+      throw new Error(e instanceof Error && e.name === "TimeoutError" ? "The code ran longer than 2 minutes and was stopped. Use numpy arrays instead of row by row pandas, or longer bars." : "The sandbox could not run the code.");
+    });
+    const buf = await sb.readFileToBuffer({ path: `${DIR}/jobs_out.json` });
+    if (!buf) return { ok: false, error: `The code crashed: ${(await run.stderr()).slice(-800)}`, trace: "" };
+    if (buf.length > MAX_TRADES_BYTES * jobs.length) throw new Error("The code produced too many trades.");
+    return JSON.parse(buf.toString("utf8")) as CodeJobsRun;
   });
 }

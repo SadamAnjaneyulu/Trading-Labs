@@ -33,6 +33,7 @@ model User {
   marketFrames  MarketFrame[]
   groww         GrowwConnection?
   recordings    GrowwRecording[]
+  chats         ChatSession[]
 }
 
 model Account {
@@ -442,4 +443,46 @@ model GrowwRecording {
 
   @@index([userId, kind, first])
   @@index([userId, savedAt])
+}
+
+/// One conversation with the research agent. The browser picks the id, so a chat can be found again if the connection drops.
+model ChatSession {
+  id        String        @id
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  /// Set while an answer is being worked out. A time in the past means the server stopped before it answered.
+  busyUntil DateTime?     @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @default(now()) @db.Timestamptz(3)
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        Int         @id @default(autoincrement())
+  chatId    String
+  chat      ChatSession @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role      String
+  content   String
+  provider  String?
+  /// The tools that ran, with the results the page draws.
+  steps     Json?       @db.Json
+  error     String?
+  /// What the model gets back about the steps: tool names, settings and run ids.
+  note      String      @default("")
+  /// A new idea was tested here, so the model gets nothing older than this once the next one is tested.
+  tested    Boolean     @default(false)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([chatId, id])
+}
+
+/// One test at a time per instrument, so two chats never count the same tries or set two splits.
+model TestTurn {
+  /// user id and market/symbol
+  key   String   @id
+  token String
+  until DateTime @db.Timestamptz(3)
 }
