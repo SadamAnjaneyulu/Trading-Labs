@@ -1,7 +1,7 @@
 import "server-only";
 
 import {
-  BINANCE_POLL_MS, buildSlices, nearest, readDepth, readKlines, readOpenInterest, readTicker,
+  BINANCE_POLL_MS, buildSlices, nearest, readDepth, readKlines, readOpenInterest, readTicker, surfaceExpiries,
   type BinanceAsset, type BinanceSnapshot, type TickerQuote,
 } from "./binanceOptions";
 import type { Closes, Level } from "./types";
@@ -163,7 +163,7 @@ export async function binanceSnapshot(base: BinanceAsset, requested?: string): P
   const expiries = [...new Set(quotes.map((q) => q.expiry))].sort();
   const expiry = requested && expiries.includes(requested) ? requested : expiries[0];
   if (!expiry) throw new BinanceFeedError(`Binance lists no open ${base} options.`, 404, 60);
-  const shown = expiries.slice(expiries.indexOf(expiry), expiries.indexOf(expiry) + 3);
+  const shown = surfaceExpiries(expiries, expiry);
   const { price } = underlying;
   const [oi, books, closes] = await Promise.all([
     loadInterest(base, expiry).catch(() => new Map<string, number>()),

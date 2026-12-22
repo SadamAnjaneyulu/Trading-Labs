@@ -29,7 +29,8 @@ import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
-import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries } from "./idea";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes } from "./idea";
+import { droppedExit, normalHours, rangeBars, setupRules } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -42,11 +43,20 @@ import { scheduleDrain } from "./jobs";
 
 export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource>;
   /** The run an edited test was changed from, kept with the new run. */
-  editedFrom?: string };
+  editedFrom?: string;
+  /** What the user wrote about the idea in hand (agent only). A named setup's rules are read from it. */
+  words?: string };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
-export class ToolInputError extends Error {}
+export class ToolInputError extends Error {
+  /** `say` is shown to the user in place of the message, when the message is meant for the model. */
+  constructor(message: string, readonly say?: string) {
+    super(message);
+  }
+}
+const ASKING = "Not run yet: a rule was still missing.";
+const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
   constructor(readonly run: { id: string; label: string }) {
@@ -63,6 +73,7 @@ function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof TOOL
   if (!r.success)
     throw new ToolInputError(
       `Invalid ${name} request: ${r.error.issues.slice(0, 6).map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`,
+      RETRYING,
     );
   return r.data as z.infer<(typeof TOOL_SPECS)[N]["input"]>;
 }
@@ -403,6 +414,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(ctx.userId, args);
+  const raw = args as { hours?: unknown; market?: unknown } | null;
+  if (typeof raw?.hours === "string") args = { ...raw, hours: normalHours(raw.hours, String(raw.market ?? "")) };
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
@@ -489,22 +502,35 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     case "test_idea": {
       const a = parse(name, args);
       const { template, code } = a;
+      const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
+      if (words && template === "opening_range_breakout") {
+        // "A 15 minute range on 5 minute bars" is 3 bars: worked out here, so it is never asked for or miscounted.
+        const range = rangeBars(words, barMinutes(a.timeframe) ?? 0);
+        if (range && "error" in range) throw new ToolInputError(range.error);
+        if (range) a.params = { ...a.params, range_bars: range.bars };
+      }
+      const setup = words && template ? setupRules(template, fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
+      a.entry ||= setup?.entry;
+      a.exit ||= setup?.exit ?? undefined;
+      // Before the question of missing rules: a stop the user gave and the model left out is not missing.
+      const dropped = words && template ? droppedExit(a.params ?? {}, words) : null;
+      if (dropped) throw new ToolInputError(dropped, RETRYING);
       const missing = missingRules(a);
-      if (ctx.via === "agent" && missing) throw new ToolInputError(missing);
-      if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.");
+      if (ctx.via === "agent" && missing) throw new ToolInputError(missing, ASKING);
+      if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.", RETRYING);
       // Only the user's own Edit page searches a range here. It reads the days before the held back ones and nothing else.
       const versions = gridSize(a.params ?? {}), search = versions > 1 && ctx.via === "app";
       if (search && versions > (code ? 200 : 500)) throw new ToolInputError(`That is ${versions} versions. One search here takes up to ${code ? 200 : 500}. Use fewer values, or ask the agent for a bulk run.`);
       if (versions > 1 && !search)
-        throw new ToolInputError(`test_idea takes one version, and these params make ${versions}. Give one value each. To search a range, use run_backtest, let the user pick a version, then run_checks.`);
+        throw new ToolInputError(`test_idea takes one version, and these params make ${versions}. Give one value each. To search a range, use run_backtest, let the user pick a version, then run_checks.`, "Not run: one test takes one value for each setting, not a range.");
       let params = a.params ?? {}, warnings: string[] = [];
       if (code) {
         const check = await engine.codeCheck({ code });
         const say = (x: { line: number | null; message: string }) => `${x.line ? `line ${x.line}: ` : ""}${x.message}`;
-        if (!check.ok) throw new ToolInputError(`The code has errors. Fix them and call test_idea again.\n${check.errors.map(say).join("\n")}`);
+        if (!check.ok) throw new ToolInputError(`The code has errors. Fix them and call test_idea again.\n${check.errors.map(say).join("\n")}`, "Not run yet: the code the agent wrote had errors and it was told to fix them.");
         warnings = check.warnings.map(say);
         const one = oneVersion(check.params ?? {}, params);
-        if ("error" in one) throw new ToolInputError(one.error);
+        if ("error" in one) throw new ToolInputError(one.error, RETRYING);
         params = one.params as typeof params;
       }
       let filled: string[] = [];

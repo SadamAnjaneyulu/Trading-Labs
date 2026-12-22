@@ -22,7 +22,7 @@ const DAY = 86_400_000;
 
 /** "15m", "15min", "2h", "1d" in minutes. Null when it is not a bar size inside one session. */
 export function barMinutes(text: string): number | null {
-  const m = /^(\d+)\s*(m|min|mins|h|hr|hour|d|day)$/i.exec(text.trim());
+  const m = /^(\d+)\s*-?\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)$/i.exec(text.trim());
   if (!m) return null;
   const n = Number(m[1]) * ({ m: 1, h: 60, d: 1440 }[m[2][0].toLowerCase()] ?? 0);
   return n >= 1 && n <= 1440 ? n : null;

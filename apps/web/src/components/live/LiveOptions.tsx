@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
 import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
+import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note } from "../ui";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
@@ -138,6 +139,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const { analysis, forecast, error, forecastError } = useAnalysis(feed, rates[where], fitAll, where === "india" ? 252 : 365, key);
 
   const data = analysis?.data;
+  const solid = useMemo(() => (data ? solidFromSlices(data.slices) : null), [data]);
   const slice = data?.slices.find((s) => s.expiry === feed.expiry);
   const atm = slice && atTheMoney(slice);
   const picked = slice?.rows.find((r) => r.strike === strike) ?? atm;
@@ -214,7 +216,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
       {error && <ErrorNote>{error}</ErrorNote>}
       {data?.skipped.map((s) => <p key={s.expiry} className="hint text-caution">{s.expiry.slice(0, 10)}: {s.why}</p>)}
 
-      {!slice ? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">It appears here once quotes arrive.</p></section> : (
+      {!slice ? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{shown === "Volatility" ? `The surface is drawn from live quotes, so there is nothing to show until they arrive.${where === "india" ? " Indian options quote from 9:15 to 15:30 IST on trading days." : ""}` : "It appears here once quotes arrive."}</p></section> : (
         <>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
             <Kpi label="Implied forward" value={slice.forward < 100 ? num(slice.forward, slice.forward < 10 ? 5 : 2) : slice.forward.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} note={`${slice.forward_strikes} call-put pairs`} />
@@ -231,7 +233,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           </>}
           {shown === "Volatility" && <>
             <section className="panel min-w-0 space-y-3">
-              {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" />
+              {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" solid={solid} start3d />
                 : <p className="hint">A surface needs at least two shared strikes across two expiries. Try an earlier expiry.</p>}
               <Note>{surfaceNote(data!.slices)}</Note>
             </section>

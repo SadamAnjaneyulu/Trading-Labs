@@ -3,8 +3,9 @@
 /*
   Trading Labs design system. See docs/DESIGN.md for the reasoning and how to use each token.
 
-  Direction: a broker terminal you can read. White panes on a cool grey page, one petrol blue for actions
-  and the main series, orange for the second series, green and red only for money and pass or fail.
+  Direction: a broker terminal you can read. Light is white panes on a cool grey page with petrol blue for actions
+  and the main series. Dark is neutral black with amber, as on a trading terminal, and no blue. Green and red mean
+  money, pass or fail, and buyers against sellers in a book.
   Every colour is a token with a light and a dark value; components never name a hex colour.
 */
 @theme {
@@ -28,11 +29,13 @@
   --color-accent-soft: #e2f0f4;
   --color-on-accent: #ffffff;
 
-  /* the second series, and buyers against sellers in a book */
+  /* the second series */
   --color-second: #9e5406;
   --color-second-soft: #fbefdf;
-  --color-bid: #0b5f7a;
-  --color-ask: #9e5406;
+
+  /* buyers and sellers in an order book */
+  --color-bid: #0a7446;
+  --color-ask: #be2e27;
 
   /* outcomes only */
   --color-gain: #0a7446;
@@ -40,10 +43,6 @@
   --color-loss: #be2e27;
   --color-loss-soft: #fbe9e7;
   --color-caution: #8a5a00;
-
-  /* one hue scale for heatmaps and surfaces, low to high */
-  --color-scale-low: #e2f0f4;
-  --color-scale-high: #0b5f7a;
 
   --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   /* code only; figures use the sans with tabular numbers */
@@ -62,31 +61,30 @@
 /* set on <html> before the first paint by the script in lib/theme.ts */
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-ink: #0c1418;
-  --color-desk: #0f1a1f;
-  --color-panel: #131e23;
-  --color-raise: #1c2a30;
-  --color-line: #2b3a41;
-  --color-line-soft: #1f2d33;
-  --color-line-strong: #465a63;
-  --color-text: #e6edf0;
-  --color-dim: #b0bec4;
-  --color-mute: #93a3aa;
-  --color-accent: #58b9d6;
-  --color-accent-deep: #7acce4;
-  --color-accent-soft: #16343f;
-  --color-on-accent: #0c1418;
-  --color-second: #e5a24a;
-  --color-second-soft: #33281a;
-  --color-bid: #58b9d6;
-  --color-ask: #e5a24a;
-  --color-gain: #45c486;
-  --color-gain-soft: #15322a;
-  --color-loss: #f27c72;
-  --color-loss-soft: #3a2222;
-  --color-caution: #e0b04c;
-  --color-scale-low: #1c3039;
-  --color-scale-high: #58b9d6;
+  /* neutral greys, equal red, green and blue, so no surface leans to a colour */
+  --color-ink: #050505;
+  --color-desk: #171717;
+  --color-panel: #0f0f0f;
+  --color-raise: #222222;
+  --color-line: #2e2e2e;
+  --color-line-soft: #1f1f1f;
+  --color-line-strong: #525252;
+  --color-text: #ededed;
+  --color-dim: #b9b9b9;
+  --color-mute: #999999;
+  --color-accent: #ffa028;
+  --color-accent-deep: #ffb75c;
+  --color-accent-soft: #2e1f08;
+  --color-on-accent: #0a0a0a;
+  --color-second: #cfcfcf;
+  --color-second-soft: #2a2a2a;
+  --color-bid: #26b089;
+  --color-ask: #f6605c;
+  --color-gain: #26b089;
+  --color-gain-soft: #0b2a21;
+  --color-loss: #f6605c;
+  --color-loss-soft: #341615;
+  --color-caution: #ffe066;
 }
 
 html,

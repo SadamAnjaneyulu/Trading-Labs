@@ -14,7 +14,7 @@ export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
       // An id that does not exist is left to the tool, which says so.
       if (run || job) throw new ClosedRunError({ id, label: run?.label || job?.tool || "a run" });
     }
-    const r = await runTool({ userId, via: "agent" }, name, args);
+    const r = await runTool({ userId, via: "agent", words: access.asked }, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
     if (name === "get_strategy") return withoutResults(r, access);

@@ -7,9 +7,11 @@ export type ChatAccess = {
   ids: Set<string>;
   /** Everything the user wrote that the model can still see. */
   said: string;
+  /** What the user wrote since the last test, which is about the idea in hand. */
+  asked: string;
 };
 
-type Row = { role: string; content: string; note: string };
+type Row = { role: string; content: string; note: string; tested?: boolean };
 
 /** From the messages the model still gets. The ids come from the notes the app writes, never from the model's words. */
 export function chatAccess(rows: Row[]): ChatAccess {
@@ -17,6 +19,7 @@ export function chatAccess(rows: Row[]): ChatAccess {
   return {
     ids: new Set([...notes.matchAll(/ \((?:run|job) id ([\w-]+)\)\]?$/gm)].map((m) => m[1])),
     said: rows.filter((r) => r.role === "user").map((r) => r.content).join("\n"),
+    asked: rows.slice(rows.findLastIndex((r) => r.tested) + 1).filter((r) => r.role === "user").map((r) => r.content).join("\n"),
   };
 }
 
