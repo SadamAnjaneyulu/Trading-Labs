@@ -56,6 +56,14 @@ export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string,
   };
   const first = await slot(() => engine.codeChecks(body));
   if (!first.held_back_due) return first;
-  const full = await run(await codeBars(slot, a.series), [{ name: "base" }]);
+  // This run sees the held back days, so whatever the code prints or raises in it could carry them. None of it is passed on.
+  const bars = await codeBars(slot, a.series);
+  const full = await run(bars, [{ name: "base" }]).catch((e: unknown) => {
+    const slow = e instanceof Error && e.message.startsWith("The code ran longer");
+    throw new EngineError(
+      (slow ? "The code ran too long on the full history, held back days included. " : "The code ran on the in sample days but failed on the run that includes the held back days. ") +
+      "Its own error message is not shown, because it could carry rows from those days. Common causes are a case the in sample days never had (a gap, a short session, a zero volume bar) or running out of time on the longer history. No result was kept.",
+    );
+  });
   return slot(() => engine.codeChecks({ ...body, held_csv: csv(full.base.trades), held_entries: full.base.entries }));
 }

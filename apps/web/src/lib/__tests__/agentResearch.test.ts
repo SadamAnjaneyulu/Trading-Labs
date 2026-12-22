@@ -483,6 +483,15 @@ describe("test_idea", () => {
     expect(r.summary).toContain("Passed all six steps");
   });
 
+  it("passes on nothing the code raised on the run that sees the held back days", async () => {
+    const run = sandbox(true);
+    h.jobs = vi.fn(async (...a: Parameters<typeof run>) => (a[4].length === 1 ? { ok: false, error: "ValueError: close 25111.5", trace: "2026-01-02 25111.5" } : run(...a)) as never);
+    h.engine.codeChecks = vi.fn(async () => result({ held_back_due: true }));
+    const err = await runTool(ctx, "test_idea", rule).then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/failed on the run that includes the held back days/);
+    expect(err?.message).not.toContain("25111");
+  });
+
   it("sends back code that leaves out costs, without a result or a count", async () => {
     h.jobs = sandbox(false);
     h.engine.codeChecks = vi.fn();
