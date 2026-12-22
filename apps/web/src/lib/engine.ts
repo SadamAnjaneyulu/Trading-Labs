@@ -309,7 +309,7 @@ export type ChecksResult = {
     metrics: ChecksMetrics; dsr: number | null; n_trials: number; prior_trials: number; pbo: number | null; pbo_note: string | null;
     regimes: { lookback_sessions: number; rows: Record<string, { total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; net_pnl: number }> } | null;
   };
-  stress_multiple: number; steps: CheckStep[]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
+  stress_multiple: number; steps: CheckStep[]; go_past?: CheckStep["key"][]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
 };
 
 export const engine = {

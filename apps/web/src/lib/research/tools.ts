@@ -380,6 +380,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
     }
     case "run_checks": {
       const a = parse(name, args);
+      // Seeing the held back days early cannot be undone, so only the user's own button does it.
+      if (ctx.via !== "app" && a.go_past?.includes("held_back"))
+        throw new ToolInputError("Only the user can open the held back days after a fail: the button on the run page does it.");
       const src = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
       if (!src) throw new ToolInputError("No research run with that id.");
       const from = (src.summary ?? {}) as { kind?: string; rows?: unknown[] };
@@ -406,7 +409,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         r = await slot(async () =>
           engine.checks({
             ...series, is_end: isEnd, combination, rule: BACKTEST_RULE, limits: await effectiveGates(ctx.userId),
-            prior_trials: Math.max(0, before.combinations - src.combinations),
+            prior_trials: Math.max(0, before.combinations - src.combinations), go_past: a.go_past ?? [],
           }),
         );
       } catch (e) {
@@ -429,7 +432,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         }
       }
       const { fingerprint: engineFp, ...result } = r;
-      const request = { ...series, id: a.id, combination, is_end: isEnd };
+      const request = { ...series, id: a.id, combination, is_end: isEnd, go_past: a.go_past ?? [] };
       const runId = await ledger(ctx, {
         label, grid: { of: src.id, combination, is_end: isEnd }, combinations: r.combinations,
         dataset: dataset(series, { of: src.id, is_end: isEnd, execution: r.execution, request, fingerprint: makeFingerprint({ engine: engineFp, request, result }) }),

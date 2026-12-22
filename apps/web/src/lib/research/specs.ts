@@ -303,6 +303,8 @@ export const TOOL_SPECS = {
       id: z.string().min(1).max(40).describe("Run id of the backtest or validation"),
       combination: z.number().int().min(1).optional().describe("Version in that run, from 1. Needed when it has several"),
       is_end: isEnd.optional().describe("Sessions after this date are held back. Left out: the run's is_end or last session"),
+      go_past: z.array(z.enum(["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"])).max(6).optional()
+        .describe("Only when the user asks to carry on after a fail: the failed steps to go past. Opening the held back days after a fail is the user's own button, not yours"),
     }),
     readOnly: false,
   },

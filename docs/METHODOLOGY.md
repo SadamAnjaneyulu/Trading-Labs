@@ -103,6 +103,10 @@ Steps 1 to 5 read only sessions up to `is_end`.
 6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
    measured and passed. If any earlier run already showed those days the step is marked contaminated.
 
+**Carrying on after a fail.** The user may go past a failed step (`go_past`). It stays marked failed and the run can never
+read as passed. Opening the held back days after a fail or an unmeasured step is always a separate, confirmed choice, made only
+with the button on the run page: the agent, API and MCP cannot do it.
+
 Every metric, deflated Sharpe, probability of overfitting and regimes (20 sessions of history, in sample terciles) are
 reported whether or not a step fails. The trial count is this grid plus earlier combinations tested on the same series;
 with fewer than two Sharpe values the spread across trials is assumed to be 0.5.

@@ -285,6 +285,15 @@ describe("the gated tests", () => {
     expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("seen before");
   });
 
+  it("carries on past a failed step when asked, but leaves the held back days to the user", async () => {
+    h.engine.checks = vi.fn(async () => result(false));
+    await runTool(ctx, "run_checks", { id: "src", go_past: ["backtest"] });
+    expect(h.engine.checks.mock.calls[0][0].go_past).toEqual(["backtest"]);
+    await expect(runTool(ctx, "run_checks", { id: "src", go_past: ["held_back"] })).rejects.toThrow(/Only the user/);
+    await runTool({ ...ctx, via: "app" }, "run_checks", { id: "src", go_past: ["backtest", "held_back"] });
+    expect(h.engine.checks.mock.calls[1][0].go_past).toEqual(["backtest", "held_back"]);
+  });
+
   it("will not pick a version for the user, or test a locked window", async () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, combinations: 2, summary: { kind: "backtest", rows: [{}, {}] } }));
     await expect(runTool(ctx, "run_checks", { id: "src" })).rejects.toThrow(/Say which one/);

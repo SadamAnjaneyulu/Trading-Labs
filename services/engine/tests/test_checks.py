@@ -128,3 +128,16 @@ def test_percent_fee_is_charged_on_both_fills():
     lost = free["metrics"]["net_pnl"] - paid["metrics"]["net_pnl"]
     price, mult = float(np.median(b.c)), EX.point_value * EX.contracts
     assert np.isclose(lost, paid["metrics"]["total_trades"] * 2 * price * mult * 0.001, rtol=0.2)
+
+
+def test_going_past_a_failed_step_runs_the_rest_and_keeps_the_fail():
+    b = bars()
+    r = run(b, rule=ANYTHING, limits=NO_LIMITS | {"dsr": 1.01}, go_past=("overfitting",))
+    assert states(r) == ["pass", "pass", "fail", "pass", "pass", "not_run"] and r["go_past"] == ["overfitting"]
+    assert r["opened_held_back"] is False, "going past a step must not open the held back days by itself"
+
+
+def test_held_back_days_open_after_a_fail_only_when_asked_by_name():
+    b = bars()
+    r = run(b, rule=ANYTHING, limits=NO_LIMITS | {"dsr": 1.01}, go_past=("overfitting", "held_back"))
+    assert states(r) == ["pass", "pass", "fail", "pass", "pass", "pass"] and r["opened_held_back"] is True

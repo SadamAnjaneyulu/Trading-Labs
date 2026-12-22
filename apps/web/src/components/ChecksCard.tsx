@@ -7,7 +7,9 @@ const REGIMES: Record<string, string> = {
 };
 
 /** Every metric of one version, then the tests in order. A stored "checks" run and the agent's answer both show this. */
-export function ChecksCard({ r }: { r: ChecksResult }) {
+export function ChecksCard({ r, action }: { r: ChecksResult; action?: React.ReactNode }) {
+  // The button sits on the last step that ran, which is where the run stopped.
+  const stoppedAt = r.steps.findLastIndex((s) => s.status !== "not_run");
   const m = r.report.metrics;
   const line = checksVerdict(r);
   const held = r.steps.at(-1)?.metrics;
@@ -34,7 +36,9 @@ export function ChecksCard({ r }: { r: ChecksResult }) {
           <li key={s.key} className="px-3 py-2">
             <div className="flex items-baseline justify-between gap-3">
               <span className={s.status === "not_run" ? "text-mute" : "font-medium"}>{i + 1}. {STEP_NAMES[s.key]}</span>
-              <span className={`text-[13px] ${CHECK_STYLE[s.status]}`}>{STATUS_NAMES[s.status]}</span>
+              <span className={`text-[13px] ${CHECK_STYLE[s.status]}`}>
+                {STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
+              </span>
             </div>
             {s.checks.length > 0 && (
               <ul className="num mt-1 text-[12px] text-dim">
@@ -42,6 +46,7 @@ export function ChecksCard({ r }: { r: ChecksResult }) {
               </ul>
             )}
             {s.note && <p className="hint">{s.note}</p>}
+            {i === stoppedAt && action}
           </li>
         ))}
       </ol>

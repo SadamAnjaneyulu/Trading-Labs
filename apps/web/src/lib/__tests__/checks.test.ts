@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withExchangeFee } from "../baseCosts";
-import { checkText, checksVerdict, sawAfter } from "../checks";
+import { carryOn, checkText, checksVerdict, sawAfter } from "../checks";
 import type { CheckStep } from "../engine";
 
 const steps = (...s: CheckStep["status"][]): CheckStep[] =>
@@ -12,6 +12,19 @@ describe("what the gated tests say", () => {
     expect(checksVerdict({ steps: steps("pass", "pass", "not_measured", "pass", "pass") }).text).toContain("Overfitting could not be measured");
     expect(checksVerdict({ steps: steps("pass", "pass", "pass", "pass", "pass", "contaminated") }).text).toContain("seen before");
     expect(checksVerdict({ steps: steps("pass", "pass", "pass", "pass", "pass", "pass") }).text).toContain("not proof");
+  });
+
+  it("keeps a failed step failed after the user goes past it", () => {
+    expect(checksVerdict({ steps: steps("fail", "pass", "fail") }).text).toBe("Failed steps 1 (Backtest) and 3 (Overfitting). Later tests did not run.");
+    const all = checksVerdict({ steps: steps("fail", "pass", "pass", "pass", "pass", "pass") });
+    expect(all).toEqual({ bad: true, text: "Failed step 1, Backtest. You chose to run the later tests anyway." });
+  });
+
+  it("offers the next step, and opening the held back days only as its own choice", () => {
+    expect(carryOn({ steps: steps("fail") })).toEqual({ next: "lookahead", goPast: ["backtest"] });
+    expect(carryOn({ steps: steps("fail", "pass", "fail"), go_past: ["backtest"] })).toEqual({ next: "walk_forward", goPast: ["backtest", "overfitting"] });
+    expect(carryOn({ steps: steps("fail", "pass", "pass", "pass", "pass"), go_past: ["backtest"] })).toEqual({ next: "held_back", goPast: ["backtest", "held_back"] });
+    expect(carryOn({ steps: steps("pass", "pass", "pass", "pass", "pass", "pass") })).toBeNull();
   });
 
   it("writes each limit beside its value", () => {

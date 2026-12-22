@@ -15,11 +15,11 @@ export type RunCharts = {
 type Stored = Parameters<typeof sameResult>[0];
 
 /** The gated tests on one version of a stored run, stored as their own run. */
-export async function runAllChecks(input: { runId: string; combination: number; isEnd: string }): Promise<{ ok: true; data: { runId: string } } | { ok: false; error: string }> {
+export async function runAllChecks(input: { runId: string; combination: number; isEnd: string; goPast?: string[] }): Promise<{ ok: true; data: { runId: string } } | { ok: false; error: string }> {
   try {
     const userId = await requireUserId();
-    const d = z.object({ runId: z.string().min(1).max(40), combination: z.number().int().min(1), isEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Give a date") }).parse(input);
-    const r = await runTool({ userId, via: "app" }, "run_checks", { id: d.runId, combination: d.combination, is_end: d.isEnd });
+    const d = z.object({ runId: z.string().min(1).max(40), combination: z.number().int().min(1), isEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Give a date"), goPast: z.array(z.string().max(20)).max(6).optional() }).parse(input);
+    const r = await runTool({ userId, via: "app" }, "run_checks", { id: d.runId, combination: d.combination, is_end: d.isEnd, go_past: d.goPast });
     if (!r.runId) return { ok: false, error: "The tests ran but could not be saved. Try again." };
     return { ok: true, data: { runId: r.runId } };
   } catch (e) {

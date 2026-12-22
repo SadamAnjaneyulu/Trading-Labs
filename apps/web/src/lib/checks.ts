@@ -43,12 +43,37 @@ export function checkText(c: CheckRow): string {
 }
 
 export function checksVerdict(r: Pick<ChecksResult, "steps">): { bad: boolean; text: string } {
-  const failed = r.steps.find((s) => s.status === "fail");
-  if (failed) return { bad: true, text: `Stopped at step ${r.steps.indexOf(failed) + 1}, ${STEP_NAMES[failed.key]}. Later tests did not run.` };
+  const at = (s: CheckStep) => `step ${r.steps.indexOf(s) + 1}, ${STEP_NAMES[s.key]}`;
+  const failed = r.steps.filter((s) => s.status === "fail");
+  const seen = r.steps.at(-1)?.status === "contaminated" ? " The held back days were seen before, so they prove nothing new." : "";
+  if (failed.length) {
+    // Only the last failed step can have stopped the run: an earlier one was gone past.
+    const stopped = r.steps.slice(r.steps.indexOf(failed.at(-1)!) + 1).every((s) => s.status === "not_run");
+    const names = failed.map((s) => `${r.steps.indexOf(s) + 1} (${STEP_NAMES[s.key]})`);
+    const list = failed.length === 1 ? at(failed[0]) : `steps ${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+    if (stopped && failed.at(-1) !== r.steps.at(-1)) {
+      return { bad: true, text: `${failed.length === 1 ? "Stopped at" : "Failed"} ${list}. Later tests did not run.` };
+    }
+    return { bad: true, text: `Failed ${list}.${failed[0] === r.steps.at(-1) ? "" : " You chose to run the later tests anyway."}${seen}` };
+  }
   const unmeasured = r.steps.filter((s) => s.status === "not_measured");
-  if (unmeasured.length) return { bad: true, text: `${unmeasured.map((s) => STEP_NAMES[s.key]).join(", ")} could not be measured, so the held back days stay closed.` };
-  if (r.steps.at(-1)?.status === "contaminated") return { bad: true, text: "Steps 1 to 5 passed. The held back days were seen before, so they prove nothing new." };
+  if (unmeasured.length) {
+    const closed = r.steps.at(-1)?.status === "not_run" ? ", so the held back days stay closed" : "";
+    return { bad: true, text: `${unmeasured.map((s) => STEP_NAMES[s.key]).join(", ")} could not be measured${closed}.${seen}` };
+  }
+  if (seen) return { bad: true, text: `Steps 1 to 5 passed.${seen}` };
   return { bad: false, text: "Passed all six steps. Passing is not proof of an edge; paper trade it next." };
+}
+
+/** Where a run stopped, and what the user would be choosing by carrying on. Null when every step ran. */
+export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: CheckStep["key"]; goPast: CheckStep["key"][] } | null {
+  const i = r.steps.findIndex((s) => s.status === "not_run");
+  if (i < 1) return null;
+  const next = r.steps[i].key;
+  const failed = r.steps.slice(0, i).filter((s) => s.status === "fail").map((s) => s.key);
+  const goPast = [...new Set([...(r.go_past ?? []), ...failed])];
+  // Opening the held back days cannot be undone, so it is always its own choice and never comes along with another.
+  return { next, goPast: next === "held_back" ? [...goPast, "held_back"] : goPast };
 }
 
 /** Sessions after is_end that an earlier run already showed: they can no longer count as unseen. */

@@ -5,6 +5,10 @@ import { RunEvidence } from "@/components/RunEvidence";
 import { checkRows, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
 import { RunChecks } from "@/components/RunChecks";
+import { CarryOn } from "@/components/CarryOn";
+import { ChecksCard } from "@/components/ChecksCard";
+import { carryOn } from "@/lib/checks";
+import type { ChecksResult } from "@/lib/engine";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { PageHeader } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
@@ -45,6 +49,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     ["Combinations", String(run.combinations)],
     ...proof(run.dataset),
   ];
+  const next = card?.tool === "run_checks" ? carryOn(card.result as ChecksResult) : null;
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
   return (
     <>
@@ -54,7 +59,14 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       {line && (
         <p className={`mb-4 rounded-[6px] border px-3 py-2 text-[14px] ${line.bad ? "border-loss/40 bg-loss/10 text-loss" : "border-line bg-panel"}`}>{line.text}</p>
       )}
-      {card?.tool === "run_checks" && <div className="mb-4"><ToolResultView tool={card.tool} result={card.result} /></div>}
+      {card?.tool === "run_checks" && (
+        <div className="mb-4">
+          <ChecksCard
+            r={card.result as ChecksResult}
+            action={next && dataset.of && dataset.is_end ? <CarryOn runId={dataset.of} combination={(card.result as ChecksResult).combination} isEnd={dataset.is_end} {...next} /> : null}
+          />
+        </div>
+      )}
       <section className="panel mb-4">
         <h2 className="panel-title">Proof this ran</h2>
         <dl className="grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[max-content_1fr]">

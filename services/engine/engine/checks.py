@@ -4,6 +4,9 @@ The order: backtest, look ahead, overfitting, walk forward, cost stress, held ba
 Steps 1 to 5 read only the sessions up to is_end. The held back days after it are opened only when every
 earlier step was measured and passed, so a version that fails never uses them up.
 
+The caller may choose to go past a failed step (go_past). The step stays failed; the later ones run anyway.
+Naming held_back in go_past opens the held back days although an earlier step did not pass.
+
 The report (the seven metrics, deflated Sharpe, probability of overfitting and regimes) is worked out for
 every version, pass or fail. Only the steps stop early. The limits are the caller's: nothing here ranks
 versions or picks one.
@@ -97,7 +100,7 @@ def _last_ts(b: Bars) -> str:
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
                rule: list[dict], rule_mode: str = "all", limits: dict, prior_trials: int = 0, folds: int = 5,
                regime_lookback: int = 20, stress_multiple: float = 2.0, pbo_blocks: int = 16, n_boot: int = 2000,
-               seed: int = 0) -> dict:
+               seed: int = 0, go_past: tuple[str, ...] = ()) -> dict:
     if ex.intrabar not in ("stop_first", "target_first", "skip"):
         raise BacktestError("intrabar must be stop_first, target_first or skip")
     combos = expand_grid(template, params)
@@ -213,11 +216,11 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
 
     runners = (backtest_step, lookahead_step, overfitting_step, walk_forward_step, stress_step, held_back_step)
     for step, run in zip(steps, runners):
-        if step["key"] == "held_back" and any(s["status"] != "pass" for s in steps[:-1]):
+        if step["key"] == "held_back" and "held_back" not in go_past and any(s["status"] != "pass" for s in steps[:-1]):
             step["note"] = "Stays closed until every step before it is measured and passes."
             break
         step["checks"], step["status"], step["note"] = run()
-        if step["status"] == "fail":
+        if step["status"] == "fail" and step["key"] not in go_past:
             break
 
     return {
@@ -230,5 +233,6 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         "rule": rule, "rule_mode": rule_mode, "limits": limits, "stress_multiple": stress_multiple,
         "walk_forward": wf_folds,
         "steps": steps,
+        "go_past": [k for k in STEPS if k in go_past],
         "opened_held_back": steps[-1]["status"] != "not_run",
     }

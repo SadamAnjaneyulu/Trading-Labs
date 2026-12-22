@@ -611,6 +611,7 @@ class ChecksIn(BacktestIn):
     folds: int = Field(5, ge=2, le=20)
     regime_lookback: int = Field(20, ge=5, le=250)
     stress_multiple: float = Field(2.0, ge=1, le=10)
+    go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
 
 
 @app.post("/research/checks")
@@ -622,7 +623,7 @@ def research_checks(body: ChecksIn):
             body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
             body.combination, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode,
             limits=body.limits.model_dump(), prior_trials=body.prior_trials, folds=body.folds,
-            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple)
+            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
