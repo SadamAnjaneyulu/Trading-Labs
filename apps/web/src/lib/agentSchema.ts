@@ -8,10 +8,10 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
-  list_market_data: "Find stored series and their dates. Without search it gives a grouped overview; search by name, for example 'NIFTY FUT' or 'RELIANCE'. Also says how to read crypto.",
+  list_market_data: "Stored series and their dates. Search by name, such as 'NIFTY FUT'. Also says how to read crypto.",
   list_instruments: "The user's saved point value, time zone and execution settings, plus published base costs.",
   test_idea:
-    "Tests one idea from start to finish. Finds the data, holds back the newest days, fills in costs and capital, counts earlier tries, then runs every test and stops at the first fail. Needs a template with params, or code. " +
+    "Tests one strategy from start to finish and stops at the first fail. Finds the data, holds back the newest days, fills in costs, counts earlier tries. Needs entry, exit, and a template with params or code. " +
     "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction). " +
     "Each also needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
     "Code: PARAMS = {...} and strategy(bars, ex). bars is a pandas DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide from bars before the entry bar and enter at the next open. " +
@@ -20,10 +20,10 @@ const SHORT: Partial<Record<ToolName, string>> = {
   run_backtest: "Discovery: a template of test_idea over a parameter grid, seven metrics per combination. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
   run_checks: "Gated tests on one version of a stored backtest or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
-  time_of_day_profile: "Study, not a strategy: mean log return per time bucket or weekday, one observation per session, with t stats and false discovery control.",
+  time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
-    "Required before run_python_strategy, which runs code over a grid: static check, smoke run and look ahead test of the exact code. Same code as test_idea, and ex['intrabar'] says what happens when one bar touches stop and target. Only numpy and pandas.",
+    "Needed before run_python_strategy, which runs a grid: static check, smoke run and look ahead test. Code as in test_idea; ex['intrabar'] says what happens when one bar touches stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs code that passed check_strategy_code; give check_id, not the code again. Without is_end: seven metrics per combination. With is_end: full in and out of sample validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
   series_stats: "Hurst exponent, variance ratios and half life of mean reversion on one series.",
@@ -46,6 +46,10 @@ const SHORT_FIELD: [string, string][] = [
   ["The exact Python you will pass", "The exact Python to check"],
   ["Python defining strategy(bars, ex)", "Give check_id instead"],
   ["The params grid you plan to run", "The grid you plan to run"],
+  ["IANA time zone for the clock", "Only if the user named one"],
+  ["bar: ln(close/open) of each bar", "bar leaves gaps out. close_to_close carries the overnight gap"],
+  ["False discovery rate for flagging", "0.05 when left out"],
+  ["Bucket width for time_of_day", "Minutes per slot"],
   ["How many cut points the look ahead test uses", "Cut points of the look ahead test, 2 when left out"],
   ["How many variants of this idea have been tried", "Variants of this idea tried so far, this one included"],
   ["Required when the code declares PARAMS", "Exactly the keys of PARAMS. Lists make a grid, up to 200 combinations"],
@@ -89,6 +93,8 @@ export function agentTools(names: readonly ToolName[]) {
   const seen = new Set<string>();
   return names.map((name) => {
     const schema = toolJsonSchema(name) as { required?: string[]; properties?: Record<string, { required?: string[]; description?: string }> };
+    // The desk works these out from the instrument (fillStudy).
+    if (name === "time_of_day_profile") schema.required = ["market", "symbol", "group", "bucket_minutes"];
     // The desk fills in what the user did not give (fillExecution), so the model is not made to ask for it.
     if (schema.properties?.execution) {
       schema.required = schema.required?.filter((k) => k !== "execution");

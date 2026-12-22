@@ -329,7 +329,8 @@ describe("agent tool list", () => {
       const mine = t.function.parameters as { properties?: object; required?: string[] };
       const left = Object.keys(full.properties ?? {});
       expect(Object.keys(mine.properties ?? {})).toEqual(left);
-      expect(mine.required).toEqual(full.required?.filter((k) => k !== "execution"));
+      const filled = t.function.name === "time_of_day_profile" ? ["timeframe", "tz", "return_kind", "fdr_alpha"] : ["execution"];
+      expect(mine.required).toEqual(full.required?.filter((k) => !filled.includes(k)));
     }
     const bt = TOOLS.find((t) => t.function.name === "run_backtest")!.function.parameters as { properties: { execution: { required?: string[] } } };
     expect(bt.properties.execution.required).toBeUndefined();

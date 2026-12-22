@@ -116,6 +116,20 @@ with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
 user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
 run_python_strategy pays `fee_pct` only if the code subtracts it, as every worked example does.
 
+## Edge research or a strategy test
+
+The agent first decides which one a message asks for:
+
+- **Edge research** asks how a market behaves ("NIFTY, 9:15 to 3:30, every 5 minutes, past 3 years: the average return").
+  It needs an instrument and what to measure. There is no entry or exit, so none is asked for. For a study by time of day
+  the desk fills in the time zone, the exchange hours, open to close returns and a false discovery rate of 0.05. When the
+  instrument has held back days, the study stops before them and says so.
+- **A strategy test** needs an instrument, a bar size, an entry and an exit. When one is missing or can mean two things the
+  agent asks for all of it in one message. test_idea refuses to run for the agent until both the entry and the exit are
+  given, and the result repeats them as they were understood.
+
+Capital, costs and the split are never asked for.
+
 ## One idea, start to finish (test_idea)
 
 Takes an instrument, a bar size and a rule (a template with one value per parameter, or Python code), then:

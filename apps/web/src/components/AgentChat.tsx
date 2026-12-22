@@ -453,7 +453,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           }}
           rows={compact ? 3 : ideaExample ? 6 : 4}
           aria-label="Message to the research agent"
-          placeholder={ideaExample ? "Say the instrument, the bar size and the rule. The agent works out the dates, the split and the costs." : "Say the instrument, the bar size and the rule to test"}
+          placeholder={ideaExample ? "Ask how a market behaves, or give a strategy: instrument, bar size, entry and exit. The agent asks if something is missing, and works out the split and the costs." : "Ask how a market behaves, or give a strategy: instrument, bar size, entry, exit"}
           className="input"
         />
         <div className="flex flex-wrap items-center gap-3">

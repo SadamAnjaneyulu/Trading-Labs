@@ -28,7 +28,7 @@ import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
-import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries } from "./idea";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries } from "./idea";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -463,6 +463,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     case "test_idea": {
       const a = parse(name, args);
       const { template, code } = a;
+      const missing = missingRules(a);
+      if (ctx.via === "agent" && missing) throw new ToolInputError(missing);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.");
       const versions = gridSize(a.params ?? {});
       if (versions > 1)
@@ -510,6 +512,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const idea = {
           instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
           rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings,
+          ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
           settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
         };
         const label = `Idea: ${template ?? "own rule"} on ${found.symbol} ${found.resample_minutes ? `${found.resample_minutes}m` : found.timeframe}`;
@@ -590,6 +593,16 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
     }
     case "time_of_day_profile": {
+      let stops: string | undefined;
+      if (ctx.via === "agent") {
+        const given = studySeries((args ?? {}) as Record<string, unknown>);
+        const found = resolveSeries(given, isCryptoMarket(given.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
+        if ("error" in found) throw new ToolInputError(found.error);
+        const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
+        const whole = fillStudy((args ?? {}) as Record<string, unknown>, found, await lockStart(ctx.userId, found), saved?.timezone);
+        if ("error" in whole) throw new ToolInputError(whole.error);
+        ({ args, stops } = whole);
+      }
       const a = parse(name, args);
       await enforceLock(ctx.userId, a);
       const r: TimeProfileResult = await slot(() => engine.timeProfile(a));
@@ -603,6 +616,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         summary: { kind: "time_profile", ...r, oos_looks_before: oos?.looksBefore ?? null },
       });
       let summary = summariseProfile(r, { offset: 0, limit: 120 }, runId, ctx.via === "agent" ? 15 : undefined);
+      if (stops) summary += `\n${stops}`;
       if (oos?.looksBefore) summary += `\nCONTAMINATED OOS: this out of sample window on this series was looked at ${oos.looksBefore} times before.`;
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
     }

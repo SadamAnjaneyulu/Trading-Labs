@@ -136,6 +136,8 @@ export type IdeaInfo = {
   rule: { name: string; params: Record<string, unknown>; filled: string[] };
   instrument: string; bars: string; hours: string | null; window: DataWindow; new_split: boolean; tries: number; warnings: string[];
   settings: { name: string; value: unknown; from: string }[];
+  /** The entry and exit as the user put them, so a rule that was misread shows at once. */
+  said?: { entry: string; exit: string };
 };
 
 /** What the desk worked out by itself for an idea, in the words both the model and the card use. */
@@ -144,6 +146,7 @@ export function ideaLines(i: IdeaInfo): string[] {
     .map(([k, v]) => `${k.replaceAll("_", " ")} ${v}${i.rule.filled.includes(k) ? " (not in the request)" : ""}`);
   const w = i.window, used = w.in_sample.sessions + w.held_back.sessions;
   return [
+    ...(i.said ? [`Understood as: in when ${i.said.entry}; out when ${i.said.exit}.`] : []),
     `Rule tested: ${i.rule.name.replaceAll("_", " ")}${values.length ? `, ${values.join(", ")}` : ""}.`,
     `Data: ${w.available.first} to ${w.available.last}, ${w.available.sessions} sessions of ${i.instrument}, ${i.bars} bars${i.hours ? `, ${i.hours}` : ""}.${used < w.available.sessions ? ` ${used} of them are used, the most this test can read around the split.` : ""}`,
     `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`,

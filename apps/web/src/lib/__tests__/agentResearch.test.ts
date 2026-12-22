@@ -320,6 +320,39 @@ describe("the gated tests", () => {
   });
 });
 
+describe("edge research by time of day", () => {
+  const profile = { buckets: [], sessions: 700, tests: 75, first_session: "2023-12-22", last_session: "2026-12-21", group: "time_of_day", bucket_minutes: 5, tz: "Asia/Kolkata", return_kind: "bar", fdr_alpha: 0.05, is_end: null };
+  const ask = { market: "NSE", symbol: "nifty", group: "time_of_day", bucket_minutes: 5, start: "2023-12-22" };
+  beforeEach(() => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ ...s, rows: 1, first: "", last: "", sessions: 1 }], options: [] }));
+    h.engine.timeProfile = vi.fn(async () => profile);
+  });
+
+  it("needs no entry, exit, time zone or hours for NIFTY every 5 minutes over three years", async () => {
+    await runTool(ctx, "time_of_day_profile", ask);
+    expect(h.engine.timeProfile.mock.calls[0][0]).toEqual({
+      market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 5, hours: "09:15-15:30 Asia/Kolkata", tz: "Asia/Kolkata",
+      group: "time_of_day", bucket_minutes: 5, return_kind: "bar", fdr_alpha: 0.05, start: "2023-12-22",
+    });
+  });
+
+  it("stops before the held back days and says so", async () => {
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-06-02T00:00:00Z") }));
+    const r = await runTool(ctx, "time_of_day_profile", ask);
+    expect(h.engine.timeProfile.mock.calls[0][0].end).toBe("2025-06-01");
+    expect(r.summary).toContain("stops before 2025-06-01: the days from 2025-06-02 are held back");
+    await expect(runTool(ctx, "time_of_day_profile", { ...ask, start: "2025-08-01" })).rejects.toThrow(/Every day asked for is held back/);
+  });
+
+  it("keeps the stored bars when the slots do not line up with the open", async () => {
+    await runTool(ctx, "time_of_day_profile", { ...ask, bucket_minutes: 30 });
+    expect(h.engine.timeProfile.mock.calls[0][0]).toMatchObject({ timeframe: "1m", bucket_minutes: 30 });
+    expect(h.engine.timeProfile.mock.calls[0][0].resample_minutes).toBeUndefined();
+    await runTool(ctx, "time_of_day_profile", { ...ask, market: "binance", symbol: "btcusdt", timeframe: "1m", bucket_minutes: 60 });
+    expect(h.engine.timeProfile.mock.calls[1][0]).toMatchObject({ symbol: "BTCUSDT", timeframe: "1h", tz: "UTC" });
+  });
+});
+
 describe("test_idea", () => {
   const w = {
     available: { first: "2020-01-01", last: "2026-12-21", sessions: 1700, bars: 42000 }, start: "2020-01-01T03:45:00+00:00", end: null, is_end: "2024-11-29", hold_from: "2024-12-02",
@@ -332,8 +365,9 @@ describe("test_idea", () => {
     report: { metrics: { total_trades: 5, win_rate: 60, profit_factor: 2, sharpe: 1, return_pct: 3, max_drawdown_pct: 1, trades_per_day: 0.1, net_pnl: 30 }, dsr: 0.5, n_trials: 1, prior_trials: 0, pbo: null, pbo_note: "n/a", regimes: null },
     stress_multiple: 2, opened_held_back: false, curve: [], steps: keys.map((key) => ({ key, status: key === "backtest" ? "fail" : "not_run", checks: [], note: null })), ...extra,
   });
-  const idea = { market: "nse", symbol: "NIFTY", timeframe: "15m", template: "ma_cross", params: { fast: 5, slow: 20, direction: "both", stop_type: "none", stop_value: 0, target_type: "none", target_value: 0, intraday: true } };
-  const rule = { market: "nse", symbol: "NIFTY", timeframe: "15m", code };
+  const said = { entry: "fast average crosses above the slow one", exit: "the opposite cross" };
+  const idea = { ...said, market: "nse", symbol: "NIFTY", timeframe: "15m", template: "ma_cross", params: { fast: 5, slow: 20, direction: "both", stop_type: "none", stop_value: 0, target_type: "none", target_value: 0, intraday: true } };
+  const rule = { ...said, market: "nse", symbol: "NIFTY", timeframe: "15m", code };
 
   beforeEach(() => {
     h.db.settings = { findUnique: vi.fn(async () => null) };
@@ -354,6 +388,16 @@ describe("test_idea", () => {
     expect(r.summary).toContain("capital 780000 (default)");
     expect(r.summary).toContain("Held back 2024-12-02 to 2026-12-21");
     expect(r.summary.length).toBeLessThan(4000);
+  });
+
+  it("runs nothing when the user has not said when a trade opens or closes, and shows both as understood", async () => {
+    const { exit: _x, ...open } = idea;
+    await expect(runTool(ctx, "test_idea", open)).rejects.toThrow(/when it closes is missing.*ask them/i);
+    await expect(runTool(ctx, "test_idea", { ...open, entry: " " })).rejects.toThrow(/when a trade opens and when it closes/);
+    expect(h.engine.checks).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+    expect((await runTool(ctx, "test_idea", idea)).summary).toContain("Understood as: in when fast average crosses above the slow one; out when the opposite cross.");
+    await runTool({ ...ctx, via: "api" }, "test_idea", open);
   });
 
   it("fixes the split with the first idea and gives every later one the same held back days", async () => {

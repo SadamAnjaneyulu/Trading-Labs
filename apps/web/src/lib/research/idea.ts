@@ -7,6 +7,7 @@ import { baseCostFor, EXCHANGE_FEE_PCT, indiaFee } from "@/lib/baseCosts";
 import { CRYPTO_MARKETS, isCryptoMarket } from "@/lib/binance";
 import type { SavedExecution, SettingSource } from "./executionSource";
 import type { TradePair } from "./lookahead";
+import { dayBefore, endInstant } from "./oosLock";
 
 /** The older 70% is for building ideas, the newest 30% is held back. */
 export const SPLIT_SHARE = 0.7;
@@ -169,4 +170,42 @@ export function oneVersion(declared: Record<string, unknown>, given: Record<stri
   const extra = Object.keys(given).filter((k) => !(k in declared));
   if (extra.length) return { error: `params has ${extra.join(", ")}, which the code does not declare in PARAMS.` };
   return { params: { ...declared, ...given } };
+}
+
+/**
+ * A strategy test needs a way in and a way out from the user. Without them the model would have to make up a rule, so
+ * nothing runs and it is told what to ask. A study of how a market behaves has neither, and goes to a study tool.
+ */
+export function missingRules(a: { entry?: string; exit?: string }): string | null {
+  const gaps = [...(a.entry?.trim() ? [] : ["when a trade opens"]), ...(a.exit?.trim() ? [] : ["when it closes"])];
+  if (!gaps.length) return null;
+  return `Nothing ran. This test needs entry and exit in the user's words, and ${gaps.join(" and ")} is missing. If the user said it, call again with it. If not, ask them in one message with lettered options and a recommended one, and do not choose for them. If they only want to know how the market behaves, use a study tool instead.`;
+}
+
+const text = (x: unknown) => (typeof x === "string" ? x : "");
+
+/** Bars for a study by time of day: one bar per slot when the slots line up with the session's start, else the stored bars. */
+export function studySeries(a: Record<string, unknown>): Asked {
+  const market = text(a.market), symbol = text(a.symbol), slot = Number(a.bucket_minutes);
+  const hours = text(a.hours) || undefined, asked = text(a.timeframe);
+  const opens = /^(\d\d):(\d\d)/.exec(hours ?? (/^(nse|bse)$/i.test(market) ? INDIA_HOURS : "00:00"));
+  const lined = slot >= 1 && slot < 1440 && opens !== null && (Number(opens[1]) * 60 + Number(opens[2])) % slot === 0;
+  const whole = a.group !== "weekday" && a.resample_minutes === undefined && lined && (barMinutes(asked) ?? 0) < slot;
+  return { market, symbol, timeframe: whole ? `${slot}m` : asked || "1m", ...(typeof a.resample_minutes === "number" ? { resample_minutes: a.resample_minutes } : {}), ...(hours ? { hours } : {}) };
+}
+
+/**
+ * The settings of a time study that follow from the instrument, so the agent neither asks for them nor gets them wrong.
+ * Held back days stay closed: with no split of its own, a study stops before them and says so.
+ */
+export function fillStudy(a: Record<string, unknown>, s: IdeaSeries, lock: string | null, savedZone?: string): { args: Record<string, unknown>; stops?: string } | { error: string } {
+  const { resample_minutes: _r, hours: _h, ...rest } = a;
+  const tz = text(a.tz) || (isCryptoMarket(s.market) ? "UTC" : (s.hours?.split(" ")[1] ?? savedZone));
+  if (!tz) return { error: `The time zone of ${s.market}/${s.symbol} is not on file. Ask the user which one to use.` };
+  const args: Record<string, unknown> = { group: "time_of_day", return_kind: "bar", fdr_alpha: 0.05, ...(a.group === "weekday" ? { bucket_minutes: 5 } : {}), ...rest, ...s, tz };
+  if (!lock || a.is_end) return { args };
+  const last = dayBefore(lock), end = endInstant(text(a.end)), start = endInstant(text(a.start));
+  if (end !== null && end <= Date.parse(`${last}T00:00:00Z`)) return { args };
+  if (start !== null && start >= Date.parse(`${last}T00:00:00Z`)) return { error: `Every day asked for is held back from ${lock} for the final test on ${s.market}/${s.symbol}. Nothing ran. Tell the user, and offer the days before it.` };
+  return { args: { ...args, end: last }, stops: `This study stops before ${last}: the days from ${lock} are held back for the final test on ${s.market}/${s.symbol}. Tell the user.` };
 }
