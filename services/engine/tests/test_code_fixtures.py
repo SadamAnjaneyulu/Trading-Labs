@@ -151,6 +151,32 @@ def test_a_changed_future_exposes_code_that_reads_ahead(peek, tmp_path):
     assert out["runs"]["futures"]["futures"]["changed"] > 0
 
 
+LATE_EXITS = {
+    "the highest close of the day": "e + int(c[e:].argmax())",
+    "the bar before the day's worst close": "max(e, e + int(c[e:].argmin()) - 1)",
+}
+
+
+@pytest.mark.skipif(not RUNNER_TS.exists(), reason="web app not checked out")
+@pytest.mark.parametrize("pick", LATE_EXITS)
+def test_an_exit_chosen_with_later_bars_is_exposed_though_every_entry_is_fixed(pick, tmp_path):
+    code = f"""
+PARAMS = {{}}
+def strategy(bars, ex):
+    out = []
+    for _, s in bars.groupby("session_date", sort=True):
+        o, c, ts = s["open"].to_numpy(), s["close"].to_numpy(), list(s["ts"])
+        e = 1
+        x = {LATE_EXITS[pick]}
+        out.append({{"entry_time": ts[e].isoformat(), "exit_time": ts[x].isoformat(), "pnl": c[x] - o[e]}})
+    return out
+"""
+    out, _ = _run_idea_script(code, [{"name": "futures", "futures": 10}], tmp_path)
+    assert out["ok"], out
+    got = out["runs"]["futures"]["futures"]
+    assert got["changed"] > 0
+
+
 @pytest.mark.skipif(not RUNNER_TS.exists(), reason="web app not checked out")
 @pytest.mark.parametrize("peek", ["c[e] < o[e]", "h[e] - o[e] < o[e] - l[e]"])
 def test_code_that_picks_entries_with_the_entry_bar_itself_is_told_apart(peek, tmp_path):

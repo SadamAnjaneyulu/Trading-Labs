@@ -145,16 +145,20 @@ export function ignoredCosts(base: TradePair[], probes: Record<string, TradePair
   return bad.length ? `The code leaves out costs, so its profit would be too high. Subtract ${bad.join("; ")}. No result was kept. Fix the code and call test_idea again.` : null;
 }
 
+/** Templates with no exit of their own: without a session close, a trade could stay open until the data ends. */
+const DAY_TRADES = new Set(["opening_range_breakout", "gap"]);
+
 /**
  * A template needs every exit named. An exit the idea does not mention is not there, so it is filled in as none rather
- * than asked for. The names of what was filled in come back, so the result can show them.
+ * than asked for. With nothing said about holding, an opening range or gap trade closes with its session, and a cross or
+ * RSI trade is held until its own exit signal. The names of what was filled in come back, so the result can show them.
  */
-export function fillTemplate(given: Record<string, unknown>, overnight?: boolean): { params: Record<string, unknown>; filled: string[] } {
+export function fillTemplate(template: string, given: Record<string, unknown>, overnight?: boolean): { params: Record<string, unknown>; filled: string[] } {
   const plain: Record<string, unknown> = {
     direction: "both", stop_type: "none", target_type: "none",
     ...((given.stop_type ?? "none") === "none" ? { stop_value: 0 } : {}),
     ...((given.target_type ?? "none") === "none" ? { target_value: 0 } : {}),
-    ...(overnight === undefined ? {} : { intraday: !overnight }),
+    intraday: overnight === undefined ? DAY_TRADES.has(template) : !overnight,
   };
   const filled = Object.keys(plain).filter((k) => given[k] === undefined);
   return { params: { ...plain, ...given }, filled };

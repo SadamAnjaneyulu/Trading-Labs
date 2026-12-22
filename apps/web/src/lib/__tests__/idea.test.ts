@@ -61,15 +61,22 @@ describe("costs in AI written code", () => {
 
 describe("fillTemplate", () => {
   it("reads an exit nobody mentioned as no exit, and says so", () => {
-    expect(fillTemplate({ fast: 5, slow: 20 }, true)).toEqual({
+    expect(fillTemplate("ma_cross", { fast: 5, slow: 20 }, true)).toEqual({
       params: { fast: 5, slow: 20, direction: "both", stop_type: "none", stop_value: 0, target_type: "none", target_value: 0, intraday: false },
       filled: ["direction", "stop_type", "target_type", "stop_value", "target_value", "intraday"],
     });
   });
   it("never fills in the size of a stop that was asked for, or changes a given value", () => {
-    const r = fillTemplate({ stop_type: "pct", direction: "long", intraday: true });
+    const r = fillTemplate("ma_cross", { stop_type: "pct", direction: "long", intraday: true });
     expect(r.params).toMatchObject({ stop_type: "pct", direction: "long", intraday: true });
     expect(r.params).not.toHaveProperty("stop_value");
+  });
+  it("closes a trade with its session when nothing else would, and says it filled that in", () => {
+    const held = (t: string, given = {}, overnight?: boolean) => fillTemplate(t, given, overnight);
+    expect(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion"].map((t) => held(t).params.intraday)).toEqual([true, true, false, false]);
+    expect(held("ma_cross").filled).toContain("intraday");
+    expect(held("gap", {}, true).params.intraday).toBe(false);
+    expect(held("gap", { intraday: false })).toMatchObject({ params: { intraday: false }, filled: expect.not.arrayContaining(["intraday"]) });
   });
 });
 

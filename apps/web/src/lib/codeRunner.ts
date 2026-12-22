@@ -162,9 +162,11 @@ print(json.dumps({"ok": res["ok"]}))
  * many entries spread over the bars, and for each one turns every later price move upside down and doubles it. Code
  * that uses only the past still makes the same entries up to that bar, so any difference means it read ahead. A change
  * that only shows when the entry bar itself differs after its open is counted apart: the code chose the entry with it.
+ * The same is done after as many exits: a trade that was closed by then must keep its exit and its profit.
  */
 const JOBS_HARNESS = `import copy, json, math, time, traceback
 from collections import Counter
+from itertools import zip_longest
 import pandas as pd
 
 bars = pd.read_csv("bars.csv")
@@ -199,9 +201,13 @@ def run(frame, changes=None):
         rows.append((a, b, pnl))
     return rows
 
-def known(rows, when):
-    """What is settled by the end of this bar: every entry up to it, and the profit of trades closed before it."""
-    return Counter((a, b if b < when else None, round(pnl, 6) if b < when else None) for a, b, pnl in rows if a <= when)
+def known(rows, when, closed):
+    """What is settled by the end of this bar: every entry up to it, and the exit and profit of trades closed by then."""
+    return Counter((a, b, round(pnl, 6)) if closed(b) else (a, None, None) for a, b, pnl in rows if a <= when)
+
+def spread(times, n):
+    times = sorted(times)
+    return sorted({times[(2 * i + 1) * len(times) // (2 * n)] for i in range(n)}) if times else []
 
 def other_future(when, entry_bar):
     """Every price after this bar turned around and doubled. With entry_bar, also what this bar did after its open."""
@@ -220,25 +226,31 @@ def other_future(when, entry_bar):
     return f
 
 def futures(base, n):
-    entries = sorted({a for a, _, _ in base})
-    picks = sorted({entries[(2 * i + 1) * len(entries) // (2 * n)] for i in range(n)}) if entries else []
+    entries = [(t, False) for t in spread({a for a, _, _ in base}, n)]
+    exits = [(t, True) for t in spread({b for _, b, _ in base}, n)]
+    # One of each in turn, so a slow strategy that runs out of time has still been tested on both.
+    picks = [p for pair in zip_longest(entries, exits) for p in pair if p]
     stamps = set(bars["ts"])
     out = {"probes": 0, "changed": 0, "compared": 0, "entry_bar": 0, "first": None}
-    for when in picks:
-        if when not in stamps:
+    for t, leaving in picks:
+        if not leaving and t not in stamps:
             raise ValueError("entry_time must be the ts of the bar the trade was filled on")
-        a = known(base, when)
+        # An exit_time inside a bar belongs to that bar.
+        when = t if t in stamps else bars.loc[bars["ts"] <= t, "ts"].iloc[-1]
+        closed = (lambda b: b <= t) if leaving else (lambda b: b < when)
+        a = known(base, when, closed)
 
         def gap(entry_bar):
-            b = known(run(other_future(when, entry_bar)), when)
+            b = known(run(other_future(when, entry_bar)), when, closed)
             return sum(((a - b) + (b - a)).values())
 
         if time.monotonic() > slow:
             break
         try:
             # The first run also changes the entry bar after its open, so no difference clears both.
-            whole = gap(True)
-            later = gap(False) if whole else 0
+            # An exit may use its own bar, so there only the later bars change.
+            whole = gap(not leaving)
+            later = whole if leaving else gap(False) if whole else 0
         except Exception:
             continue  # prices this odd can break honest code, which says nothing about look ahead
         out["probes"] += 1

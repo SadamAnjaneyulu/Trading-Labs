@@ -128,7 +128,8 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
 3. **Settings**: each one comes from the request, else the saved instrument, else a published cost, else a default, and
    the result names the source. Defaults: one contract, slippage 0.01% of price per fill, capital equal to the value of
    the position (so a return is the move without leverage), the stop first when one bar touches both. An exit the idea
-   did not mention is none, and is marked as not in the request.
+   did not mention is none, and is marked as not in the request. With nothing said about holding, an opening range or
+   gap trade closes at the end of its session, and a moving average or RSI trade is held until its own exit signal.
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
 5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
@@ -150,7 +151,9 @@ checks apply, because code works out its own profit:
   Entries up to that bar, and the profit of trades closed before it, must not change. This catches use of the same day's
   close, the next day, or an average of the whole test. The same runs also change the entry bar after its open: code that
   picks entries with that bar's own high, low, close or volume is sent back with no result. So a stop, limit or closing
-  order is tested as a fill at the next open. `check_strategy_code` makes the cuts only.
+  order is tested as a fill at the next open. The later prices are changed again after up to 10 exits: a trade closed by
+  then must keep its exit and its profit, so an exit chosen with later bars fails too. An exit filled at a bar's open but
+  chosen with that same bar's close is not caught. `check_strategy_code` makes the cuts only.
   A language model may know how a market moved in the past, which no rerun can show.
 
 ## Deeper statistics (get_run_trades, series_stats)

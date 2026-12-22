@@ -479,7 +479,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       let filled: string[] = [];
       if (template) {
-        const whole = fillTemplate(params, a.overnight);
+        const whole = fillTemplate(template, params, a.overnight);
         ({ filled } = whole);
         params = whole.params as typeof params;
       }
