@@ -1,0 +1,50 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { deleteStrategy } from "@/app/actions";
+import { setRunDeleted } from "@/app/runActions";
+
+/** Edit and Delete for one run or strategy. Delete asks once more in place, and says what it does. */
+export function RowActions({ kind, id, name, deleted = false }: { kind: "run" | "strategy"; id: string; name: string; deleted?: boolean }) {
+  const [sure, setSure] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
+    start(async () => {
+      setError(null);
+      try {
+        const r = await fn();
+        if (r.ok) return;
+        setError(r.error ?? "That did not work. Try again.");
+      } catch {
+        setError("The app did not answer. Try again.");
+      }
+      setSure(false);
+    });
+  if (deleted)
+    return (
+      <span className="inline-flex items-center gap-2">
+        <button type="button" className="btn btn-sm" disabled={pending} aria-label={`Put back ${name}`} onClick={() => act(() => setRunDeleted(id, false))}>{pending ? "Putting back" : "Put back"}</button>
+        {error && <span role="alert" className="text-[12.5px] text-loss">{error}</span>}
+      </span>
+    );
+  if (sure)
+    return (
+      <span className="inline-flex flex-wrap items-center justify-end gap-2">
+        <span className="text-[12.5px] text-caution" role="status">
+          {kind === "run" ? "Delete? It still counts as a try." : "Delete with its trades and paper record? This cannot be undone."}
+        </span>
+        <button type="button" className="btn-danger btn-sm" autoFocus disabled={pending} aria-label={`Yes, delete ${name}`}
+          onClick={() => act(() => (kind === "run" ? setRunDeleted(id, true) : deleteStrategy(id)))}>{pending ? "Deleting" : "Yes, delete"}</button>
+        <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={() => setSure(false)}>Keep</button>
+      </span>
+    );
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Link href={kind === "run" ? `/app/runs/${id}/edit` : `/app/strategies/${id}`} className="btn btn-sm" aria-label={`Edit ${name}`}>Edit</Link>
+      <button type="button" className="btn-danger btn-sm" aria-label={`Delete ${name}`} onClick={() => setSure(true)}>Delete</button>
+      {error && <span role="alert" className="text-[12.5px] text-loss">{error}</span>}
+    </span>
+  );
+}

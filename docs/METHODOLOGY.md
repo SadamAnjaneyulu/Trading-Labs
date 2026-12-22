@@ -172,6 +172,20 @@ checks apply, because code works out its own profit:
   chosen with that same bar's close is not caught. `check_strategy_code` makes the cuts only.
   A language model may know how a market moved in the past, which no rerun can show.
 
+### Editing and deleting a stored test
+
+Edit starts from a stored run and always makes a new one, which names the run it came from and what changed.
+
+- **One value for each rule** goes through test_idea: every gated test in order, one new try.
+- **Several values** are a search: every combination (up to 500, or 200 for AI written code) on the in sample days only.
+  All are shown and none is picked. Each counts as a try, the ones that trade exactly like another included. One version
+  then goes through the gated tests, which open the held back days last.
+- The start date, the split and the costs stay those of the first run unless they are changed. Another instrument
+  brings its own costs and split.
+
+Delete takes a run out of the lists and can be undone. The run still counts as a try and as a look at the held back days,
+because that is what it was.
+
 ## Deeper statistics (get_run_trades, series_stats)
 
 The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.

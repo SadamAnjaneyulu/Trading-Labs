@@ -9,7 +9,7 @@ vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
 vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn: () => unknown) => fn() }));
-vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonGrid: vi.fn(), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
+vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonGrid: vi.fn(async () => ({ ok: true, tradesCsv: "", stdout: "" })), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
 vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
@@ -419,6 +419,39 @@ describe("test_idea", () => {
     expect(r.summary).toContain("Try 42 on nse/NIFTY");
     expect(JSON.stringify(h.db.searchRun.aggregate.mock.calls[0][0].where)).not.toContain("timeframe");
     expect(h.db.searchRun.create.mock.calls[0][0].data.summary).toMatchObject({ kind: "checks", is_idea: true });
+  });
+
+  it("searches a range for the Edit page only, on the days before the held back ones", async () => {
+    const app = { userId: "u", via: "app" as const, editedFrom: "old1" };
+    const rows = [5, 10].map((fast) => ({ params: { fast }, metrics: result().report.metrics }));
+    const grid = { template: "ma_cross", combinations: 2, bars: 10, first_session: "2020-01-01", last_session: "2024-11-29", execution: { capital: 1 }, rows, trades: null };
+    h.engine.backtest = vi.fn(async () => grid);
+    h.engine.codeGrid = vi.fn(async () => grid);
+    const several = { ...idea, params: { ...idea.params, fast: [5, 10] } };
+    const r = await runTool(app, "test_idea", several);
+    expect(r.runId).toBe("run1");
+    expect(h.engine.backtest.mock.calls[0][0]).toMatchObject({ start: w.start, end: w.in_sample_end, template: "ma_cross", params: { fast: [5, 10] }, execution: { point_value: 65 } });
+    expect(h.engine.checks).not.toHaveBeenCalled();
+    expect(h.db.oosLook.create).not.toHaveBeenCalled();
+    expect(h.db.oosLock.create).toHaveBeenCalledTimes(1);
+    expect(h.db.searchRun.create.mock.calls[0][0].data).toMatchObject({
+      label: "Search: ma_cross on NIFTY 15m", combinations: 2, summary: { kind: "backtest", via: "app" },
+      dataset: { to: "2024-11-29", held_end: null, edited_from: "old1", request: { end: w.in_sample_end }, sources: { capital: "default" } },
+    });
+    // Its trades can be listed again, though its end is past the plain limit for a run on an instrument with held back days.
+    h.db.searchRun.findFirst = vi.fn(async () => ({ ...h.db.searchRun.create.mock.calls[0][0].data, id: "run1" }));
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-12-02T00:00:00Z") }));
+    h.engine.deepStats = vi.fn(async () => ({ trades: [], total_trades: 0, metrics: {}, exit_reasons: {}, deep: {} }));
+    await runTool(app, "get_run_trades", { id: "run1", combination: 1 });
+    expect(h.engine.deepStats.mock.calls[0][0]).toMatchObject({ end: w.in_sample_end });
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-06-01T00:00:00Z") }));
+    await expect(runTool(app, "get_run_trades", { id: "run1", combination: 1 })).rejects.toThrow(/locked from 2024-06-01/);
+    await runTool(app, "test_idea", { ...rule, params: { n: [3, 5] } });
+    expect(h.engine.codeGrid.mock.calls[0][0]).toMatchObject({ end: w.in_sample_end, combos: [{ n: 3 }, { n: 5 }] });
+    expect(h.db.searchRun.create.mock.calls[1][0].data.summary.kind).toBe("code_grid");
+    const wide = Array.from({ length: 501 }, (_, i) => i + 1);
+    await expect(runTool(app, "test_idea", { ...several, params: { ...idea.params, fast: wide.slice(0, 26), slow: wide.slice(30, 50) } })).rejects.toThrow(/520 versions/);
+    await expect(runTool({ ...app, via: "api" }, "test_idea", several)).rejects.toThrow(/one version/);
   });
 
   it("refuses a grid, a wrong lot size and an unknown instrument", async () => {

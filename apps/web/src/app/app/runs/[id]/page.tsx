@@ -2,13 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getGates, getSearchRun, listStrategies } from "@/lib/data";
 import { RunEvidence } from "@/components/RunEvidence";
-import { checkRows, verdict } from "@/lib/runView";
+import { checkRows, runTitle, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
 import { RunChecks } from "@/components/RunChecks";
 import { CarryOn } from "@/components/CarryOn";
 import { ChecksCard, type ChecksView } from "@/components/ChecksCard";
 import { carryOn } from "@/lib/checks";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
+import { RowActions } from "@/components/RowActions";
+import { changes, editPlan } from "@/lib/runEdit";
 import { PageHeader } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
 import { lotWarning } from "@/lib/baseCosts";
@@ -21,7 +23,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if (!run) notFound();
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
-  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
   const lot = dataset.sources?.point_value === "saved instrument" ? null : lotWarning(dataset.symbol, dataset.execution);
@@ -53,11 +55,20 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   // An idea is its own source. A later run of it points back to it.
   const source = dataset.of ?? (summary.is_idea ? run.id : null);
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
+  const before = dataset.edited_from ? await getSearchRun(dataset.edited_from) : null;
+  const was = before && editPlan(before), now = editPlan(run);
+  const changed = was && now ? changes(was, now) : [];
   return (
     <>
-      <PageHeader title={run.label || "Stored run"} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
-        Saved by the server when the test ran. The model cannot write or change it.
+      <PageHeader title={runTitle(run.label)}
+        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
+        {run.deletedAt ? "You deleted this run. It is out of your lists and still counts as a try." : "Saved by the server when the test ran. The model cannot write or change it."}
       </PageHeader>
+      {before && (
+        <p className="mb-4 text-[13px] text-dim">
+          Edited from <Link href={`/app/runs/${before.id}`} className="underline">{runTitle(before.label)}</Link>.{changed.length > 0 && ` Changed ${changed.join("; ")}.`}
+        </p>
+      )}
       {line && (
         <p className={`mb-4 rounded-[6px] border px-3 py-2 text-[14px] ${line.bad ? "border-loss/40 bg-loss/10 text-loss" : "border-line bg-panel"}`}>{line.text}</p>
       )}
@@ -95,6 +106,18 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         </div>
       )}
       {card?.tool !== "run_checks" && (card ? <ToolResultView tool={card.tool} result={card.result} /> : <StoredRows rows={summary.rows} />)}
+      {combinations.length > 1 && now && (
+        <form action={`/app/runs/${run.id}/edit`} className="panel my-4 flex flex-wrap items-end gap-3">
+          <label className="field max-w-full">
+            Edit one version
+            <select name="v" required defaultValue="" className="input max-w-full">
+              <option value="" disabled>Choose one</option>
+              {combinations.map((c, i) => <option key={i} value={i + 1}>{`${i + 1}. ${c}`}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="btn">{summary.kind === "code_grid" ? "Edit or test it" : "Edit it"}</button>
+        </form>
+      )}
       {(summary.kind === "backtest" || summary.kind === "validation") && Boolean(dataset.request) && combinations.length > 0 && (
         <RunChecks runId={run.id} combinations={combinations} isEnd={dataset.is_end ?? dataset.to ?? ""} />
       )}

@@ -11,7 +11,7 @@ import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
@@ -40,7 +40,9 @@ import { scheduleDrain } from "./jobs";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource> };
+export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource>;
+  /** The run an edited test was changed from, kept with the new run. */
+  editedFrom?: string };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
@@ -81,7 +83,7 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
     .create({
       data: {
         userId: ctx.userId, label: entry.label, grid: entry.grid as object, combinations: entry.combinations,
-        dataset: { ...(entry.dataset as object), ...(ctx.sources ? { sources: ctx.sources } : {}) }, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
+        dataset: { ...(entry.dataset as object), ...(ctx.sources ? { sources: ctx.sources } : {}), ...(ctx.editedFrom ? { edited_from: ctx.editedFrom } : {}) }, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
       },
       select: { id: true },
     })
@@ -108,11 +110,13 @@ const NO_SPREAD = 0.5;
 const seriesKey = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number }) =>
   `${a.market}/${a.symbol}/${a.timeframe}${a.resample_minutes ? `@${a.resample_minutes}m` : ""}`;
 
+/** The size of the bars tested, which may be built from smaller stored ones. */
+const barSize = (a: { timeframe: string; resample_minutes?: number }) => (a.resample_minutes ? `${a.resample_minutes}m` : a.timeframe);
 const lockSeries = (a: { market: string; symbol: string; timeframe: string }) => `${a.market}/${a.symbol}/${a.timeframe}`;
 const instrument = (a: { market: string; symbol: string }) => `${a.market}/${a.symbol}`;
 
 /** The earliest lock on any bar size of the instrument: other bar sizes show the same days. */
-async function lockStart(userId: string, a: { market: string; symbol: string }): Promise<string | null> {
+export async function lockStart(userId: string, a: { market: string; symbol: string }): Promise<string | null> {
   const l = await db.oosLock.findFirst({ where: { userId, series: { startsWith: `${instrument(a)}/` } }, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
   return l ? l.oosStart.toISOString().slice(0, 10) : null;
 }
@@ -122,6 +126,12 @@ async function enforceLock(userId: string, a: { market: string; symbol: string; 
   const r = checkLock(await lockStart(userId, a), a, instrument(a));
   if (!r.ok) throw new ToolInputError(r.message);
 }
+
+/**
+ * A search stops at the first held back bar, which the plain rule for an end date cannot see, so reading it again is
+ * checked by the last day it read. Its end is fixed, so newer data cannot get in.
+ */
+const searchSplit = (ds: Record<string, unknown>) => ("held_end" in ds && typeof ds.to === "string" ? { is_end: ds.to } : {});
 
 /** How long a run waits for its turn when others are going, so several chats can test at the same time. */
 const WAIT_MS = 90_000;
@@ -482,8 +492,10 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const missing = missingRules(a);
       if (ctx.via === "agent" && missing) throw new ToolInputError(missing);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.");
-      const versions = gridSize(a.params ?? {});
-      if (versions > 1)
+      // Only the user's own Edit page searches a range here. It reads the days before the held back ones and nothing else.
+      const versions = gridSize(a.params ?? {}), search = versions > 1 && ctx.via === "app";
+      if (search && versions > (code ? 200 : 500)) throw new ToolInputError(`That is ${versions} versions. One search here takes up to ${code ? 200 : 500}. Use fewer values, or ask the agent for a bulk run.`);
+      if (versions > 1 && !search)
         throw new ToolInputError(`test_idea takes one version, and these params make ${versions}. Give one value each. To search a range, use run_backtest, let the user pick a version, then run_checks.`);
       let params = a.params ?? {}, warnings: string[] = [];
       if (code) {
@@ -531,15 +543,36 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
           settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
         };
-        const label = `Idea: ${template ?? "own rule"} on ${found.symbol} ${found.resample_minutes ? `${found.resample_minutes}m` : found.timeframe}`;
+        const on = `${template ?? "own rule"} on ${found.symbol} ${barSize(found)}`;
+        // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
+        const fixSplit = async () => {
+          if (!lock)
+            await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
+        };
+        if (search) {
+          const { is_end: _is, in_sample_end: _in, lowest_price: _low, template: _t, code: _c, ...rest } = request;
+          const req = { ...rest, end: w.in_sample_end };
+          const grid = code
+            ? await pythonGrid(slot, { ...req, code } as PythonArgs, Object.keys(params))
+            : { r: await slot(() => engine.backtest({ ...req, template: template!, params: params as BacktestRequest["params"] })), log: undefined };
+          const r = grid.r as BacktestResult;
+          await fixSplit();
+          const stored = { ...req, ...(code ? { code, n_trials: versions } : { template }) };
+          const runId = await ledger(ctx, {
+            label: `Search: ${on}`, grid: { params, ...(code ? { code } : {}) }, combinations: r.combinations,
+            dataset: dataset(req, {
+              from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution, request: stored, ...(code ? { code } : {}), held_end: end ?? null,
+              fingerprint: makeFingerprint({ engine: r.fingerprint, code, request: stored, result: r }),
+            }),
+            summary: code ? { kind: "code_grid", rows: r.rows, log: grid.log } : { kind: "backtest", template, rows: r.rows },
+          });
+          return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(found, before, r.combinations, false), data: r, runId };
+        }
+        const label = `Idea: ${on}`;
         const out = await gatedTests(ctx, {
           series: request, isEnd: w.is_end, label, grid: { template: template ?? null, params, ...(code ? { code } : {}) }, request, code, prior: before.combinations, goPast: [],
           summary: { is_idea: true, idea }, run: (gates) => runIdea(slot, request, gates),
-          // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
-          done: async () => {
-            if (!lock)
-              await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
-          },
+          done: fixSplit,
         });
         return { summary: `${summariseIdea(idea)}\n${summariseChecks(out.result, out.runId)}`, data: { ...out.result, idea, ...(code ? { code } : {}) }, runId: out.runId };
       });
@@ -564,7 +597,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       if (!src) throw new ToolInputError("No research run with that id.");
       const from = (src.summary ?? {}) as { kind?: string; rows?: unknown[]; is_idea?: boolean; idea?: IdeaInfo };
-      const ds = (src.dataset ?? {}) as { request?: unknown; to?: string; is_end?: string; sources?: Record<string, SettingSource> };
+      const ds = (src.dataset ?? {}) as { request?: unknown; to?: string; is_end?: string; held_end?: string | null; sources?: Record<string, SettingSource> };
       if (from.is_idea) {
         // The same idea again, on the same days, past the step that stopped it. It is not a new try.
         const request = ds.request as IdeaRequest;
@@ -597,7 +630,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           const before = await searchSize(ctx.userId, series);
           const elsewhere = found.combinations - bulkCombinations([src], series).combinations;
           return gatedTests(ctx, {
-            series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination: number, is_end: isEnd },
+            series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${barSize(series)}`, grid: { of: src.id, combination: number, is_end: isEnd },
             request: { ...series, id: src.id, combination: number, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations + elsewhere - size), goPast, of: src.id, summary: {},
             run: async (gates) => {
               const r = await slot(() => engine.checks({ ...series, is_end: isEnd, combination: local, trial_sharpe_sd_annual: found.ideas[row.idea].trial_sharpe_sd_annual ?? NO_SPREAD, ...gates }));
@@ -620,13 +653,14 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const req = parse("run_backtest", stored.args);
       const isEnd = a.is_end ?? ds.is_end ?? ds.to;
       if (!isEnd) throw new ToolInputError("Give is_end: the sessions after it are held back.");
-      // No end: the held back sessions are the ones after is_end, which the first backtest may have stopped short of.
-      const { end: _end, ...series } = req;
+      // The held back sessions are the ones after is_end, which the first backtest may have stopped short of.
+      const { end: _end, ...rest } = req;
+      const series = { ...rest, ...(ds.held_end ? { end: ds.held_end } : {}) };
       await enforceLock(ctx.userId, { ...series, is_end: isEnd });
       const before = await searchSize(ctx.userId, series);
       try {
         const out = await takeTurn(ctx, series, () => gatedTests(ctx, {
-          series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination, is_end: isEnd },
+          series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${barSize(series)}`, grid: { of: src.id, combination, is_end: isEnd },
           request: { ...series, id: src.id, combination, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations - src.combinations), goPast, of: src.id, summary: {},
           run: (gates) => slot(() => engine.checks({ ...series, is_end: isEnd, combination, ...gates })),
         }));
@@ -880,7 +914,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
       // session is on or before is_end, the same split the validation used. The deeper statistics use those trades only.
       const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: q.end, resample_minutes: q.resample_minutes, hours: q.hours, template: q.template, params: row.params, execution: q.execution });
-      await enforceLock(ctx.userId, isEnd ? { ...req, is_end: isEnd } : req);
+      await enforceLock(ctx.userId, isEnd ? { ...req, is_end: isEnd } : { ...req, ...searchSplit(ds) });
       const x = await slot(() => engine.deepStats(isEnd ? { ...req, is_end: isEnd } : req));
       let trades: ListedTrade[] = x.trades ?? [];
       if (isEnd) trades = trades.filter((t) => (t.session ?? t.exit_ts.slice(0, 10)) <= isEnd);
@@ -1012,7 +1046,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       switch (stored.kind) {
         case "backtest": {
           const req = parse("run_backtest", ds.request);
-          await enforceLock(ctx.userId, req);
+          await enforceLock(ctx.userId, { ...req, ...searchSplit(ds) });
           const x = await slot(() => engine.backtest(req));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
           break;
@@ -1040,7 +1074,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         }
         case "code_grid": {
           const req = needCode(parse("run_python_strategy", ds.request));
-          await enforceLock(ctx.userId, req);
+          await enforceLock(ctx.userId, { ...req, ...searchSplit(ds) });
           const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
           const x = await pythonGrid(slot, req, declared, Number(ds.prior_trials ?? 0));
           fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
@@ -1184,7 +1218,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     case "list_research_runs": {
       const a = parse(name, args);
       const rows = await db.searchRun.findMany({
-        where: { userId: ctx.userId }, orderBy: { createdAt: "desc" }, take: a.limit ?? 20,
+        where: { userId: ctx.userId, deletedAt: null }, orderBy: { createdAt: "desc" }, take: a.limit ?? 20,
         select: { id: true, label: true, combinations: true, createdAt: true, summary: true },
       });
       const tag = (s: unknown) => {
