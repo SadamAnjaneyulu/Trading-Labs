@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate, MAX_WORK
+from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, MAX_WORK
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 from .validation import pbo_cscv, walk_forward_efficiency
@@ -303,12 +303,13 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
         raise BacktestError("Give one trade list per combination.")
     if len(combos) > MAX_CODE_COMBOS:
         raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
-    rows = []
+    rows, scored = [], []
     for p, text in zip(combos, trades_csv):
         tr = code_trades(text, b)
         m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos),
                             window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
+        scored.append(m)
         rows.append({
             "params": p,
             "metrics": {k: (md[k] if md else (0 if k == "total_trades" else None)) for k in SEVEN} | (
@@ -317,6 +318,7 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
             "exit_reasons": {},
             "ambiguous_bars": None,
         })
+    grid_deflated_sharpe(rows, scored, ex.days_per_year)
     return {"template": "ai_code", "combinations": len(combos), "bars": b.n, "sessions": len(b.session_date),
             "first_session": b.session_date[0].isoformat(), "last_session": b.session_date[-1].isoformat(),
             "execution": ex.to_dict(), "rows": rows, "trades": None}
@@ -380,7 +382,7 @@ def _walk_forward(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date]
     first_test = is_s[chunks[1][0]]
     return {
         "folds": folds, "mode": mode, "select_by": key, "n_folds": k,
-        "efficiency": walk_forward_efficiency(wfe_in) if wfe_in else None,
+        "efficiency": walk_forward_efficiency(wfe_in, ex.days_per_year) if wfe_in else None,
         "stitched_test": _seven(_metrics(stitched, ex, (first_test, is_s[-1]))),
         "distinct_choices": len({str(f["chosen"]) for f in folds if f.get("chosen")}),
     }

@@ -6,7 +6,7 @@
    "target": 59
   },
   "metrics": {
-   "dsr": 0.030713,
+   "dsr": 0.004284,
    "max_drawdown_pct": 1.084339,
    "net_pnl": -433.382913,
    "profit_factor": 0.756348,
@@ -34,7 +34,7 @@
    "target": 29
   },
   "metrics": {
-   "dsr": 0.036954,
+   "dsr": 0.006096,
    "max_drawdown_pct": 1.326667,
    "net_pnl": -553.177716,
    "profit_factor": 0.746728,
@@ -62,7 +62,7 @@
    "target": 52
   },
   "metrics": {
-   "dsr": 0.140835,
+   "dsr": 0.033049,
    "max_drawdown_pct": 0.856183,
    "net_pnl": -244.772411,
    "profit_factor": 0.883013,
@@ -90,7 +90,7 @@
    "target": 17
   },
   "metrics": {
-   "dsr": 0.074846,
+   "dsr": 0.014832,
    "max_drawdown_pct": 1.667113,
    "net_pnl": -476.76645,
    "profit_factor": 0.803266,
@@ -118,7 +118,7 @@
    "target": 43
   },
   "metrics": {
-   "dsr": 0.504127,
+   "dsr": 0.227044,
    "max_drawdown_pct": 0.919092,
    "net_pnl": 198.644329,
    "profit_factor": 1.099299,
@@ -146,7 +146,7 @@
    "target": 12
   },
   "metrics": {
-   "dsr": 0.586016,
+   "dsr": 0.28996,
    "max_drawdown_pct": 0.987482,
    "net_pnl": 333.746931,
    "profit_factor": 1.157401,

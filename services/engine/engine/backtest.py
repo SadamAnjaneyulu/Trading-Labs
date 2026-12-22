@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from .metrics import compute_metrics
+from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 
 MAX_COMBOS = 500
@@ -249,6 +249,8 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
     elif template == "ma_cross":
         fast, slow = ind("sma", p["fast"], _sma), ind("sma", p["slow"], _sma)
         diff = fast - slow
+        # The running sum leaves rounding noise, so two equal averages would otherwise cross back and forth.
+        diff[np.abs(diff) <= 1e-9 * np.abs(slow)] = 0.0
         prev, cur = diff[:-1], diff[1:]
         ok = ~np.isnan(prev) & ~np.isnan(cur)
         up = np.flatnonzero(ok & (prev <= 0) & (cur > 0)) + 1      # signal bar index
@@ -456,6 +458,22 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
 
 SEVEN = ("total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day")
 
+#: The least spread of annual Sharpe across tries that a grid's deflated Sharpe assumes.
+MIN_TRIAL_SD = 0.5
+
+
+def grid_deflated_sharpe(rows: list[dict], scored: list, days_per_year: int) -> None:
+    """compute_metrics sees one version at a time and assumes a spread. A grid that spreads wider than that sets a
+    higher best Sharpe for pure noise, so each row is deflated again with the grid's own spread."""
+    sharpes = np.array([m.sharpe for m in scored if m is not None and math.isfinite(m.sharpe)])
+    if len(sharpes) < 2 or sharpes.std(ddof=1) <= MIN_TRIAL_SD:
+        return
+    star = expected_max_sharpe(len(rows), float(sharpes.std(ddof=1)) / math.sqrt(days_per_year))
+    for row, m in zip(rows, scored):
+        if m is not None and math.isfinite(m.sharpe):
+            v = probabilistic_sharpe(m.sharpe / math.sqrt(days_per_year), star, m.days, m.skew, m.kurtosis)
+            row["metrics"]["dsr"] = None if math.isnan(v) else v
+
 
 def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
     if ex.intrabar not in ("stop_first", "target_first", "skip"):
@@ -464,12 +482,13 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
     if len(combos) * b.n > MAX_WORK:
         raise BacktestError(f"{len(combos)} combinations x {b.n:,} bars is too much for one run. Narrow the dates or the grid.")
     first, last = b.session_bounds()
-    rows, single_trades, cache = [], None, {}
+    rows, scored, single_trades, cache = [], [], None, {}
     for p in combos:
         tr, reasons, ambiguous = simulate(template, p, b, ex, first, last, cache)
         m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos),
                             window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
+        scored.append(m)
         rows.append({
             "params": p,
             "metrics": {k: (md[k] if md else (0 if k == "total_trades" else None)) for k in SEVEN} | (
@@ -480,6 +499,7 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
         })
         if len(combos) == 1:
             single_trades = [d for _, d in tr[:MAX_TRADES_RETURNED]]
+    grid_deflated_sharpe(rows, scored, ex.days_per_year)
     return {
         "template": template,
         "combinations": len(combos),
