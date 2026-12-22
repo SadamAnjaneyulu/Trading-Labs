@@ -2,22 +2,17 @@ import "server-only";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
-import { runAgent } from "@/lib/ai";
+import { runAgent, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
+import { saveAnswer, startAnswer } from "@/lib/chats";
 
 // Model and research tool calls share the function runtime.
 export const maxDuration = 300;
 
-const Body = z.object({
-  messages: z
-    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(60_000) }))
-    .min(1)
-    .max(100),
-  page: z.string().max(60).optional(),
-});
+const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max(60_000), page: z.string().max(60).optional() });
 
-
+/** One question in one saved chat. The answer is saved here, so it is kept when the page that asked has gone. */
 export async function POST(req: Request) {
   const session = await auth();
   const userId = session?.user?.id;
@@ -26,12 +21,13 @@ export async function POST(req: Request) {
   if (!isAdminEmail(session.user?.email)) return Response.json({ ok: false, error: "The assistant is only open to the desk's admins." }, { status: 403 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ ok: false, error: "That message could not be read." }, { status: 400 });
-  const reply = await runAgent(
-    parsed.data.messages,
-    agentEnv(),
-    makeToolRunner(userId),
-    fetch,
-    parsed.data.page,
-  );
-  return Response.json(reply, { status: reply.ok ? 200 : 503 });
+  const { chatId, page } = parsed.data;
+  const started = await startAnswer(userId, chatId, parsed.data.question.replaceAll("\0", ""));
+  if (!started.ok) return Response.json({ ok: false, error: started.error }, { status: started.status });
+  const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId), fetch, page).catch((e): AgentReply => {
+    console.error("agent failed", e);
+    return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
+  });
+  const saved = await saveAnswer(chatId, reply);
+  return Response.json({ ...reply, saved }, { status: reply.ok ? 200 : 503 });
 }

@@ -41,10 +41,7 @@ describe("strategy ideas", () => {
     fireEvent.change(composer, { target: { value: idea } });
     fireEvent.click(screen.getByRole("button", { name: "Ask the agent" }));
     expect(await screen.findByText("The requested data is available.")).toBeTruthy();
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({
-      page: "new strategy",
-      messages: [{ role: "user", content: idea }],
-    });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ chatId: expect.any(String), page: "new strategy", question: idea });
 
     fireEvent.click(screen.getByRole("button", { name: "Save as strategy" }));
     const review = within(screen.getByRole("form", { name: "Save strategy idea" }));

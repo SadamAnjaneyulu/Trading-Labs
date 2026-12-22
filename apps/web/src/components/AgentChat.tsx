@@ -1,10 +1,10 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
-import { withSteps } from "@/lib/agentHistory";
+import { UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { evidence, notChecked } from "@/lib/evidence";
@@ -13,19 +13,39 @@ import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
 /**
- * One research conversation shared by the docked side panel and the full agent page, so a chat
- * started on any page carries on as you move around the app. It lives in memory only: nothing is
- * stored on the device, and every run the agent makes is saved in the research ledger.
+ * The research chats, shared by the docked side panel and the full agent page. Every chat is saved on the server with
+ * its answers, results and charts. Each one works on its own, so several ideas can be tested at the same time, and the
+ * model only ever gets the chat that asked.
  */
 
-export type Msg = { role: "user" | "assistant"; content: string; provider?: Provider; steps?: AgentStep[] };
+export type { Msg };
 
-type Chat = {
-  msgs: Msg[];
-  busy: boolean;
-  err: string | null;
-  send: (q: string) => Promise<void>;
-  reset: () => void;
+type Live = { msgs: Msg[]; busy: boolean; opening: boolean; err: string | null; more: boolean };
+const EMPTY: Live = { msgs: [], busy: false, opening: false, err: null, more: false };
+/** Stands for the chat that has no question yet. */
+const NEW = "new";
+const FIRST_PAGE = 8;
+const POLL_MS = 4000;
+const NOT_SENT = "The question did not reach the app. Check your connection and send it again.";
+
+type Chat = Live & {
+  /** The chat on screen, or null for a new one. */
+  chatId: string | null;
+  /** Asks in the chat on screen, or in a new one with fresh. Returns the chat's id, or null when nothing was sent. */
+  send: (q: string, opts?: { fresh?: boolean }) => string | null;
+  newChat: () => void;
+  open: (id: string) => void;
+  loadEarlier: () => Promise<void>;
+  isBusy: (id: string | null) => boolean;
+  /** Chats still working on an answer. */
+  running: number;
+  list: ChatListItem[] | null;
+  listMore: boolean;
+  listErr: string | null;
+  unread: ReadonlySet<string>;
+  loadList: (q?: string, take?: number) => Promise<void>;
+  draft: string;
+  setDraft: (text: string) => void;
   setErr: (e: string | null) => void;
   dockOpen: boolean;
   setDockOpen: (open: boolean) => void;
@@ -57,62 +77,174 @@ const PAGE_NAMES: Record<string, string> = {
   [NEW_STRATEGY_PATH]: "new strategy", "/app/charts": "research charts",
 };
 
+async function readChat(id: string, before?: number): Promise<OpenChat | "gone" | null> {
+  try {
+    const res = await fetch(`/api/chats/${id}${before ? `?before=${before}` : ""}`);
+    if (res.status === 404) return "gone";
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AgentChatProvider({ children }: { children: React.ReactNode }) {
-  const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [live, setLive] = useState<Record<string, Live>>({});
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [list, setList] = useState<ChatListItem[] | null>(null);
+  const [listMore, setListMore] = useState(false);
+  const [listErr, setListErr] = useState<string | null>(null);
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set());
   const [dockOpen, setDockOpen] = useState(false);
   const [strategyIdea, setStrategyIdea] = useState<string | null>(null);
   const path = usePathname();
-  const msgsRef = useRef(msgs);
-  msgsRef.current = msgs;
-  const busyRef = useRef(false);
+  const liveRef = useRef(live);
+  const chatRef = useRef<string | null>(null);
+  const asked = useRef({ q: "", take: FIRST_PAGE, n: 0 });
+  const watching = useRef(new Set<string>());
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
 
-  const send = useCallback(
-    async (q: string) => {
-      const question = q.trim();
-      if (!question || busyRef.current) return;
-      busyRef.current = true;
-      const next: Msg[] = [...msgsRef.current, { role: "user", content: question }];
-      setMsgs(next);
-      setErr(null);
-      setBusy(true);
-      try {
-        const page = PAGE_NAMES[path] ?? (path.startsWith("/app/strategies/") ? "strategy detail" : undefined);
-        const res = await fetch("/api/assistant", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ messages: next.map(({ role, content, steps }) => ({ role, content: withSteps(content, steps) })), page }),
-        });
-        const j = await res.json().catch(() => null);
-        announceChanges(j?.steps);
-        if (j?.ok) {
-          setMsgs([...next, { role: "assistant", content: j.text, provider: (j.providers as Provider[] | undefined)?.at(-1), steps: j.steps }]);
-        } else {
-          const completed = (j?.steps as AgentStep[] | undefined)?.filter(step => step.ok);
-          if (completed?.length) setMsgs([...next, {
-            role: "assistant", content: "Completed research steps are shown above. The model was unavailable to summarize them.", steps: completed,
-          }]);
-          setErr(j?.error ?? `The assistant did not answer (error ${res.status}).`);
-        }
-      } catch {
-        setErr("Could not reach the app. Check your connection and try again.");
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [path],
-  );
-
-  const reset = useCallback(() => {
-    if (busyRef.current) return;
-    setStrategyIdea(null);
-    setMsgs([]);
-    setErr(null);
+  const put = useCallback((id: string, change: Partial<Live>) => {
+    liveRef.current = { ...liveRef.current, [id]: { ...(liveRef.current[id] ?? EMPTY), ...change } };
+    setLive(liveRef.current);
+  }, []);
+  const show = useCallback((id: string | null) => {
+    chatRef.current = id;
+    setChatId(id);
+    if (id) setUnread((u) => (u.has(id) ? new Set([...u].filter((x) => x !== id)) : u));
   }, []);
 
-  return <Ctx.Provider value={{ msgs, busy, err, send, reset, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea }}>{children}</Ctx.Provider>;
+  const loadList = useCallback(async (q = asked.current.q, take = asked.current.take) => {
+    const n = asked.current.n + 1;
+    asked.current = { q, take, n };
+    try {
+      const res = await fetch(`/api/chats?take=${take}&q=${encodeURIComponent(q)}`);
+      const j = res.ok ? await res.json() : null;
+      if (asked.current.n !== n) return;
+      if (!Array.isArray(j?.chats)) return setListErr("Your chats could not be loaded.");
+      setList(j.chats);
+      setListMore(Boolean(j.more));
+      setListErr(null);
+    } catch {
+      if (asked.current.n === n) setListErr("Your chats could not be loaded.");
+    }
+  }, []);
+
+  /** Reads a saved chat, and follows it while the server is still working on it. `sent` is a question whose reply was lost. */
+  const watch = useCallback(async (id: string, sent?: string) => {
+    if (watching.current.has(id)) return;
+    watching.current.add(id);
+    let misses = 0, worked = Boolean(sent);
+    while (!gone.current) {
+      const c = await readChat(id);
+      if (c && c !== "gone") {
+        misses = 0;
+        const lost = sent !== undefined && !c.busy && c.messages.findLast((m) => m.role === "user")?.content !== sent;
+        put(id, { msgs: c.messages, busy: c.busy, opening: false, more: c.more, err: lost ? NOT_SENT : null });
+        if (lost) setDrafts((d) => ({ ...d, [id]: sent }));
+        if (!c.busy) {
+          const last = c.messages.at(-1);
+          if (worked && last?.role === "assistant") announceChanges(last.steps);
+          if (worked && chatRef.current !== id) setUnread((u) => new Set(u).add(id));
+          break;
+        }
+        worked = true;
+      } else if (c === "gone" || ++misses >= 5) {
+        put(id, { busy: false, opening: false, err: c !== "gone" ? "Could not reach the app. Answers are saved as they arrive: open this chat again to see it." : sent ? NOT_SENT : "That chat was not found." });
+        break;
+      }
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+    watching.current.delete(id);
+    if (!gone.current && asked.current.n) void loadList();
+  }, [loadList, put]);
+
+  const send = useCallback(
+    (q: string, opts?: { fresh?: boolean }) => {
+      const question = q.trim();
+      const now = opts?.fresh ? null : chatRef.current;
+      if (!question || (now && (liveRef.current[now]?.busy || liveRef.current[now]?.opening))) return null;
+      const id = now ?? crypto.randomUUID();
+      const before = liveRef.current[id] ?? EMPTY;
+      const next: Msg[] = [...before.msgs, { role: "user", content: question }];
+      put(id, { msgs: next, busy: true, err: null });
+      if (!now) {
+        show(id);
+        setList((l) => l && [{ id, title: question.split("\n")[0].slice(0, 90), updatedAt: new Date().toISOString(), busy: true }, ...l]);
+      }
+      const page = PAGE_NAMES[path] ?? (path.startsWith("/app/strategies/") ? "strategy detail" : undefined);
+      void (async () => {
+        let res: Response;
+        let j;
+        try {
+          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page }) });
+          j = await res.json();
+        } catch {
+          // The line dropped or the server stopped in the middle. The answer is saved there if it was finished.
+          return void watch(id, question);
+        }
+        announceChanges(j?.steps);
+        const steps = j?.steps as AgentStep[] | undefined;
+        const unsaved = j?.saved === false ? "This answer could not be saved in the chat, so copy what you need. Its test runs are still under Runs." : null;
+        if (j?.ok) {
+          put(id, { msgs: [...next, { role: "assistant", content: j.text, provider: (j.providers as Provider[] | undefined)?.at(-1), steps }], busy: false, err: unsaved });
+        } else {
+          const done = steps?.some((s) => s.ok);
+          put(id, {
+            msgs: done ? [...next, { role: "assistant", content: UNFINISHED, steps }] : next,
+            busy: false, err: j?.error ?? `The assistant did not answer (error ${res.status}).`,
+          });
+        }
+        if (chatRef.current !== id) setUnread((u) => new Set(u).add(id));
+        if (asked.current.n) void loadList();
+      })();
+      return id;
+    },
+    [path, put, show, watch, loadList],
+  );
+
+  const newChat = useCallback(() => {
+    setStrategyIdea(null);
+    show(null);
+  }, [show]);
+
+  const open = useCallback((id: string) => {
+    setStrategyIdea(null);
+    show(id);
+    if (liveRef.current[id]?.msgs.length || liveRef.current[id]?.opening) return;
+    put(id, { opening: true, err: null });
+    void watch(id);
+  }, [put, show, watch]);
+
+  const loadEarlier = useCallback(async () => {
+    const id = chatRef.current;
+    const first = id ? liveRef.current[id]?.msgs[0]?.id : undefined;
+    if (!id || !first) return;
+    const c = await readChat(id, first);
+    if (c && c !== "gone") put(id, { msgs: [...c.messages, ...liveRef.current[id].msgs], more: c.more });
+    else put(id, { err: "Earlier messages could not be loaded. Try again." });
+  }, [put]);
+
+  const setErr = useCallback((err: string | null) => put(chatRef.current ?? NEW, { err }), [put]);
+  const setDraft = useCallback((text: string) => setDrafts((d) => ({ ...d, [chatRef.current ?? NEW]: text })), []);
+  const isBusy = useCallback((id: string | null) => Boolean(id && live[id]?.busy), [live]);
+
+  // A chat that was working when this page opened is not followed here, so its place in the list is read again.
+  const elsewhere = list?.some((c) => c.busy && !live[c.id]) ?? false;
+  useEffect(() => {
+    if (!elsewhere) return;
+    const t = setInterval(() => void loadList(), 10_000);
+    return () => clearInterval(t);
+  }, [elsewhere, loadList]);
+
+  const key = chatId ?? NEW;
+  const shown = useMemo(() => list?.map((c) => (live[c.id] ? { ...c, busy: live[c.id].busy } : c)) ?? null, [list, live]);
+  const value: Chat = {
+    ...(live[key] ?? EMPTY), chatId, send, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
+    list: shown, listMore, listErr, unread, loadList, draft: drafts[key] ?? "", setDraft, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
 export function useAgentChat(): Chat {
@@ -189,8 +321,7 @@ export const STARTERS = [
 
 /** The conversation and the message box. compact fits the side panel. */
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
-  const { msgs, busy, err, send, reset, setErr, setStrategyIdea, setDockOpen } = useAgentChat();
-  const [text, setText] = useState("");
+  const { chatId, msgs, busy, opening, err, more, send, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
   const [copied, setCopied] = useState<number | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLDivElement>(null);
@@ -198,12 +329,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
   useEffect(() => {
     if (!busy && msgs.at(-1)?.role === "assistant") latest.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
     else if (msgs.length) end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
-  }, [msgs.length, busy]);
+  }, [chatId, msgs.length, busy]);
 
   const submit = (q: string) => {
-    if (busy || !q.trim()) return;
+    if (busy || opening || !q.trim()) return;
     setText("");
-    void send(q);
+    send(q);
   };
 
   const chooseIdea = (idea: string) => {
@@ -214,7 +345,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
   return (
     <div className={compact ? "flex min-h-0 flex-1 flex-col" : ""}>
       <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
-        {msgs.length === 0 && !ideaExample && (
+        {msgs.length === 0 && !opening && !err && !ideaExample && (
           <div className="mb-6">
             <p className="mb-2.5 text-[13px] text-mute">Describe an idea in plain words, or try one of these</p>
             <div className="flex flex-col gap-2">
@@ -233,13 +364,19 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           </div>
         )}
         <div className="flex flex-col gap-3">
+          {more && (
+            <button type="button" onClick={() => void loadEarlier()} className="btn btn-sm self-center">
+              Show earlier messages
+            </button>
+          )}
           {msgs.map((m, i) => (
             <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-[12px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
-              {m.role === "assistant" && <Basis steps={m.steps} />}
+              {m.role === "assistant" && m.content && <Basis steps={m.steps} />}
               <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
+              {m.error && <ErrorNote>{m.error}</ErrorNote>}
               {m.steps?.map((st, k) => (
                 <div key={k} className="mt-3 min-w-0">
                   <p className={`text-[12px] ${st.ok ? "text-mute" : "text-loss"}`}>
@@ -247,6 +384,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
                   {st.ok && <LotWarning args={st.args} />}
+                  {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
                   {st.ok ? <ToolResultView tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
@@ -265,7 +403,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   Save as strategy
                 </Link>
               ))}
-              {m.role === "assistant" && (
+              {m.role === "assistant" && m.content && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -285,10 +423,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               )}
             </div>
           ))}
+          {!busy && !opening && !err && msgs.at(-1)?.role === "user" && <ErrorNote>No answer arrived for this question. Send it again.</ErrorNote>}
+          {opening && <p role="status" className="text-[13px] text-mute">Opening this chat</p>}
           {busy && (
             <p role="status" className="flex items-center gap-2 text-[13px] text-mute">
-              <span aria-hidden className="size-2 animate-pulse rounded-full bg-accent" />
-              Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits.
+              <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
+              Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.
             </p>
           )}
           {err && <ErrorNote>{err}</ErrorNote>}
@@ -314,7 +454,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           className="input"
         />
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={busy || !text.trim()} className="btn-primary">
+          <button type="submit" disabled={busy || opening || !text.trim()} className="btn-primary">
             {busy ? "Working" : ideaExample ? "Ask the agent" : "Send"}
           </button>
           {ideaExample && !text && (
@@ -322,13 +462,13 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               Load example
             </button>
           )}
-          {msgs.length > 0 && (
-            <button type="button" onClick={reset} disabled={busy} className="btn btn-sm">
+          {ideaExample && chatId && (
+            <button type="button" onClick={newChat} className="btn btn-sm">
               New chat
             </button>
           )}
           {!compact && (
-            <span className="hint">Ctrl or Cmd and Enter sends. Chats are not saved, but every run is recorded in the research ledger. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.</span>
+            <span className="hint">Ctrl or Cmd and Enter sends. Every chat is saved. A new chat starts fresh: the model sees nothing from your other chats. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.</span>
           )}
         </div>
       </form>

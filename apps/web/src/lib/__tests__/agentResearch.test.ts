@@ -8,11 +8,12 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
+vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn: () => unknown) => fn() }));
 vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonGrid: vi.fn(), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
 vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
-import { withSteps } from "../agentHistory";
+import { freshHistory, stepsNote } from "../agentHistory";
 import { describeCoverage, describeOptions, searchSeries } from "../research/coverage";
 import { DEFAULT_GATES } from "../constants";
 import { summariseFunded, summariseProfile } from "../research/format";
@@ -152,11 +153,19 @@ describe("exchange hours and follow ups", () => {
     for (const bad of ["09:15-15:30", "9:15-15:30 Asia/Kolkata", "all day"]) expect(ok(bad)).toBe(false);
   });
   it("hands the next question the runs behind the last answer, without the code", () => {
-    const t = withSteps("PF 1.2", [{ tool: "run_backtest", args: { symbol: "NIFTY", code: "secret" }, ok: true, runId: "r9", result: {} }, { tool: "series_stats", args: {}, ok: false, error: "no bars" }]);
+    const t = stepsNote([{ tool: "run_backtest", args: { symbol: "NIFTY", code: "secret" }, ok: true, runId: "r9", result: {} }, { tool: "series_stats", args: {}, ok: false, error: "no bars" }]);
     expect(t).toContain('run_backtest {"symbol":"NIFTY"} (run id r9)');
     expect(t).toContain("series_stats {} failed: no bars");
     expect(t).not.toContain("secret");
-    expect(withSteps("hi")).toBe("hi");
+    expect(stepsNote()).toBe("");
+  });
+  it("forgets the earlier test once a new idea has been tested, and keeps what led to the newest one", () => {
+    const row = (content: string, tested = false) => ({ content, tested });
+    const first = [row("idea A"), row("A made 40%", true), row("why?"), row("because"), row("idea B"), row("which bars?"), row("5m")];
+    expect(freshHistory(first)).toHaveLength(7);
+    const kept = freshHistory([...first, row("B failed", true), row("now with a 2% stop")]).map((r) => r.content);
+    expect(kept).toEqual(["why?", "because", "idea B", "which bars?", "5m", "B failed", "now with a 2% stop"]);
+    expect(kept.join()).not.toContain("40%");
   });
 });
 

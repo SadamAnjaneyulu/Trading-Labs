@@ -132,6 +132,13 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
 5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
+6. **One at a time per instrument**: tests on the same instrument wait for each other (up to 90 seconds, then the second
+   is refused and nothing runs), so chats working side by side never count the same earlier tries or set two splits.
+
+**What the model remembers.** Each chat is its own memory: the model never gets another chat. Inside a chat it gets the
+newest test, the words that led to it and what was said since; once a later idea is tested, older results are not sent
+again. So the first message about a second idea in the same chat still reaches the model next to the previous result: a
+new chat is the clean start. The desk itself remembers every try, because the count is what makes the pass mark stricter.
 
 **Code** gets the in sample bars only. The held back bars are sent in a second run, after steps 1 to 5 passed. Two extra
 checks apply, because code works out its own profit:

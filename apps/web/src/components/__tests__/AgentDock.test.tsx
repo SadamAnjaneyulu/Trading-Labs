@@ -39,7 +39,7 @@ describe("docked research agent", () => {
     await waitFor(() => expect(within(panel).getByText(/One time slot passes/)).toBeTruthy());
     const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
     expect(body.page).toBe("strategy registry");
-    expect(body.messages.at(-1)).toEqual({ role: "user", content: "Is there a 15 minute bias on MNQ?" });
+    expect(body.question).toBe("Is there a 15 minute bias on MNQ?");
     // Time profile: one bar per bucket, the table, the out of sample check.
     expect(panel.querySelectorAll("svg[role=img] rect").length).toBe(profile.buckets.length);
     expect(within(panel).getByText(/Every bucket/)).toBeTruthy();

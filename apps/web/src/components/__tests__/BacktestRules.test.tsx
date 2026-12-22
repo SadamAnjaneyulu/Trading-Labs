@@ -13,7 +13,7 @@ import { AgentChatProvider } from "../AgentChat";
 import { StrategyForm } from "../StrategyForm";
 
 const base = { name: "BTCUSD Intraday Bias", market: "Crypto" as const, stage: "idea" as const, backtest: {}, forward: {}, validation: {} };
-const asked = (f: ReturnType<typeof vi.fn>) => JSON.parse(String((f.mock.calls[0] as [string, RequestInit])[1].body)).messages[0].content as string;
+const asked = (f: ReturnType<typeof vi.fn>) => JSON.parse(String((f.mock.calls[0] as [string, RequestInit])[1].body)).question as string;
 const show = (init: object) => {
   const f = vi.fn(async () => new Response(JSON.stringify({ ok: true, text: "ok", steps: [] })));
   vi.stubGlobal("fetch", f);

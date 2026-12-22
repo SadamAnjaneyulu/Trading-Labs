@@ -113,7 +113,7 @@ curl -X POST $BASE/api/v1/tools/time_of_day_profile \
        "bucket_minutes":5,"return_kind":"bar","is_end":"2023-12-29","fdr_alpha":0.05}'
 ```
 
-Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you) or 502 (the engine failed).
+Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you, after waiting up to 90 seconds for one to finish) or 502 (the engine failed).
 
 ## 5. Limits on the free plan
 

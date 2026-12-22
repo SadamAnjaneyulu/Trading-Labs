@@ -14,6 +14,7 @@ import { engine, EngineError, type BacktestResult, type BulkRow, type ChecksResu
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
+import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
@@ -111,6 +112,14 @@ async function enforceLock(userId: string, a: { market: string; symbol: string; 
   const r = checkLock(await lockStart(userId, a), a, instrument(a));
   if (!r.ok) throw new ToolInputError(r.message);
 }
+
+/** How long a run waits for its turn when others are going, so several chats can test at the same time. */
+const WAIT_MS = 90_000;
+
+/** Only one test at a time counts tries on an instrument, or two chats would both miss the other's. */
+const takeTurn = <T,>(ctx: ToolContext, a: { market: string; symbol: string }, fn: () => Promise<T>) =>
+  inTurn(ctx.userId, instrument(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
+const TURN_TOOLS = new Set(["run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "train_ml_model"]);
 
 const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile"];
 
@@ -368,7 +377,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(ctx.userId, args);
-  const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
+  const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
   // A crypto test given no fee is charged the exchange's published one, and the run says so.
@@ -378,6 +387,12 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (filled.sources) ctx.sources = { ...ctx.sources, ...filled.sources };
   if (priced.added && ctx.sources) ctx.sources.fee_pct = "published exchange fee";
 
+  const on = args as { market?: unknown; symbol?: unknown } | null;
+  const run = () => runNamed(ctx, slot, name, args);
+  return TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run();
+}
+
+async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -470,43 +485,45 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       }
       const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
       if ("error" in found) throw new ToolInputError(found.error);
-      if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
-      const lock = await lockStart(ctx.userId, found);
-      const holdFrom = a.is_end ? nextDay(a.is_end) : lock;
-      const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
-      const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
-      const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
+      return takeTurn(ctx, found, async () => {
+        if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
+        const lock = await lockStart(ctx.userId, found);
+        const holdFrom = a.is_end ? nextDay(a.is_end) : lock;
+        const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
+        const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
+        const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
 
-      // No end from the plan means it kept every day it was shown, which may already stop at the end asked for.
-      const end = w.end ?? a.end ?? auto.end;
+        // No end from the plan means it kept every day it was shown, which may already stop at the end asked for.
+        const end = w.end ?? a.end ?? auto.end;
 
-      const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
-      const wrongLot = checkExecution(found.symbol, a.execution ?? {}, saved);
-      if ("error" in wrongLot) throw new ToolInputError(wrongLot.error);
-      const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
-      ctx.sources = sources;
+        const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
+        const wrongLot = checkExecution(found.symbol, a.execution ?? {}, saved);
+        if ("error" in wrongLot) throw new ToolInputError(wrongLot.error);
+        const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
+        ctx.sources = sources;
 
-      const request: IdeaRequest = {
-        ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,
-        is_end: w.is_end, in_sample_end: w.in_sample_end, lowest_price: w.lowest_price,
-      };
-      const before = await searchSize(ctx.userId, found);
-      const idea = {
-        instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
-        rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings,
-        settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
-      };
-      const label = `Idea: ${template ?? "own rule"} on ${found.symbol} ${found.resample_minutes ? `${found.resample_minutes}m` : found.timeframe}`;
-      const out = await gatedTests(ctx, {
-        series: request, isEnd: w.is_end, label, grid: { template: template ?? null, params, ...(code ? { code } : {}) }, request, code, prior: before.combinations, goPast: [],
-        summary: { is_idea: true, idea }, run: (gates) => runIdea(slot, request, gates),
-        // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
-        done: async () => {
-          if (!lock)
-            await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
-        },
+        const request: IdeaRequest = {
+          ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,
+          is_end: w.is_end, in_sample_end: w.in_sample_end, lowest_price: w.lowest_price,
+        };
+        const before = await searchSize(ctx.userId, found);
+        const idea = {
+          instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
+          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings,
+          settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
+        };
+        const label = `Idea: ${template ?? "own rule"} on ${found.symbol} ${found.resample_minutes ? `${found.resample_minutes}m` : found.timeframe}`;
+        const out = await gatedTests(ctx, {
+          series: request, isEnd: w.is_end, label, grid: { template: template ?? null, params, ...(code ? { code } : {}) }, request, code, prior: before.combinations, goPast: [],
+          summary: { is_idea: true, idea }, run: (gates) => runIdea(slot, request, gates),
+          // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
+          done: async () => {
+            if (!lock)
+              await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
+          },
+        });
+        return { summary: `${summariseIdea(idea)}\n${summariseChecks(out.result, out.runId)}`, data: { ...out.result, idea, ...(code ? { code } : {}) }, runId: out.runId };
       });
-      return { summary: `${summariseIdea(idea)}\n${summariseChecks(out.result, out.runId)}`, data: { ...out.result, idea, ...(code ? { code } : {}) }, runId: out.runId };
     }
     case "run_checks": {
       const a = parse(name, args);
@@ -537,10 +554,10 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         await enforceLock(ctx.userId, request);
         const before = await searchSize(ctx.userId, request);
         const idea = from.idea && { ...from.idea, new_split: false, tries: Math.max(1, before.combinations) };
-        const out = await gatedTests(ctx, {
+        const out = await takeTurn(ctx, request, () => gatedTests(ctx, {
           series: request, isEnd: request.is_end, label: src.label.replace(/^Idea/, "Checks"), grid: { of: src.id, combination: 1, is_end: request.is_end }, request, code: request.code,
           prior: Math.max(0, before.combinations - 1), goPast, of: src.id, summary: { idea }, run: (gates) => runIdea(slot, request, gates),
-        });
+        }));
         return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id, idea, ...(request.code ? { code: request.code } : {}) }, runId: out.runId };
       }
       if (from.kind !== "backtest" && from.kind !== "validation")
@@ -560,11 +577,11 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       await enforceLock(ctx.userId, { ...series, is_end: isEnd });
       const before = await searchSize(ctx.userId, series);
       try {
-        const out = await gatedTests(ctx, {
+        const out = await takeTurn(ctx, series, () => gatedTests(ctx, {
           series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination, is_end: isEnd },
           request: { ...series, id: src.id, combination, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations - src.combinations), goPast, of: src.id, summary: {},
           run: (gates) => slot(() => engine.checks({ ...series, is_end: isEnd, combination, ...gates })),
-        });
+        }));
         return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id }, runId: out.runId };
       } catch (e) {
         if (e instanceof Error && e.message.includes("is_end must leave"))
