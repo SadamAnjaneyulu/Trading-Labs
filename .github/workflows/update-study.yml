@@ -9,9 +9,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:   # temporary: the workflow is not on main yet
-    branches: [claude/project-thread-0mtvot]
-    paths: [.github/workflows/update-study.yml]
 
 jobs:
   study:
