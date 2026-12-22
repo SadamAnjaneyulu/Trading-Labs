@@ -60,3 +60,15 @@ it("shows the coin's own book first and its options on request", () => {
   fireEvent.click(options);
   expect(options.getAttribute("aria-pressed")).toBe("true");
 });
+
+it("changes instrument by changing the address alone, without asking the server", () => {
+  const push = vi.spyOn(window.history, "pushState");
+  show("/app/markets", "at=crypto:BTC");
+  const link = within(screen.getByRole("complementary", { name: "Instruments" })).getByRole("link", { name: "Ethereum, ETH" });
+  expect(fireEvent.click(link)).toBe(false); // the link's own navigation is stopped
+  expect(push).toHaveBeenCalledWith(null, "", "/app/markets?at=crypto%3AETH");
+  push.mockClear();
+  fireEvent.click(link, { ctrlKey: true }); // opening in a new tab stays the browser's job
+  expect(push).not.toHaveBeenCalled();
+  push.mockRestore();
+});

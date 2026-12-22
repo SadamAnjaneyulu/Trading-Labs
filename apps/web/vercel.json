@@ -3,7 +3,7 @@
   "framework": "nextjs",
   "buildCommand": "npm run vercel-build",
   "regions": [
-    "iad1"
+    "sin1"
   ],
   "functions": {
     "src/app/api/live/binance/route.ts": { "regions": ["bom1"] },

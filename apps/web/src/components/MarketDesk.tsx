@@ -56,6 +56,13 @@ function AddStock({ go }: { go: (i: Instrument) => string }) {
 }
 
 function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
+  const live = usePathname() !== PAST;
+  // A live view is drawn here in the browser and only the address changes, so the server is not asked.
+  const swap = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!live || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    window.history.pushState(null, "", e.currentTarget.getAttribute("href"));
+  };
   return (
     <>
       <AddStock go={go} />
@@ -67,7 +74,7 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
               const on = id(i) === id(at);
               return (
                 <li key={i.symbol} className="border-b border-line-soft">
-                  <Link href={go(i)} aria-current={on ? "true" : undefined} className={`flex min-h-[42px] items-center px-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold" : "hover:bg-raise"}`}>{i.label}</Link>
+                  <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[42px] items-center px-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold" : "hover:bg-raise"}`}>{i.label}</Link>
                 </li>
               );
             })}
