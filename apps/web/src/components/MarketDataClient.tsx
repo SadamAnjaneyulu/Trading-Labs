@@ -106,7 +106,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
         <h2 className="panel-title">Look at bars</h2>
         <p className="hint">
           Crypto needs no loading: use market <span className="num">binance</span> (spot) or <span className="num">binance-perp</span>, a pair such as{" "}
-          <span className="num">BTCUSDT</span> and a From date. The live chart is on the <Link className="underline" href="/app/crypto">Crypto page</Link>.
+          <span className="num">BTCUSDT</span> and a From date. The live order book is on the <Link className="underline" href="/app/crypto">Crypto order book</Link> page.
         </p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>

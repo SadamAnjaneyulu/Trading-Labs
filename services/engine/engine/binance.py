@@ -297,6 +297,17 @@ def check() -> None:
                      Bars.from_table(bars), Execution(1, 1, 0, 0, "stop_first", 100_000, 365))
     print(f"backtest engine on 5 years of 15m perp bars built from 1m: {r['bars']:,} bars, {r['combinations']} combinations, "
           f"{[x['metrics']['total_trades'] for x in r['rows']]} trades, {time.monotonic() - t0:.1f} s (plumbing check, no costs)")
+    from .orderbook import order_book_study
+    yesterday = now.date() - timedelta(days=2)
+    for days in (30, 120):
+        t0 = time.monotonic()
+        s = order_book_study("BTCUSDT", yesterday - timedelta(days=days - 1), yesterday)
+        print(f"order book study, {days} days to {yesterday}: {s['samples']:,} samples, {len(s['missing_days'])} days missing, "
+              f"{s['tests']} tests, |t| needed {s['strict_t']:.2f}, {time.monotonic() - t0:.1f} s")
+    for r in s["rows"]:
+        c = lambda v, d=3: "n/a" if v is None else f"{v:+.{d}f}"
+        print(f"  within {r['band_pct']}%, next {r['horizon_minutes']} min: n {r['n']:,} corr {c(r['corr'])} t {c(r['t'], 1)} "
+              f"halves {c(r['first_half'])} {c(r['second_half'])} fifths {' '.join(c(v, 1) for v in r['fifths_bps'] or [])} bps")
     for bad in (("binance", "NOTACOIN"), ("binance-perp", "NOTACOIN")):
         try:
             read_bars(bad[0], bad[1], "1h", iso(this - timedelta(days=60)), None)

@@ -2,13 +2,13 @@ import "server-only";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk, gridSize } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -24,7 +24,7 @@ import { scheduleDrain } from "./jobs";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp"; client?: string; t0?: number };
+export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
@@ -325,6 +325,22 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       let summary = summariseProfile(r, { offset: 0, limit: 120 }, runId);
       if (oos?.looksBefore) summary += `\nCONTAMINATED OOS: this out of sample window on this series was looked at ${oos.looksBefore} times before.`;
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
+    }
+    case "order_book_study": {
+      const a = parse(name, args);
+      // The study reads returns, so the earliest lock on any timeframe of this perpetual applies.
+      const series = `binance-perp/${a.symbol}`;
+      const lock = await db.oosLock.findFirst({ where: { userId: ctx.userId, series: { startsWith: `${series}/` } }, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
+      // A crypto session is one UTC day and the study reads nothing after its last day.
+      const locked = lock?.oosStart.toISOString().slice(0, 10);
+      if (locked && a.end >= locked) throw new ToolInputError(`${series} has its out of sample window locked from ${locked}. Set the last day before ${locked}.`);
+      const r: OrderBookStudy = await slot(() => engine.orderBook(a));
+      const runId = await ledger(ctx, {
+        label: `Order book study: ${a.symbol}`, grid: { bands: [...new Set(r.rows.map((x) => x.band_pct))], horizons: [...new Set(r.rows.map((x) => x.horizon_minutes))] },
+        combinations: r.tests, dataset: dataset({ market: "binance-perp", symbol: a.symbol, timeframe: "5m", start: a.start, end: a.end }, { request: a }),
+        summary: { kind: "order_book", ...r },
+      });
+      return { summary: summariseOrderBook(r, runId), data: r, runId };
     }
     case "check_strategy_code": {
       const a = needCode(parse(name, args));
