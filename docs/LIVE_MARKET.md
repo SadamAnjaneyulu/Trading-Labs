@@ -1,6 +1,6 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Pick an instrument on the left, or type its name in the search box. Each view is a tab: Day view, Option chain, Volatility surface, GARCH and Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Pick an instrument on the left, or type its name in the search box. Each view is a tab: Day view, Next day, Option chain, Volatility surface, GARCH and Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
@@ -18,6 +18,24 @@ Open **Markets** at `/app/markets`. Pick an instrument on the left, or type its 
 The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute, to the latest close. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
 The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, custom stocks and US series have no remaining-session estimate. The chart still works without the range.
+
+## Charts
+
+The Day view draws today's session as candles or a line, in 1, 3, 5, 15, 30 or 60 minute bars. The choice is kept in the browser. The bars are joined in the browser for drawing only.
+
+## Next day
+
+It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. The maths is in `services/engine/engine/outlook.py`.
+
+- **Levels.** Twelve kinds: last session high, low and close, the high and low of the chosen days, pivot R1 and S1, the most traded price and value area, and clusters of turning points. Indices have no volume, so their profile is time spent at each price.
+- **How each is tested.** On every past session the level is worked out from earlier sessions only. It held if, after the first touch, price moved back a quarter of a usual day's range before moving that far through. Both inside one bar counts as broke. It is compared with lines at the same distances from the open taken from other days (200 shuffles). It is called better only if luck gives that result less than 1 time in 240, because twelve kinds are tried.
+- **Ranges.** Past ranges scaled by how much prices were swinging at the time. The low to high bounds are widened until both sides held together that often, and each is checked walking forward.
+- **Probabilities.** Plain counts with the number of days. They are not a forecast of direction.
+- **Not included.** Option open interest, news, events and other markets. Which level wins when several sit together has not been tested.
+
+## Monte Carlo
+
+On the GARCH and Monte Carlo tab, four methods draw future daily closes from stored days (bell curve, shuffled days, blocks of 5 days, GARCH with past shocks). Each shows how often its 8 in 10 band held from earlier starting days. On a stored run's page, four replays of its trades (new order, drawn again, runs of 5, 1 in 10 missed). Replays measure luck, not edge.
 
 ## Reading options
 

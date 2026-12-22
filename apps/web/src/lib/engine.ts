@@ -326,6 +326,37 @@ export type DataWindow = {
   bars: number; first_price: number; lowest_price: number;
 };
 
+export type Count = { k: number; n: number; p: number | null; low: number | null; high: number | null };
+export type LevelRow = {
+  key: string; name: string; group: "basic" | "profile" | "reaction"; price: number; away: number;
+  days: number; touches: number; held: number; resolved: number;
+  rate: number | null; low: number | null; high: number | null; random: number | null; p: number | null;
+  verdict: "better" | "chance" | "few";
+};
+export type RangeRow = { q: number; label: string; width: number; high: number; low: number; up: number; down: number; checked: { inside: number; of: number } | null };
+export type RangeSpan = { n: number; first: string; last: string; rows: RangeRow[]; largest: { width: number; from: string } };
+export type Outlook = {
+  first: string; last: string; sessions: number; left_out: number; days: number; close: number; by_volume: boolean; bar_minutes: number;
+  bars: { at: number; open: number; high: number; low: number; close: number }[];
+  levels: LevelRow[]; barrier_share: number; kinds_tested: number;
+  ranges: { day: RangeSpan; week: RangeSpan; vol_next: number; vol_usual: number };
+  probabilities: { day: { name: string; all: Count; like: Count }[]; week: { name: string; all: Count }[]; close_at: "bottom" | "middle" | "top" };
+};
+export type PriceMonteCarlo = {
+  close: number; horizon: number; paths: number; returns: number; first: string; last: string; garch_needs: number | null;
+  methods: {
+    key: string; name: string; bands: Record<"p5" | "p25" | "p50" | "p75" | "p95", number[]>;
+    end: { p5: number; p50: number; p95: number }; highest: number; lowest: number; checked: { inside: number; of: number };
+  }[];
+};
+export type TradeMonteCarlo = {
+  trades: number; runs: number; at: number[]; actual: { return_pct: number; drawdown_pct: number; equity: number[] };
+  methods: {
+    key: string; name: string; return_pct: Record<"p5" | "p50" | "p95", number>; drawdown_pct: Record<"p50" | "p95" | "p99", number>;
+    chance_of_loss: number; bands: Record<"p5" | "p50" | "p95", number[]>;
+  }[];
+};
+
 export const engine = {
   sessionProfile: (b: { market: string; symbol: string; before: string }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
@@ -358,6 +389,9 @@ export const engine = {
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
+  outlook: (b: { market: string; symbol: string; before: string; days: number }) => post<Outlook>("/markets/outlook", b),
+  priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
+  tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
   lakeHoldings: () => get<Holdings>("/lake/holdings", 60),
   lakeOptionExpiry: (b: { market: string; underlying: string; expiry: string }) => post<ExpiryStrikes>("/lake/option-expiry", b),

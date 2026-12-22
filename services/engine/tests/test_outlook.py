@@ -1,0 +1,147 @@
+from datetime import date, datetime, time, timedelta, timezone
+
+import numpy as np
+import pyarrow as pa
+import pytest
+from fastapi.testclient import TestClient
+
+from engine import outlook as o
+from engine.api import app
+from engine.lake import Lake
+
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def walk(days=160, seed=1, step=5, per_day=75, drop=()):
+    """A random walk, so no level in it can truly hold better than chance."""
+    rng = np.random.default_rng(seed)
+    price, cols = 1000.0, {k: [] for k in ("ts", "session_date", "open", "high", "low", "close", "volume", "open_interest")}
+    day = date(2025, 1, 1)
+    made = 0
+    while made < days:
+        day += timedelta(days=1)
+        if day.weekday() > 4:
+            continue
+        made += 1
+        opening = datetime.combine(day, time(9, 15), IST)
+        price *= 1 + rng.normal(0, 0.004)
+        for i in range(10 if made in drop else per_day):
+            path = price * np.exp(np.cumsum(rng.normal(0, 0.0004, 5)))
+            cols["ts"].append(opening + timedelta(minutes=step * i))
+            cols["session_date"].append(day)
+            cols["open"].append(price)
+            cols["high"].append(max(price, path.max()))
+            cols["low"].append(min(price, path.min()))
+            cols["close"].append(path[-1])
+            cols["volume"].append(0)
+            cols["open_interest"].append(0)
+            price = path[-1]
+    cols["ts"] = pa.array(cols["ts"], pa.timestamp("us", tz="UTC"))
+    cols["session_date"] = pa.array(cols["session_date"], pa.date32())
+    return pa.table(cols), day
+
+
+def test_sessions_leave_out_short_days_and_anything_from_the_cutoff():
+    table, last = walk(80, drop={10})
+    s = o.Sessions(table, 5, last)
+    assert s.n == 78 and s.dropped == 1 and s.dates[-1] < str(last)
+    assert s.by_volume is False
+
+
+def test_hold_and_break_are_read_from_bar_order():
+    high = np.array([[10.0, 10.0, 8.0], [10.0, 11.5, 9.0], [10.2, 9.9, 9.9], [9.0, 9.0, 9.0]])
+    low = np.array([[9.5, 8.5, 7.0], [9.5, 8.5, 8.0], [9.6, 9.6, 9.6], [8.0, 8.0, 8.0]])
+    level, barrier = np.full(4, 10.0), np.full(4, 1.0)
+    # held; both in one bar counts as broke; touched but neither; never touched
+    assert o.outcomes(high, low, level, barrier) == (1, 1, 1)
+
+
+def test_levels_use_only_earlier_sessions():
+    table, last = walk(120)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    full = o.level_table(s, 5)
+    cut = o.Sessions(table, 5, date.fromisoformat(s.dates[90]))
+    short = o.level_table(cut, 5)
+    for key in o.LEVELS:
+        assert np.allclose(full[key][5:91], short[key][5:91], equal_nan=True), key
+
+
+def test_a_random_walk_shows_no_level_that_beats_random_lines():
+    table, last = walk(250, seed=3)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    rows = o.levels(s, 5)
+    assert rows and all(r["verdict"] != "better" for r in rows)
+    tested = [r for r in rows if r["rate"] is not None and r["random"] is not None]
+    assert tested and all(r["resolved"] >= o.MIN_TOUCHES and r["held"] <= r["resolved"] <= r["touches"] <= r["days"] for r in tested)
+
+
+def test_ranges_widen_with_confidence_and_report_how_often_they_held():
+    table, last = walk(250)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    out = o.ranges(s)
+    for span in ("day", "week"):
+        rows = out[span]["rows"]
+        assert rows[0]["width"] < rows[1]["width"] < rows[2]["width"]
+        assert rows[1]["low"] < s.C[-1] < rows[1]["high"]
+        checked = rows[1]["checked"]
+        assert 0.6 < checked["inside"] / checked["of"] <= 1
+    assert out["week"]["n"] == len(range(s.n - 5, 21, -5))
+
+
+def test_both_sides_of_a_range_hold_together_as_often_as_said():
+    rng = np.random.default_rng(9)
+    up, down = np.abs(rng.normal(0, 1, 4000)), np.abs(rng.normal(0, 1, 4000))
+    u, d = o.reach(up, down, 0.8)
+    assert ((up <= u) & (down <= d)).mean() == pytest.approx(0.8, abs=0.01)
+    assert u > np.quantile(up, 0.8) and d > np.quantile(down, 0.8)
+
+
+def test_probabilities_carry_their_counts():
+    table, last = walk(200)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    p = o.probabilities(s, crypto=False)
+    for row in p["day"]:
+        assert row["all"]["k"] <= row["all"]["n"] and row["like"]["n"] <= row["all"]["n"]
+    assert p["day"][0]["all"]["n"] == s.n - 20
+    assert len(o.probabilities(s, crypto=True)["day"]) == len(p["day"]) - 2
+
+
+def test_price_monte_carlo_offers_four_checked_methods():
+    close = 100 * np.exp(np.cumsum(np.random.default_rng(2).normal(0, 0.01, 400)))
+    out = o.price_monte_carlo(close, 5, paths=2000)
+    assert [m["key"] for m in out["methods"]] == list(o.METHODS)
+    for m in out["methods"]:
+        assert len(m["bands"]["p50"]) == 6 and m["end"]["p5"] < close[-1] < m["end"]["p95"]
+        assert 0.55 < m["checked"]["inside"] / m["checked"]["of"] <= 1
+    with pytest.raises(ValueError):
+        o.price_monte_carlo(close[:50], 5)
+
+
+def test_trade_monte_carlo_keeps_the_total_when_only_the_order_changes():
+    pnl = np.random.default_rng(4).normal(10, 100, 120)
+    out = o.trade_monte_carlo(pnl, 100_000, runs=500)
+    by = {m["key"]: m for m in out["methods"]}
+    total = pnl.sum() / 1000
+    assert by["reshuffle"]["return_pct"]["p5"] == pytest.approx(total) == pytest.approx(out["actual"]["return_pct"])
+    assert by["bootstrap"]["return_pct"]["p5"] < by["bootstrap"]["return_pct"]["p95"]
+    assert len(by["skip"]["bands"]["p50"]) == len(out["at"]) and out["at"][-1] == 120
+    with pytest.raises(ValueError):
+        o.trade_monte_carlo(pnl[:5], 100_000)
+
+
+def test_endpoints_read_the_lake(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path))
+    monkeypatch.delenv("ENGINE_TOKEN", raising=False)
+    table, last = walk(130, step=1, per_day=375)
+    Lake.from_env().write_bars(table, "nse", "NIFTY", "1m")
+    client = TestClient(app)
+    ask = {"market": "nse", "symbol": "NIFTY", "before": str(last + timedelta(days=1))}
+    r = client.post("/markets/outlook", json=ask | {"days": 4})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["sessions"] == 130 and body["bar_minutes"] == 5 and len(body["bars"]) == 4 * 75
+    mc = client.post("/markets/montecarlo", json=ask | {"horizon": 5}).json()
+    assert mc["garch_needs"] == 250 and [m["key"] for m in mc["methods"]] == ["normal", "bootstrap", "block"]
+    assert client.post("/markets/outlook", json=ask | {"market": "made-up"}).status_code == 422
+    r = client.post("/research/trade-monte-carlo", json={"pnl": [5.0, -3.0] * 10, "capital": 1000})
+    assert r.status_code == 200 and r.json()["trades"] == 20
