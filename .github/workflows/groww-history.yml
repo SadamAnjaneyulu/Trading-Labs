@@ -18,7 +18,7 @@ on:
         options: [check-storage, sample, plan, download, rebuild, coverage]
         default: sample
       datasets:
-        description: "all, or some of indices,futures,stocks,options,other-indices,other-futures,other-options,other-stocks"
+        description: "all, or some of indices,futures,stocks,options,other-indices,other-futures,other-options,other-stocks, plus vix"
         default: "all"
       latest_top:
         description: "stocks only: fetch just the latest year's N most traded, most traded first (empty: all chosen)"

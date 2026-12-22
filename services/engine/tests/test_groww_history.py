@@ -419,3 +419,24 @@ def test_the_latest_years_most_traded_stocks_can_be_fetched_first():
 
     assert list(gh.chosen_stocks(universe, shares)) == ["AAA", "BBB", "OLD", "ZZZ"]
     assert list(gh.chosen_stocks(universe, shares, 3)) == ["ZZZ", "BBB"]   # rank order, GONE is no longer listed
+
+
+def test_option_expiries_run_newest_first_and_far_dated_ones_last(lake, api, fake):
+    fake.expiries = {"NIFTY": ["2026-01-29", "2026-12-17", "2026-12-24", "2026-12-31"]}
+    api.today = date(2026, 12, 21)
+
+    jobs = gh.plan(["options"], lake, api, date(2026, 1, 1), date(2026, 12, 20))
+
+    assert [j.expiry for j in jobs if j.symbol == "NIFTY"] == [
+        "2026-12-31", "2026-12-24", "2026-12-17", "2026-01-29", "2027-01-28"]
+
+
+def test_india_vix_can_be_fetched_on_its_own_and_runs_first(lake, fake):
+    api = gh.GrowwApi("key", "secret", send=fake, per_second=1e9, sleep=lambda s: None)
+    api.today = date(2026, 12, 21)
+    api._instruments = (INSTRUMENTS + "NSE,12,INDIAVIX,NSE-INDIAVIX,India VIX,IDX,CASH,,,,\n").encode()
+
+    jobs = gh.plan(["vix", "options"], lake, api, date(2026, 1, 1), date(2026, 1, 9))
+
+    assert jobs[0].key == "indices/nse/INDIAVIX" and jobs[0].groww == "NSE-INDIAVIX"
+    assert all(j.dataset == "options" for j in jobs[1:])
