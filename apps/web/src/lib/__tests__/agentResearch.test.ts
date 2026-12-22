@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const h = vi.hoisted(() => ({
-  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake,
+  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
-vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonGrid: vi.fn(), runPythonStrategy: vi.fn() }));
+vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonGrid: vi.fn(), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
 vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
@@ -235,5 +235,18 @@ describe("lot size check", () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ id: "old", label: "Backtest", summary: { kind: "backtest", rows: [] }, dataset: { request, fingerprint: {} } }));
     await expect(runTool(ctx, "rerun_research_run", { id: "old" })).rejects.toThrow(/NIFTY point value is 65/);
     expect(h.engine.backtest).not.toHaveBeenCalled();
+  });
+});
+
+describe("scoring AI written code", () => {
+  it("tells the engine which days were tested, so Sharpe covers the whole period", async () => {
+    h.python = vi.fn(async () => ({ ok: true, trades: 1, tradesCsv: "2024-01-02T04:00:00Z,10", stdout: "" }));
+    h.engine.lakeBars = vi.fn(async () => ({ rows: 3, truncated: false, columns: { ts: dates.slice(0, 3).map((d) => `${d}T04:00:00Z`), session_date: [dates[0], dates[0], dates[1]], open: [], high: [], low: [], close: [], volume: [] } }));
+    h.engine.score = vi.fn(async () => { throw new Error("stop here"); });
+    h.db.searchRun.findFirst = vi.fn(async () => ({ id: "check1", summary: { passed: true } }));
+    const plain = "def strategy(bars, ex):\n    return []\n";
+    h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: null, code_sha256: "" }));
+    await expect(runTool(ctx, "run_python_strategy", { ...s, code: plain, execution: ex, n_trials: 1 })).rejects.toThrow("stop here");
+    expect(h.engine.score).toHaveBeenCalledWith(expect.objectContaining({ sessions: [dates[0], dates[1]] }));
   });
 });

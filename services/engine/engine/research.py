@@ -302,7 +302,8 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
     rows = []
     for p, text in zip(combos, trades_csv):
         tr = code_trades(text, b)
-        m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos)) if tr else None
+        m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos),
+                            window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
         rows.append({
             "params": p,
@@ -384,24 +385,29 @@ def _walk_forward(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date]
 # ------------------------------------------------------------------ trade lists
 def score_trades(trades: list[Trade], capital: float, days_per_year: int, *, is_end: date | None,
                  n_trials: int, trial_sharpe_sd_annual: float, extra_costs: list[float] | None,
-                 monte_carlo_runs: int, seed: int = 0) -> dict:
-    """Desk metrics for a trade list from anywhere (AI written code, another platform), split at is_end."""
+                 monte_carlo_runs: int, seed: int = 0, sessions: list[date] | None = None) -> dict:
+    """Desk metrics for a trade list from anywhere (AI written code, another platform), split at is_end.
+    `sessions` are the days that were tested, when known; each period is then measured over all of its days."""
     ex = Execution(point_value=1, contracts=1, cost_per_contract=0, slippage_points=0, intrabar="skip",
                    capital=capital, days_per_year=days_per_year)
     seg = {"all": trades}
     if is_end is not None:
         seg["in_sample"] = [t for t in trades if t.day <= is_end]
         seg["out_of_sample"] = [t for t in trades if t.day > is_end]
+    days = sorted(sessions or [])
+    inside = {"all": days, "in_sample": [d for d in days if is_end and d <= is_end],
+              "out_of_sample": [d for d in days if is_end and d > is_end]}
     out: dict = {}
     for name, tr in seg.items():
-        m = _metrics(tr, ex, None, n_trials if name != "out_of_sample" else 1, trial_sharpe_sd_annual)
+        window = (inside[name][0], inside[name][-1]) if inside[name] else None
+        m = _metrics(tr, ex, window, n_trials if name != "out_of_sample" else 1, trial_sharpe_sd_annual)
         row = _seven(m)
         if m is not None and name != "out_of_sample":
             row |= {"psr": None if math.isnan(m.psr) else m.psr, "dsr": None if math.isnan(m.dsr) else m.dsr,
                     "top5_share": m.top5_share, "longest_loss_streak": m.longest_loss_streak}
         if extra_costs:
             row["cost_stress"] = [{"extra_cost_per_trade": c,
-                                   **_seven(_metrics([Trade(t.day, t.ts, t.pnl - c) for t in tr], ex, None))}
+                                   **_seven(_metrics([Trade(t.day, t.ts, t.pnl - c) for t in tr], ex, window))}
                                   for c in extra_costs]
         out[name] = row
     if monte_carlo_runs:

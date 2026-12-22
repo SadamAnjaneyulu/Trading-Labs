@@ -205,6 +205,8 @@ async function pythonRun(slot: Slot, a: PythonArgs) {
         engine.score({
           trades_csv: run.tradesCsv, capital: a.execution.capital, days_per_year: a.execution.days_per_year ?? 252, n_trials: a.n_trials,
           is_end: a.is_end, extra_costs: a.extra_costs ?? [], monte_carlo_runs: a.monte_carlo_runs ?? 0,
+          // The days tested, so Sharpe and trades per day cover the whole period and not first trade to last.
+          sessions: [...new Set(bars.columns.session_date as string[])],
         }),
       )
     : null;

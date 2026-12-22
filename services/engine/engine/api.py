@@ -742,6 +742,8 @@ class ScoreIn(Strict):
     extra_costs: list[float] = Field(default_factory=list, max_length=10)
     monte_carlo_runs: int = Field(0, ge=0, le=5000)
     seed: int = Field(0, ge=0, le=2**32 - 1)
+    # The days that were tested, when the caller knows them. A pasted list has none.
+    sessions: list[date] | None = Field(None, max_length=200_000)
 
 
 @app.post("/research/score")
@@ -751,7 +753,7 @@ def research_score(body: ScoreIn):
     try:
         return score_trades(rep.trades, body.capital, body.days_per_year, is_end=body.is_end, n_trials=body.n_trials,
                             trial_sharpe_sd_annual=body.trial_sharpe_sd_annual, extra_costs=body.extra_costs,
-                            monte_carlo_runs=body.monte_carlo_runs, seed=body.seed) | {
+                            monte_carlo_runs=body.monte_carlo_runs, seed=body.seed, sessions=body.sessions) | {
             "rejected_lines": rep.rejected_lines}
     except ValueError as err:
         raise HTTPException(422, str(err))

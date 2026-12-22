@@ -444,7 +444,8 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
     rows, single_trades, cache = [], None, {}
     for p in combos:
         tr, reasons, ambiguous = simulate(template, p, b, ex, first, last, cache)
-        m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos)) if tr else None
+        m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos),
+                            window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
         rows.append({
             "params": p,

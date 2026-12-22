@@ -8,7 +8,7 @@ A trade list is one `date,pnl` row per trade, P&L after commission and slippage.
 
 ## Daily series
 
-For a list, the daily series covers every calendar day from the first trade date to the last. A day's value is the sum of that day's trade P&L, or 0 when no trade happened. Saturdays and Sundays are dropped unless a trade happened on them (exchange calendar, 252 days a year), or kept (crypto, 365). For several lists combined on one account, P&L is multiplied by each list's contracts and summed per day over the period all lists share.
+For a backtest or validation, the daily series covers every day of the period tested, so quiet days at either end count as flat days. A pasted or imported trade list carries no test period, so its series runs from the first trade date to the last. A day's value is the sum of that day's trade P&L, or 0 when no trade happened. Saturdays and Sundays are dropped unless a trade happened on them (exchange calendar, 252 days a year), or kept (crypto, 365). For several lists combined on one account, P&L is multiplied by each list's contracts and summed per day over the period all lists share.
 
 ## Desk metrics
 
@@ -91,7 +91,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.
 
-One combination (`get_run_trades`), on the same daily series as the desk Sharpe (first to last trade day, flat days as 0, daily return = P&L / capital):
+One combination (`get_run_trades`), on a daily series from the first trade day to the last (flat days as 0, daily return = P&L / capital), which can be shorter than the tested period the desk Sharpe uses:
 
 - **Sortino**: mean daily return over the root mean square of the negative days (target 0), times the square root of days per year.
 - **Skew and excess kurtosis**: of the daily returns and of the trade P&Ls. Negative skew means rare large losses; excess kurtosis above 0 means fatter tails than a normal distribution.
