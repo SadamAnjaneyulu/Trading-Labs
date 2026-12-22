@@ -12,7 +12,7 @@ import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
-import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
+import { runPythonCondition, runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { inTurn } from "@/lib/turns";
@@ -29,6 +29,7 @@ import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock, dayBefore } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
+import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
 import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
@@ -174,6 +175,55 @@ async function openDaysOnly(ctx: ToolContext, a: { market: string; symbol: strin
  */
 const searchSplit = (ds: Record<string, unknown>) => ("held_end" in ds && typeof ds.to === "string" ? { is_end: ds.to } : {});
 
+/** What followed a condition, on the in sample days only. The split is the one test_idea uses, fixed now if there is none. */
+async function studyCondition(ctx: ToolContext, slot: Slot, a: z.infer<(typeof TOOL_SPECS)["study_condition"]["input"]>, found: IdeaSeries): Promise<ToolResult> {
+  const lock = await lockStart(ctx.userId, found);
+  const maxBars = barLimit(found, CODE_BARS);
+  const auto = a.start ? {} : defaultDates(found, maxBars, lock);
+  const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: lock ?? undefined }));
+  await enforceLock(ctx.userId, { ...found, is_end: w.is_end });
+  const series = { ...found, start: w.start, end: w.in_sample_end };
+  const run = await runPythonCondition(a.code, barsToCsv(await codeBars(slot, series)));
+  if (!run.ok) throw new EngineError(`The code failed: ${run.error}${run.trace ? `\n${run.trace}` : ""}`);
+  if (!run.events.length) throw new ToolInputError("The condition never held on these bars, so there is nothing to measure. Nothing was counted.");
+
+  const daily = barSize(found) === "1d" || (found.resample_minutes ?? 0) >= 1440;
+  const horizons = a.horizons ?? (daily ? [1, 5, 10, 20] : [1, 3, 6, 12]);
+  const before = await searchSize(ctx.userId, found);
+  const tests = before.combinations + new Set(horizons).size + (daily ? 0 : 1);
+  const r = await slot(() => engine.events({ ...series, events: run.events, horizons, to_close: true, tests }));
+  if (!lock)
+    await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: "Set by the first condition study: the newest 30% of the days" } }).catch(() => null);
+
+  // What one buy and sell would cost, so a small move is not mistaken for money.
+  const { execution } = fillExecution(found.market, found.symbol, {}, await savedInstrument(ctx.userId, found.market, found.symbol), w.first_price, false);
+  const value = execution.point_value * w.first_price;
+  const cost = execution.cost_per_contract / value + (2 * execution.slippage_points) / w.first_price + (2 * (execution.fee_pct ?? 0)) / 100;
+  const cost_pct = Number.isFinite(cost) && cost > 0 ? cost * 100 : null;
+
+  const { fingerprint, ...stats } = r;
+  const result = { condition: a.condition, bar: barSize(found), instrument: instrument(found), cost_pct, held_back: w.held_back, ...stats };
+  const runId = await ledger(ctx, {
+    label: `Condition: ${a.condition} on ${found.symbol} ${barSize(found)}`.slice(0, 200), grid: { horizons: stats.rows.map((x) => x.horizon), code: a.code },
+    combinations: stats.rows.length,
+    dataset: dataset(series, { is_end: w.is_end, request: { ...series, condition: a.condition, code: a.code, horizons }, code: a.code, fingerprint: makeFingerprint({ engine: fingerprint, code: a.code, request: a, result: r }) }),
+    summary: { kind: "events", ...result },
+  });
+
+  const n = (v: number | null, d = 3) => (v == null ? "n/a" : v.toFixed(d));
+  const lines = stats.rows.map((x) =>
+    `${horizonName(x.horizon)}: ${x.events} times, average ${n(x.mean_pct)}%, normal ${n(x.normal_pct)}%, extra ${n(x.excess_pct)}%, up ${n(x.up_pct, 0)}%, t ${n(x.t, 2)}, p after ${stats.tests} tries ${n(x.p_adjusted)}, halves ${n(x.first_half_pct)}% and ${n(x.second_half_pct)}%`);
+  const summary = [
+    `Condition "${a.condition}" on ${instrument(found)} ${barSize(found)}. In sample ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). The days from ${w.held_back.first} are held back and were not read.`,
+    `It held on ${stats.events_flagged} bars. Moves start at the next bar's open. Normal is what follows the same time into the session.`,
+    ...lines,
+    conditionVerdict(stats).text,
+    ...(cost_pct == null ? ["No cost is known for this instrument."] : [`One buy and sell costs about ${cost_pct.toFixed(3)}%.`]),
+    `Run ${runId}. This study counts as ${stats.rows.length} tries on ${instrument(found)}.`,
+  ].join("\n");
+  return { summary, data: result, runId };
+}
+
 /** How long a run waits for its turn when others are going, so several chats can test at the same time. */
 const WAIT_MS = 90_000;
 
@@ -182,7 +232,7 @@ const takeTurn = <T,>(ctx: ToolContext, a: { market: string; symbol: string }, f
   inTurn(ctx.userId, instrument(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
 const TURN_TOOLS = new Set(["run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "train_ml_model"]);
 
-const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile"];
+const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile", "events"];
 
 /**
  * Everything already tried on this instrument, on any bar size: strategies, ideas, ML and bulk runs, and each time slot
@@ -784,6 +834,12 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (oos?.looksBefore) summary += `\nCONTAMINATED OOS: this out of sample window on this series was looked at ${oos.looksBefore} times before.`;
       return { summary, data: { ...r, oos_looks_before: oos?.looksBefore ?? null }, runId };
     }
+    case "study_condition": {
+      const a = parse(name, args);
+      const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
+      if ("error" in found) throw new ToolInputError(found.error);
+      return takeTurn(ctx, found, () => studyCondition(ctx, slot, a, found));
+    }
     case "order_book_study": {
       const a = parse(name, args);
       // The study reads returns, so the earliest lock on any timeframe of this perpetual applies.
@@ -1182,8 +1238,17 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           fresh = { engine: x.engineFp, result: x.check, code: req.code, compare: [stored, x.check] };
           break;
         }
+        case "events": {
+          const { condition: _c, code, horizons, ...series } = ds.request as IdeaSeries & { start?: string; end?: string; condition: string; code: string; horizons: number[] };
+          await openDaysOnly(ctx, series);
+          const run = await runPythonCondition(code, barsToCsv(await codeBars(slot, series)));
+          if (!run.ok) throw new EngineError(`The code failed: ${run.error}`);
+          const x = await slot(() => engine.events({ ...series, events: run.events, horizons, to_close: true, tests: Number(stored.tests) }));
+          fresh = { engine: x.fingerprint, result: x, code, compare: [stored.rows, x.rows] };
+          break;
+        }
         default:
-          throw new ToolInputError("Reruns cover backtests, validations, time profiles, code checks, code runs and code grids.");
+          throw new ToolInputError("Reruns cover backtests, validations, time profiles, condition studies, code checks, code runs and code grids.");
       }
       const now = makeFingerprint({ engine: fresh.engine, code: fresh.code, request: ds.request, result: fresh.result });
       const same = {

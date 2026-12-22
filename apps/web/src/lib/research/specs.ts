@@ -115,6 +115,16 @@ export const timeProfileSchema = z.object({
   fdr_alpha: z.number().gt(0).lt(1).describe("False discovery rate for flagging buckets (Benjamini Hochberg), for example 0.05"),
 });
 
+export const conditionSchema = z.object({
+  market: series.market,
+  symbol: series.symbol,
+  timeframe: z.string().min(1).max(16).describe("Bar size, for example 5m, 15m or 1d. Built from smaller stored bars when needed"),
+  start: day.optional().describe("First day, only when the user gave one"),
+  condition: z.string().min(3).max(400).describe("The condition in the user's words"),
+  code: z.string().min(20).max(20_000).describe("Python: condition(bars) returns True or False for every bar"),
+  horizons: z.array(z.number().int().min(1).max(500)).min(1).max(6).optional().describe("Bars ahead to measure, only when the user named them"),
+});
+
 export const orderBookSchema = z.object({
   symbol: z.string().regex(/^[A-Z0-9]{2,30}$/, "Capitals, for example BTCUSDT").describe("Binance USD-M perpetual, for example BTCUSDT"),
   start: day.describe("First day (UTC), 2023-01-01 at the earliest"),
@@ -168,7 +178,7 @@ export const codeCheckSchema = z.object({
     .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
 });
 
-export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run", "run_checks", "test_idea"] as const;
+export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run", "run_checks", "test_idea", "study_condition"] as const;
 export const jobIdSchema = z.object({ id: z.string().min(1).max(40).describe("Job id from submit_job") });
 
 export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
@@ -347,6 +357,16 @@ export const TOOL_SPECS = {
       "Use it for questions like 'is there a bias at certain 5 minute slots'.",
     input: timeProfileSchema,
     readOnly: true,
+  },
+  study_condition: {
+    title: "What happened after a condition",
+    description:
+      "Edge research, not a strategy: no entry, exit or costs. Answers 'what does the price do after X'. Give code defining condition(bars), bars being a pandas DataFrame with ts (UTC), session_date, open, high, low, close, volume, " +
+      "returning True or False for every bar from that bar and earlier ones only (it is tested for look ahead). Returns are measured from the next bar's open over several horizons and, within a day, to the close, against what normally follows " +
+      "at the same time into the session. Runs on in sample days only, holding back the newest 30% as test_idea does. Every horizon counts as a try on the instrument, and p values are multiplied by all tries so far. " +
+      "A lead is something to test with test_idea, never a strategy.",
+    input: conditionSchema,
+    readOnly: false,
   },
   order_book_study: {
     title: "Order book lean against the next move",
@@ -612,6 +632,7 @@ export function toolJsonSchema(name: ToolName): Record<string, unknown> {
 /** Rules every AI that drives the lab must follow. Sent as MCP server instructions and in the agent's prompt. */
 export const RESEARCH_RULES = `Trading Labs research rules:
 - When writing strategy code, start from get_example_code and save code you reuse with save_strategy_code.
+- For 'what happens after or when something', use study_condition: it needs no entry or exit.
 - For a trading idea, start with test_idea. It works out the data, the split, costs and capital itself, so do not ask the user for them. Say which values it filled in.
 - With the other tools, never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.

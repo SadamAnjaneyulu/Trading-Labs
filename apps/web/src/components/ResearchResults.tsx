@@ -10,6 +10,7 @@ import { fundedRows } from "@/lib/research/format";
 import { ChecksCard, type ChecksView } from "./ChecksCard";
 import { CarryOn } from "./CarryOn";
 import { carryOn } from "@/lib/checks";
+import { ConditionCard, type ConditionResult } from "./ConditionCard";
 
 type P = Record<string, string | number | boolean>;
 
@@ -582,6 +583,7 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
     return <ChecksCard r={r} action={next && source ? <CarryOn runId={source} combination={r.combination} isEnd={r.in_sample.last} {...next} /> : null} />;
   }
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
+  if (tool === "study_condition") return <ConditionCard r={result as ConditionResult} />;
   if (tool === "check_strategy_code") return <CodeCheckCard r={result as CodeCheckData} />;
   if (tool === "run_python_strategy" && "rows" in result) {
     const g = result as (BacktestResult | ValidateResult) & { code?: string };

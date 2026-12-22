@@ -30,6 +30,7 @@ from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
 from .checks import MAX_SEARCH, Sessions, plan_window, run_checks, run_code_checks
+from .events import event_study
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -826,6 +827,30 @@ def research_time_profile(body: ProfileIn):
     try:
         r = time_of_day_profile(t, body.tz, body.bucket_minutes, body.return_kind, body.group, body.is_end,
                                 body.fdr_alpha)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class EventsIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    events: list[datetime] = Field(max_length=200_000)
+    horizons: list[int] = Field(max_length=10)
+    to_close: bool = True
+    tests: int = Field(ge=1, le=10**9)
+
+
+@app.post("/research/events")
+def research_events(body: EventsIn):
+    t = _load_bars(body)
+    try:
+        r = event_study(t, body.events, body.horizons, body.to_close, body.tests)
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}

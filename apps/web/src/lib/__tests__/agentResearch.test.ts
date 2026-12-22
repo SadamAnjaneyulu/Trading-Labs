@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const h = vi.hoisted(() => ({
-  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake, jobs: null as unknown as Fake,
+  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake, jobs: null as unknown as Fake, condition: null as unknown as Fake,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
 vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn: () => unknown) => fn() }));
-vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonGrid: vi.fn(async () => ({ ok: true, tradesCsv: "", stdout: "" })), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
+vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonCondition: (...a: unknown[]) => h.condition(...a), runPythonGrid: vi.fn(async () => ({ ok: true, tradesCsv: "", stdout: "" })), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
 vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
@@ -389,6 +389,40 @@ describe("test_idea", () => {
     expect(r.summary).toContain("capital 780000 (default)");
     expect(r.summary).toContain("Held back 2024-12-02 to 2026-12-21");
     expect(r.summary.length).toBeLessThan(4000);
+  });
+
+  const gap = { market: "nse", symbol: "NIFTY", timeframe: "15m", condition: "the day opens more than 1% up", code: "def condition(bars):\n    return bars['open'] > 0\n" };
+  const slot = (horizon: number | string) => ({ horizon, events: 40, sessions: 40, mean_pct: 0.1, median_pct: 0.1, up_pct: 60, normal_pct: 0.01, excess_pct: 0.09, t: 3, p: 0.001, p_adjusted: 0.01, first_half_pct: 0.1, second_half_pct: 0.08, lead: horizon === 1, years: [] });
+
+  it("measures a condition on in sample days only, counts every horizon and fixes the split", async () => {
+    h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 7 }, _count: { _all: 2 } }));
+    h.condition = vi.fn(async () => ({ ok: true, events: ["2024-01-02T04:00:00+00:00"], probes: 20 }));
+    h.engine.events = vi.fn(async (b: { tests: number }) => ({ bars: 100, sessions: 40, first_session: "2020-01-01", last_session: "2024-11-29", intraday: true, events_flagged: 1, tests: b.tests, rows: [slot(1), slot("close")] }));
+    const r = await runTool(ctx, "study_condition", { ...gap, horizons: [1] });
+    expect(h.engine.lakeBars.mock.calls[0][0]).toMatchObject({ end: w.in_sample_end });
+    expect(h.engine.events.mock.calls[0][0]).toMatchObject({ end: w.in_sample_end, horizons: [1], tests: 9 });
+    expect(h.db.oosLock.create.mock.calls[0][0].data.oosStart).toEqual(new Date(`${w.hold_from}T00:00:00Z`));
+    expect(h.db.searchRun.create.mock.calls[0][0].data).toMatchObject({ combinations: 2, summary: { kind: "events" }, dataset: { market: "nse", symbol: "NIFTY", is_end: w.is_end } });
+    expect(h.db.oosLook.create).not.toHaveBeenCalled();
+    expect(r.summary).toContain("A lead, not yet a strategy: the move 1 bar on is higher than usual.");
+    expect(r.summary).toContain("were not read");
+
+    const saved = h.db.searchRun.create.mock.calls[0][0].data;
+    h.db.searchRun.findFirst = vi.fn(async () => ({ id: "run1", label: saved.label, dataset: saved.dataset, summary: saved.summary }));
+    const again = await runTool(ctx, "rerun_research_run", { id: "run1" });
+    expect(h.engine.events.mock.calls[1][0]).toEqual(h.engine.events.mock.calls[0][0]);
+    expect(again.data).toMatchObject({ same: { code: true, result: true } });
+  });
+
+  it("counts nothing when the condition looks ahead or never holds", async () => {
+    h.engine.events = vi.fn();
+    h.condition = vi.fn(async () => ({ ok: false, error: "the condition looks ahead", trace: "" }));
+    await expect(runTool(ctx, "study_condition", gap)).rejects.toThrow(/looks ahead/);
+    h.condition = vi.fn(async () => ({ ok: true, events: [], probes: 10 }));
+    await expect(runTool(ctx, "study_condition", gap)).rejects.toThrow(/never held/);
+    expect(h.engine.events).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+    expect(h.db.oosLock.create).not.toHaveBeenCalled();
   });
 
   it("lists an idea's trades again, in sample only", async () => {
