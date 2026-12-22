@@ -48,6 +48,15 @@ left blank, never guessed.
 
 Binance's archive is licensed for non commercial use (CC BY-NC-SA 4.0).
 
+## Time of day study
+
+`python -m engine.intraday_bias BTCUSDT 2026-12-21`, or the **Intraday bias study** workflow, tests every 5 minute slot of the UTC day over
+a year of spot bars: 2,210 tests in 5 groups, each held to the largest result random signs give. The 3 years before are used only to
+check what the year found. The fixed plan is at the top of `engine/intraday_bias.py`. It is not written to the research ledger.
+
+Run on BTCUSDT for the year to 2026-12-21: nothing passed. The largest slot average was 2.4 bps, against 10 bps to enter and leave a
+perpetual with market orders. Only the size of the moves repeats (rank correlation 0.83 with the earlier years).
+
 ## Rules
 
 - Only closed bars. The bar still forming is never used in a backtest.
