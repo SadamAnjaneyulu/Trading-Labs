@@ -39,7 +39,7 @@ function SevenCells({ m }: { m: Seven | null | undefined }) {
 function ExecutionLine({ ex }: { ex: BacktestExecution }) {
   return (
     <>
-      Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
+      Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}{ex.funding_excluded ? "perpetual funding not charged, " : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
     </>
   );
 }

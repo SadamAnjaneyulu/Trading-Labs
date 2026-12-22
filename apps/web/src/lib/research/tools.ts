@@ -451,7 +451,17 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
 
   const on = args as { market?: unknown; symbol?: unknown } | null;
   const run = () => runNamed(ctx, slot, name, args);
-  return TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run();
+  const out = await (TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run());
+  return on?.market === "binance-perp" && ["run_backtest", "validate_strategy", "train_ml_model", "run_python_strategy"].includes(name) ? withFundingNote(out) : out;
+}
+
+/** Funding is not in any backtest yet, so every perpetual result says so. */
+function withFundingNote(r: ToolResult): ToolResult {
+  const data = r.data as { execution?: object } | undefined;
+  return {
+    ...r, summary: `${r.summary}\nPerpetual funding payments are not charged in these results.`,
+    ...(data?.execution ? { data: { ...data, execution: { ...data.execution, funding_excluded: true } } } : {}),
+  };
 }
 
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {

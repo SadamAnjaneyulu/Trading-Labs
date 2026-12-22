@@ -26,7 +26,7 @@ export const CRYPTO_NOTE = [
   "Read from Binance on demand, not stored (free, no loading step). Timeframes 1m, 3m, 5m, 15m, 30m, 1h, 4h, 1d. A start date is required; a session is one UTC day.",
   "binance/<PAIR>: spot, for example binance/BTCUSDT. History from the pair's listing (2017 at the earliest) to the last closed bar. Also 1s.",
   "binance-perp/<PAIR>: USD-M perpetual futures, for example binance-perp/BTCUSDT. History from 2019 at the earliest to the last day Binance has published, normally yesterday.",
-  "point_value is 1 and contracts is the number of coins. Use days_per_year 365. Costs are a fixed amount per coin, while Binance charges a percentage of trade value, and perpetual funding payments are not included: say so with every result.",
+  "point_value is 1 and contracts is the number of coins. Use days_per_year 365. A test given no fee is charged the published taker fee per fill (spot 0.1%, perpetuals 0.05%). Perpetual funding payments are not included: say so with every perpetual result.",
   "Order book: order_book_study tests bid and ask size within 0.2% to 5% of the price, perpetuals only, from 2023. Backtests cannot read it.",
 ].join("\n");
 
