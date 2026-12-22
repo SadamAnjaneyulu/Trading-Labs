@@ -1,10 +1,7 @@
 "use client";
 
-import { useAgentChat } from "./AgentChat";
-import { MarketTape } from "./MarketTape";
-import { FactorPanel } from "./FactorPanel";
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { chartPerformance, chartRegime, marketCoverage } from "@/app/actions";
 import type { PerformanceChart, RegimeChart } from "@/lib/charts";
 import type { LakeSeries } from "@/lib/engine";
@@ -13,10 +10,7 @@ import { num, pct01 } from "@/lib/format";
 import { Empty, ErrorNote, Kpi } from "./ui";
 import { LinePlot, Snapshot } from "./Plots";
 import { useOutput } from "./Output";
-import { MarketMonitor } from "./live/MarketMonitor";
 
-const views = ["Market monitor", "Performance", "Factors", "Market regime", "IV surface", "Order book"] as const;
-type Mode = typeof views[number];
 
 export function Diagnostics({ data, currency }: { data: PerformanceChart; currency: Currency }) {
   const { points, histogram, months } = data;
@@ -33,8 +27,8 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
     </div>
     <p className="hint">VaR and shortfall use daily returns on starting capital. With fewer than 100 days the worst 5% can be just a handful of observations.</p>
     <div className="grid gap-5 lg:grid-cols-2">
-      <LinePlot title={"Cumulative P&L · "+currency} labels={labels} values={points.map(p => p.equity)} hint="Look for long flat stretches or gains concentrated in a few days." />
-      <LinePlot title="Underwater curve" percent labels={labels} values={points.map(p => p.drawdown)} hint="Depth measures loss from the prior peak. Width shows how long recovery took." />
+      <LinePlot area title={"Profit and loss, "+currency} labels={labels} values={points.map(p => p.equity)} hint="Look for long flat stretches or gains concentrated in a few days." />
+      <LinePlot title="Drawdown" percent area tone="second" labels={labels} values={points.map(p => p.drawdown)} hint="Depth measures loss from the prior peak. Width shows how long recovery took." />
       <LinePlot title="Rolling return" percent labels={labels} values={points.map(p => p.rolling)} hint="A fall below zero means the most recent window lost money after costs." />
       <LinePlot title="Rolling volatility · annualized" percent labels={labels} values={points.map(p => p.volatility)} hint="Higher variability can make a formerly comfortable position too large." />
       <LinePlot title="Rolling Sharpe · annualized" labels={labels} values={points.map(p => p.sharpe)} hint="A short window is noisy. Look for persistent changes across several windows." />
@@ -47,13 +41,13 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
       </div>
     </div>
     <h3 className="font-semibold">Monthly returns · fixed capital</h3>
-    <div className="table-wrap"><table className="table"><thead><tr><th>Year</th>{["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map(m => <th key={m}>{m}</th>)}</tr></thead>
+    <div className="table-wrap"><table className="table"><thead><tr><th>Year</th>{["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"].map(m => <th key={m} className="text-right">{m}</th>)}</tr></thead>
       <tbody>{years.map(y => <tr key={y}><td>{y}</td>{Array.from({length:12}, (_, i) => {
         const v = months[y+"-"+String(i+1).padStart(2,"0")];
-        return <td key={i} className="num" style={v ? { backgroundColor: `rgba(${v > 0 ? "34,197,94" : "239,68,68"},${Math.min(.55,.09+Math.abs(v)*6)})` } : {}}>{v == null ? "—" : pct01(v,2)}</td>;
+        return <td key={i} className="num" style={v ? { backgroundColor: `color-mix(in srgb, var(--color-${v > 0 ? "gain" : "loss"}) ${Math.min(45, 8 + Math.abs(v) * 500).toFixed(0)}%, transparent)` } : {}}>{v == null ? "—" : pct01(v,2)}</td>;
       })}</tr>)}</tbody>
     </table></div>
-    <p className="hint">First and last months may be partial. A missing month has no calendar coverage. Darker cells indicate smaller moves.</p>
+    <p className="hint">First and last months may be partial. A missing month has no calendar coverage. Stronger colour means a bigger move.</p>
   </div>;
 }
 
@@ -67,8 +61,8 @@ function RegimeView({ data }: { data: RegimeChart }) {
       <Kpi label="Realized volatility" value={pct01(latest.volatility)} note="Annualized close to close" />
     </div>
     <LinePlot title="Session close" labels={labels} values={points.map(p => p.price)} />
-    <div className="flex h-6 overflow-hidden rounded">{points.map(p => <div key={p.label} className={`flex-1 ${p.regime === "Range" ? "bg-dim" : p.regime === "Mixed" ? "bg-line-strong" : p.regime === "Uptrend" ? "bg-gain" : "bg-loss"}`} title={p.label+" · "+p.regime} />)}</div>
-    <p className="hint">Green indicates an uptrend, red a downtrend, light gray a range and dark gray mixed conditions. The last session may be incomplete.</p>
+    <div className="flex h-6 overflow-hidden rounded">{points.map(p => <div key={p.label} className={`flex-1 ${p.regime === "Range" ? "bg-accent" : p.regime === "Mixed" ? "bg-line-strong" : p.regime === "Uptrend" ? "bg-gain" : "bg-loss"}`} title={p.label+" · "+p.regime} />)}</div>
+    <p className="hint">Green indicates an uptrend, red a downtrend, blue a range and grey mixed conditions. The last session may be incomplete.</p>
     <div className="grid gap-5 md:grid-cols-2">
       <LinePlot title="Directional efficiency" percent labels={labels} values={points.map(p => p.efficiency)} />
       <LinePlot title="Annualized volatility" percent labels={labels} values={points.map(p => p.volatility)} />
@@ -77,70 +71,95 @@ function RegimeView({ data }: { data: RegimeChart }) {
   </div>;
 }
 
-export function ResearchCharts({ sources, agent, admin, initialKind, history }: { sources: DeskSource[]; agent: boolean; admin:boolean; initialKind?:string; history:boolean }) {
-  const { setDockOpen } = useAgentChat();
-  const [mode, setMode] = useState<Mode>(initialKind==="iv"?"IV surface":initialKind==="depth"?"Order book":"Market monitor");
-  const [pending,start] = useTransition();
-  const [error,setError] = useState("");
-  const [series,setSeries] = useState<LakeSeries[]>([]);
-  const [result,setResult] = useState<{ input: unknown; data: PerformanceChart | RegimeChart } | null>(null);
-  const [id,setId] = useState(sources[0]?.id ?? "");
-  const source = sources.find(s => s.id === id);
-  const { log } = useOutput();
-  function reset() { setResult(null); setError(""); }
-  function choose(m: Mode) {
-    reset(); setMode(m);
-    if (m === "Market regime") start(async () => {
-      const r = await marketCoverage();
-      if (!r.ok) return setError(r.error);
-      setSeries(r.data);
-    });
-  }
-  function generate(form: FormData) {
-    reset();
-    start(async () => {
-      const n = (k: string) => Number(form.get(k));
-      const input = { mode, ...Object.fromEntries(form), strategy: mode === "Performance" ? source?.name : undefined, annual: mode === "Performance" ? source?.daysPerYear : mode === "Market regime" ? n("annual") : undefined,
-        series: mode === "Market regime" ? series[n("series")] : undefined };
-      const r = mode === "Performance" ? await chartPerformance({ strategyId: id, capital: n("capital"), window:n("window"), annual:252, extra:n("extra") })
-        : await chartRegime({ ...series[n("series")], start: String(form.get("start")), end: String(form.get("end")), window:n("window"), days_per_year:n("annual") });
-      if (!r.ok) return setError(r.error);
-      setResult({ data:r.data, input });
-      log("Live market · " + mode);
-    });
-  }
-  const d = result?.data;
-  const ready = mode === "Performance" ? !!source : mode !== "Market regime" || series.length > 0;
-  return <div className="space-y-5">
-    <div className="flex flex-wrap gap-1 border-b border-line pb-3">{views.map(m => <button key={m} disabled={pending} aria-pressed={mode === m} className={m === mode ? "btn" : "btn-ghost"} onClick={() => choose(m)}>{m === "Market regime" ? "Regime history" : m === "IV surface" ? "Recorded IV" : m === "Order book" ? "Recorded book" : m}</button>)}
-      {agent && <button className="btn ml-auto" onClick={() => setDockOpen(true)}>Ask the agent</button>}
+/** Runs one chart request at a time and shows its result with the numbers to download. */
+function useCharts<T>() {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<{ input: unknown; data: T } | null>(null);
+  const reset = () => { setResult(null); setError(""); };
+  return { pending, start, error, setError, result, setResult, reset };
+}
+
+function Result({ fingerprint, data, children }: { fingerprint: string; data: unknown; children: React.ReactNode }) {
+  return <section className="panel min-w-0 space-y-4">
+    {children}
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+      <span className="hint">Input fingerprint {fingerprint.slice(0, 16)}</span>
+      <Snapshot data={data} name="research-chart" />
     </div>
-    {mode === "Market monitor" ? <MarketMonitor /> : mode === "Factors" ? <FactorPanel /> : mode === "IV surface" || mode === "Order book" ?
-      <MarketTape key={mode} admin={admin} history={history} kind={mode === "IV surface" ? "iv" : "depth"} /> : <form key={mode} onChange={reset} onSubmit={e => {e.preventDefault(); generate(new FormData(e.currentTarget));}}>
+  </section>;
+}
+
+const Rolling = () => <label className="field">Rolling days<input name="window" className="input num w-28" required type="number" min="5" max="252" defaultValue="20" /></label>;
+
+/** Daily profit, drawdown and risk of one saved trade list. */
+export function PerformanceCharts({ sources }: { sources: DeskSource[] }) {
+  const { pending, start, error, setError, result, setResult, reset } = useCharts<PerformanceChart>();
+  const [id, setId] = useState(sources[0]?.id ?? "");
+  const source = sources.find((s) => s.id === id);
+  const { log } = useOutput();
+  if (!source) return <section className="panel"><Empty title="No saved trade list yet" action={<Link href="/app/lab" className="btn-primary">Import trades</Link>}>These charts read a trade list you saved to a strategy. A backtest the agent ran has its charts on its own page, under <Link className="underline" href="/app/runs">Runs</Link>.</Empty></section>;
+  return <div className="space-y-5">
+    <form onChange={reset} onSubmit={(e) => {
+      e.preventDefault();
+      const form = new FormData(e.currentTarget), n = (k: string) => Number(form.get(k));
+      reset();
+      start(async () => {
+        const r = await chartPerformance({ strategyId: id, capital: n("capital"), window: n("window"), annual: 252, extra: n("extra") });
+        if (!r.ok) return setError(r.error);
+        setResult({ data: r.data, input: { mode: "Performance", ...Object.fromEntries(form), strategy: source.name, annual: source.daysPerYear } });
+        log(`Drew performance charts for ${source.name}`);
+      });
+    }}>
       <fieldset disabled={pending} className="panel flex min-w-0 flex-wrap items-end gap-4">
-        {mode === "Performance" && (source ? <>
-          <label className="field grow">Saved backtest<select name="strategyId" value={id} className="input" onChange={e => setId(e.target.value)}>
-            {sources.map(s => <option key={s.id} value={s.id}>{s.name} · {currencyFor(s.market)}</option>)}</select></label>
-          <label className="field">Starting capital<input className="input num" required min=".01" step="any" name="capital" type="number" /></label>
-          <label className="field">Extra cost per trade<input className="input num" required min="0" step="any" defaultValue="0" name="extra" type="number" /></label>
-        </> : <Empty title="No saved backtest yet" action={<Link href="/app/lab" className="btn">Import trades</Link>}>Import a closed trade list. You can try the recorded IV and recorded book examples without data.</Empty>)}
-        {mode === "Market regime" && (series.length ? <>
-          <label className="field grow">Market data<select name="series" className="input">{series.map((s,i) => <option value={i} key={i}>{s.market} / {s.symbol} / {s.timeframe}</option>)}</select></label>
-          <label className="field">From UTC<input className="input" type="date" name="start" required /></label>
-          <label className="field">Until UTC (exclusive)<input className="input" type="date" name="end" required /></label>
-          <label className="field">Sessions per year<select className="input" name="annual"><option>252</option><option>365</option></select></label>
-        </> : <p className="hint">{pending ? "Reading coverage…" : <>No series loaded. <Link className="underline" href="/app/data">Import OHLCV bars in Data.</Link></>}</p>)}
-        {ready && (mode === "Performance" || mode === "Market regime") && <label className="field">Rolling days<input name="window" className="input num w-28" required type="number" min="5" max="252" defaultValue="20" /></label>}
-        {ready && <button className="btn-primary">{pending ? "Computing…" : "Generate charts"}</button>}
+        <label className="field grow">Saved trade list<select name="strategyId" value={id} className="input" onChange={(e) => setId(e.target.value)}>
+          {sources.map((s) => <option key={s.id} value={s.id}>{s.name}, {currencyFor(s.market)}</option>)}</select></label>
+        <label className="field">Starting capital<input className="input num" required min=".01" step="any" name="capital" type="number" /></label>
+        <label className="field">Extra cost per trade<input className="input num" required min="0" step="any" defaultValue="0" name="extra" type="number" /></label>
+        <Rolling />
+        <button className="btn-primary">{pending ? "Computing" : "Draw the charts"}</button>
       </fieldset>
-    </form>}
+    </form>
     {error && <ErrorNote>{error}</ErrorNote>}
-    {d && <section className="panel min-w-0 space-y-4">
-      {"histogram" in d ? <Diagnostics data={d} currency={currencyFor(source!.market)} /> : <RegimeView data={d} />}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-        <span className="hint">Input fingerprint · {("version" in d ? d.version.sha256 : d.fingerprint.data.sha256).slice(0,16)}</span>
-        <Snapshot data={result} name="research-chart" />
-      </div>
-    </section>}
+    {result && <Result data={result} fingerprint={result.data.version.sha256}><Diagnostics data={result.data} currency={currencyFor(source.market)} /></Result>}
+  </div>;
+}
+
+/** Whether past days of a stored series trended or stayed in a range. */
+export function RegimeHistory() {
+  const { pending, start, error, setError, result, setResult, reset } = useCharts<RegimeChart>();
+  const [series, setSeries] = useState<LakeSeries[] | null>(null);
+  const { log } = useOutput();
+  useEffect(() => {
+    let live = true;
+    marketCoverage().then((r) => { if (!live) return; setSeries(r.ok ? r.data : []); if (!r.ok) setError(r.error); })
+      .catch(() => { if (live) { setSeries([]); setError("Could not read the stored series."); } });
+    return () => { live = false; };
+  }, [setError]);
+  return <div className="space-y-5">
+    <form onChange={reset} onSubmit={(e) => {
+      e.preventDefault();
+      const form = new FormData(e.currentTarget), n = (k: string) => Number(form.get(k)), chosen = series![n("series")];
+      reset();
+      start(async () => {
+        const r = await chartRegime({ ...chosen, start: String(form.get("start")), end: String(form.get("end")), window: n("window"), days_per_year: n("annual") });
+        if (!r.ok) return setError(r.error);
+        setResult({ data: r.data, input: { mode: "Market regime", ...Object.fromEntries(form), annual: n("annual"), series: chosen } });
+        log(`Drew the trend or range history of ${chosen.symbol}`);
+      });
+    }}>
+      <fieldset disabled={pending} className="flex min-w-0 flex-wrap items-end gap-4">
+        {series?.length ? <>
+          <label className="field grow">Stored prices<select name="series" className="input">{series.map((s, i) => <option value={i} key={i}>{s.symbol}, {s.timeframe}, {s.market}</option>)}</select></label>
+          <label className="field">From (UTC)<input className="input" type="date" name="start" required /></label>
+          <label className="field">Until (UTC, not included)<input className="input" type="date" name="end" required /></label>
+          <label className="field">Sessions a year<select className="input" name="annual"><option>252</option><option>365</option></select></label>
+          <Rolling />
+          <button className="btn-primary">{pending ? "Computing" : "Draw the charts"}</button>
+        </> : <p className="hint">{series ? <>No prices are stored yet. <Link className="underline" href="/app/data">Import them in Data.</Link></> : "Reading what is stored."}</p>}
+      </fieldset>
+    </form>
+    {error && <ErrorNote>{error}</ErrorNote>}
+    {result && <Result data={result} fingerprint={result.data.fingerprint.data.sha256}><RegimeView data={result.data} /></Result>}
   </div>;
 }

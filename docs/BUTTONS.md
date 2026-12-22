@@ -10,8 +10,8 @@ Conventions used throughout:
   reads or writes only rows that belong to your account. A row id from another account is treated as not found.
 - **Engine** means the Python service in `services/engine` (FastAPI). The web app calls it with a shared token, one
   call per user at a time (`withEngineSlot`), so one person cannot flood it.
-- **Activity log** is the bar along the bottom of every app page. Every tool writes one line there with the time and
-  the result. Click it to open the full list; Clear empties it. It lives in the browser only.
+- **Activity log** is in the account menu, top right. Every tool writes one line there with the time and
+  the result. A dot on the account button means something new is in it; Clear empties it. It lives in the browser only.
 - **Saved** means the small green tick message beside a button. It appears after a write succeeds and disappears as
   soon as you change a field again, so it never describes values you have since edited.
 - Deletes never use a browser pop up. The button turns into a red confirm button and a Keep button in place.
@@ -43,11 +43,11 @@ the automated tests but not clicked. **Not clicked** says why.
 
 | Control | What it does | Result |
 | --- | --- | --- |
-| Sidebar links | Five groups: Trade, Research, Validate, Prop, Data. The current page has a white bar. | Passed |
-| Account block | Your name and email; links to Settings. | Passed |
+| Top bar | Desk, Markets, Research, Strategies, Portfolio, Data. The open section is underlined, and its pages are the tabs below. | Passed |
+| Search box (Ctrl K) | Finds a page or an instrument by name and opens it. | Passed |
+| Account menu | Settings, Gates, the activity log, the light or dark switch and Sign out. | Theme switch passed; the rest not run again since the redesign |
 | Sign out | Server action `signOut` ends the database session and returns you to `/`. | Passed |
-| Menu (phones) | Opens the same navigation as a drawer. Escape, the dimmed area, Close or choosing a page closes it. | Passed at 500 px wide |
-| Activity log | Collapsed by default with the latest line and a count of unseen lines. Click to expand; Clear empties it. | Passed |
+| Bottom bar (phones) | Desk, Markets, Research, Strategies and More. More lists every other page. | Passed at 390 px wide |
 
 ## Desk `/app`
 
@@ -177,7 +177,7 @@ gates.
 | Control | What it does | Result |
 | --- | --- | --- |
 | Download backup | `exportData` returns every strategy with its ledger, your gates and rule sets as one JSON file named `trading-labs-YYYY-MM-DD.json`. | Passed |
-| Sign out | Ends the session and returns to the home page. | Passed (sidebar Sign out; the Settings button calls the same action) |
+| Sign out | Ends the session and returns to the home page. | Passed (account menu, Sign out; the Settings button calls the same action) |
 
 ## Not found and errors
 

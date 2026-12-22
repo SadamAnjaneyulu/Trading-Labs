@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { clock, minute, readSession, sessionDay, type Profile, type Venue } from "@/lib/live/session";
 import type { SessionBar } from "@/lib/live/sessionBars";
 import { pct01 } from "@/lib/format";
+import { ticks } from "../Plots";
+import { Note } from "../ui";
 
 const price = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : n < 10 ? 4 : 2 });
 const zone = { india: "IST", crypto: "UTC", us: "ET" };
@@ -38,44 +40,74 @@ function useMarketData<T>(url: string, poll: boolean, paused: boolean, day?: str
   return state;
 }
 
-function PricePath({bars, venue, levels}: {bars: SessionBar[]; venue: Venue; levels: number[]}) {
-  const id = useId();
+/** Minutes from the first bar to the end of the session. */
+const LENGTH = { india: 375, crypto: 1440, us: 390 };
+
+function PricePath({bars, venue, levels, range}: {
+  bars: SessionBar[]; venue: Venue; levels: number[]; range: {low: number; high: number} | null;
+}) {
   const [hover, setHover] = useState<number | null>(null);
-  const last = bars.at(-1)!;
+  const last = bars.at(-1)!, start = bars[0].at;
   const cursor = bars.find(b => b.at === hover) ?? last;
-  const high = Math.max(...bars.map(b => b.high), ...levels);
-  const low = Math.min(...bars.map(b => b.low), ...levels);
-  const x = (at: number) => (at - bars[0].at) / Math.max(minute, last.at - bars[0].at) * 800;
-  const y = (v: number) => 173 - 156 * (v - low) / (high - low || 1);
-  const path = bars.map((b,i) => (i && b.at - bars[i - 1].at === minute ? "L" : "M") + x(b.at) + "," + y(b.close)).join("");
-  const solid = !path.slice(1).includes("M");
+  const bounds = range ? [range.low, range.high] : [];
+  const high = Math.max(...bars.map(b => b.high), ...levels, ...bounds), low = Math.min(...bars.map(b => b.low), ...levels, ...bounds);
+  const pad = (high - low) * .06 || high * .001 || 1, top = high + pad, bottom = low - pad;
+  // The whole session is on the axis, so the empty part shows how much of the day is left.
+  const minutes = Math.max(LENGTH[venue], (last.at - start) / minute + 1);
+  const x = (at: number) => (at - start) / minute / minutes * 1000;
+  const y = (v: number) => 100 * (top - v) / (top - bottom);
+  const path = bars.map((b,i) => (i && b.at - bars[i - 1].at === minute ? "L" : "M") + x(b.at).toFixed(2) + "," + y(b.close).toFixed(3)).join("");
+  const now = x(last.at);
+  const hours = [0,.2,.4,.6,.8,1].map(t => start + Math.round(t * minutes) * minute);
+  const tag = "absolute left-0 -translate-y-1/2 whitespace-nowrap";
   return <figure className="min-w-0 space-y-2">
-    <figcaption className="num flex flex-wrap gap-x-3 gap-y-1 text-xs text-dim">
-      <span className="text-text">{clock(cursor.at,venue)} {zone[venue]}</span>
-      <span>O {price(cursor.open)}</span><span>H {price(cursor.high)}</span><span>L {price(cursor.low)}</span><span>C {price(cursor.close)}</span>
+    <figcaption className="num flex flex-wrap gap-x-4 gap-y-1 text-[14.5px] text-dim">
+      <span className="font-medium text-text">{clock(cursor.at,venue)} {zone[venue]}</span>
+      <span>Open {price(cursor.open)}</span><span>High {price(cursor.high)}</span><span>Low {price(cursor.low)}</span><span>Close {price(cursor.close)}</span>
     </figcaption>
     <div className="flex gap-3">
-      <svg className="h-48 min-w-0 grow cursor-crosshair overflow-visible" viewBox="0 0 800 190" preserveAspectRatio="none"
-        role="img" aria-label="One-minute closing prices and first fifteen-minute range"
-        onPointerLeave={() => setHover(null)} onPointerMove={e => {
-          const box = e.currentTarget.getBoundingClientRect();
-          const target = bars[0].at + (e.clientX - box.left) / box.width * (last.at - bars[0].at);
-          setHover(bars.reduce((a, b) => Math.abs(b.at - target) < Math.abs(a.at - target) ? b : a).at);
-        }}>
-        <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="#38bdf8" stopOpacity=".18"/><stop offset="1" stopColor="#38bdf8" stopOpacity="0"/></linearGradient></defs>
-        {[17,56,95,134,173].map(v => <line key={v} x2="800" y1={v} y2={v} stroke="#292929"/>)}
-        {levels.map((v,i) => <line key={i} x2="800" y1={y(v)} y2={y(v)} stroke="#bd9559" strokeDasharray="5 5" vectorEffect="non-scaling-stroke"/>)}
-        {solid && <path d={path+" L800,190 L0,190Z"} fill={`url(#${id})`}/>}
-        <path d={path} stroke="#65cdfb" fill="none" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/>
-        <line x1={x(cursor.at)} x2={x(cursor.at)} y2="190" stroke="#aaa" strokeDasharray="3 4"/>
-        <circle cx={x(cursor.at)} cy={y(cursor.close)} r="3" fill="#a7e3ff"/>
-      </svg>
-      <div className="num flex flex-col justify-between py-2 text-[11px] text-dim">{[0,.25,.5,.75,1].map(t => <span key={t}>{price(high - (high - low)*t)}</span>)}</div>
+      <div className="relative h-64 min-w-0 grow sm:h-80">
+        <svg className="absolute inset-0 size-full cursor-crosshair" viewBox="0 0 1000 100" preserveAspectRatio="none"
+          role="img" aria-label="One-minute closing prices, the first fifteen-minute range and the usual range for the rest of the session"
+          onPointerLeave={() => setHover(null)} onPointerMove={e => {
+            const box = e.currentTarget.getBoundingClientRect();
+            const target = start + (e.clientX - box.left) / box.width * minutes * minute;
+            setHover(bars.reduce((a, b) => Math.abs(b.at - target) < Math.abs(a.at - target) ? b : a).at);
+          }}>
+          {ticks(bottom, top).map(v => <line key={v} x2="1000" y1={y(v)} y2={y(v)} className="stroke-line" vectorEffect="non-scaling-stroke"/>)}
+          {range && now < 1000 && <>
+            <rect x={now} width={1000 - now} y={y(range.high)} height={y(range.low) - y(range.high)} className="fill-accent-soft"/>
+            {[range.high, range.low].map(v => <line key={v} x1={now} x2="1000" y1={y(v)} y2={y(v)} className="stroke-accent" strokeWidth="2" vectorEffect="non-scaling-stroke"/>)}
+          </>}
+          {levels.map((v,i) => <line key={i} x2={Math.max(now, 40)} y1={y(v)} y2={y(v)} className="stroke-second" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke"/>)}
+          <path d={path} className="stroke-text" fill="none" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+          {hover != null && <line x1={x(cursor.at)} x2={x(cursor.at)} y2="100" className="stroke-mute" strokeDasharray="3 3" vectorEffect="non-scaling-stroke"/>}
+          <line x1={x(cursor.at)} x2={x(cursor.at)} y1={y(cursor.close)} y2={y(cursor.close)} className="stroke-text" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+        </svg>
+        {range && now < 720 && ([[range.high, "usual high", "bottom"], [range.low, "usual low", "top"]] as const).map(([v, text, side]) =>
+          <span key={text} className={`num pointer-events-none absolute right-2 text-[14.5px] text-accent ${side === "bottom" ? "pt-1" : "-translate-y-full pb-1"}`} style={{top: `${y(v)}%`}}><b className="font-semibold">{price(v)}</b> {text}<span className="max-sm:hidden"> from here</span></span>)}
+      </div>
+      <div className="num relative w-[5.5rem] flex-none text-[13.5px] text-mute">
+        {ticks(bottom, top).filter(v => Math.abs(y(v) - y(last.close)) > 5 && y(v) > 1 && y(v) < 99).map(v => <span key={v} className={tag} style={{top: `${y(v)}%`}}>{price(v)}</span>)}
+        <span className={`${tag} rounded-[4px] bg-text px-1.5 py-0.5 font-medium text-panel`} style={{top: `${y(last.close)}%`}}>{price(last.close)}</span>
+      </div>
     </div>
-    <div className="num flex justify-between text-[11px] text-mute"><span>{clock(bars[0].at,venue)}</span>
-      {levels.length > 0 && <span className="text-amber-200/80">Opening 15m · {price(levels[0])} – {price(levels[1])}</span>}
-      <span>{clock(last.at,venue)}</span></div>
+    <div className="num flex justify-between pr-[6.25rem] text-[13.5px] text-mute">{hours.map((h,i) => <span key={h} className={i % 5 ? "hidden sm:inline" : ""}>{clock(h,venue)}</span>)}</div>
+    {levels.length > 0 && <p className="num flex items-center gap-2 text-[14px] text-dim"><span aria-hidden className="w-6 border-t-2 border-dashed border-second"/>First 15 minutes: {price(levels[0])} to {price(levels[1])}</p>}
   </figure>;
+}
+
+const DAY: Record<string, string> = {
+  "Trending up": "Trending up so far.", "Trending down": "Trending down so far.", "Range-like": "Range bound so far.",
+  Mixed: "No clear direction so far.", Opening: "The first 15 minutes are still running.", "No movement": "The price has not moved.",
+  "Missing bars": "Some minutes are missing, so the day cannot be read.",
+};
+
+function Facts({title, rows, children}: {title: string; rows: [string, React.ReactNode][]; children?: React.ReactNode}) {
+  return <section className="min-w-0"><h3 className="mb-1 text-[18px] font-semibold">{title}</h3>
+    <dl>{rows.map(([k,v]) => <div key={k} className="flex items-baseline justify-between gap-4 border-b border-line-soft py-2.5 text-[15px]"><dt className="text-dim">{k}</dt><dd className="num text-right font-semibold">{v}</dd></div>)}</dl>
+    {children}
+  </section>;
 }
 
 export function SessionPanel({venue, query, profile, name, paused}: {
@@ -93,46 +125,49 @@ export function SessionPanel({venue, query, profile, name, paused}: {
   const read = readSession(bars, venue);
   const day = read && sessionDay(read.last.at, venue === "india");
   const history = useMarketData<Profile>(profile && read && !read.gap ? "/api/live/profile?" + profile : "", false, paused, day ?? undefined);
-  if (!read) return <div className="border-y border-line py-5 text-sm text-dim">
-    {error || (paused ? "Session paused." : data ? "No completed one-minute bars in this session." : "Reading completed one-minute bars…")}
-    {login && <> <Link className="underline" href="/app/brokers">Connect ICICI</Link></>}
-  </div>;
-  const {last, gap, regime, explanation, rv, change, hi, lo} = read;
+  if (!read) return <section className="space-y-2" aria-label={name}>
+    <h2 className="text-[22px] font-semibold">{login ? "Connect ICICI Direct to see today" : data ? "No trading to show yet" : error ? "Today’s prices did not load" : "Reading today’s prices"}</h2>
+    <p className="max-w-[70ch] text-[16px] text-dim">{error || (paused ? "Paused." : data ? "No completed one-minute bars in this session." : "This page shows one-minute prices, whether the day is trending or range bound, and how far it usually moves from here.")}</p>
+    {login && <Link className="btn-primary mt-2" href="/app/brokers">Open Brokers</Link>}
+  </section>;
+  const {last, gap, regime, explanation, efficiency, rv, change, hi, lo} = read;
   const close = last.close;
   const ended = venue === "india" && clock(last.at, venue) === "15:29";
   const delayed = !stored && !ended && now - last.at > 180_000;
   const sample = !paused && !gap && !delayed && !ended ? history.data?.points[bars.length] : null;
   const past = history.data;
-  const state = stored ? "Stored" : paused ? "Paused" : ended ? "Closed" : delayed ? "Delayed" : "1 min";
-  return <section className="overflow-hidden rounded border border-line bg-panel">
-    <header className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-2 border-b border-line px-4 py-3">
-      <div className="flex flex-wrap items-baseline gap-3"><h2 className="font-semibold">{name}</h2>
-        <strong className="num text-xl font-medium">{price(close)}</strong>
-        {!gap && <span className={`num text-sm ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since open</span>}
-      </div>
-      <p className="text-xs text-dim">{state} · {data?.source} · {sessionDay(last.at, venue === "india")} · through {clock(last.at + minute,venue)} {zone[venue]}</p>
-    </header>
-    <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="min-w-0 p-4"><PricePath bars={bars} venue={venue} levels={!gap && bars.length >= 15 ? [lo,hi] : []}/></div>
-      <aside className="space-y-3 border-t border-line bg-desk p-4 lg:border-t-0 lg:border-l">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-xs text-dim">Market regime</h3>
-          <strong className="font-medium">{delayed ? "Data delayed" : regime}</strong></div>
-        <p className="text-[13px] leading-relaxed text-dim">{delayed ? "Waiting for a recent closed bar." : explanation}</p>
-        {profile && <div className="space-y-2 border-t border-line pt-3">
-          <h3 className="text-xs text-dim">Remaining session · historical range</h3>
-          {sample && past ? <>
-            <div className="num flex flex-wrap justify-between gap-2 text-base"><span>{price(close*(1+sample.low))}</span><span className="text-mute">—</span><span>{price(close*(1+sample.high))}</span></div>
-            <p className="text-xs leading-relaxed text-dim">{sample.rv50 > 0 && <>Realized volatility is {(rv/sample.rv50).toFixed(2)}× the usual level by this time. </>}
-              {sample.coverage != null ? `Both bounds held in ${pct01(sample.coverage,1)} of ${past.sessions-20} later sessions.` : "Too few days to check coverage."}</p>
-            <details className="text-xs leading-relaxed text-dim"><summary className="cursor-pointer text-text">How to read this range</summary>
-              <p className="mt-2">{past.sessions} full days, {past.first} to {past.last}. We apply the 10th percentile of remaining lows and 90th percentile of remaining highs at this minute to the last close. Either side can break. Each coverage check uses only earlier days. Volatility compares the square root of summed squared log returns to the same-minute median.</p>
-            </details>
-          </> : <p className="hint">{ended ? "The cash session ended." : paused || delayed || gap ? "Range suspended." : history.error || "Checking prior sessions…"}</p>}
-        </div>}
-        <details className="text-xs leading-relaxed text-dim"><summary className="cursor-pointer">How regime works</summary>
-          <p className="mt-2">Net movement divided by total movement over the last 15–30 completed minutes, using log returns. At most 20% is range-like and at least 50% is trending. Use this to group backtests. A regime describes the recent path and can change.</p>
-        </details>
-      </aside>
+  const state = stored ? "Stored data" : paused ? "Paused" : ended ? "Market closed" : delayed ? "Late data" : "Live, one-minute prices";
+  const range = sample ? {low: close * (1 + sample.low), high: close * (1 + sample.high)} : null;
+  // "Usually" is said only when both sides held on at least half of the later days they were checked on.
+  const usual = range && sample?.coverage != null && sample.coverage >= .5;
+  const later = sample?.coverage != null && past ? Math.round(sample.coverage * 10) : null;
+  return <section className="space-y-5" aria-label={name}>
+    <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
+      <strong className="text-[26px] font-semibold leading-none">{price(close)}</strong>
+      {!gap && <span className={`text-[16px] ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
+      <span className="ml-auto text-[14px] text-mute">{state} from {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {zone[venue]}</span>
+    </div>
+    <h2 className="max-w-[34ch] text-[24px] font-semibold leading-snug sm:text-[28px]">
+      {delayed ? "The prices are late, so the day is not read." : <>{DAY[regime] ?? regime} {usual && `The rest of the day usually stays between ${price(range.low)} and ${price(range.high)}.`}</>}
+    </h2>
+    <PricePath bars={bars} venue={venue} range={range} levels={!gap && bars.length >= 15 ? [lo,hi] : []}/>
+    <Note>The solid line is this session.{range && past ? ` The shaded box is where the rest of the day mostly stayed on the last ${past.sessions} days, measured from this minute. ${later != null ? `On later days price stayed inside about ${later} times in 10, so it can break out on either side.` : "There are too few days to check how often it held."}` : " The box for the rest of the day appears when there are enough stored past days."} {!delayed && explanation}</Note>
+    <div className="grid gap-x-10 gap-y-6 border-t border-line pt-5 md:grid-cols-2 xl:grid-cols-3">
+      <Facts title="What the day looks like" rows={[
+        ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
+        ["Moves that went somewhere", gap || bars.length < 15 ? "—" : pct01(efficiency,0)],
+        ["Swings against a usual day", sample && sample.rv50 > 0 ? `${(rv/sample.rv50).toFixed(2)} times` : "—"],
+        ["Most it usually rises from here", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "—"],
+        ["Most it usually falls from here", sample ? pct01(sample.low,2) : "—"],
+      ]}>{!sample && profile && <p className="hint mt-2">{ended ? "The session has ended." : paused || delayed || gap ? "The past-days comparison is off for now." : history.error || "Reading past sessions."}</p>}</Facts>
+      <section className="space-y-3 text-[15.5px] leading-relaxed xl:col-start-3"><h3 className="text-[18px] font-semibold">Before you pick a strategy</h3>
+        <p>This describes the last 30 minutes. It has not been tested as a signal, and a quiet morning can still end in a big move.</p>
+        <Link href="/app/strategies/new" className="btn-primary">Test an idea on past days</Link>
+      </section>
+      <section className="space-y-2 text-[15px] text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-[18px] font-semibold text-text">How this is worked out</h3>
+        <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
+        {past && <p><b className="font-semibold text-text">Usual range:</b> {past.sessions} full days, {past.first} to {past.last}. It takes the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute. Each check uses only earlier days.</p>}
+      </section>
     </div>
   </section>;
 }

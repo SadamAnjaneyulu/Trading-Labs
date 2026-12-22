@@ -168,9 +168,9 @@ function useLiveBook(view: BookView) {
   return { status, error, live };
 }
 
-export function OrderBook() {
-  const [view, setView] = useState<BookView>({ market: "binance-perp", symbol: "BTCUSDT" });
-  const [typed, setTyped] = useState("BTCUSDT");
+export function OrderBook({ coin = "BTC" }: { coin?: string }) {
+  const [view, setView] = useState<BookView>({ market: "binance-perp", symbol: `${coin}USDT` });
+  const [typed, setTyped] = useState(`${coin}USDT`);
   const [span, setSpan] = useState<number>(600);
   const { status, error, live } = useLiveBook(view);
   const { bids, asks, samples, step, decimals } = live;
@@ -213,8 +213,8 @@ export function OrderBook() {
               <button key={s} type="button" aria-pressed={span === s} className={span === s ? "btn px-2.5" : "btn-ghost px-2.5"} onClick={() => setSpan(s)}>{name}</button>
             ))}
           </div>
-          <p role="status" className={`ml-auto inline-flex items-center gap-1.5 text-[13px] ${status === "reconnecting" ? "text-caution" : "text-dim"}`}>
-            <span aria-hidden className={`size-1.5 rounded-full ${status === "live" ? "bg-text" : status === "reconnecting" ? "bg-caution" : "bg-mute"}`} />
+          <p role="status" className={`ml-auto inline-flex items-center gap-1.5 text-[14.5px] ${status === "reconnecting" ? "text-caution" : "text-dim"}`}>
+            <span aria-hidden className={`size-1.5 rounded-full ${status === "live" ? "bg-gain" : status === "reconnecting" ? "bg-caution" : "bg-mute"}`} />
             {error && status !== "live" ? "Not connected" : status === "live" ? "Live" : status === "reconnecting" ? "Reconnecting" : "Connecting"}
           </p>
         </div>
@@ -228,10 +228,10 @@ export function OrderBook() {
               <Kpi label="Trade flow, last 10 s" value={bought + sold > 0 ? signed((bought - sold) / (bought + sold)) : "No trades"} note={`Bought ${size(bought)}, sold ${size(sold)}`} />
             </div>
             <BookTape samples={samples} step={step} decimals={decimals} span={span} label={`${view.symbol} order book over time. The current levels are in the table below.`} />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px] text-dim">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[14.5px] text-dim">
               <Key rgb={BID}>Bids waiting</Key><Key rgb={ASK}>Asks waiting</Key>
               <span className="inline-flex items-center gap-2"><span aria-hidden className="h-0.5 w-4 bg-text" />Middle price</span>
-              <span>Brighter means more size. One row is {step} wide. Your local time.</span>
+              <span>Stronger colour means more size. One row is {step} wide. Your local time.</span>
             </div>
           </>
         ) : !error && <p className="hint min-h-40">Waiting for the first full second of the book.</p>}
@@ -249,7 +249,7 @@ export function OrderBook() {
           <button type="button" className="btn" disabled={!usable} onClick={save}>Save {usable.toLocaleString("en-US")} samples as CSV</button>
           <p className="hint max-w-[72ch] min-w-60 flex-1">
             The top {CSV_LEVELS} levels once a second, for at most the last hour. Nothing is stored for you, so save before you leave or change the pair. Replay the file in{" "}
-            <Link className="underline" href="/app/charts?kind=depth&history=1">Live market</Link>.
+            <Link className="underline" href="/app/markets/past?show=book">Past days</Link>.
           </p>
         </section>
       )}
@@ -260,7 +260,7 @@ export function OrderBook() {
 function Key({ rgb, children }: { rgb: string; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span aria-hidden className="h-2.5 w-8 rounded-sm" style={{ background: `linear-gradient(to right,rgba(${rgb},.1),rgb(${rgb}))` }} />{children}
+      <span aria-hidden className="h-2.5 w-8 rounded-sm" style={{ background: `linear-gradient(to right,color-mix(in srgb,var(--color-${rgb}) 10%,transparent),var(--color-${rgb}))` }} />{children}
     </span>
   );
 }
@@ -295,9 +295,9 @@ function DepthCurve({ sample, step, decimals }: { sample: Sample; step: number; 
   return (
     <section className="panel min-w-0 space-y-3">
       <SectionHead title="Size waiting around the price">How much a market order would have to eat to move the price that far.</SectionHead>
-      <p className="num min-h-5 text-[13px] text-dim">{text ?? "Point at the curve to read it."}</p>
+      <p className="num min-h-5 text-[14.5px] text-dim">{text ?? "Point at the curve to read it."}</p>
       <div className="flex gap-2">
-        <div className="num flex w-12 flex-col justify-between text-right text-[11px] text-mute"><span>{size(max)}</span><span>0</span></div>
+        <div className="num flex w-12 flex-col justify-between text-right text-[13px] text-mute"><span>{size(max)}</span><span>0</span></div>
         <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="h-56 min-w-0 grow bg-desk" role="img" aria-label="Total bid and ask size by distance from the middle price"
           onPointerLeave={() => setAt(null)} onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -305,15 +305,15 @@ function DepthCurve({ sample, step, decimals }: { sample: Sample; step: number; 
           }}>
           {sides.map(([rgb, a]) => (
             <g key={rgb}>
-              <path d={a.fill} fill={`rgba(${rgb},.18)`} />
-              <path d={a.line} fill="none" stroke={`rgb(${rgb})`} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+              <path d={a.fill} fill={`var(--color-${rgb})`} fillOpacity=".18" />
+              <path d={a.line} fill="none" stroke={`var(--color-${rgb})`} strokeWidth="2" vectorEffect="non-scaling-stroke" />
             </g>
           ))}
           {at != null && <line x1={(at + 0.5) * w} x2={(at + 0.5) * w} y1="0" y2="200" className="stroke-mute" vectorEffect="non-scaling-stroke" />}
         </svg>
       </div>
-      <div className="num flex justify-between pl-14 text-[11px] text-mute"><span>{edge(0).toFixed(decimals)}</span><span>{sample.mid.toFixed(decimals)}</span><span>{edge(cum.length).toFixed(decimals)}</span></div>
-      <div className="flex gap-5 text-[13px] text-dim"><Key rgb={BID}>Bids</Key><Key rgb={ASK}>Asks</Key></div>
+      <div className="num flex justify-between pl-14 text-[13px] text-mute"><span>{edge(0).toFixed(decimals)}</span><span>{sample.mid.toFixed(decimals)}</span><span>{edge(cum.length).toFixed(decimals)}</span></div>
+      <div className="flex gap-5 text-[14.5px] text-dim"><Key rgb={BID}>Bids</Key><Key rgb={ASK}>Asks</Key></div>
     </section>
   );
 }
@@ -321,7 +321,7 @@ function DepthCurve({ sample, step, decimals }: { sample: Sample; step: number; 
 function Ladder({ bids, asks, decimals }: { bids: Level[]; asks: Level[]; decimals: number }) {
   const run = (rows: Level[]) => { let n = 0; return rows.map(([, q]) => (n += q)); };
   const b = run(bids), a = run(asks), max = Math.max(b[b.length - 1] ?? 0, a[a.length - 1] ?? 0, 1e-12);
-  const bar = (v: number | undefined, rgb: string, to: string) => ({ background: `linear-gradient(to ${to},rgba(${rgb},.22) ${((v ?? 0) / max) * 100}%,transparent 0)` });
+  const bar = (v: number | undefined, rgb: string, to: string) => ({ background: `linear-gradient(to ${to},color-mix(in srgb,var(--color-${rgb}) 20%,transparent) ${((v ?? 0) / max) * 100}%,transparent 0)` });
   return (
     <section className="panel min-w-0 space-y-3">
       <SectionHead title="Levels now">The best {LADDER} prices on each side, updated four times a second.</SectionHead>
@@ -333,8 +333,8 @@ function Ladder({ bids, asks, decimals }: { bids: Level[]; asks: Level[]; decima
               <tr key={i}>
                 <td className="num" style={bar(b[i], BID, "left")}>{b[i] != null && size(b[i])}</td>
                 <td className="num">{bids[i] && size(bids[i][1])}</td>
-                <td className="num text-cyan-300">{bids[i]?.[0].toFixed(decimals)}</td>
-                <td className="num !text-left text-orange-300">{asks[i]?.[0].toFixed(decimals)}</td>
+                <td className="num text-bid">{bids[i]?.[0].toFixed(decimals)}</td>
+                <td className="num !text-left text-ask">{asks[i]?.[0].toFixed(decimals)}</td>
                 <td className="num !text-left">{asks[i] && size(asks[i][1])}</td>
                 <td className="num !text-left" style={bar(a[i], ASK, "right")}>{a[i] != null && size(a[i])}</td>
               </tr>
@@ -376,7 +376,7 @@ function SignalTest({ samples }: { samples: Sample[] }) {
                     ) : (
                       <>
                         <span className={c.t != null && Math.abs(c.t) >= STRICT ? "font-semibold text-text" : "text-mute"}>{sign(c.corr, 2)}</span>
-                        <span className="block text-[11.5px] text-mute">t {c.t == null ? "n/a" : sign(c.t, 1)} · {c.strong == null ? "n/a" : `${sign(c.strong, 2)} bps`}</span>
+                        <span className="block text-[13px] text-mute">t {c.t == null ? "n/a" : sign(c.t, 1)} · {c.strong == null ? "n/a" : `${sign(c.strong, 2)} bps`}</span>
                       </>
                     )}
                   </td>

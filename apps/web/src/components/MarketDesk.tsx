@@ -1,0 +1,160 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { sessionInput } from "@/lib/live/session";
+import type { View } from "@/lib/live/view";
+import { kinds, noOptions, parseInstrument, WATCH, type Instrument } from "@/lib/markets";
+import { SECTIONS } from "@/lib/nav";
+import { BookStudy } from "./BookStudy";
+import { LiveOptions } from "./live/LiveOptions";
+import { SessionPanel } from "./live/SessionPanel";
+import { StoredUS } from "./live/StoredUS";
+import { OrderBook } from "./OrderBook";
+import { TabRow } from "./SectionTabs";
+
+const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
+const HOME = "/app/markets", PAST = "/app/markets/past";
+const OPTION_VIEWS: Record<string, View> = {
+  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", "/app/markets/forecast": "Forecast", "/app/markets/book": "Depth",
+};
+const KEY = "tl-instrument";
+const FIRST = WATCH[0].items[0];
+const id = (i: Instrument) => `${i.venue}:${i.symbol}`;
+
+/** Listed expiries of a dated future, soonest first. */
+function useExpiries(on: boolean, venue: string, symbol: string) {
+  const [state, set] = useState<{ dates: string[]; error?: string }>({ dates: [] });
+  useEffect(() => {
+    set({ dates: [] });
+    if (!on) return;
+    const ctrl = new AbortController();
+    fetch("/api/live/futures?" + new URLSearchParams({ venue, symbol }), { signal: ctrl.signal })
+      .then((r) => r.json()).then((r) => { if (!ctrl.signal.aborted) set({ dates: r.dates ?? [], error: r.error }); })
+      .catch(() => { if (!ctrl.signal.aborted) set({ dates: [], error: "Could not read the contract list." }); });
+    return () => ctrl.abort();
+  }, [on, venue, symbol]);
+  return state;
+}
+
+function AddStock({ go }: { go: (i: Instrument) => string }) {
+  const [code, setCode] = useState("");
+  const found = parseInstrument("india:" + code);
+  return (
+    <form className="px-5 pb-1 pt-4" action={found ? go(found) : undefined} onSubmit={(e) => { if (!found) e.preventDefault(); }}>
+      <label className="field">Add an Indian stock
+        <input className="input" placeholder="ICICI short code, like RELIND" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().trim())} />
+      </label>
+      {code.length > 1 && (found
+        ? <Link href={go(found)} onClick={() => setCode("")} className="mt-2 inline-block text-[15px] font-medium text-accent underline">Open {found.label}</Link>
+        : <p className="hint mt-2">Use the letters and digits ICICI Direct shows for the stock.</p>)}
+    </form>
+  );
+}
+
+function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
+  return (
+    <>
+      <AddStock go={go} />
+      {WATCH.map((g) => (
+        <section key={g.title} aria-label={g.title}>
+          <div className="flex items-baseline justify-between px-5 pb-1.5 pt-4 text-[14px] text-mute"><h2 className="font-semibold text-dim">{g.title}</h2>{g.source}</div>
+          <ul>
+            {[...g.items, ...(g.title === "Indian stocks" && at.stock && !g.items.some((i) => i.symbol === at.symbol) ? [at] : [])].map((i) => {
+              const on = id(i) === id(at);
+              return (
+                <li key={i.symbol} className="border-b border-line-soft">
+                  <Link href={go(i)} aria-current={on ? "true" : undefined} className={`flex min-h-[42px] items-center px-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold" : "hover:bg-raise"}`}>{i.label}</Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Every Markets page: the instruments on the left, the views of the chosen one as tabs. It stays mounted while
+ * the tabs change, so the live feed is opened once. The address holds the instrument, so a page can be shared.
+ */
+export function MarketDesk({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const asked = parseInstrument(useSearchParams().get("at"));
+  const [last, setLast] = useState<Instrument | null>(null);
+  const [ready, setReady] = useState(false);
+  const [kind, setKind] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const [paused, setPaused] = useState(false);
+  const [coin, setCoin] = useState(true);
+  useEffect(() => {
+    try { setLast(parseInstrument(localStorage.getItem(KEY))); } catch { /* storage is blocked: open on the first instrument */ }
+    setReady(true);
+  }, []);
+  const at = asked ?? last ?? FIRST, key = id(at);
+  useEffect(() => {
+    if (!asked) return;
+    setLast(asked);
+    try { localStorage.setItem(KEY, id(asked)); } catch { /* nothing to remember it in */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the text names the instrument
+  }, [asked && id(asked)]);
+  useEffect(() => { setKind(""); setExpiry(""); setPaused(false); }, [key]);
+
+  const past = path === PAST, view = OPTION_VIEWS[path];
+  const choices = kinds(at), product = choices.some(([k]) => k === kind) ? kind : choices[0]?.[0] ?? "";
+  const dated = product === "future" && at.venue !== "us";
+  const listed = useExpiries(dated && path === HOME, at.venue, at.symbol);
+  const contract = listed.dates.includes(expiry) ? expiry : listed.dates[0] ?? "";
+  const go = (i: Instrument) => `${past ? HOME : path}?at=${encodeURIComponent(id(i))}`;
+  const none = noOptions(at);
+  const input = at.venue === "us" ? null : sessionInput(at.venue, product, at.symbol, contract);
+  const book = path === "/app/markets/book" && at.venue === "crypto";
+
+  return (
+    <div className="bg-panel lg:grid lg:min-h-[calc(100vh-57px)] lg:grid-cols-[280px_minmax(0,1fr)]">
+      <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={at} go={go} /></div></aside>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
+          <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : at.label}</h1>
+          {!past && path === HOME && choices.length > 1 && (
+            <div role="group" aria-label="Price shown" className="flex rounded-[6px] border border-line-strong p-0.5">
+              {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
+            </div>
+          )}
+          {!past && dated && path === HOME && listed.dates.length > 0 && (
+            <label className="flex items-center gap-2 text-[14.5px] text-dim">Contract
+              <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
+            </label>
+          )}
+          {!past && at.venue !== "us" && !book && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+        </div>
+        <details className="border-y border-line lg:hidden" key={key + path}>
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
+          <div className="max-h-[60vh] overflow-y-auto pb-4"><List at={at} go={go} /></div>
+        </details>
+        <div className="md:px-4"><TabRow label="Views of this instrument" tabs={TABS.map((t) => ({ ...t, href: `${t.href}?at=${encodeURIComponent(key)}` }))} current={`${path}?at=${encodeURIComponent(key)}`} /></div>
+
+        <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
+          {children}
+          {ready && view && (
+            <>
+              {path === HOME && (at.venue === "us" ? <StoredUS key={at.symbol} product={at.symbol} />
+                : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
+                : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} />)}
+              {book && (
+                <div role="group" aria-label="Which order book" className="flex w-fit rounded-[6px] border border-line-strong p-0.5">
+                  {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
+                </div>
+              )}
+              {book && coin && <><OrderBook key={at.symbol} coin={at.symbol} /><BookStudy /></>}
+              {none ? path !== HOME && <p className="text-[16px] text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
+                : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -51,8 +51,8 @@ export function FactorPanel() {
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Horizon</th><th>Dates</th><th>IC</th><th>Rank IC</th></tr></thead>
-          <tbody>{data.decay.map(d => <tr key={d.horizon}><td>{d.horizon} sessions</td><td>{d.n}</td><td>{num(d.ic,3)}</td><td>{num(d.rank,3)}</td></tr>)}</tbody>
+          <thead><tr><th>Horizon</th><th className="text-right">Dates</th><th className="text-right">IC</th><th className="text-right">Rank IC</th></tr></thead>
+          <tbody>{data.decay.map(d => <tr key={d.horizon}><td>{d.horizon} sessions</td><td className="num">{d.n}</td><td className="num">{num(d.ic,3)}</td><td className="num">{num(d.rank,3)}</td></tr>)}</tbody>
         </table></div>
         <LinePlot title="Mean next-session return by score" labels={["Low","Q2","Q3","Q4","High"]} values={data.groups} percent hint="Look for a steady increase across groups. A single exceptional group may reflect outliers." />
         <LinePlot title="Long high, short low · after costs" labels={labels} values={data.points.map(p => p.spread)} percent />

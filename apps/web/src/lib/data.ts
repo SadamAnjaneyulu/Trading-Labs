@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "./db";
 import { editPlan, ruleLine } from "./runEdit";
-import { runTitle, verdict } from "./runView";
+import { glance, runTitle, verdict } from "./runView";
 import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
 
 /** Pages render in parallel with the layout's sign in check, so reads redirect instead of throwing. */
@@ -145,5 +145,5 @@ export async function listSearchRuns(page: number, deleted = false) {
     }),
     db.searchRun.count({ where: { userId, deletedAt: { not: null } } }),
   ]);
-  return { total, removed, rows: rows.map(({ summary, dataset, ...r }) => ({ ...r, title: runTitle(r.label), rules: rulesOf({ summary, dataset }), via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary) })) };
+  return { total, removed, rows: rows.map(({ summary, dataset, ...r }) => ({ ...r, title: runTitle(r.label), rules: rulesOf({ summary, dataset }), via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary), glance: glance(summary) })) };
 }

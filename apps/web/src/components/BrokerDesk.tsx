@@ -96,8 +96,8 @@ function Rows({ caption, rows }: { caption: string; rows: Holding[] }) {
   if (!rows.length) return <p className="hint">No {caption.toLowerCase()}.</p>;
   return (
     <div className="max-h-[420px] overflow-auto">
-      <table className="w-full min-w-[520px] text-[13px]">
-        <caption className="mb-1.5 text-left text-[13px] font-semibold">{caption}</caption>
+      <table className="w-full min-w-[520px] text-[14.5px]">
+        <caption className="mb-1.5 text-left text-[14.5px] font-semibold">{caption}</caption>
         <thead className="text-left text-mute">
           <tr>
             {["Symbol", "Quantity", "Average cost", "Last price", "Profit or loss"].map((h, i) => (
@@ -152,7 +152,7 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {status.id === "icici" && <Link className="btn btn-sm" href="/app/charts">Open market monitor</Link>}
+          {status.id === "icici" && <Link className="btn btn-sm" href="/app/markets">Open Markets</Link>}
           {!marketOnly && <label className="flex items-center gap-2 text-xs text-dim">
             <input type="checkbox" checked={watch} onChange={e => setWatch(e.target.checked)}/>Refresh every minute
           </label>}
@@ -161,7 +161,7 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
         </div>
       </div>
       {data?.error && <ErrorNote>{data.error} {p && "Showing the previous snapshot."} {watch && "Auto-refresh suspended until a successful refresh."}</ErrorNote>}
-      {p?.notes.map((note) => <p key={note} className="text-[13px] text-caution">{note}</p>)}
+      {p?.notes.map((note) => <p key={note} className="text-[14.5px] text-caution">{note}</p>)}
       {(t || p?.funds?.length) ? (
         <div className="grid gap-3 sm:grid-cols-3">
           {t && <Kpi label="Holdings value" value={amount(t.value)} note={t.left ? `${t.left} without a price left out` : undefined} />}
@@ -215,10 +215,10 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
       </div>
       <details open={!status.saved}>
         <summary className="hint cursor-pointer">How to connect</summary>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13px] text-dim">
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-[14.5px] text-dim">
           {guide.steps.map((s) => <li key={s}>{s}</li>)}
         </ol>
-        <p className="mt-2 text-[13px]">
+        <p className="mt-2 text-[14.5px]">
           <a className="underline" href={guide.link.href} target="_blank" rel="noreferrer">{guide.link.label}</a>
         </p>
         {guide.login === "redirect" && (

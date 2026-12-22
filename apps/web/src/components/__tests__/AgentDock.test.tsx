@@ -10,7 +10,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => path }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
 import { AgentChatProvider } from "../AgentChat";
-import { AgentDock } from "../AgentDock";
+import { AgentButton, AgentDock } from "../AgentDock";
 
 afterEach(() => {
   cleanup();
@@ -31,7 +31,7 @@ describe("docked research agent", () => {
   it("opens beside the page, sends the page name, and draws every result", async () => {
     const fetchMock = vi.fn(async (_u: string, init: RequestInit) => new Response(JSON.stringify(reply), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    render(<AgentChatProvider><AgentDock /></AgentChatProvider>);
+    render(<AgentChatProvider><AgentButton /><AgentDock /></AgentChatProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Open the research agent" }));
     const panel = screen.getByRole("complementary", { name: "Agent" });
     fireEvent.change(within(panel).getByLabelText("Message to the research agent"), { target: { value: "Is there a 15 minute bias on MNQ?" } });
@@ -60,7 +60,7 @@ describe("docked research agent", () => {
 
   it("stays out of the way on the full agent page", () => {
     path = "/app/assistant";
-    render(<AgentChatProvider><AgentDock /></AgentChatProvider>);
+    render(<AgentChatProvider><AgentButton /><AgentDock /></AgentChatProvider>);
     expect(screen.queryByRole("button", { name: "Open the research agent" })).toBeNull();
     path = "/app/strategies";
   });

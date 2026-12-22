@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { auth } from "@/auth";
+import { agentReady, isAdminEmail } from "@/lib/admin";
 import { getGates, listSearchRuns, listStrategies } from "@/lib/data";
 import { MARKETS, STAGES } from "@/lib/constants";
-import { Kpi, PageHeader } from "@/components/ui";
+import { IdeaBox } from "@/components/IdeaBox";
+import { RunTable } from "@/components/RunTable";
 import { StrategyTable } from "@/components/StrategyTable";
-import { Icon } from "@/components/Icon";
-import { RowActions } from "@/components/RowActions";
 
 export const metadata = { title: "Desk" };
 
@@ -13,53 +14,56 @@ function Bars({ items }: { items: { label: string; n: number }[] }) {
   return (
     <ul className="space-y-2.5">
       {items.map((i) => (
-        <li key={i.label} className="grid grid-cols-[9.5rem_1fr_2rem] items-center gap-3 text-[13px]">
+        <li key={i.label} className="grid grid-cols-[10.5rem_1fr_2rem] items-center gap-3 text-[15px]">
           <span className="truncate text-dim">{i.label}</span>
-          <span className="h-1.5 rounded-full bg-raise">
-            <span className={`block h-1.5 rounded-full ${i.n ? "bg-accent" : ""}`} style={{ width: `${(i.n / max) * 100}%` }} />
+          <span className="h-2 rounded-[2px] bg-raise">
+            <span className={`block h-2 rounded-[2px] ${i.n ? "bg-accent" : ""}`} style={{ width: `${(i.n / max) * 100}%` }} />
           </span>
-          <span className={`num text-right ${i.n ? "text-text" : "text-mute"}`}>{i.n}</span>
+          <span className={`num text-right ${i.n ? "font-semibold" : "text-mute"}`}>{i.n}</span>
         </li>
       ))}
     </ul>
   );
 }
 
+const LOOK = [
+  { href: "/app/markets", title: "Is today trending or range bound?", tab: "Day view" },
+  { href: "/app/markets/chain", title: "Is an option dear against the model?", tab: "Option chain" },
+  { href: "/app/markets/volatility", title: "Which strikes cost the most?", tab: "Volatility surface" },
+  { href: "/app/markets/forecast", title: "Where could the price finish?", tab: "GARCH and Monte Carlo" },
+];
+
 const START = [
-  { href: "/app/gates", title: "Set your gates", body: "Choose the pass marks a strategy must clear: deflated Sharpe, overfitting, walk forward and trade concentration." },
-  { href: "/app/strategies/new", title: "Test your first idea", body: "Describe what you want to backtest and save the idea to your strategies when you want to keep it." },
-  { href: "/app/lab", title: "Measure a trade list", body: "Paste date and P&L lines to get the seven desk metrics and the selection bias checks, then save them to the strategy." },
+  { href: "/app/gates", title: "Set your pass marks", body: "Choose what a strategy must clear: deflated Sharpe, overfitting, walk forward and trade concentration." },
+  { href: "/app/strategies/new", title: "Test your first idea", body: "Describe it above, then save the ones worth keeping as strategies." },
+  { href: "/app/lab", title: "Measure trades you already have", body: "Paste date and profit lines to get every metric and the luck checks." },
 ];
 
 export default async function Overview() {
-  const [rows, gates, runs] = await Promise.all([listStrategies(), getGates(), listSearchRuns(1)]);
+  const [session, rows, gates, runs] = await Promise.all([auth(), listStrategies(), getGates(), listSearchRuns(1)]);
+  const agent = agentReady() && isAdminEmail(session?.user?.email);
   const unwritten = rows.filter((r) => r.stage === "idea" && !r.rules.trim()).slice(0, 5);
-  const count = (stage: string) => rows.filter((r) => r.stage === stage).length;
+  const count = (...stages: string[]) => rows.filter((r) => stages.includes(r.stage)).length;
+  const counts: [string, number][] = [
+    ["Strategies", rows.length], ["Live", count("live")], ["Paper trading", count("paper")], ["Being checked", count("validate", "oos")],
+    ["Ideas and research", count("idea", "research", "develop")], ["Killed", count("killed")],
+  ];
   return (
-    <>
-      <PageHeader
-        title="Desk"
-        actions={
-          <Link href="/app/strategies/new" className="btn-primary">
-            <Icon name="plus" size={16} />
-            Test an idea
-          </Link>
-        }
-      >
-        Every strategy you store and where it stands in the pipeline.
-      </PageHeader>
+    <div className="space-y-8">
+      <h1 className="sr-only">Desk</h1>
+      <IdeaBox agent={agent} />
 
-      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="Strategies" value={rows.length} accent />
-        <Kpi label="Live" value={count("live")} />
-        <Kpi label="Paper" value={count("paper")} />
-        <Kpi label="Validate or locked" value={count("validate") + count("oos")} />
-        <Kpi label="Research or develop" value={count("research") + count("develop") + count("idea")} note={count("idea") ? `${count("idea")} still ideas` : undefined} />
-        <Kpi label="Killed" value={count("killed")} />
-      </div>
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
+        {counts.map(([label, n]) => (
+          <div key={label} className="flex flex-col-reverse justify-end bg-panel px-5 py-4">
+            <dt className="text-[15px] text-dim">{label}</dt>
+            <dd className="num text-[28px] font-semibold leading-tight">{n}</dd>
+          </div>
+        ))}
+      </dl>
 
       {unwritten.length > 0 && (
-        <section aria-labelledby="needs" className="panel mb-8">
+        <section aria-labelledby="needs" className="panel">
           <h2 id="needs" className="panel-title">Needs you</h2>
           <ul className="space-y-3">
             {unwritten.map((s) => (
@@ -76,65 +80,52 @@ export default async function Overview() {
       )}
 
       {runs.total > 0 && (
-        <section aria-labelledby="latest" className="mb-8">
+        <section aria-labelledby="latest">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 id="latest" className="text-[15px] font-semibold">Latest runs</h2>
-            <Link href="/app/runs" className="text-[13px] text-dim hover:text-accent">All runs</Link>
+            <h2 id="latest" className="text-[19px] font-semibold">Latest runs</h2>
+            <Link href="/app/runs" className="text-[15px] font-medium text-accent hover:underline">All {runs.total} runs</Link>
           </div>
-          <ul className="panel divide-y divide-line !py-1">
-            {runs.rows.slice(0, 5).map((r) => (
-              <li key={r.id} className="flex flex-col items-start gap-x-6 gap-y-2 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <Link href={`/app/runs/${r.id}`} className="font-medium hover:text-accent">{r.title}</Link>
-                  {r.rules && <p className="text-[13px] text-dim">{r.rules}</p>}
-                  <p className={`text-[13px] ${r.outcome?.bad ? "text-loss" : "text-dim"}`}>{r.outcome?.text ?? "Open the run to read its result."}</p>
-                  <p className="num mt-0.5 text-[12.5px] text-mute">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST</p>
-                </div>
-                <div className="shrink-0"><RowActions kind="run" id={r.id} name={r.title} /></div>
+          <RunTable rows={runs.rows.slice(0, 5)} />
+        </section>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="panel" aria-labelledby="look">
+          <h2 id="look" className="panel-title">Markets today</h2>
+          <ul className="divide-y divide-line-soft">
+            {LOOK.map((l) => (
+              <li key={l.href}><Link href={l.href} className="group flex flex-wrap items-baseline justify-between gap-x-4 py-2.5"><span className="font-medium group-hover:text-accent">{l.title}</span><span className="text-[14.5px] text-mute">{l.tab}</span></Link></li>
+            ))}
+          </ul>
+        </section>
+        <section className="panel" aria-labelledby="stand">
+          <h2 id="stand" className="panel-title">Where your strategies stand</h2>
+          <Bars items={STAGES.map((s) => ({ label: s.name, n: count(s.id) }))} />
+        </section>
+      </div>
+
+      {rows.length === 0 ? (
+        <section aria-labelledby="start" className="panel">
+          <h2 id="start" className="panel-title">Set up your desk</h2>
+          <ul className="grid gap-6 md:grid-cols-3">
+            {START.map((s) => (
+              <li key={s.href}>
+                <Link href={s.href} className="text-[16px] font-semibold text-accent hover:underline">{s.title}</Link>
+                <p className="mt-1 text-[15px] leading-relaxed text-dim">{s.body}</p>
               </li>
             ))}
           </ul>
         </section>
-      )}
-
-      {rows.length === 0 ? (
-        <section aria-labelledby="start" className="panel">
-          <h2 id="start" className="panel-title">
-            Set up your desk in three steps
-          </h2>
-          <ol className="grid gap-4 md:grid-cols-3">
-            {START.map((s, i) => (
-              <li key={s.href}>
-                <Link href={s.href} className="group flex h-full flex-col rounded-[8px] border border-line bg-desk p-4 transition-colors hover:border-line-strong">
-                  <span className="num text-[12px] text-accent">Step {i + 1}</span>
-                  <span className="mt-1.5 text-[15px] font-semibold group-hover:text-accent">{s.title}</span>
-                  <span className="mt-1.5 text-[13.5px] leading-relaxed text-dim">{s.body}</span>
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </section>
       ) : (
-        <>
-          <div className="mb-8 grid gap-4 md:grid-cols-2">
-            <section className="panel">
-              <h2 className="panel-title">By stage</h2>
-              <Bars items={STAGES.map((s) => ({ label: s.name, n: count(s.id) }))} />
-            </section>
-            <section className="panel">
-              <h2 className="panel-title">By market</h2>
-              <Bars items={MARKETS.map((m) => ({ label: m, n: rows.filter((r) => r.market === m).length }))} />
-            </section>
-          </div>
+        <section aria-labelledby="recent">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-[15px] font-semibold">Recently updated</h2>
-            <Link href="/app/strategies" className="text-[13px] text-dim hover:text-accent">
-              All strategies
-            </Link>
+            <h2 id="recent" className="text-[19px] font-semibold">Strategies changed lately</h2>
+            <Link href="/app/strategies" className="text-[15px] font-medium text-accent hover:underline">All strategies</Link>
           </div>
           <StrategyTable rows={rows.slice(0, 8)} gates={gates} />
-        </>
+          <details className="mt-4"><summary className="cursor-pointer text-[15px] text-dim">Count by market</summary><div className="panel mt-3"><Bars items={MARKETS.map((m) => ({ label: m, n: rows.filter((r) => r.market === m).length }))} /></div></details>
+        </section>
       )}
-    </>
+    </div>
   );
 }

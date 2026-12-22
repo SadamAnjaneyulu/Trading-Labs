@@ -35,10 +35,10 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
               type="button"
               onClick={() => { open(c.id); onPick?.(); }}
               aria-current={c.id === chatId ? "true" : undefined}
-              className={`w-full cursor-pointer rounded-[8px] px-2.5 py-2 text-left transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}
+              className={`w-full cursor-pointer rounded-[6px] px-2.5 py-2 text-left transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}
             >
-              <span className="block truncate text-[13.5px] text-text" title={c.title}>{c.title}</span>
-              <span className="flex items-center gap-1.5 text-[12px] text-mute">
+              <span className="block truncate text-[15px] text-text" title={c.title}>{c.title}</span>
+              <span className="flex items-center gap-1.5 text-[14px] text-mute">
                 {(c.busy || unread.has(c.id)) && <span aria-hidden className={`size-1.5 rounded-full bg-accent ${c.busy ? "animate-pulse" : ""}`} />}
                 {c.busy ? "Working" : unread.has(c.id) ? "New answer" : when(c.updatedAt)}
               </span>

@@ -32,8 +32,8 @@ function Cone({ data, currency }: { data: Monitor; currency: Currency }) {
         <div className="hint flex items-center gap-2">
           <span className="h-px w-4 bg-text" /> Observed
           <span className="w-4 border-t border-dashed border-dim" /> Median
-          <span className="size-3 bg-white/25" /> 25–75%
-          <span className="size-3 bg-white/10" /> 5–95%
+          <span className="size-3 bg-accent/30" /> 25–75%
+          <span className="size-3 bg-accent/15" /> 5–95%
         </div>
       </div>
       <div className="mt-5 flex gap-3">
@@ -45,8 +45,8 @@ function Cone({ data, currency }: { data: Monitor; currency: Currency }) {
             setIndex(Math.max(0, Math.round((e.clientX - box.left) / box.width * curve.length) - 1));
           }}>
           <line x2="1000" y1={y(0)} y2={y(0)} className="stroke-line-strong" />
-          <polygon points={area(0, 4)} className="fill-white/10" />
-          <polygon points={area(1, 3)} className="fill-white/15" />
+          <polygon points={area(0, 4)} className="fill-accent/15" />
+          <polygon points={area(1, 3)} className="fill-accent/20" />
           <polyline points={line(2).join(" ")} fill="none" className="stroke-dim" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
           <polyline points={line(-1).join(" ")} fill="none" className="stroke-text" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           <line x1={x(i)} x2={x(i)} y2="220" className="stroke-mute" vectorEffect="non-scaling-stroke" />
@@ -55,7 +55,7 @@ function Cone({ data, currency }: { data: Monitor; currency: Currency }) {
       </div>
       <input type="range" className="mt-2 w-full accent-text" aria-label="Inspect trade" min="0" max={curve.length - 1}
         value={i} onChange={e => setIndex(Number(e.target.value))} />
-      <div className="num mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
+      <div className="num mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[14.5px]">
         <span>{point.day} · #{data.observed - curve.length + i + 1}</span><span>Observed {fmt(point.value)}</span>
         <span>Median {fmt(point.bands[2])}</span><span>5–95% {fmt(point.bands[0])} to {fmt(point.bands[4])}</span>
       </div>

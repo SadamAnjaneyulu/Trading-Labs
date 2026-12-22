@@ -38,7 +38,7 @@ export default async function Gates() {
         {STEPS.map((s, i) => (
           <li key={s.name} className="border-t border-line pt-4">
             <h2 className="font-semibold">
-              <span className="num mr-2 text-[13px] text-accent">Step {i + 1}</span>
+              <span className="num mr-2 text-[14.5px] text-accent">Step {i + 1}</span>
               {s.name}
             </h2>
             <p className="mt-1 leading-relaxed text-dim">{s.body}</p>

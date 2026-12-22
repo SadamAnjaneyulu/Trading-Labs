@@ -27,7 +27,7 @@ export function CarryOn({ runId, combination, isEnd, next, goPast }: {
   };
   return (
     <div className="mt-2">
-      {sure && <p className="mb-2 text-[13px] text-caution">Once you see these days they cannot test this idea again. Press once more to open them.</p>}
+      {sure && <p className="mb-2 text-[14.5px] text-caution">Once you see these days they cannot test this idea again. Press once more to open them.</p>}
       <button type="button" className="btn btn-sm" disabled={pending} onClick={run}>
         {pending ? "Testing" : last ? (sure ? "Yes, open the held back days" : "Open the held back days anyway") : `Go on to ${STEP_NAMES[next]} anyway`}
       </button>

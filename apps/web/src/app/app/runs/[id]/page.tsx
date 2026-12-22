@@ -10,8 +10,8 @@ import { ChecksCard, type ChecksView } from "@/components/ChecksCard";
 import { carryOn } from "@/lib/checks";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { RowActions } from "@/components/RowActions";
-import { changes, editPlan } from "@/lib/runEdit";
-import { PageHeader } from "@/components/ui";
+import { changes, editPlan, ruleLine, type Params } from "@/lib/runEdit";
+import { PageHeader, Verdict } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
 import { lotWarning } from "@/lib/baseCosts";
 
@@ -23,7 +23,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if (!run) notFound();
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
-  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { template?: string; execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
   const lot = dataset.sources?.point_value === "saved instrument" ? null : lotWarning(dataset.symbol, dataset.execution);
@@ -31,7 +31,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const combinations =
     summary.kind === "code" ? (summary.score ? ["this run"] : [])
     : summary.idea ? ["this idea"]
-    : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => Object.entries(r.params ?? {}).map(([k, v]) => `${k}=${v}`).join(", ") || "no parameters")
+    : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => (r.params && ruleLine({ template: dataset.request?.template, params: r.params as Params })) || "no parameters")
     : [];
   const strategies = combinations.length ? (await listStrategies()).filter((s) => !s.hasTrades) : [];
   // A checks run's card says where it stopped, so the page does not say it a second time.
@@ -65,13 +65,11 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         {run.deletedAt ? "You deleted this run. It is out of your lists and still counts as a try." : "Saved by the server when the test ran. The model cannot write or change it."}
       </PageHeader>
       {before && (
-        <p className="mb-4 text-[13px] text-dim">
+        <p className="mb-4 text-[14.5px] text-dim">
           Edited from <Link href={`/app/runs/${before.id}`} className="underline">{runTitle(before.label)}</Link>.{changed.length > 0 && ` Changed ${changed.join("; ")}.`}
         </p>
       )}
-      {line && (
-        <p className={`mb-4 rounded-[6px] border px-3 py-2 text-[14px] ${line.bad ? "border-loss/40 bg-loss/10 text-loss" : "border-line bg-panel"}`}>{line.text}</p>
-      )}
+      {line && <div className="mb-6"><Verdict bad={line.bad}>{line.text}</Verdict></div>}
       {card?.tool === "run_checks" && (
         <div className="mb-4">
           <ChecksCard
@@ -80,22 +78,8 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
           />
         </div>
       )}
-      <section className="panel mb-4">
-        <h2 className="panel-title">Proof this ran</h2>
-        <dl className="grid gap-x-6 gap-y-1 text-[13px] sm:grid-cols-[max-content_1fr]">
-          {facts.map(([k, v]) => (
-            <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
-          ))}
-        </dl>
-        {settings.length > 0 && !summary.idea && (
-          <ul className="mt-3 flex flex-wrap gap-2" aria-label="Settings used">
-            {settings.map((t) => <li key={t} className="chip">{t}</li>)}
-          </ul>
-        )}
-        {lot && <p className="mt-3 text-[13px] text-loss">{lot}</p>}
-      </section>
       {summary.kind === "checks" && dataset.of && (
-        <p className="mb-4 text-[13px] text-dim">Tests of <Link href={`/app/runs/${dataset.of}`} className="underline">this run</Link>.</p>
+        <p className="mb-4 text-[14.5px] text-dim">Tests of <Link href={`/app/runs/${dataset.of}`} className="underline">this run</Link>.</p>
       )}
       {combinations.length > 0 && (
         <div className="mb-4">
@@ -123,9 +107,24 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       )}
       {summary.kind === "bulk" && summary.status !== "failed_to_start" && <RunChecks runId={run.id} combinations={[]} count={run.combinations} isEnd={dataset.is_end ?? ""} />}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
+      <section className="panel my-6">
+        <h2 className="panel-title">Proof this really ran</h2>
+        <p className="mb-3 max-w-[72ch] text-[15px] text-dim">The server saved this when the test ran. The agent cannot write or change it. The fingerprint is worked out from the exact prices used, so the same prices give the same one.</p>
+        <dl className="grid gap-x-6 gap-y-1 text-[14.5px] sm:grid-cols-[max-content_1fr]">
+          {facts.map(([k, v]) => (
+            <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
+          ))}
+        </dl>
+        {settings.length > 0 && !summary.idea && (
+          <ul className="mt-3 flex flex-wrap gap-2" aria-label="Settings used">
+            {settings.map((t) => <li key={t} className="chip">{t}</li>)}
+          </ul>
+        )}
+        {lot && <p className="mt-3 text-[14.5px] text-loss">{lot}</p>}
+      </section>
       <details className="mt-4">
-        <summary className="cursor-pointer text-[13px] text-dim">Everything stored for this run</summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-[10px] border border-line bg-panel p-3 text-[12px]">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
+        <summary className="cursor-pointer text-[14.5px] text-dim">Everything stored for this run</summary>
+        <pre className="mt-2 max-h-96 overflow-auto rounded-[6px] border border-line bg-panel p-3 text-[14px]">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
       </details>
     </>
   );

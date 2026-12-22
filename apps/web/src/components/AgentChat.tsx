@@ -77,7 +77,9 @@ const PAGE_NAMES: Record<string, string> = {
   "/app": "desk status", "/app/pipeline": "pipeline", "/app/strategies": "strategy registry", "/app/lab": "metrics lab",
   "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
   "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
-  [NEW_STRATEGY_PATH]: "new strategy", "/app/charts": "live market",
+  [NEW_STRATEGY_PATH]: "new strategy", "/app/markets": "live market",
+  "/app/markets/chain": "option chain", "/app/markets/volatility": "volatility surface", "/app/markets/forecast": "GARCH forecast", "/app/markets/book": "order book",
+  "/app/runs": "test runs",
 };
 
 async function readChat(id: string, before?: number): Promise<OpenChat | "gone" | null> {
@@ -261,9 +263,9 @@ export function useAgentChat(): Chat {
 function Basis({ steps }: { steps?: AgentStep[] }) {
   const e = evidence(steps);
   if (e.kind === "tested")
-    return <p className="mb-2 text-[12px] text-mute">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
+    return <p className="mb-2 text-[14px] text-mute">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
   return (
-    <p className="mb-2 rounded-[8px] border border-loss px-3 py-2 text-[13px] text-loss">
+    <p className="mb-2 rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
     </p>
   );
@@ -272,7 +274,7 @@ function Basis({ steps }: { steps?: AgentStep[] }) {
 function LotWarning({ args }: { args: unknown }) {
   const a = args as { symbol?: unknown; execution?: unknown } | null;
   const text = lotWarning(a?.symbol, a?.execution);
-  return text ? <p className="mt-2 text-[13px] text-loss">{text}</p> : null;
+  return text ? <p className="mt-2 text-[14.5px] text-loss">{text}</p> : null;
 }
 
 const STEP_NAMES: Record<string, string> = {
@@ -351,7 +353,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
       <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
         {msgs.length === 0 && !opening && !err && !ideaExample && (
           <div className="mb-6">
-            <p className="mb-2.5 text-[13px] text-mute">Describe an idea in plain words, or try one of these</p>
+            <p className="mb-2.5 text-[14.5px] text-mute">Describe an idea in plain words, or try one of these</p>
             <div className="flex flex-col gap-2">
               {STARTERS.map((s) => (
                 <button
@@ -359,7 +361,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   type="button"
                   onClick={() => submit(s)}
                   disabled={busy}
-                  className="cursor-pointer rounded-[8px] border border-line bg-panel px-4 py-3 text-left text-[14px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+                  className="cursor-pointer rounded-[6px] border border-line bg-panel px-4 py-3 text-left text-[15px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
                 >
                   {s}
                 </button>
@@ -374,16 +376,16 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </button>
           )}
           {msgs.map((m, i) => (
-            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
-              <div className="mb-1.5 text-[12px] font-medium text-mute">
+            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[6px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
+              <div className="mb-1.5 text-[14px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
               {m.role === "assistant" && m.content && <Basis steps={m.steps} />}
-              <div className="whitespace-pre-wrap break-words text-[14px] leading-relaxed">{m.content}</div>
+              <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
               {m.error && <ErrorNote>{m.error}</ErrorNote>}
               {m.steps?.map((st, k) => (
                 <div key={k} className="mt-3 min-w-0">
-                  <p className={`text-[12px] ${st.ok ? "text-mute" : "text-loss"}`}>
+                  <p className={`text-[14px] ${st.ok ? "text-mute" : "text-loss"}`}>
                     {STEP_NAMES[st.tool] ?? st.tool}
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
@@ -433,9 +435,9 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </div>
           ))}
           {!busy && !opening && !err && msgs.at(-1)?.role === "user" && <ErrorNote>No answer arrived for this question. Send it again.</ErrorNote>}
-          {opening && <p role="status" className="text-[13px] text-mute">Opening this chat</p>}
+          {opening && <p role="status" className="text-[14.5px] text-mute">Opening this chat</p>}
           {busy && (
-            <p role="status" className="flex items-center gap-2 text-[13px] text-mute">
+            <p role="status" className="flex items-center gap-2 text-[14.5px] text-mute">
               <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
               Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.
             </p>

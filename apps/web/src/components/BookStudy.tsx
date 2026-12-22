@@ -79,7 +79,7 @@ export function BookStudy() {
             <li>{r.symbol}, {r.start} to {r.end}, {r.samples.toLocaleString("en-US")} samples 5 minutes apart. {r.missing_days.length ? `Binance has no file for ${r.missing_days.join(", ")}.` : "No missing days."} Saved in your research ledger.</li>
           </ul>
           <details>
-            <summary className="cursor-pointer text-[13px] text-dim">All numbers</summary>
+            <summary className="cursor-pointer text-[14.5px] text-dim">All numbers</summary>
             <div className="table-scroll mt-2 max-h-96 overflow-auto rounded border border-line">
               <table className="table">
                 <thead>
@@ -110,7 +110,7 @@ function Reading({ c }: { c: BookCell }) {
   return (
     <td className="num">
       <span className={c.passes ? "font-semibold text-text" : "text-mute"}>{sign(c.corr, 3)}</span>
-      <span className="block text-[11.5px] text-mute">t {sign(c.t, 1)} · {sign(gap, 1)} bps</span>
+      <span className="block text-[13px] text-mute">t {sign(c.t, 1)} · {sign(gap, 1)} bps</span>
     </td>
   );
 }

@@ -8,7 +8,7 @@ Collects a five-level order book and options implied volatility (IV) from your G
 2. Sign in as a Trading Labs admin and open **Data → Groww live** at `/app/groww`. Enter the API key and secret there, once. Keep them out of chat, source control and the agent.
 3. For options, choose NIFTY, BANKNIFTY, SENSEX or another underlying such as `NSE:RELIANCE`. For the order book, enter the exchange and Groww's trading symbol, such as `NSE:RELIANCE` or `NSE:NIFTY26DECFUT`. An index has no order book. A future has to be replaced with the next contract when it expires.
 4. Select **Connect Groww**. During a session, check **Last sample** and open **IV chart** or **Depth chart**.
-5. After about two minutes, check **Last successful storage upload**. In **Live market → Historical replay**, select the session date in IST, instrument and recording.
+5. After about two minutes, check **Last successful storage upload**. In **Markets → Past days**, select the session date in IST, instrument and recording.
 
 **Every trading day**: Groww ends all logins at 06:00 IST, so approve the key again before 09:15 IST. If the login is refused, the page says so and the recorder tries again every 10 minutes. After approving, **Resume recording** tries straight away. You do not enter the key again.
 

@@ -42,7 +42,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
     <div className="space-y-5">
       <section className="panel">
         <h2 className="panel-title">Stored data</h2>
-        <Suspense fallback={<p className="text-[14px] text-dim" role="status">Reading what is stored…</p>}>
+        <Suspense fallback={<p className="text-[15px] text-dim" role="status">Reading what is stored…</p>}>
           <StoredData
             holdings={holdings}
             isAdmin={isAdmin}
@@ -58,7 +58,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
         <h2 className="panel-title">Look at bars</h2>
         <p className="hint">
           Crypto needs no loading: use market <span className="num">binance</span> (spot) or <span className="num">binance-perp</span>, a pair such as{" "}
-          <span className="num">BTCUSDT</span> and a From date. The live order book is on the <Link className="underline" href="/app/crypto">Crypto order book</Link> page.
+          <span className="num">BTCUSDT</span> and a From date. The live order book is on the <Link className="underline" href="/app/markets/book?at=crypto:BTC">Markets, Order book</Link> page.
         </p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>
@@ -91,7 +91,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
         </button>
         {qErr && <ErrorNote>{qErr}</ErrorNote>}
         {bars && bars.rows === 0 && (
-          <p className="text-[14px] text-dim">
+          <p className="text-[15px] text-dim">
             No {q.timeframe} bars stored for {q.market}/{q.symbol}
             {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored data above.
           </p>
@@ -102,7 +102,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
           </p>
         )}
         {bars && bars.rows > 0 && (
-          <div className="table-scroll max-h-96 overflow-auto rounded-[8px] border border-line">
+          <div className="table-scroll max-h-96 overflow-auto rounded-[6px] border border-line">
             <table className="table">
               <thead>
                 <tr>
@@ -132,7 +132,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
         <section className="panel space-y-4">
           <div>
           <h2 className="panel-title mb-1">Add bars from a CSV</h2>
-          <p className="text-[14px] text-dim">
+          <p className="text-[15px] text-dim">
             Columns: datetime, open, high, low, close, volume and optionally open_interest, in the exchange&apos;s local time, or with a UTC
             offset such as 2025-01-02 09:15:00+05:30. Rows are merged into the lake; a bar sent again replaces the old one.
             {directUpload ? " Files up to 200 MB go straight to storage, so this works from a phone too." : " Up to 20 MB here; use the command line for bigger files."}
@@ -196,7 +196,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
           {iMsg && <Saved>{iMsg}</Saved>}
           {iErr && <ErrorNote>{iErr}</ErrorNote>}
           {!directUpload && (
-            <pre className="hint overflow-x-auto whitespace-pre rounded-[8px] border border-line bg-desk p-3 font-mono">{`cd services/engine
+            <pre className="hint overflow-x-auto whitespace-pre rounded-[6px] border border-line bg-desk p-3 font-mono">{`cd services/engine
 LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
   --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00`}</pre>
           )}
@@ -206,7 +206,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
       <section className="panel space-y-4">
         <div>
           <h2 className="panel-title mb-1">Instruments</h2>
-          <p className="text-[14px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
+          <p className="text-[15px] text-dim">Contract details the lab uses to turn points into money and dates into sessions. Market and symbol match the lake.</p>
         </div>
         {instruments.length > 0 && (
           <div className="overflow-x-auto">
@@ -276,7 +276,7 @@ LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
             </table>
           </div>
         )}
-        <h3 id="instrument-form" className="pt-2 text-[14px] font-semibold">{inst.id ? `Edit ${inst.symbol || "instrument"}` : "Add an instrument"}</h3>
+        <h3 id="instrument-form" className="pt-2 text-[15px] font-semibold">{inst.id ? `Edit ${inst.symbol || "instrument"}` : "Add an instrument"}</h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {(["market", "symbol", "name", "exchange", "currency", "timezone", "sessionCutover", "tickSize", "pointValue", "lotSize"] as const).map((k) => (
             <label key={k} className="field">

@@ -1,18 +1,18 @@
 import Link from "next/link";
 
-/** The Trading Labs mark: a plain square with TL in the monospaced face, like a terminal ticker. */
-export function Mark({ size = 24 }: { size?: number }) {
+/** The Trading Labs mark: a rising price line on a solid square. */
+export function Mark({ size = 26 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="2.25" stroke="var(--color-text)" strokeWidth="1.5" />
-      <text x="12" y="16.2" textAnchor="middle" fontFamily="var(--font-mono)" fontSize="10.5" fontWeight="600" fill="var(--color-text)">TL</text>
+    <svg width={size} height={size} viewBox="0 0 26 26" fill="none" aria-hidden="true">
+      <rect width="26" height="26" rx="5" fill="var(--color-accent)" />
+      <path d="M5.5 17l4.6-5 4 3.2 6.4-7.4" stroke="var(--color-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
 export function Wordmark({ href = "/", className = "" }: { href?: string; className?: string }) {
   return (
-    <Link href={href} className={`inline-flex items-center gap-2.5 font-mono text-[14px] font-semibold uppercase tracking-[0.06em] text-text ${className}`}>
+    <Link href={href} className={`inline-flex items-center gap-2.5 text-[18px] font-bold text-text ${className}`}>
       <Mark />
       <span>Trading Labs</span>
     </Link>

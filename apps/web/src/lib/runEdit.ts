@@ -125,7 +125,7 @@ const SHORT: Record<string, string> = {
 const few = (v: Scalar[]) => (v.length > 4 ? `${v[0]} to ${v.at(-1)} (${v.length} values)` : v.join("/"));
 
 /** The rules in one line, so runs with the same name can be told apart in a list. */
-export function ruleLine(p: EditPlan): string {
+export function ruleLine(p: Pick<EditPlan, "template" | "code" | "params">): string {
   const size = (k: string, unit: Scalar) => `${few(list(p.params[k]))}${unit === "pct" ? "%" : unit === "r" ? " x risk" : " points"}`;
   const part = (k: string): string | null => {
     const v = list(p.params[k]);

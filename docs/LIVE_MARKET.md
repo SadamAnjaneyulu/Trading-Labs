@@ -1,6 +1,6 @@
-# Market monitor
+# Markets
 
-Open **Test → Live market → Market monitor** at `/app/charts`. Pick a venue, product and instrument. For a dated contract, select a listed expiry. In options mode the chart follows the underlying and the panel below it follows the chosen option expiry. The monitor is read-only.
+Open **Markets** at `/app/markets`. Pick an instrument on the left, or type its name in the search box. Each view is a tab: Day view, Option chain, Volatility surface, GARCH and Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ The engine needs matching one-minute history for the selected index, stock short
 
 ## Reading options
 
-The monitor has one view per task, listed before any quote arrives: Day view, Option chain, Volatility surface, GARCH and Monte Carlo, Order book. `LiveOptions` takes an optional `view` so another layout can own the menu.
+`MarketDesk` owns the instrument list and the tabs, and stays mounted while tabs change, so the feed opens once. It passes `LiveOptions` the `view` to draw. Every tab is listed before any quote arrives.
 
 - **Day view** adds, under the session chart, how far the price can move: one and two standard deviations from the selected expiry's ATM IV, and one from GARCH. Both spread the variance until expiry evenly over the trading days left (`IV × √(T / days)`), and with a day or less left they describe the move to expiry. The 2 in 3 and 19 in 20 wording assumes a normal distribution. None of this has been tested against outcomes.
 - **Pricing** compares the bid, ask and midpoint with a Heston fit to the current chain. Select a strike to see the Greeks and available book. The forward comes from put-call parity. IV and Greeks use Black-76 at each strike's own implied volatility. Check the editable rate before interpreting prices.
-- **Volatility** shows a color heatmap or rotatable 3D surface. Blue is lower IV and orange is higher IV on the current scale. Blank cells lack quotes. The notes compare near and later expiries and similarly distant put and call wings. A near-term premium can point to an event. Skew alone cannot establish direction.
+- **Volatility** shows a color heatmap or rotatable 3D surface. One colour scale runs from low to high IV: darker is higher in the light theme, brighter in the dark one. Blank cells lack quotes. The notes compare near and later expiries and similarly distant put and call wings. A near-term premium can point to an event. Skew alone cannot establish direction.
 - **Depth** shows visible size across up to five levels. Positive imbalance means larger displayed bids. This measure cannot identify hidden orders or predict whether resting orders will stay.
 - **Forecast** shows expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
 
@@ -36,4 +36,4 @@ With one expiry, the model fixes mean reversion and long-run variance because a 
 - Deploy the engine with `/options/session-profile` alongside the web app. This change needs no database migration.
 - Binance access depends on the server region. Binance refuses US addresses, so `apps/web/vercel.json` runs the three live routes that call it (`binance`, `futures`, `bars`) in Mumbai (`bom1`); everything else stays in `iad1` next to the database. A refusal is written to the runtime logs with the region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
 - Breeze requires a current daily login and market-data access. Live ICICI quotes and account balances still need a check against a real logged-in session. Compare a liquid strike and its timestamp with the broker terminal first. Exchange holidays are excluded only when the source supplies no session.
-- Pause the monitor when idle. The India options stream holds a server function open and reconnects about every five minutes. The last picture remains visible while paused.
+- Press **Pause** when idle. The India options stream holds a server function open and reconnects about every five minutes. The last picture remains visible while paused.

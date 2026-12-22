@@ -3,41 +3,90 @@
 /*
   Trading Labs design system. See docs/DESIGN.md for the reasoning and how to use each token.
 
-  Direction: a trading terminal. A neutral near black canvas with no colour tint, grey text, white for
-  the primary action, and fixed width figures. Green and red are reserved for P&L and pass or fail
-  outcomes, amber for warnings. Data charts use labelled scales for quantitative data.
+  Direction: a broker terminal you can read. White panes on a cool grey page, one petrol blue for actions
+  and the main series, orange for the second series, green and red only for money and pass or fail.
+  Every colour is a token with a light and a dark value; components never name a hex colour.
 */
 @theme {
-  /* surfaces, darkest to lightest */
-  --color-ink: #0a0a0a;
-  --color-desk: #0d0d0d;
-  --color-panel: #111111;
-  --color-raise: #191919;
-  --color-line: #262626;
-  --color-line-soft: #1c1c1c;
-  --color-line-strong: #3d3d3d;
+  /* surfaces */
+  --color-ink: #f3f6f7; /* the page */
+  --color-desk: #f3f6f7; /* tinted areas inside a pane: notes, table heads */
+  --color-panel: #ffffff; /* panes */
+  --color-raise: #ebf0f2; /* hover and selected */
+  --color-line: #dce3e6;
+  --color-line-soft: #ebf0f2;
+  --color-line-strong: #b4c1c7;
 
   /* text */
-  --color-text: #e6e6e6;
-  --color-dim: #a3a3a3;
-  --color-mute: #8a8a8a;
+  --color-text: #12232c;
+  --color-dim: #435660;
+  --color-mute: #5a6c76;
 
-  /* primary action: white, no hue */
-  --color-accent: #e6e6e6;
-  --color-accent-deep: #bdbdbd;
-  --color-accent-soft: #ffffff22;
+  /* actions, links and the first series */
+  --color-accent: #0b5f7a;
+  --color-accent-deep: #084a60;
+  --color-accent-soft: #e2f0f4;
+  --color-on-accent: #ffffff;
+
+  /* the second series, and buyers against sellers in a book */
+  --color-second: #9e5406;
+  --color-second-soft: #fbefdf;
+  --color-bid: #0b5f7a;
+  --color-ask: #9e5406;
 
   /* outcomes only */
-  --color-gain: #22c55e;
-  --color-loss: #ef4444;
-  --color-caution: #f59e0b;
+  --color-gain: #0a7446;
+  --color-gain-soft: #e3f3ea;
+  --color-loss: #be2e27;
+  --color-loss-soft: #fbe9e7;
+  --color-caution: #8a5a00;
 
-  --font-sans: var(--font-plex-sans), "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
-  --font-mono: var(--font-plex-mono), "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  /* one hue scale for heatmaps and surfaces, low to high */
+  --color-scale-low: #e2f0f4;
+  --color-scale-high: #0b5f7a;
+
+  --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  /* code only; figures use the sans with tabular numbers */
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
 }
 
 :root {
+  color-scheme: light;
+}
+
+/* set on <html> before the first paint by the script in lib/theme.ts */
+[data-theme="dark"] {
   color-scheme: dark;
+  --color-ink: #0c1418;
+  --color-desk: #0f1a1f;
+  --color-panel: #131e23;
+  --color-raise: #1c2a30;
+  --color-line: #2b3a41;
+  --color-line-soft: #1f2d33;
+  --color-line-strong: #465a63;
+  --color-text: #e6edf0;
+  --color-dim: #b0bec4;
+  --color-mute: #93a3aa;
+  --color-accent: #58b9d6;
+  --color-accent-deep: #7acce4;
+  --color-accent-soft: #16343f;
+  --color-on-accent: #0c1418;
+  --color-second: #e5a24a;
+  --color-second-soft: #33281a;
+  --color-bid: #58b9d6;
+  --color-ask: #e5a24a;
+  --color-gain: #45c486;
+  --color-gain-soft: #15322a;
+  --color-loss: #f27c72;
+  --color-loss-soft: #3a2222;
+  --color-caution: #e0b04c;
+  --color-scale-low: #1c3039;
+  --color-scale-high: #58b9d6;
 }
 
 html,
@@ -45,7 +94,7 @@ body {
   background: var(--color-ink);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -60,9 +109,7 @@ body {
 .figure,
 td.num,
 .num {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
 }
 
 :focus-visible {
@@ -85,26 +132,26 @@ td.num,
 }
 
 @utility panel {
-  @apply rounded-[4px] border border-line bg-panel p-5 md:p-6;
+  @apply rounded-[8px] border border-line bg-panel p-5 md:p-6;
 }
 @utility panel-title {
-  @apply mb-4 text-[15px] font-semibold text-text;
+  @apply mb-4 text-[18px] font-semibold text-text;
 }
 @utility field {
-  @apply flex flex-col gap-1.5 text-[13px] font-medium text-dim;
+  @apply flex flex-col gap-1.5 text-[14.5px] font-medium text-dim;
 }
 @utility input {
-  @apply w-full min-w-0 rounded-[3px] border border-line bg-desk px-3 text-[14px] font-normal text-text transition-colors placeholder:text-mute hover:border-line-strong focus:border-accent focus:outline-none disabled:opacity-50;
+  @apply w-full min-w-0 rounded-[6px] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
 }
 /* single line controls share one height; multi line text areas size to their rows or their own height class */
 .input:not(textarea) {
-  height: 2.25rem;
+  height: 2.375rem;
 }
 input[type="file"].input {
   height: auto;
   padding: 0.25rem;
   color: var(--color-dim);
-  font-size: 13px;
+  font-size: 14px;
 }
 input[type="file"].input::file-selector-button {
   margin-right: 0.75rem;
@@ -119,24 +166,30 @@ input[type="file"].input::file-selector-button {
   cursor: pointer;
 }
 @utility btn {
-  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[3px] border border-line bg-raise px-4 text-[14px] font-medium text-text transition-colors hover:border-line-strong hover:bg-[#222222] disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primary {
-  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[3px] border border-accent bg-accent px-4 text-[14px] font-semibold text-[#0a0a0a] transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-danger {
-  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[3px] border border-line bg-transparent px-4 text-[14px] font-medium text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-ghost {
-  @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[3px] border border-transparent px-3 text-[14px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-sm {
-  @apply h-7 px-2.5 text-[12px];
+  @apply h-8 px-3 text-[14px];
 }
 @utility table {
-  @apply w-full border-collapse text-[13px];
+  @apply w-full border-collapse text-[15px] tabular-nums;
   & th {
-    @apply whitespace-nowrap border-b border-line bg-panel px-3 py-2.5 text-left align-bottom font-mono text-[11px] font-medium uppercase tracking-[0.04em] text-mute;
+    @apply whitespace-nowrap border-b border-line bg-desk px-3 py-2.5 text-left align-bottom text-[14px] font-semibold text-dim;
+  }
+  & th.text-right {
+    @apply text-right;
+  }
+  & th.text-center {
+    @apply text-center;
   }
   & td {
     @apply whitespace-nowrap border-b border-line-soft px-3 py-2.5;
@@ -152,13 +205,18 @@ input[type="file"].input::file-selector-button {
   }
 }
 @utility table-wrap {
-  @apply overflow-x-auto rounded-[4px] border border-line bg-panel;
+  @apply relative overflow-x-auto rounded-[8px] border border-line bg-panel;
 }
 @utility chip {
-  @apply inline-flex items-center rounded-full border border-line-soft bg-raise px-2 py-0.5 text-[11px] font-medium text-dim;
+  @apply inline-flex items-center rounded-[4px] bg-raise px-2 py-0.5 text-[13px] font-medium text-dim;
 }
 @utility hint {
-  @apply text-[12.5px] leading-relaxed text-mute;
+  @apply text-[14px] leading-relaxed text-mute;
+}
+
+/* the plain words under a plot: what it shows and what it cannot tell you */
+@utility note {
+  @apply rounded-[6px] bg-raise px-4 py-3 text-[15px] leading-normal text-text;
 }
 
 /* multi line inputs keep the input look but size to their rows */

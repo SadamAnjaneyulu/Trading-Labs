@@ -7,10 +7,10 @@ import { num, pct01 } from "@/lib/format";
 import { Kpi } from "../ui";
 
 const signed = (v: number | null | undefined, dp = 2) => (v == null ? "—" : (v > 0 ? "+" : "") + num(v, dp));
-const price = (v: number | null | undefined) => (v == null ? "—" : num(v, v >= 1000 ? 1 : v >= 1 ? 3 : v >= 0.01 ? 5 : 8));
+const price = (v: number | null | undefined) => (v == null ? "—" : v >= 100 ? v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : num(v, v >= 1 ? 3 : v >= 0.01 ? 5 : 8));
 const vol = (v: number | null | undefined) => (v == null ? "—" : pct01(v, 1));
 const whole = (v: number | null | undefined) => (v == null ? "—" : v >= 100 ? Math.round(v).toLocaleString("en-IN") : String(Math.round(v * 100) / 100));
-const tone = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.2 ? "text-dim" : v > 0 ? "text-cyan-300" : "text-orange-300");
+const tone = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.2 ? "text-dim" : v > 0 ? "text-bid" : "text-ask");
 
 /** Calls on the left, puts on the right. Press a strike for its book and Greeks. */
 export function ChainTable({ slice, strike, pick, actionable = false }: { slice: AnalyzedSlice; strike: number | null; pick: (k: number) => void; actionable?: boolean }) {
@@ -52,7 +52,7 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
       <td className="whitespace-nowrap">{r.otm === "C" ? "Call" : "Put"}</td>
       <td className="text-center"><button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button></td>
       <td className="num">{price(q?.bid)}</td><td className="num">{price(q?.ask)}</td><td className="num">{price(mid)}</td>
-      <td className="num">{price(r.model?.price)}</td><td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(diff, 5)}</td>
+      <td className="num">{price(r.model?.price)}</td><td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(diff, Math.abs(diff ?? 0) >= 1 ? 2 : 5)}</td>
       <td className={actionable && r.model?.beyond_spread ? "text-caution" : "text-dim"}>{assessment}</td>
       <td className="num">{vol(q?.iv)}</td><td className="num">{vol(r.model?.iv)}</td>
     </tr>;
@@ -61,7 +61,7 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded border border-line bg-panel">
       <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded px-2 py-1 text-xs ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
       <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
-        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Mid − model", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
+        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Mid − model", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
         <thead>
           <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
           <tr>
@@ -97,15 +97,15 @@ function Book({ title, depth }: { title: string; depth?: Level[] }) {
   return (
     <div className="table-wrap">
       <table className="table">
-        <caption className="pb-1 text-left font-medium">{title}</caption>
+        <caption className="px-3 py-2 text-left font-medium">{title}</caption>
         <thead><tr>{["Bid size", "Bid", "Ask", "Ask size"].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
         <tbody>
           {depth.map(([bid, bidSize, ask, askSize], i) => (
             <tr key={i}>
-              <td className="num" style={{ background: `linear-gradient(to left,#22d3ee38 ${pct01(bidSize / most)},transparent 0)` }}>{whole(bidSize)}</td>
+              <td className="num" style={{ background: `linear-gradient(to left,color-mix(in srgb,var(--color-bid) 18%,transparent) ${pct01(bidSize / most)},transparent 0)` }}>{whole(bidSize)}</td>
               <td className="num">{bid ? price(bid) : "—"}</td>
               <td className="num">{ask ? price(ask) : "—"}</td>
-              <td className="num" style={{ background: `linear-gradient(to right,#fb923c38 ${pct01(askSize / most)},transparent 0)` }}>{whole(askSize)}</td>
+              <td className="num" style={{ background: `linear-gradient(to right,color-mix(in srgb,var(--color-ask) 18%,transparent) ${pct01(askSize / most)},transparent 0)` }}>{whole(askSize)}</td>
             </tr>
           ))}
         </tbody>
@@ -124,7 +124,7 @@ export function StrikeDetail({ row, books }: { row: Row; books: { C?: Level[]; P
       </div>
       <div className="table-wrap">
         <table className="table">
-          <thead><tr>{["", "IV", "Delta", "Gamma", "Theta a day", "Vega a vol point", "Book imbalance"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <thead><tr>{["", "IV", "Delta", "Gamma", "Theta a day", "Vega a vol point", "Book imbalance"].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
           <tbody>
             {(["call", "put"] as const).map((side) => {
               const q = row[side];
@@ -171,9 +171,9 @@ export function Smile({ slice }: { slice: AnalyzedSlice }) {
         <svg className="h-64 min-w-0 grow overflow-visible" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Implied volatility by strike">
           {[12, H / 2, H - 12].map((v) => <line key={v} x2={W} y1={v} y2={v} className="stroke-line" />)}
           {slice.forward >= x0 && slice.forward <= x1 && <line x1={x(slice.forward)} x2={x(slice.forward)} y2={H} className="stroke-mute" strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />}
-          <path d={line} className="stroke-text" strokeWidth="1.5" fill="none" vectorEffect="non-scaling-stroke" />
+          <path d={line} className="stroke-second" strokeWidth="1.5" fill="none" vectorEffect="non-scaling-stroke" />
           {market.map(([k, v]) => (
-            <line key={k} x1={x(k)} x2={x(k)} y1={y(v)} y2={y(v)} className="stroke-cyan-300" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke">
+            <line key={k} x1={x(k)} x2={x(k)} y1={y(v)} y2={y(v)} className="stroke-accent" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke">
               <title>{`${k}: ${pct01(v, 2)}`}</title>
             </line>
           ))}
@@ -199,7 +199,7 @@ export function ImbalanceBars({ slice }: { slice: AnalyzedSlice }) {
             {rows.map((r, i) => {
               const v = r[side]?.imbalance;
               return v == null ? null : (
-                <rect key={r.strike} x={i * 10 + 1} width="8" y={50 - 50 * Math.max(v, 0)} height={50 * Math.abs(v)} fill={v > 0 ? "#67e8f9" : "#fdba74"}>
+                <rect key={r.strike} x={i * 10 + 1} width="8" y={50 - 50 * Math.max(v, 0)} height={50 * Math.abs(v)} className={v > 0 ? "fill-bid" : "fill-ask"}>
                   <title>{`${r.strike}: ${signed(v)}`}</title>
                 </rect>
               );
@@ -237,7 +237,7 @@ export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis,
       {actionable && trust.ok && beyond.length > 0 && (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr>{["Strike", "Option", "Market less model", "In vol points"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <thead><tr>{["Strike", "Option", "Market less model", "In vol points"].map((h) => <th key={h} className={h === "Option" ? "" : "text-right"}>{h}</th>)}</tr></thead>
             <tbody>
               {beyond.slice(0, 8).map((r) => (
                 <tr key={r.strike}>
@@ -283,7 +283,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
             <figure key={name} className="min-w-0 space-y-2">
               <figcaption className="text-sm font-medium">{label[name]}: where it could finish</figcaption>
               <div className="flex h-28 items-end gap-px border-b border-line">
-                {m.histogram.map((h, i) => <div key={i} className="flex-1 bg-dim" style={{ height: pct01(h / tallest, 2) }} title={`${price(edges[i])} to ${price(edges[i + 1])}: ${pct01(h, 1)}`} />)}
+                {m.histogram.map((h, i) => <div key={i} className="flex-1 bg-accent" style={{ height: pct01(h / tallest, 2) }} title={`${price(edges[i])} to ${price(edges[i + 1])}: ${pct01(h, 1)}`} />)}
               </div>
               <div className="num flex justify-between text-xs text-mute"><span>{price(edges[0])}</span><span>{price(edges.at(-1))}</span></div>
               <p className="num text-xs text-dim">5% {price(m.percentiles["5"])} · middle {price(m.percentiles["50"])} · 95% {price(m.percentiles["95"])}</p>
@@ -296,7 +296,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
         <table className="table">
           <thead>
             <tr>
-              <th>Strike</th><th>Option</th><th className="text-right">Market mid</th>
+              <th className="text-right">Strike</th><th>Option</th><th className="text-right">Market mid</th>
               {names.map((n) => <th key={n} className="text-right">{label[n]} value</th>)}
               {names.map((n) => <th key={n + "p"} className="text-right">{label[n]} chance above</th>)}
             </tr>

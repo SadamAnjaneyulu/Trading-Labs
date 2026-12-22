@@ -1,40 +1,65 @@
 /** The menu: six sections, each with its pages as tabs, and Settings under the account. Pure. */
 import type { IconName } from "@/components/Icon";
 
-export type Tab = { href: string; label: string; admin?: boolean };
+/** `find` holds the other words someone may type in the search box for this page. */
+export type Tab = { href: string; label: string; admin?: boolean; find?: string };
 export type Section = { label: string; icon: IconName; tabs: Tab[] };
 
 export const SECTIONS: Section[] = [
+  { label: "Desk", icon: "status", tabs: [{ href: "/app", label: "Overview", find: "home dashboard counts" }] },
   {
-    label: "Desk", icon: "status",
+    label: "Markets", icon: "prop",
     tabs: [
-      { href: "/app", label: "Overview" },
-      { href: "/app/strategies", label: "Strategies" },
-      { href: "/app/pipeline", label: "Pipeline" },
-      { href: "/app/live", label: "Live" },
-      { href: "/app/paper", label: "Paper trading" },
+      { href: "/app/markets", label: "Day view", find: "live chart range bound trending today" },
+      { href: "/app/markets/chain", label: "Option chain", find: "greeks delta heston mispricing model price strikes" },
+      { href: "/app/markets/volatility", label: "Volatility surface", find: "iv smile skew implied 3d" },
+      { href: "/app/markets/forecast", label: "GARCH and Monte Carlo", find: "forecast simulation paths" },
+      { href: "/app/markets/book", label: "Order book", find: "depth imbalance level 2 l2 crypto" },
+      { href: "/app/markets/past", label: "Past days", find: "regime history recorded replay iv book" },
     ],
   },
   {
-    label: "Test", icon: "lab",
+    label: "Research", icon: "lab",
     tabs: [
-      { href: "/app/strategies/new", label: "New idea" },
-      { href: "/app/assistant", label: "Agent" },
-      { href: "/app/lab", label: "Import trades" },
-      { href: "/app/validate", label: "Robustness" },
-      { href: "/app/charts", label: "Live market" },
+      { href: "/app/assistant", label: "Agent", find: "chat ask ai" },
+      { href: "/app/strategies/new", label: "New test", find: "idea backtest form" },
+      { href: "/app/runs", label: "Runs", find: "backtests results history" },
+      { href: "/app/validate", label: "Robustness", find: "overfitting pbo walk forward deflated sharpe reality check" },
+      { href: "/app/performance", label: "Performance", find: "drawdown var rolling sharpe monthly returns" },
+      { href: "/app/factors", label: "Factors", find: "factor returns ic" },
+      { href: "/app/lab", label: "Import trades", find: "paste trade list metrics" },
     ],
   },
-  { label: "Brokers", icon: "brokers", tabs: [{ href: "/app/brokers", label: "Brokers" }] },
-  { label: "Runs", icon: "pipeline", tabs: [{ href: "/app/runs", label: "Runs" }] },
-  { label: "Prop", icon: "prop", tabs: [{ href: "/app/prop", label: "Prop desk" }, { href: "/app/funded", label: "Prop sim" }] },
+  {
+    label: "Strategies", icon: "strategies",
+    tabs: [
+      { href: "/app/strategies", label: "All strategies", find: "registry" },
+      { href: "/app/pipeline", label: "Pipeline", find: "stages" },
+      { href: "/app/paper", label: "Paper trading", find: "forward" },
+      { href: "/app/live", label: "Live", find: "running" },
+    ],
+  },
+  {
+    label: "Portfolio", icon: "brokers",
+    tabs: [
+      { href: "/app/brokers", label: "Brokers", find: "zerodha upstox dhan groww icici holdings positions" },
+      { href: "/app/prop", label: "Prop desk", find: "allocation capital" },
+      { href: "/app/funded", label: "Prop sim", find: "funded evaluation firm" },
+    ],
+  },
   {
     label: "Data", icon: "data",
-    tabs: [{ href: "/app/data", label: "Stored" }, { href: "/app/crypto", label: "Order book" }, { href: "/app/groww", label: "Groww live", admin: true }],
+    tabs: [
+      { href: "/app/data", label: "Stored data", find: "coverage import bars csv" },
+      { href: "/app/groww", label: "Groww live", admin: true, find: "record" },
+    ],
   },
 ];
 
-export const SETTINGS: Section = { label: "Settings", icon: "settings", tabs: [{ href: "/app/settings", label: "Account" }, { href: "/app/gates", label: "Gates" }] };
+export const SETTINGS: Section = {
+  label: "Settings", icon: "settings",
+  tabs: [{ href: "/app/settings", label: "Settings", find: "account backup api keys" }, { href: "/app/gates", label: "Gates", find: "pass marks" }],
+};
 
 /** The section and tab an address belongs to. The longest matching tab wins, so /app/strategies/new is not a strategy. */
 export function locate(path: string): { section: Section; tab: Tab } | null {
@@ -46,4 +71,13 @@ export function locate(path: string): { section: Section; tab: Tab } | null {
     }
   }
   return best;
+}
+
+/** Pages whose section, name or other words hold every word typed. */
+export function findPages(text: string, admin: boolean): { href: string; label: string; section: string }[] {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return [...SECTIONS, SETTINGS].flatMap((s) => s.tabs.filter((t) => !t.admin || admin).filter((t) => {
+    const all = `${s.label} ${t.label} ${t.find ?? ""}`.toLowerCase();
+    return words.every((w) => all.includes(w));
+  }).map((t) => ({ href: t.href, label: t.label, section: s.label })));
 }

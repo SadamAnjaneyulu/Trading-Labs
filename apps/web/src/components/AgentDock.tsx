@@ -7,10 +7,29 @@ import { ChatThread, NEW_STRATEGY_PATH, useAgentChat } from "./AgentChat";
 import { ChatList } from "./ChatList";
 import { Icon } from "./Icon";
 
-/** The research agent docked beside every app page: a button at the bottom right opens it as a side panel. */
+/** These pages show the shared conversation directly. */
+const onOwnPage = (path: string) => path === "/app/assistant" || path === NEW_STRATEGY_PATH;
+
+/** In the top bar of every page. Its words say when an answer is on the way or waiting. */
+export function AgentButton() {
+  const path = usePathname();
+  const { running, msgs, unread, dockOpen, setDockOpen } = useAgentChat();
+  if (onOwnPage(path)) return null;
+  return (
+    <button type="button" onClick={() => setDockOpen(!dockOpen)} className="btn-primary !px-3 sm:!px-4" aria-label="Open the research agent" aria-expanded={dockOpen}>
+      <Icon name="assistant" size={16} className="sm:hidden" />
+      <span className="hidden sm:inline">
+        {running > 1 ? `Agent working on ${running} chats` : running ? "Agent working" : unread.size ? "New answer" : msgs.length ? "Back to the agent" : "Ask the agent"}
+      </span>
+      {(running > 0 || unread.size > 0) && <span aria-hidden className="size-2 rounded-full bg-on-accent sm:hidden" />}
+    </button>
+  );
+}
+
+/** The research agent as a side panel over any page. */
 export function AgentDock() {
   const path = usePathname();
-  const { running, msgs, unread, newChat, dockOpen: open, setDockOpen: setOpen } = useAgentChat();
+  const { newChat, dockOpen: open, setDockOpen: setOpen } = useAgentChat();
   const [listing, setListing] = useState(false);
 
   useEffect(() => {
@@ -20,26 +39,12 @@ export function AgentDock() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, setOpen]);
 
-  // These pages show the shared conversation directly.
-  if (path === "/app/assistant" || path === NEW_STRATEGY_PATH) return null;
+  if (onOwnPage(path) || !open) return null;
 
   return (
-    <>
-      {!open && path !== "/app/charts" && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="btn-primary fixed bottom-16 right-4 z-30 shadow-lg md:bottom-20 md:right-6"
-          aria-label="Open the research agent"
-        >
-          <Icon name="assistant" size={16} />
-          {running > 1 ? `Agent working on ${running} chats` : running ? "Agent working" : unread.size ? "New answer" : msgs.length ? "Back to the agent" : "Ask the agent"}
-        </button>
-      )}
-      {open && (
         <aside
           aria-label="Agent"
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-desk shadow-2xl sm:w-[480px]"
+          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-panel shadow-2xl sm:w-[480px]"
         >
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
             <Icon name="assistant" size={16} className="text-accent" />
@@ -64,7 +69,5 @@ export function AgentDock() {
           </div>
           {listing ? <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3"><ChatList onPick={() => setListing(false)} /></div> : <ChatThread compact />}
         </aside>
-      )}
-    </>
   );
 }
