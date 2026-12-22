@@ -43,3 +43,13 @@ A run costs about 1.5 minutes of setup per job (plan, each shard, combine) plus 
 2. Vercel project `trading-labs`: add `GITHUB_ACTIONS_TOKEN` (the token, marked Sensitive) and `GITHUB_REPO` = `SadamAnjaneyulu/Trading-Labs`, then redeploy.
 
 The workflow uses the lake secrets that already exist: `HF_NAMESPACE`, `HF_BUCKET`, `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY`. Results are stored in the bucket under `bulk/<run id>/` and in the research ledger.
+
+## All stocks test
+
+A spec with `"kind": "universe"` runs one fixed opening range breakout on every stored NSE share
+(`engine/universe.py`). The agent starts it when `test_idea` is called with the symbol `ALL`. Plan downloads
+the stock list from Groww and the industry of each company from NSE's index constituent file, and picks one
+split date for all stocks (the newest 30% of NIFTY sessions are held back). Shards trade their share; reduce
+adds them into all stocks, sectors and single stocks. Each trade puts in the same amount and a group's return
+is the average stock's total, without compounding. Delisted companies are not stored, so results are
+flattered by survivorship.

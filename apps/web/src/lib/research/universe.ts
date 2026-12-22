@@ -1,0 +1,86 @@
+import "server-only";
+import { db } from "@/lib/db";
+import { INDIA_FEE_PCT } from "@/lib/baseCosts";
+import { bulkRunState, dispatchBulk } from "@/lib/bulk";
+import { engine } from "@/lib/engine";
+import type { UniverseHead, UniverseRow, UniverseView } from "./universeTypes";
+
+export const UNIVERSE_LABEL = "All stocks: ";
+const PAGE = 500;
+const SLIPPAGE_PCT = 0.01;
+/** Held back days of an all stocks test lock every NSE share under this one series name. */
+export const ALL_SHARES_SERIES = "nse/*/";
+
+export type UniverseRule = { bar_minutes: number; range_minutes: number; direction: "long" | "short" | "both"; target_r: number };
+type Summary = { kind?: string; status?: string; via?: string; rereads?: boolean; prior_trials?: number; head?: UniverseHead; error?: string };
+
+const earlierRuns = (userId: string) =>
+  db.searchRun.findMany({ where: { userId, label: { startsWith: UNIVERSE_LABEL }, NOT: { summary: { path: ["status"], equals: "failed_to_start" } } }, orderBy: { createdAt: "desc" }, select: { id: true, grid: true, summary: true, createdAt: true } });
+
+export const universeTries = async (userId: string) => (await earlierRuns(userId)).length;
+
+/** Starts the test on the bulk workflow, or returns the one already running with the same rule. */
+export async function startUniverse(userId: string, via: string, rule: UniverseRule): Promise<{ id: string; prior: number; running: boolean }> {
+  const before = await earlierRuns(userId);
+  const same = before.find((r) => JSON.stringify(r.grid) === JSON.stringify(rule) && ["starting", "queued"].includes((r.summary as Summary).status ?? "") && Date.now() - r.createdAt.getTime() < 2 * 3600_000);
+  if (same) return { id: same.id, prior: (same.summary as Summary).prior_trials ?? 0, running: true };
+
+  const [tried, locks] = await Promise.all([
+    db.searchRun.aggregate({ where: { userId, dataset: { path: ["market"], equals: "nse" }, NOT: { label: { startsWith: UNIVERSE_LABEL } } }, _sum: { combinations: true } }),
+    db.oosLock.findMany({ where: { userId, series: { startsWith: "nse/" } }, select: { series: true, oosStart: true } }),
+  ]);
+  const prior = before.length + (tried._sum.combinations ?? 0);
+  const perStock: Record<string, string> = {};
+  let holdFrom: string | undefined;
+  for (const l of locks) {
+    const symbol = l.series.split("/")[1], day = l.oosStart.toISOString().slice(0, 10);
+    if (symbol === "*") holdFrom = !holdFrom || day < holdFrom ? day : holdFrom;
+    else if (!perStock[symbol] || day < perStock[symbol]) perStock[symbol] = day;
+  }
+  const rereads = before.some((r) => (r.summary as Summary).status === "done");
+  const row = await db.searchRun.create({
+    data: {
+      userId, label: `${UNIVERSE_LABEL}${rule.range_minutes} minute opening range breakout`, grid: rule, combinations: 1,
+      dataset: { universe: "nse shares", timeframe: `${rule.bar_minutes}m` }, summary: { kind: "universe", status: "starting", via, prior_trials: prior, rereads },
+    },
+    select: { id: true },
+  });
+  const save = (status: string, error?: string) => db.searchRun.update({ where: { id: row.id }, data: { summary: { kind: "universe", status, via, prior_trials: prior, rereads, ...(error ? { error } : {}) } } });
+  try {
+    await dispatchBulk(row.id, {
+      kind: "universe", run_id: row.id, ...rule, fee_pct: INDIA_FEE_PCT.intraday, slippage_pct: SLIPPAGE_PCT, oos_share: 0.3,
+      intrabar: "stop_first", prior_trials: prior, locks: perStock, ...(holdFrom ? { hold_from: holdFrom } : {}),
+    });
+  } catch (e) {
+    await save("failed_to_start", String((e as Error).message));
+    throw e;
+  }
+  await save("queued");
+  return { id: row.id, prior, running: false };
+}
+
+/** The stored rows of a finished test, or where it has got to. A result found for the first time is saved and locks its held back days. */
+export async function readUniverse(userId: string, run: { id: string; summary: unknown }): Promise<UniverseView> {
+  const s = (run.summary ?? {}) as Summary;
+  const view = { kind: "universe" as const, id: run.id, rereads: s.rereads };
+  if (s.status === "failed_to_start") return { ...view, state: `It did not start: ${s.error ?? "GitHub refused it."}` };
+  const first = await engine.bulkResult(run.id, 0, PAGE, "all");
+  if (!first) {
+    const gh = await bulkRunState(run.id).catch(() => null);
+    if (gh?.status === "completed" && gh.conclusion !== "success") return { ...view, state: `It failed on GitHub (${gh.conclusion}).${gh.url ? ` Logs: ${gh.url}` : ""}` };
+    return { ...view, state: gh ? `Running on GitHub (${gh.status.replaceAll("_", " ")}). It takes about 15 to 30 minutes.` : "Waiting for GitHub to start it." };
+  }
+  const { rows, rows_total, offset: _offset, ...head } = first as unknown as UniverseHead & { rows: UniverseRow[]; rows_total: number; offset: number };
+  for (let offset = PAGE; offset < rows_total; offset += PAGE) {
+    const next = await engine.bulkResult(run.id, offset, PAGE, "all");
+    if (next) rows.push(...(next.rows as unknown as UniverseRow[]));
+  }
+  if (s.status !== "done") {
+    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", head } as object } });
+    await db.oosLock.upsert({
+      where: { userId_series: { userId, series: `${ALL_SHARES_SERIES}1m` } }, update: {},
+      create: { userId, series: `${ALL_SHARES_SERIES}1m`, oosStart: new Date(`${head.cut}T00:00:00Z`), reason: "Held back by the all stocks test" },
+    });
+  }
+  return { ...view, head, rows };
+}

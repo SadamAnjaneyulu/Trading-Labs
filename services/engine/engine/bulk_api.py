@@ -23,7 +23,8 @@ def bulk_result(run_id: str, offset: int = Query(0, ge=0), limit: int = Query(10
     raw = store.get(f"bulk/{run_id}/result.json")
     if raw is None:
         plan = store.get(f"bulk/{run_id}/plan.json")
-        raise HTTPException(404, json.dumps({"finished": False, "plan": json.loads(plan) if plan else None}))
+        done = sum(1 for k, _ in store.list(f"bulk/{run_id}/") if k.rsplit("/", 1)[-1].startswith("shard-"))
+        raise HTTPException(404, json.dumps({"finished": False, "plan": json.loads(plan) if plan else None, "shards_done": done}))
     r = json.loads(raw)
     rows = r.pop("rows")
     if only == "survivors":

@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { readUniverse } from "@/lib/research/universe";
+import { UniverseCard } from "@/components/UniverseCard";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { getGates, getSearchRun, listStrategies } from "@/lib/data";
+import { requireUserId } from "@/auth";
 import { RunEvidence } from "@/components/RunEvidence";
 import { checkRows, runTitle, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
@@ -21,6 +25,7 @@ export const metadata = { title: "Stored run" };
 export default async function Run({ params }: { params: Promise<{ id: string }> }) {
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
+  if ((run.summary as { kind?: string } | null)?.kind === "universe") return <AllStocks run={run} />;
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
   const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { template?: string; execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
@@ -126,6 +131,21 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <summary className="cursor-pointer text-[14.5px] text-dim">Everything stored for this run</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-[6px] border border-line bg-panel p-3 text-[14px]">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
       </details>
+    </>
+  );
+}
+
+async function AllStocks({ run }: { run: { id: string; label: string; summary: unknown; deletedAt: Date | null } }) {
+  const view = await readUniverse(await requireUserId(), run).catch((e: Error) => ({ kind: "universe" as const, id: run.id, state: e.message }));
+  const running = !("head" in view && view.head) && !/failed|did not start/.test(view.state ?? "");
+  return (
+    <>
+      <PageHeader title={runTitle(run.label)}
+        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} editable={false} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
+        {running ? "This page updates by itself." : "Saved by the server when the test ran. The model cannot write or change it."}
+      </PageHeader>
+      {running && <AutoRefresh seconds={30} />}
+      <UniverseCard r={view} />
     </>
   );
 }

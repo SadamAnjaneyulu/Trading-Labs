@@ -557,3 +557,25 @@ describe("the user's own opening range message", () => {
     await expect(runTool({ ...ctx, words }, "test_idea", { ...sent, params: {} })).rejects.toThrow(/stop_type/);
   });
 });
+
+describe("the all stocks test", () => {
+  const words = "I want you to find edge in the 1045 indian stocks I mean I wanna test the Opening range Breakout Stratergy entry will be 15min breakout and exit will be target of 2x of sl and sl is oppsite side of breakout 15min.I think we have 5 years of data of each stock dived them into sectors and also In sample and Out of Sample and work\n\nAll stocks";
+  const call = { market: "nse", symbol: "ALL", timeframe: "15m", template: "opening_range_breakout", params: { range_bars: 1, stop_type: "range", target_type: "r", target_value: 2, intraday: true } };
+
+  it("sends the user's rule to the bulk runner on 5 minute closes, with stock charges and earlier tries", async () => {
+    h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 3 }, _count: { _all: 3 } }));
+    h.db.oosLock.findMany = vi.fn(async () => [{ series: "nse/RELIANCE/5m", oosStart: new Date("2024-06-03T00:00:00Z") }]);
+    const r = await runTool({ ...ctx, words }, "test_idea", call);
+    expect(h.dispatch).toHaveBeenCalledWith("run1", expect.objectContaining({
+      kind: "universe", bar_minutes: 5, range_minutes: 15, target_r: 2, direction: "both", fee_pct: 0.053, slippage_pct: 0.01, oos_share: 0.3, prior_trials: 3, locks: { RELIANCE: "2024-06-03" },
+    }));
+    expect(r.summary).toContain("No result yet");
+    expect(r.data).toMatchObject({ kind: "universe", id: "run1" });
+  });
+
+  it("refuses a rule it cannot run across stocks", async () => {
+    await expect(runTool({ ...ctx, words: "moving average cross on all stocks" }, "test_idea", { market: "nse", symbol: "ALL", timeframe: "5m", template: "ma_cross", params: { fast: 5, slow: 20 }, entry: "cross", exit: "opposite cross" }))
+      .rejects.toThrow(/one rule so far/);
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
+});

@@ -9,6 +9,7 @@ import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
 import { CLOSED } from "@/lib/runAccess";
+import { INDICES, parseFuture } from "@/lib/holdings";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
@@ -35,6 +36,8 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
+import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
+import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
 /**
  * Handlers for the research tool set. One code path for the in app agent, the REST API and MCP,
@@ -128,9 +131,14 @@ const instrument = (a: { market: string; symbol: string }) => `${a.market}/${a.s
 
 /** The earliest lock on any bar size of the instrument: other bar sizes show the same days. */
 export async function lockStart(userId: string, a: { market: string; symbol: string }): Promise<string | null> {
-  const l = await db.oosLock.findFirst({ where: { userId, series: { startsWith: `${instrument(a)}/` } }, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
+  // An all stocks test holds back the same days on every NSE share.
+  const own = { series: { startsWith: `${instrument(a)}/` } };
+  const where = isShare(a) ? { userId, OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : { userId, ...own };
+  const l = await db.oosLock.findFirst({ where, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
   return l ? l.oosStart.toISOString().slice(0, 10) : null;
 }
+
+const isShare = (a: { market: string; symbol: string }) => a.market.toLowerCase() === "nse" && !(a.symbol.toUpperCase() in INDICES) && !parseFuture(a.symbol.toUpperCase());
 
 /** Refuses a run that would read a locked out of sample window outside a validation. */
 async function enforceLock(userId: string, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
@@ -162,7 +170,8 @@ async function searchSize(userId: string, a: { market: string; symbol: string })
   const own = await ownTries(userId, a);
   // A bulk run covers many series, so its share of this one is counted from its stored grid.
   const bulk = bulkCombinations(await db.searchRun.findMany({ where: { userId, label: { startsWith: "Bulk: " } }, select: { grid: true, summary: true } }), a);
-  return { combinations: own.combinations + bulk.combinations, runs: own.runs + bulk.runs };
+  const all = isShare(a) ? await universeTries(userId) : 0;
+  return { combinations: own.combinations + bulk.combinations + all, runs: own.runs + bulk.runs + all };
 }
 
 /** The same count without the bulk runs. */
@@ -504,6 +513,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const a = parse(name, args);
       const { template, code } = a;
       const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
+      // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
+      if (words && ALL_STOCKS.test(a.symbol) && template === "opening_range_breakout" && !/\d+\s*-?\s*m(in(ute)?s?)?\s*(candle|bar|close|chart|time\s?frame)/i.test(words)) a.timeframe = "5m";
       if (words && template === "opening_range_breakout") {
         // "A 15 minute range on 5 minute bars" is 3 bars: worked out here, so it is never asked for or miscounted.
         const range = rangeBars(words, barMinutes(a.timeframe) ?? 0);
@@ -539,6 +550,18 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const whole = fillTemplate(template, params, a.overnight);
         ({ filled } = whole);
         params = whole.params as typeof params;
+      }
+      if (ALL_STOCKS.test(a.symbol)) {
+        const p = params as Record<string, unknown>, bar = barMinutes(a.timeframe);
+        if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180)
+          throw new ToolInputError("Testing all stocks works for one rule so far: the opening range breakout on NSE, stop at the other side of the range, target a multiple of that risk, closed the same day. Other rules run on one instrument.");
+        const rule = { bar_minutes: bar, range_minutes: p.range_bars * bar, direction: p.direction as "long" | "short" | "both", target_r: Number(p.target_value) };
+        const run = await startUniverse(ctx.userId, ctx.via, rule).catch((e: Error) => { throw new ToolInputError(e.message); });
+        return {
+          summary: `${run.running ? "This test is already running" : "Started the test on every stored NSE stock"} (run ${run.id}, ${run.prior} earlier tries counted). No result yet. It takes about 15 to 30 minutes; the run page shows progress and then results by sector, in sample and held back. Say that, and give no numbers.`,
+          data: { kind: "universe", id: run.id, state: "Running. It takes about 15 to 30 minutes." },
+          runId: run.id,
+        };
       }
       const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
       if ("error" in found) throw new ToolInputError(found.error);
@@ -818,8 +841,12 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "get_bulk_backtest": {
       const a = parse(name, args);
-      const run = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId, label: { startsWith: "Bulk: " } } });
+      const run = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId, OR: [{ label: { startsWith: "Bulk: " } }, { label: { startsWith: UNIVERSE_LABEL } }] } });
       if (!run) throw new ToolInputError("No bulk run with that id.");
+      if (run.label.startsWith(UNIVERSE_LABEL)) {
+        const view = await slot(() => readUniverse(ctx.userId, run));
+        return { summary: view.head ? universeSummary(view.head, Boolean(view.rereads)) : `All stocks test ${run.id}: ${view.state}`, data: view, runId: run.id };
+      }
       const r = await slot(() => engine.bulkResult(run.id, a.offset ?? 0, a.limit ?? 50, a.only ?? "all"));
       if (!r) {
         const st = await bulkRunState(run.id).catch(() => null);

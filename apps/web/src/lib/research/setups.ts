@@ -31,7 +31,10 @@ export const readyToRun = (words: string) =>
 
 /** The length of the opening range in bars, from the minutes the user gave. The last mention wins. */
 export function rangeBars(words: string, barMin: number): { bars: number; minutes: number } | { error: string } | null {
-  const found = [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:opening[\s-]+range|ORB\b)|(?:opening[\s-]+range|\bORB)\s+(?:of\s+)?(?:the\s+)?(?:first\s+)?(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)\b/gi)].at(-1);
+  // "15min breakout" names the range too, when nothing says it more plainly and it is not a candle size.
+  const loose = () => [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+break[\s-]?out(?!\s*(?:candle|bar|close|chart))/gi)].at(-1);
+  let found: (string | undefined)[] | undefined = [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:opening[\s-]+range|ORB\b)|(?:opening[\s-]+range|\bORB)\s+(?:of\s+)?(?:the\s+)?(?:first\s+)?(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)\b/gi)].at(-1);
+  if (!found && ORB.test(words)) found = loose();
   if (!found) return null;
   const minutes = Number(found[1] ?? found[2]);
   if (!barMin || minutes % barMin !== 0 || minutes < barMin) return { error: `A ${minutes} minute opening range cannot be built from ${barMin} minute bars. Give a bar size that divides it.` };

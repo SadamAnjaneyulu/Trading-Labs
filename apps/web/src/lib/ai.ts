@@ -82,7 +82,7 @@ Tools: load_tools gets the ones you do not have. Use it instead of saying you ca
 
 Data:
 - Crypto comes from Binance on demand: market binance (spot) or binance-perp. BTC or bitcoin means BTCUSDT spot unless the user says perpetual.
-- Indian data: nse/NIFTY, bse/SENSEX, stocks such as nse/RELIANCE, single futures contracts such as NIFTY_FUT_<expiry>. Symbol not found: list_market_data, never a guess.
+- Indian data: nse/NIFTY, bse/SENSEX, stocks such as nse/RELIANCE, all of them nse/ALL, futures such as NIFTY_FUT_<expiry>. Symbol not found: list_market_data, never a guess.
 - Crypto needs a start date, except in test_idea. In India other tools need timeframe 1m, resample_minutes and hours "09:15-15:30 Asia/Kolkata".
 
 Pick the tool:
