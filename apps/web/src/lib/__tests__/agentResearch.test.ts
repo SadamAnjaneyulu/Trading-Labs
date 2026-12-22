@@ -20,6 +20,7 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
+import { readUniverse } from "../research/universe";
 
 const ctx = { userId: "u", via: "agent" as const };
 const ex = { point_value: 65, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "stop_first", capital: 1000 };
@@ -589,5 +590,20 @@ describe("what the all stocks test cannot take", () => {
     await expect(runTool({ ...ctx, words: "15 minute opening range breakout on all stocks from 2023 with no costs, stop at the other side, target 2x" }, "test_idea", call))
       .rejects.toThrow(/cannot take a start date, your own cost or size settings/);
     expect(h.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("a finished all stocks test", () => {
+  it("is called contaminated only when earlier looks overlap its held back days", async () => {
+    const head = { kind: "universe", cut: "2025-01-01", end: "2026-12-21" };
+    h.engine.bulkResult = vi.fn(async () => ({ ...head, rows: [], rows_total: 0, offset: 0 }));
+    h.db.oosLock.upsert = vi.fn(async () => ({}));
+    const findMany = vi.fn(async (_q: { where: { oosFirst: { lte: Date }; oosLast: { gte: Date } } }) => [{ series: "nse/SBIN/5m" }]);
+    h.db.oosLook = { findMany, create: vi.fn(async () => ({})) };
+    const view = await readUniverse("u", { id: "run1", summary: { kind: "universe", status: "queued" } });
+    expect(view.rereads).toBe(true);
+    expect(findMany.mock.calls[0][0].where).toMatchObject({ oosFirst: { lte: new Date("2026-12-21T00:00:00Z") }, oosLast: { gte: new Date("2025-01-01T00:00:00Z") } });
+    findMany.mockResolvedValueOnce([{ series: "nse/NIFTY/5m" }]);          // an index is not one of the shares
+    expect((await readUniverse("u", { id: "run1", summary: { kind: "universe", status: "queued" } })).rereads).toBe(false);
   });
 });

@@ -44,10 +44,9 @@ export async function startUniverse(userId: string, via: string, rule: UniverseR
   const same = before.find((r) => sameRule(r.grid, rule) && ["starting", "queued"].includes((r.summary as Summary).status ?? "") && Date.now() - r.createdAt.getTime() < 2 * 3600_000);
   if (same) return { id: same.id, prior: (same.summary as Summary).prior_trials ?? 0, running: true };
 
-  const [tried, bulk, looks, locks] = await Promise.all([
+  const [tried, bulk, locks] = await Promise.all([
     db.searchRun.aggregate({ where: { userId, dataset: { path: ["market"], equals: "nse" }, NOT: { label: { startsWith: UNIVERSE_LABEL } } }, _sum: { combinations: true } }),
     bulkShareTries(userId),
-    db.oosLook.findMany({ where: { userId, series: { startsWith: "nse/" } }, select: { series: true } }),
     db.oosLock.findMany({ where: { userId, series: { startsWith: "nse/" } }, select: { series: true, oosStart: true } }),
   ]);
   const prior = before.length + (tried._sum.combinations ?? 0) + bulk;
@@ -58,17 +57,14 @@ export async function startUniverse(userId: string, via: string, rule: UniverseR
     if (symbol === "*") holdFrom = !holdFrom || day < holdFrom ? day : holdFrom;
     else if (!perStock[symbol] || day < perStock[symbol]) perStock[symbol] = day;
   }
-  // Held back days of a share that any test has already shown are not fresh, whether it was one stock or all.
-  const rereads = before.some((r) => (r.summary as Summary).status === "done")
-    || looks.some((l) => { const symbol = l.series.split("/")[1]; return symbol === "*" || isShare({ market: "nse", symbol }); });
   const row = await db.searchRun.create({
     data: {
       userId, label: `${UNIVERSE_LABEL}${rule.range_minutes} minute opening range breakout`, grid: rule, combinations: 1,
-      dataset: { universe: "nse shares", timeframe: `${rule.bar_minutes}m` }, summary: { kind: "universe", status: "starting", via, prior_trials: prior, rereads },
+      dataset: { universe: "nse shares", timeframe: `${rule.bar_minutes}m` }, summary: { kind: "universe", status: "starting", via, prior_trials: prior },
     },
     select: { id: true },
   });
-  const save = (status: string, error?: string) => db.searchRun.update({ where: { id: row.id }, data: { summary: { kind: "universe", status, via, prior_trials: prior, rereads, ...(error ? { error } : {}) } } });
+  const save = (status: string, error?: string) => db.searchRun.update({ where: { id: row.id }, data: { summary: { kind: "universe", status, via, prior_trials: prior, ...(error ? { error } : {}) } } });
   try {
     await dispatchBulk(row.id, {
       kind: "universe", run_id: row.id, ...rule, fee_pct: INDIA_FEE_PCT.intraday, slippage_pct: SLIPPAGE_PCT, oos_share: 0.3,
@@ -80,6 +76,15 @@ export async function startUniverse(userId: string, via: string, rule: UniverseR
   }
   await save("queued");
   return { id: row.id, prior, running: false };
+}
+
+/** Whether an earlier test of one share or of all of them already showed any of these held back days. */
+async function alreadyShown(userId: string, runId: string, first: string, last: string): Promise<boolean> {
+  const looks = await db.oosLook.findMany({
+    where: { userId, series: { startsWith: "nse/" }, oosFirst: { lte: new Date(`${last}T00:00:00Z`) }, oosLast: { gte: new Date(`${first}T00:00:00Z`) }, NOT: { label: `All stocks test ${runId}` } },
+    select: { series: true },
+  });
+  return looks.some((l) => { const symbol = l.series.split("/")[1]; return symbol === "*" || isShare({ market: "nse", symbol }); });
 }
 
 /** The stored rows of a finished test, or where it has got to. A result found for the first time is saved and locks its held back days. */
@@ -99,9 +104,10 @@ export async function readUniverse(userId: string, run: { id: string; summary: u
     if (next) rows.push(...(next.rows as unknown as UniverseRow[]));
   }
   if (s.status !== "done") {
+    view.rereads = await alreadyShown(userId, run.id, head.cut, head.end);
     // The days this run showed, so a later test of any one share says they are no longer fresh.
     await db.oosLook.create({ data: { userId, series: `${ALL_SHARES_SERIES}1m`, oosFirst: new Date(`${head.cut}T00:00:00Z`), oosLast: new Date(`${head.end}T00:00:00Z`), label: `All stocks test ${run.id}` } });
-    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", head } as object } });
+    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", rereads: view.rereads, head } as object } });
     await db.oosLock.upsert({
       where: { userId_series: { userId, series: `${ALL_SHARES_SERIES}1m` } }, update: {},
       create: { userId, series: `${ALL_SHARES_SERIES}1m`, oosStart: new Date(`${head.cut}T00:00:00Z`), reason: "Held back by the all stocks test" },
