@@ -17,7 +17,7 @@ Conventions, all echoed to the page so nothing is hidden:
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
@@ -103,8 +103,7 @@ def _gauss(n: int) -> tuple[np.ndarray, np.ndarray]:
     return 0.5 * (x + 1.0), 0.5 * w
 
 
-_NEAR, _FAR = _gauss(64), _gauss(256)
-_SPLIT = 10.0           # the 1 / (u^2 + 1/4) weight peaks at zero and needs its own nodes there
+_NODES, _WEIGHTS = _gauss(16)
 
 
 def _char(u: np.ndarray, T: float, v0: float, kappa: float, theta: float, xi: float, rho: float) -> np.ndarray:
@@ -119,22 +118,52 @@ def _char(u: np.ndarray, T: float, v0: float, kappa: float, theta: float, xi: fl
     return np.exp(c + dd * v0)
 
 
-def heston_price(F: float, K, T: float, r: float, p: dict, call) -> np.ndarray:
-    """Lewis (2001) single integral. The upper limit follows how fast the integrand dies out."""
+def heston_price(F: float, K, T: float, r: float, p: dict, call, *, verify=True) -> np.ndarray:
+    """Lewis integral with the handoff's Black control variate and variance-normalized frequency.
+
+    Calibration uses a coarse grid. Before publication compare finer grids and a second tail
+    interval. Withhold individual unresolved wings instead of publishing quadrature noise.
+    """
     K = np.asarray(K, dtype=float)
     v0, kappa, theta, xi, rho = (float(p[k]) for k in HESTON_KEYS)
-    var = max(min(v0, theta), 1e-4)
-    gauss = math.sqrt(100.0 / (var * T))                                            # near normal tail
-    expo = 40.0 * xi / (math.sqrt(1.0 - rho * rho) * (v0 + kappa * theta * T))       # large u tail
-    upper = min(max(gauss, min(expo, 4.0 * gauss), 50.0), 6000.0)
-    u = np.concatenate([_SPLIT * _NEAR[0], _SPLIT + (upper - _SPLIT) * _FAR[0]])
-    w = np.concatenate([_SPLIT * _NEAR[1], (upper - _SPLIT) * _FAR[1]]) / (u * u + 0.25)
-    phi = _char(u - 0.5j, T, v0, kappa, theta, xi, rho) * w
-    k = np.log(F / K)
-    integral = np.real(np.exp(1j * np.multiply.outer(k, u)) @ phi)
+    avg = theta + (v0 - theta) * (-math.expm1(-kappa * T) / (kappa * T))
+    scale = math.sqrt(avg * T)
     df = math.exp(-r * T)
-    c = df * (F - np.sqrt(F * K) / math.pi * integral)
-    return np.where(call, c, c - df * (F - K))
+    base = black76(F, K, T, math.sqrt(avg), r, call)
+    if xi == 0:
+        return base
+    k = np.log(F / K)
+    factor = df * np.sqrt(F * K) / math.pi
+
+    def integral(start, width, panels):
+        step = width / panels
+        u = (start + step * (np.arange(panels)[:, None] + _NODES).ravel()) / scale
+        w = np.tile(_WEIGHTS, panels) * (step / scale) / (u * u + 0.25)
+        black = np.exp(-0.5 * (u * u + 0.25) * scale ** 2)
+        diff = black - _char(u - 0.5j, T, v0, kappa, theta, xi, rho)
+        return factor * np.real(np.exp(1j * np.multiply.outer(k, u)) @ (diff * w))
+
+    # Bound work even on extreme strikes. A far wing must resolve on both meshes.
+    panels = min(32, max(8, math.ceil(1.5 * float(np.max(np.abs(k))) / scale)))
+    coarse = integral(0, 16, panels)
+    if not verify:
+        return base + coarse
+    fine = integral(0, 16, 2 * panels)
+    tail = integral(16, 16, 2 * panels)
+    tol = 1e-8 * F
+    for i in range(3):
+        if np.all(np.abs(tail) <= tol):
+            break
+        width = 16 * 2 ** i
+        coarse += integral(width, width, panels)
+        fine += tail
+        tail = integral(2 * width, 2 * width, 2 * panels)
+    price = base + fine + tail
+    lower = df * np.maximum(np.where(call, F - K, K - F), 0)
+    upper = df * np.where(call, F, K)
+    ok = ((np.abs(fine - coarse) <= tol) & (np.abs(tail) <= tol)
+          & (price >= lower - tol) & (price <= upper + tol))
+    return np.where(ok, np.clip(price, lower, upper), np.nan)
 
 
 def _pack(p: dict) -> np.ndarray:
@@ -161,21 +190,26 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
 
     def residuals(x):
         p = _unpack(x)
-        return np.concatenate([(heston_price(s["F"], s["K"], s["T"], r, p, s["call"]) - s["mid"]) / v
+        return np.concatenate([(heston_price(s["F"], s["K"], s["T"], r, p, s["call"], verify=False) - s["mid"]) / v
                                for s, v in zip(slices, vega)])
 
     atm = float(slices[0]["iv"][np.argmin(np.abs(np.log(slices[0]["K"] / slices[0]["F"])))])
     cold = {"v0": atm ** 2, "kappa": 3.0, "theta": atm ** 2, "xi": max(atm * 3.0, 0.3), "rho": -0.4}
     x = _pack(_unpack(_pack(start or cold)))
+    # A single smile cannot identify a term structure. Anchor the long-run
+    # variance to ATM and hold the reversion speed fixed across warm starts.
+    free = [0, 3, 4] if len(slices) == 1 else list(range(5))
+    if len(slices) == 1:
+        x[[1, 2]] = _pack(_unpack(_pack(cold)))[[1, 2]]
     res = residuals(x)
     cost, lam, done = float(res @ res), 1e-2, 0
     for done in range(1, max_iter + 1):
-        J = np.empty((len(res), len(x)))
-        for j in range(len(x)):
+        J = np.empty((len(res), len(free)))
+        for col, j in enumerate(free):
             h = 1e-5
             xh = x.copy()
             xh[j] += h
-            J[:, j] = (residuals(xh) - res) / h
+            J[:, col] = (residuals(xh) - res) / h
         A, g = J.T @ J, J.T @ res
         improved = False
         while lam < 1e8:
@@ -185,7 +219,9 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
                 lam *= 10
                 continue
             step = np.clip(step, -1.5, 1.5)
-            trial = _pack(_unpack(x + step))
+            trial = x.copy()
+            trial[free] += step
+            trial = _pack(_unpack(trial))
             res_t = residuals(trial)
             cost_t = float(res_t @ res_t)
             if math.isfinite(cost_t) and cost_t < cost:
@@ -251,6 +287,8 @@ def _slice(raw: dict, now: datetime, r: float) -> dict:
     sides = {right: [_side(by[k].get(right)) for k in K] for right in ("C", "P")}
     mids = {right: np.array([m for m, _ in sides[right]]) for right in sides}
     F, used = implied_forward(K, mids["C"], mids["P"], T, r)
+    if not math.isfinite(F) or F <= 0:
+        raise OptionsError("Inconsistent call and put quotes imply a nonpositive forward")
     ivs, gk = {}, {}
     for right, call in (("C", True), ("P", False)):
         iv = implied_vol(mids[right], F, K, T, r, call)
@@ -316,15 +354,25 @@ def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = T
         price = heston_price(s["forward"], m["K"], s["T"], rate, model["params"], m["otm_call"])
         iv = implied_vol(price, s["forward"], m["K"], s["T"], rate, m["otm_call"])
         quoted = set(used["K"].tolist())
-        s["fitted"] = fit is None or s["expiry"] in fit
+        s["fitted"] = len(quoted) >= 3 and (fit is None or s["expiry"] in fit)
         for i, row in enumerate(s["rows"]):
             side = row["call" if m["otm_call"][i] else "put"]
             row["model"] = {"price": _clean(price[i]), "iv": _clean(iv[i])}
-            if side and float(m["K"][i]) in quoted:
+            if side and math.isfinite(price[i]) and float(m["K"][i]) in quoted:
                 diff = float(m["otm_mid"][i] - price[i])
                 half = (side["ask"] - side["bid"]) / 2
                 row["model"] |= {"mispricing": _clean(diff), "beyond_spread": bool(abs(diff) > half),
                                  "iv_points": _clean((row["iv"] - iv[i]) * 100) if math.isfinite(iv[i]) else None}
+    if model:
+        # Do not pass an unresolved calibration to scenario simulation.
+        checked = sum(row.get("model", {}).get("mispricing") is not None
+                      for s in done if s.get("fitted") for row in s["rows"])
+        if checked < model["quotes"]:
+            model, why = None, "Heston did not converge for all fitted strikes. Pricing gaps are withheld."
+            for s in done:
+                s["fitted"] = False
+                for row in s["rows"]:
+                    row.pop("model", None)
     return {"at": now, "rate": rate, "slices": done, "skipped": skipped, "heston": model,
             "heston_skipped": why}
 
@@ -404,26 +452,29 @@ def fit_garch(closes, days_per_year: int = 252) -> dict:
             "returns": int(len(r)), "days_per_year": days_per_year}
 
 
-def sessions_left(now: datetime, expiry: datetime, days_per_year: int) -> float:
-    """Trading days of variance left until expiry.
-
-    Every day trades for 365 (crypto). For 252 (India): weekdays after today up to the expiry date, plus the
-    part of today's 09:15 to 15:30 session still to come. Exchange holidays are not known here.
-    """
-    if days_per_year == 365:
-        return max((expiry - now).total_seconds() / 86400.0, 0.0)
-    now, expiry = now.astimezone(IST), expiry.astimezone(IST)
-    day: date = now.date()
-    total = 0.0
-    if day.weekday() < 5 and day <= expiry.date():
-        opening = datetime.combine(day, datetime.min.time(), IST) + timedelta(hours=9, minutes=15)
-        closing = opening + timedelta(minutes=375)
-        total += min(max((closing - max(now, opening)).total_seconds() / (375 * 60), 0.0), 1.0)
-    day += timedelta(days=1)
+def session_weights(now: datetime, expiry: datetime, days_per_year: int) -> list[float]:
+    """Variance shares in time order, including fractional opening and expiry days."""
+    crypto = days_per_year == 365
+    zone = timezone.utc if crypto else IST
+    now, expiry = now.astimezone(zone), expiry.astimezone(zone)
+    day = now.date()
+    length = timedelta(minutes=1440 if crypto else 375)
+    shares = []
     while day <= expiry.date():
-        total += day.weekday() < 5
+        if crypto or day.weekday() < 5:
+            start = datetime.combine(day, datetime.min.time(), zone)
+            if not crypto:
+                start += timedelta(minutes=555)
+            part = (min(expiry, start + length) - max(now, start)) / length
+            if part > 0:
+                shares.append(part)
         day += timedelta(days=1)
-    return total
+    return shares
+
+
+def sessions_left(now: datetime, expiry: datetime, days_per_year: int) -> float:
+    """India follows regular cash weekdays, excluding no exchange holidays. Crypto trades 24/7."""
+    return sum(session_weights(now, expiry, days_per_year))
 
 
 def garch_variances(fit: dict, n: int) -> np.ndarray:
@@ -433,15 +484,16 @@ def garch_variances(fit: dict, n: int) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- Monte Carlo
-def simulate_garch(F: float, fit: dict, days: float, paths: int, rng: np.random.Generator) -> np.ndarray:
+def simulate_garch(F: float, fit: dict, days: float, paths: int, rng: np.random.Generator,
+                   weights: list[float] | None = None) -> np.ndarray:
     """Terminal prices with no drift: E[F_T] = F. A part day uses that share of the day's variance."""
-    whole, part = int(days), days - int(days)
-    z = rng.standard_normal((paths // 2, whole + 1))
+    if weights is None:
+        weights = [1.] * int(days) + [days - int(days)]
+    z = rng.standard_normal((paths // 2, len(weights)))
     z = np.concatenate([z, -z])
     h = np.full(len(z), fit["next_var"])
     log = np.zeros(len(z))
-    for k in range(whole + 1):
-        share = 1.0 if k < whole else part
+    for k, share in enumerate(weights):
         e = np.sqrt(h) * z[:, k]
         log += math.sqrt(share) * e - 0.5 * share * h
         h = fit["omega"] + fit["alpha"] * e * e + fit["beta"] * h
@@ -473,9 +525,10 @@ def _distribution(end: np.ndarray, F: float, strikes: np.ndarray, T: float, r: f
     df = math.exp(-r * T)
     q = {str(k): float(np.percentile(end, k)) for k in (1, 5, 25, 50, 75, 95, 99)}
     hist = np.histogram(np.clip(end, edges[0], edges[-1]), bins=edges)[0] / len(end)
+    paired = (pay[:len(end) // 2] + pay[len(end) // 2:]) / 2
     return {"percentiles": q, "histogram": hist.tolist(), "above": (end[:, None] > strikes).mean(axis=0).tolist(),
             "value": (df * pay.mean(axis=0)).tolist(),
-            "value_error": (df * pay.std(axis=0) / math.sqrt(len(end))).tolist()}
+            "value_error": (df * paired.std(axis=0, ddof=1) / math.sqrt(len(paired))).tolist()}
 
 
 def forecast(closes, days_per_year: int, now: str, expiry: str, F: float, rate: float, strikes: list[float],
@@ -491,20 +544,20 @@ def forecast(closes, days_per_year: int, now: str, expiry: str, F: float, rate: 
     if T > 2:
         raise OptionsError("Forecasts are limited to expiries within two years")
     fit = fit_garch(closes, days_per_year)
-    days = sessions_left(at, end, days_per_year)
+    weights = session_weights(at, end, days_per_year)
+    days = sum(weights)
     if days <= 0:
         raise OptionsError("No trading time is left before this expiry")
-    var = garch_variances(fit, int(days) + 1)
-    total = float(var[:int(days)].sum() + (days - int(days)) * var[int(days)])
+    total = float(garch_variances(fit, len(weights)) @ weights)
     vol = math.sqrt(total / T)                               # per calendar year, like implied volatility
     K = np.array(sorted(strikes), dtype=float)
     rng = np.random.default_rng(seed)
-    sims = {"garch": simulate_garch(F, fit, days, paths, rng)}
+    sims = {"garch": simulate_garch(F, fit, days, paths, rng, weights)}
     if heston:
         sims["heston"] = simulate_heston(F, T, heston, paths, rng)
     # Wide enough for the wider model, so that no tail piles up in an end bar.
     spread = max([float(np.std(np.log(s / F))) for s in sims.values()] + [1e-4])
     edges = F * np.exp(np.linspace(-4 * spread, 4 * spread, 41))
     return {"garch": fit, "days_left": days, "T": T, "vol_to_expiry": vol, "strikes": K.tolist(),
-            "edges": edges.tolist(), "paths": paths, "seed": seed,
+            "edges": edges.tolist(), "paths": len(sims["garch"]), "seed": seed,
             "models": {name: _distribution(s, F, K, T, rate, edges) for name, s in sims.items()}}

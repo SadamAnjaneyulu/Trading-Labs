@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Forecast, Level, Row } from "@/lib/live/types";
 import { atTheMoney, mispricings, modelTrust } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { Kpi } from "../ui";
 
 const signed = (v: number | null | undefined, dp = 2) => (v == null ? "—" : (v > 0 ? "+" : "") + num(v, dp));
-const price = (v: number | null | undefined) => (v == null ? "—" : num(v, v >= 1000 ? 1 : 2));
+const price = (v: number | null | undefined) => (v == null ? "—" : num(v, v >= 1000 ? 1 : v >= 1 ? 3 : v >= 0.01 ? 5 : 8));
 const vol = (v: number | null | undefined) => (v == null ? "—" : pct01(v, 1));
 const whole = (v: number | null | undefined) => (v == null ? "—" : v >= 100 ? Math.round(v).toLocaleString("en-IN") : String(Math.round(v * 100) / 100));
 const tone = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.2 ? "text-dim" : v > 0 ? "text-cyan-300" : "text-orange-300");
 
 /** Calls on the left, puts on the right. Press a strike for its book and Greeks. */
-export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; strike: number | null; pick: (k: number) => void }) {
+export function ChainTable({ slice, strike, pick, actionable = false }: { slice: AnalyzedSlice; strike: number | null; pick: (k: number) => void; actionable?: boolean }) {
+  const [mode, setMode] = useState<"pricing" | "full">("pricing");
   const atm = atTheMoney(slice)?.strike;
   const box = useRef<HTMLDivElement>(null), middle = useRef<HTMLTableRowElement>(null);
   // Open on the money once per expiry, without moving the page or fighting the user's own scrolling.
@@ -42,9 +43,25 @@ export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; stri
     </>
   );
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
+  const pricingRow = (r: Row) => {
+    const q = r.otm === "C" ? r.call : r.put;
+    const mid = q?.mid, diff = r.model?.mispricing, spread = q?.bid != null && q.ask != null ? q.ask - q.bid : null;
+    const inside = diff != null && spread != null && Math.abs(diff) <= spread / 2;
+    const assessment = !actionable ? "Model read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : diff > 0 ? "Market above model" : "Market below model";
+    return <tr key={r.strike} ref={r.strike === atm ? middle : undefined} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
+      <td className="whitespace-nowrap">{r.otm === "C" ? "Call" : "Put"}</td>
+      <td className="text-center"><button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button></td>
+      <td className="num">{price(q?.bid)}</td><td className="num">{price(q?.ask)}</td><td className="num">{price(mid)}</td>
+      <td className="num">{price(r.model?.price)}</td><td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(diff, 5)}</td>
+      <td className={actionable && r.model?.beyond_spread ? "text-caution" : "text-dim"}>{assessment}</td>
+      <td className="num">{vol(q?.iv)}</td><td className="num">{vol(r.model?.iv)}</td>
+    </tr>;
+  };
   return (
-    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[10px] border border-line bg-panel">
-      <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-panel">
+    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded border border-line bg-panel">
+      <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded px-2 py-1 text-xs ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
+      <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
+        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Mid − model", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
         <thead>
           <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
           <tr>
@@ -64,10 +81,11 @@ export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; stri
               </td>
               {put(r)}
               <td className="num">{price(r.model?.price)}</td>
-              <td className={`num ${r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(r.model?.mispricing)}</td>
+              <td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(r.model?.mispricing, 5)}</td>
             </tr>
           ))}
         </tbody>
+        </>}
       </table>
     </div>
   );
@@ -137,7 +155,7 @@ export function Smile({ slice }: { slice: AnalyzedSlice }) {
   const market = slice.rows.filter((r) => r.iv != null).map((r) => [r.strike, r.iv!] as const);
   const model = slice.rows.filter((r) => r.model?.iv != null).map((r) => [r.strike, r.model!.iv!] as const);
   if (market.length < 2) return <p className="hint">The smile needs two or more strikes with a two sided quote.</p>;
-  const xs = market.map((p) => p[0]), ys = [...market, ...model].map((p) => p[1]);
+  const xs = market.map((p) => p[0]), ys = [...market, ...model.filter(([k]) => k >= market[0][0] && k <= market.at(-1)![0])].map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const x = (k: number) => (W * (k - x0)) / (x1 - x0 || 1);
   const y = (v: number) => H - 12 - ((H - 24) * (v - y0)) / (y1 - y0 || 1);
@@ -195,7 +213,7 @@ export function ImbalanceBars({ slice }: { slice: AnalyzedSlice }) {
   );
 }
 
-export function HestonPanel({ analysis, slice }: { analysis: Analysis; slice: AnalyzedSlice }) {
+export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis, slice).ok }: { analysis: Analysis; slice: AnalyzedSlice; actionable?: boolean }) {
   const fit = analysis.heston, trust = modelTrust(analysis, slice), { beyond } = mispricings(slice);
   return (
     <section className="panel space-y-3">
@@ -211,11 +229,11 @@ export function HestonPanel({ analysis, slice }: { analysis: Analysis; slice: An
             <Kpi label="Fit error" value={num(fit.rmse_vol_points) + " pts"} note={`${fit.quotes} quotes, ${fit.expiries} expir${fit.expiries === 1 ? "y" : "ies"}`} />
           </div>
           {fit.at_bound.length > 0 && <p className="hint text-caution">{fit.at_bound.join(", ")} hit the edge of the allowed range, so read the parameters as a curve fit, not as facts about the market.</p>}
-          {fit.expiries === 1 && <p className="hint">With one expiry, κ and θ are not pinned down.</p>}
+          {fit.expiries === 1 && <p className="hint">For one expiry, the fit holds κ at 3 and θ at the square of ATM volatility. One smile tells us little about long-term variance.</p>}
         </>
       )}
       <p className={`hint ${trust.ok ? "" : "text-caution"}`}>{trust.why}</p>
-      {trust.ok && beyond.length > 0 && (
+      {actionable && trust.ok && beyond.length > 0 && (
         <div className="table-wrap">
           <table className="table">
             <thead><tr>{["Strike", "Option", "Market less model", "In vol points"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
@@ -293,7 +311,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
         </table>
       </div>
       <p className="hint">
-        {forecast.paths.toLocaleString("en-IN")} paths a model. GARCH(1,1) with normal shocks, fitted to {closesNote}, with no drift: its value says what an option is worth if that volatility comes true.
+        {forecast.paths.toLocaleString("en-IN")} paths per model. Bins use log prices, with tails included in the end bins. GARCH(1,1) with normal shocks, fitted to {closesNote}, with no drift: its value says what an option is worth if that volatility comes true.
         Heston values use the parameters fitted to the market above, so they should sit near the market price. {yearDays === 252 ? "Exchange holidays are not counted." : ""} Neither model knows about events ahead.
       </p>
     </section>

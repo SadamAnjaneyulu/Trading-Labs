@@ -1,41 +1,36 @@
-# Live market: options
+# Market monitor
 
-`/app/charts`, tab **Live options**. It reads market data only and places no orders.
+Open **Test → Live market → Market monitor** at `/app/charts`. Pick a venue, product and instrument. For a dated contract, select a listed expiry. In options mode the chart follows the underlying and the panel below it follows the chosen option expiry. The monitor is read-only.
 
-| Market | Source | What the user does |
+| Venue | Available instruments | Feed and session |
 | --- | --- | --- |
-| India: Nifty, Bank Nifty, Sensex, Fin Nifty | ICICI Breeze stream, held by the server | Connect ICICI on [Brokers](BROKERS.md) with the app key and log in each day. The secret key is not needed |
-| Crypto: BTC, ETH, SOL, BNB, XRP, DOGE | Binance European options, read by the browser | Nothing |
+| India | Nifty 50, Bank Nifty, Sensex, Fin Nifty, Nifty Next 50, Midcap Select, Nifty India FPI 150, Bankex and BSE Focused IT. Cash indices, index futures and index options depend on listings. Stocks include six shortcuts and an NSE short code field. | Log in to ICICI Direct on [Brokers](BROKERS.md) each day. The app key suffices for market data. Breeze supplies one-minute bars and streams option quotes. Regular session runs from 09:15 to 15:30 IST. |
+| Crypto | BTC, ETH, SOL, BNB, XRP and DOGE. USDT spot, USD-M perpetuals, COIN-M dated futures and European options depend on listings. | Public Binance data through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |
+| US · stored | Imported one-minute futures such as NQ, ES and YM, or equities such as Nasdaq and NYSE listings | Choose a stored series and date. The chart uses 09:30–16:00 New York time, including for futures. Overnight trading is excluded. No US live feed is connected. |
 
-## What is shown
+## What to check at the open
 
-| Number | How it is made |
-| --- | --- |
-| Implied forward | Put call parity, median over the five strikes where call and put are closest |
-| IV | Black 76 on the bid ask mid. The smile and surface use the out of the money side |
-| Greeks | Black 76 at that IV. Breeze sends neither IV nor Greeks |
-| Book imbalance | (bid size − ask size) ÷ (bid size + ask size), over up to five levels |
-| Heston | Fitted to the current mids (Levenberg Marquardt, error divided by vega). One expiry by default |
-| Market less model | Mid less Heston price, marked only beyond half the spread. Hidden as a signal when more than a third of quotes are marked, because then the model does not fit |
-| GARCH | GARCH(1,1), normal likelihood, on daily closes (at least 250) |
-| Monte Carlo | 20,000 seeded paths: GARCH with no drift, and Heston with the fitted parameters |
+1. Check the source and time through which bars are complete. For India the first 09:15 bar can appear after 09:16 IST. Missing bars break the line and suspend the regime and range.
+2. Read **Remaining session** as a historical comparison. The two prices summarize how far this instrument moved down and up from the same minute on previous days. Either boundary can break. Check how often *both* held on later test days.
+3. At 09:30 IST the first 15 completed bars define the opening high and low, shown as dashed lines. The regime compares absolute net movement with total absolute movement over the last 15–30 one-minute log returns. At most 20% is range-like, at least 50% is trending, and the middle is mixed. A flat market is marked separately.
+4. Compare today's realized volatility with the usual level at this minute. A market can move violently and end up close to its open. A range-like reading alone cannot establish that selling a straddle is profitable.
 
-All of it is computed by the engine (`services/engine/engine/options.py`). The risk free rate is editable and
-starts at 6.13% for India (91 day Treasury bill, RBI auction of 16 December 2026) and 0 for crypto.
+The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute, to the latest close. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
-## Limits
+The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, custom stocks and US series have no remaining-session estimate. The chart still works without the range.
 
-- **Not yet tried against ICICI.** The Breeze stream, instrument list and daily prices are written from ICICI's
-  `breeze-connect` SDK and documentation and tested with a stand in socket. The first real login is the first test.
-- Binance was checked with cached public replies and stand ins. Whether it answers a browser on the deployed site
-  has not been seen.
-- A gap between market and model is not an edge. Nothing here has been tested for profit after costs.
-- Nor has book imbalance been tested as a predictor.
-- Exchange holidays are not counted in the trading days left.
-- Outside 09:15 to 15:30 IST the India stream sends nothing.
-- India watches 20 strikes each side of the underlying (12 for the later expiries). It starts around yesterday's close
-  and moves the window, at most once a minute, when option prices show the underlying more than 10 strikes away.
-- The India page holds one server function for as long as it is open (a new one every five minutes), which uses
-  the hosting plan's function hours. Pause or close it when not watching.
-- Books are five levels deep at most. Crypto reads books for 10 strikes each side of the money
-  every 10 seconds, to stay under Binance's limit of 400 request weight a minute.
+## Reading options
+
+- **Pricing** compares the bid, ask and midpoint with a Heston fit to the current chain. Select a strike to see the Greeks and available book. The forward comes from put-call parity. IV and Greeks use Black-76 at each strike's own implied volatility. Check the editable rate before interpreting prices.
+- **Volatility** shows a color heatmap or rotatable 3D surface. Blue is lower IV and orange is higher IV on the current scale. Blank cells lack quotes. The notes compare near and later expiries and similarly distant put and call wings. A near-term premium can point to an event. Skew alone cannot establish direction.
+- **Depth** shows visible size across up to five levels. Positive imbalance means larger displayed bids. This measure cannot identify hidden orders or predict whether resting orders will stay.
+- **Forecast** shows expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
+
+With one expiry, the model fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. A price gap is an in-sample residual. The desk suppresses gap flags on stale or disconnected feeds, too few strikes or forward pairs, parameter limits, or when over a third of comparable prices fall outside their spread. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.
+
+## Operating notes
+
+- Deploy the engine with `/options/session-profile` alongside the web app. This change needs no database migration.
+- Binance access depends on the server region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
+- Breeze requires a current daily login and market-data access. Live ICICI quotes and account balances still need a check against a real logged-in session. Compare a liquid strike and its timestamp with the broker terminal first. Exchange holidays are excluded only when the source supplies no session.
+- Pause the monitor when idle. The India options stream holds a server function open and reconnects about every five minutes. The last picture remains visible while paused.

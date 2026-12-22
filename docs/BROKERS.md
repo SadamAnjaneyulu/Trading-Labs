@@ -31,7 +31,10 @@ AES-256-GCM under a key derived from `BROKER_ENCRYPTION_KEY` (or `AUTH_SECRET`),
 broker, and never sent back to the browser. Passwords, PINs and one time codes are typed only on the broker's
 own page. Disconnect deletes the row. Changing the secret means users save their keys again.
 
-The portfolio itself is read on request and not stored.
+Portfolios are read on demand and are not stored. **Refresh every minute** is optional for each connected account.
+It runs while the tab is visible and the login is valid. After a failed read, the previous snapshot stays labeled
+and automatic refresh waits for a successful manual refresh. P&L belongs to the account. A position alone cannot
+identify the strategy that opened it. ICICI market-only logins can open the [market monitor](LIVE_MARKET.md) directly.
 
 ## Not verified
 

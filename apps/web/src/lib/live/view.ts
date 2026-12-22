@@ -32,9 +32,11 @@ export function mispricings(slice: AnalyzedSlice) {
 export function modelTrust(analysis: Analysis, slice: AnalyzedSlice): { ok: boolean; why: string } {
   if (!analysis.heston) return { ok: false, why: analysis.heston_skipped ?? "Heston has not been fitted." };
   const { judged, beyond } = mispricings(slice);
-  if (!judged) return { ok: false, why: "No quote on this expiry could be compared with the model." };
+  if (judged < 3 || slice.forward_strikes < 2 || slice.fitted === false)
+    return { ok: false, why: "Too few comparable quotes or forward pairs on this expiry to assess gaps." };
   if (beyond.length > judged / 3)
-    return { ok: false, why: `${beyond.length} of ${judged} quotes sit outside their spread from the fitted line. Heston does not fit this smile well, so these gaps are model error, not mispricing.` };
+    return { ok: false, why: `Heston falls outside the bid and ask on ${beyond.length} of ${judged} strikes. Treat this as a poor fit, not mispricing.` };
+  if (analysis.heston.at_bound.length) return {ok: false, why: "The Heston fit reached a parameter limit. Gap signals are suspended."};
   return { ok: true, why: `${judged - beyond.length} of ${judged} quotes sit within half their spread of the fitted line.` };
 }
 

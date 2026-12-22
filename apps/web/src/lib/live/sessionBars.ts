@@ -1,0 +1,201 @@
+import { indices, usEquities, usFutures } from "./session";
+import { market } from "./breeze";
+import type { BarsResult } from "../engine";
+
+export type SessionBar = { at: number; open: number; high: number; low: number; close: number };
+
+type ProviderInstrument =
+  | { venue: "india"; product: "cash"; symbol: string }
+  | { venue: "india"; product: "future"; symbol: string; expiry: string }
+  | { venue: "crypto"; product: "spot" | "perp"; symbol: string }
+  | { venue: "crypto"; product: "future"; symbol: string; expiry: string };
+
+type StoredInstrument = { venue: "us"; product: "cash" | "future"; symbol: string; market: string; date: string };
+type Instrument = ProviderInstrument | StoredInstrument;
+
+type BreezeLogin = { appKey: string; sessionToken: string };
+type Bars = { bars: SessionBar[]; source: string };
+
+export class SessionBarsError extends Error {
+  constructor(message: string, readonly login = false) {
+    super(message);
+  }
+}
+
+const MINUTE = 60_000;
+const IST_OFFSET = 330 * MINUTE;
+const BREEZE_HISTORY = "https://breezeapi.icicidirect.com/api/v2/historicalcharts";
+const BINANCE_SPOT = "https://data-api.binance.vision/api/v3/klines";
+const BINANCE_USD_M = "https://fapi.binance.com/fapi/v1/klines";
+const BINANCE_COIN_M = "https://dapi.binance.com/dapi/v1/klines";
+const INDIA_INDICES = new Set<string>(indices.map(([code]) => code));
+const NEW_YORK = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "longOffset" });
+
+function validDay(day: string | null): day is string {
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const at = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === day;
+}
+
+export function sessionInstrument(query: URLSearchParams): Instrument | null {
+  if (["venue", "product", "symbol", "expiry", "date", "market"].some((key) => query.getAll(key).length > 1)) return null;
+  const venue = query.get("venue"), product = query.get("product"), symbol = query.get("symbol") ?? "";
+  const expiry = query.get("expiry"), date = query.get("date"), storedMarket = query.get("market");
+  if (venue === "us") {
+    if ((product !== "future" && product !== "cash") || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(symbol) || expiry !== null || !validDay(date)) return null;
+    const market = storedMarket ?? (product === "future" ? "cme" : "nyse");
+    return (product === "future" ? usFutures : usEquities).includes(market) ? { venue, product, symbol, market, date } : null;
+  }
+  if (date !== null || storedMarket !== null) return null;
+  if (product === "future" ? !validDay(expiry) : expiry !== null) return null;
+  if (venue === "india" && /^[A-Z0-9&-]{2,20}$/.test(symbol)) {
+    if (product === "cash") return { venue, product, symbol };
+    if (product === "future" && expiry && INDIA_INDICES.has(symbol)) return { venue, product, symbol, expiry };
+  }
+  if (venue === "crypto" && /^[A-Z0-9]{1,20}$/.test(symbol)) {
+    if (product === "spot" || product === "perp") return { venue, product, symbol };
+    if (product === "future" && expiry) return { venue, product, symbol, expiry };
+  }
+  return null;
+}
+
+function number(value: unknown): number {
+  return typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+}
+
+function bar(at: number, prices: unknown[], start: number, end: number): SessionBar | null {
+  if (!Number.isSafeInteger(at) || at % MINUTE !== 0 || at < start || at + MINUTE > end) return null;
+  const [open, high, low, close] = prices.map(number);
+  if (![open, high, low, close].every((price) => Number.isFinite(price) && price > 0)) return null;
+  if (high < Math.max(open, close) || low > Math.min(open, close)) return null;
+  return { at, open, high, low, close };
+}
+
+function sortedBars(rows: SessionBar[]): SessionBar[] {
+  return [...new Map(rows.map((row) => [row.at, row])).values()].sort((a, b) => a.at - b.at);
+}
+
+async function json(url: string, error: string, headers?: HeadersInit): Promise<{ status: number; body: unknown }> {
+  try {
+    const res = await fetch(url, { headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(12_000) });
+    const body: unknown = await res.json().catch(() => null);
+    return { status: res.status, body };
+  } catch {
+    throw new SessionBarsError(error);
+  }
+}
+
+function breezeAt(value: unknown): number {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) return NaN;
+  return Date.parse(value.replace(" ", "T") + "+05:30");
+}
+
+async function indiaBars(instrument: Extract<Instrument, { venue: "india" }>, login: BreezeLogin, now: number): Promise<Bars> {
+  const source = "ICICI Breeze";
+  const day = new Date(now + IST_OFFSET).toISOString().slice(0, 10);
+  const start = Date.parse(`${day}T09:15:00+05:30`);
+  const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
+  if (end - start < MINUTE) return { bars: [], source };
+
+  const { symbol, product } = instrument;
+  const exchanges = market(symbol);
+  const params = new URLSearchParams({
+    interval: "1minute", from_date: `${day}T00:00:00.000Z`, to_date: `${day}T23:59:59.000Z`, stock_code: symbol,
+    exch_code: product === "future" ? exchanges.options : exchanges.cash, product_type: product === "future" ? "futures" : "cash",
+  });
+  if (product === "future") {
+    params.set("expiry_date", `${instrument.expiry}T07:00:00.000Z`);
+    params.set("right", "others");
+    params.set("strike_price", "0");
+  }
+  const error = "ICICI Breeze could not load the session bars.";
+  const { status, body } = await json(`${BREEZE_HISTORY}?${params}`, error, {
+    "Content-Type": "application/json", "X-SessionToken": login.sessionToken, apikey: login.appKey,
+  });
+  const packet = body as { Status?: unknown; Error?: unknown; Success?: unknown } | null;
+  const code = number(packet?.Status) || status;
+  const reason = typeof packet?.Error === "string" ? packet.Error.toLowerCase() : "";
+  if ([status, code].some((item) => item === 401 || item === 403) || reason.includes("session")) {
+    throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
+  }
+  if (reason.includes("no data")) return { bars: [], source };
+  if (status !== 200 || code !== 200 || reason || !Array.isArray(packet?.Success)) throw new SessionBarsError(error);
+
+  const rows: SessionBar[] = [];
+  for (const row of packet.Success) {
+    if (!row || typeof row !== "object") continue;
+    const { datetime, open, high, low, close } = row;
+    const parsed = bar(breezeAt(datetime), [open, high, low, close], start, end);
+    if (parsed) rows.push(parsed);
+  }
+  return { bars: sortedBars(rows), source };
+}
+
+function binanceContract(instrument: Extract<Instrument, { venue: "crypto" }>) {
+  const { symbol, product } = instrument;
+  if (product !== "future") {
+    const pair = symbol.endsWith("USDT") ? symbol : `${symbol}USDT`;
+    return product === "spot"
+      ? { pair, endpoint: BINANCE_SPOT, limit: 1000, source: "Binance Spot" }
+      : { pair, endpoint: BINANCE_USD_M, limit: 1500, source: "Binance USD-M Futures" };
+  }
+  const usdM = symbol.endsWith("USDT");
+  const pair = usdM || symbol.endsWith("USD") ? symbol : `${symbol}USD`;
+  const expiry = instrument.expiry.slice(2).replaceAll("-", "");
+  return {
+    pair: `${pair}_${expiry}`, endpoint: usdM ? BINANCE_USD_M : BINANCE_COIN_M, limit: 1500,
+    source: usdM ? "Binance USD-M Futures" : "Binance COIN-M Futures",
+  };
+}
+
+async function cryptoBars(instrument: Extract<Instrument, { venue: "crypto" }>, now: number): Promise<Bars> {
+  const { pair, endpoint, limit, source } = binanceContract(instrument);
+  const start = Date.parse(new Date(now).toISOString().slice(0, 10));
+  const end = now - now % MINUTE;
+  const rows: SessionBar[] = [];
+  for (let from = start; from < end; from += limit * MINUTE) {
+    const until = Math.min(end, from + limit * MINUTE);
+    const params = new URLSearchParams({
+      symbol: pair, interval: "1m", startTime: String(from), endTime: String(until - 1), limit: String((until - from) / MINUTE),
+    });
+    const error = "Binance could not load the session bars for this instrument.";
+    const { status, body } = await json(`${endpoint}?${params}`, error);
+    if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
+    if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
+    if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
+    for (const row of body) {
+      if (!Array.isArray(row)) continue;
+      const parsed = bar(number(row[0]), row.slice(1, 5), from, until);
+      if (parsed) rows.push(parsed);
+    }
+  }
+  return { bars: sortedBars(rows), source };
+}
+
+export async function sessionBars(instrument: ProviderInstrument, login?: BreezeLogin, now = Date.now()): Promise<Bars> {
+  if (instrument.venue === "crypto") return cryptoBars(instrument, now);
+  if (!login) throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
+  return indiaBars(instrument, login, now);
+}
+
+type LakeQuery = { market: string; symbol: string; timeframe: string; start: string; end: string; limit: number };
+
+export async function storedSessionBars(instrument: StoredInstrument, read: (query: LakeQuery) => Promise<BarsResult>, now = Date.now()): Promise<Bars> {
+  const { market, symbol, date } = instrument;
+  const source = "Stored market data";
+  // Both regular-session boundaries use the New York offset at noon UTC, after any DST change on this day.
+  const offset = NEW_YORK.formatToParts(new Date(`${date}T12:00:00Z`)).find(({ type }) => type === "timeZoneName")?.value.slice(3);
+  const start = Date.parse(`${date}T09:30:00${offset}`);
+  const end = Math.min(Date.parse(`${date}T16:00:00${offset}`), now - now % MINUTE);
+  if (end - start < MINUTE) return { bars: [], source };
+
+  const { columns } = await read({ market, symbol, timeframe: "1m", start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit: 1800 });
+  const { ts = [], session_date: days = [], open, high, low, close } = columns;
+  const rows: SessionBar[] = [];
+  for (const [i, stamp] of ts.entries()) {
+    if (typeof stamp !== "string" || days[i] !== date) continue;
+    const parsed = bar(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]], start, end);
+    if (parsed) rows.push(parsed);
+  }
+  return { bars: sortedBars(rows), source };
+}
