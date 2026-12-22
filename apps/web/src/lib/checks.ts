@@ -115,6 +115,21 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unkn
   }).length;
 }
 
+/**
+ * A return below -100% is real arithmetic on this desk (a fixed number of contracts, losses added up, nothing
+ * compounded) and no account could live through it, so it never goes out without saying so.
+ */
+export function lossNote(r: Pick<ChecksResult, "report" | "execution">): string | null {
+  const m = r.report.metrics;
+  if (!((m.return_pct ?? 0) < -100 || (m.max_drawdown_pct ?? 0) > 100)) return null;
+  const x = (r.execution ?? {}) as { capital?: number; contracts?: number; cost_per_contract?: number; fee_pct?: number };
+  const n = (v: number) => Math.round(v).toLocaleString("en-US");
+  const costs = m.total_trades * (x.cost_per_contract ?? 0) * (x.contracts ?? 1);
+  const gross = (m.net_pnl ?? 0) + costs;
+  return `More than the starting capital was lost. The test trades ${x.contracts ?? 1} contract${(x.contracts ?? 1) === 1 ? "" : "s"} every time and adds the profits and losses up without compounding, on a capital of ${n(x.capital ?? 0)}. A real account would have been wiped out or margin called before the end.` +
+    (costs > 0 && !x.fee_pct ? ` Commissions and charges were ${n(costs)} over ${n(m.total_trades)} trades; before them the result is ${gross >= 0 ? "+" : ""}${n(gross)}.` : "");
+}
+
 export function summariseChecks(r: ChecksResult, runId?: string): string {
   const m = r.report.metrics;
   const f = (x: number | null | undefined) => (x == null ? "n/a" : num(x));
@@ -126,7 +141,7 @@ export function summariseChecks(r: ChecksResult, runId?: string): string {
   const steps = r.steps.map((s, i) => `${i + 1}. ${STEP_NAMES[s.key]}: ${STATUS_NAMES[s.status]}${s.checks.length ? ` | ${s.checks.map(checkText).join("; ")}` : ""}${s.note ? ` | ${s.note}` : ""}`);
   return `${checksVerdict(r).text}${runId ? ` Run id ${runId}.` : ""}
 Version ${r.combination} of ${r.combinations}, ${r.in_sample.first} to ${r.in_sample.last} (${r.in_sample.sessions} sessions), ${r.held_back.sessions} sessions held back.
-Metrics: ${metrics}
+Metrics: ${metrics}${lossNote(r) ? `\nSay this to the user: ${lossNote(r)}` : ""}
 Regimes: ${regimes || "not enough sessions"}
 ${steps.join("\n")}`;
 }

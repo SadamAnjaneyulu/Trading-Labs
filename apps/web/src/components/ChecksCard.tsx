@@ -1,4 +1,4 @@
-import { CHECK_STYLE, checkText, checksVerdict, ideaLines, STATUS_NAMES, STEP_NAMES, type IdeaInfo } from "@/lib/checks";
+import { CHECK_STYLE, checkText, checksVerdict, ideaLines, lossNote, STATUS_NAMES, STEP_NAMES, type IdeaInfo } from "@/lib/checks";
 import type { ChecksResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { monthlyReturns } from "@/lib/runView";
@@ -37,6 +37,7 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
   return (
     <div className="mt-3 space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
+      {lossNote(r) && <p className="rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">{lossNote(r)}</p>}
 
       {r.idea && (
         <div className="text-[14.5px] text-dim">

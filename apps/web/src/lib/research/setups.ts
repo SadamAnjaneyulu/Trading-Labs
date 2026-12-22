@@ -78,6 +78,22 @@ export function droppedExit(params: Record<string, unknown>, words: string): str
   return gone.length ? `The user gave a ${gone.join(" and a ")}, and params leaves ${gone.map((k) => `${k}_type`).join(" and ")} out. Set ${gone.length > 1 ? "them" : "it"} and call test_idea again.` : null;
 }
 
+const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday"];
+const plain = (v: unknown) => (typeof v !== "string" ? v : /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
+
+/**
+ * A model often writes a template's settings beside params, or inside execution, where the tool would drop them
+ * unread and the test would run without its stop. They are moved to params; a value already there wins.
+ */
+export function liftParams(args: unknown): unknown {
+  const a = (args ?? {}) as Record<string, unknown>;
+  if (!a.template) return args;
+  const params = { ...(a.params as Record<string, unknown> | undefined) };
+  for (const from of [a, (a.execution ?? {}) as Record<string, unknown>])
+    for (const k of RULE_KEYS) if (from[k] !== undefined && params[k] === undefined) params[k] = plain(from[k]);
+  return { ...a, params };
+}
+
 /**
  * Exchange hours written the ways a model writes them, as "09:15-15:30 Asia/Kolkata". Indian markets have one zone, so
  * it may be left off there. What cannot be read is returned as it came, and the check on the tool refuses it.
