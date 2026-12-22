@@ -62,7 +62,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
       {r.rows.length > 1 && cols.length + Number(stopVaries) + Number(targetVaries) !== 2 && (
         <LinePlot title="Sharpe by combination" labels={r.rows.map((_, i) => `#${i + 1}`)} values={r.rows.map((x) => x.metrics.sharpe)} hint="Numbers match the rows in the table below. Look for a broad level, not one high point." />
       )}
-      <EquityCharts trades={r.trades} capital={ex.capital} />
+      <EquityCharts trades={r.trades} capital={ex.capital} total={r.rows.length === 1 ? r.rows[0].metrics.total_trades : undefined} />
       <p className="hint mb-2">
         {TEMPLATE_NAMES[r.template] ?? r.template}: {r.combinations} combination{r.combinations === 1 ? "" : "s"}, {r.bars.toLocaleString("en-US")} bars,{r.sessions ? ` ${r.sessions} sessions,` : ""} {r.first_session} to {r.last_session}.
         {" "}Fixed: {[...fixed.map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`), ...(stopVaries ? [] : [`Stop ${stop(p0)}`]), ...(targetVaries ? [] : [`Target ${target(p0)}`])].join(", ")}.
