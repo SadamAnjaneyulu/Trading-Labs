@@ -76,17 +76,25 @@ export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: Che
   return { next, goPast: next === "held_back" ? [...goPast, "held_back"] : goPast };
 }
 
+/** Runs that show returns up to their last day, statistics and order book studies included: a rule can be built from them. */
+const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book"]);
+
 /**
  * Earlier runs that already showed sessions after is_end, up to the last held back one: those can no longer count as
  * unseen. Looks the out of sample log holds are left to it, so none counts twice.
  */
-export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
+export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
+  const startsLater = (from?: string | null) => Boolean(from && from.slice(0, 10) > heldLast);
   return runs.filter((r) => {
+    // A run that starts after the held back days never saw them. An unknown start counts as seen.
+    const span = (r.dataset ?? {}) as { from?: string | null; start?: string | null };
+    if (startsLater(span.from ?? span.start)) return false;
     const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown; status?: string };
     // A bulk run searches every session up to its own is_end, and lists its series under ideas.
     if (s.kind === "bulk") {
+      const asked = (r.grid as { ideas?: { start?: string }[] } | null | undefined)?.ideas ?? [];
       const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
-      if (s.status === "failed_to_start" || !b.ideas?.some((k) => k.startsWith(`${instrument}/`))) return false;
+      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => k.startsWith(`${instrument}/`) && !startsLater(asked[i]?.start))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
     const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
@@ -98,8 +106,8 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: 
     if (cutoff && cutoff > isEnd && cutoff >= heldLast) return true;
     // A time profile with no is_end studies every session. Later looks by validations, ML runs and profiles with
     // an is_end are in the out of sample log.
-    const profile = s.kind === "time_profile" && !own.is_end;
-    if (!profile && s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
+    if (s.kind === "time_profile" && own.is_end) return false;
+    if (!SHOWS_RETURNS.has(s.kind ?? "")) return false;
     if (s.in_sample) return false;
     const d = (r.dataset ?? {}) as { to?: string | null; end?: string | null };
     const last = d.to ?? d.end;

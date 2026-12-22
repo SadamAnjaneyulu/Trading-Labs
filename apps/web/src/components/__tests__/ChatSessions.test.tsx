@@ -73,6 +73,26 @@ describe("saved chats", () => {
     expect(await screen.findByText("Saved while you were away.")).toBeTruthy();
   });
 
+  it("fetches the saved answer on opening the chat again, after it gave up while offline", async () => {
+    start();
+    say("Test idea A");
+    const id = asks[0].body.chatId;
+    await list().findByText(old.title);
+    listed = [{ ...old, id, title: "Test idea A" }];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const online = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.startsWith("/api/chats/") ? Promise.reject(new Error("offline")) : online(url))));
+    asks[0].answer(new Error("network"));
+    await vi.advanceTimersByTimeAsync(25_000);
+    vi.useRealTimers();
+    expect(await screen.findByText(/open this chat again/)).toBeTruthy();
+    vi.stubGlobal("fetch", online);
+    saved[id] = { ...old, id, more: false, messages: [{ id: 1, role: "user", content: "Test idea A" }, { id: 2, role: "assistant", content: "Saved while offline." }] };
+    fireEvent.click(await list().findByRole("button", { name: /Test idea A/ }));
+    expect(await screen.findByText("Saved while offline.")).toBeTruthy();
+    expect(screen.queryByText(/open this chat again/)).toBeNull();
+  });
+
   it("gives the question back when it never reached the app", async () => {
     saved[old.id] = { ...old, more: false, messages: [{ id: 1, role: "user", content: "Fade the gap" }, { id: 2, role: "assistant", content: "It failed." }] };
     start();

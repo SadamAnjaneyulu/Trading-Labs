@@ -20,7 +20,9 @@ import { Icon } from "./Icon";
 
 export type { Msg };
 
-type Live = { msgs: Msg[]; busy: boolean; opening: boolean; err: string | null; more: boolean };
+type Live = { msgs: Msg[]; busy: boolean; opening: boolean; err: string | null; more: boolean;
+  /** Set when reading it from the server gave up, with the question whose reply was lost, if any. Opening the chat tries again. */
+  stale?: { sent?: string } | null };
 const EMPTY: Live = { msgs: [], busy: false, opening: false, err: null, more: false };
 /** Stands for the chat that has no question yet. */
 const NEW = "new";
@@ -141,7 +143,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
       if (c && c !== "gone") {
         misses = 0;
         const lost = sent !== undefined && !c.busy && c.messages.findLast((m) => m.role === "user")?.content !== sent;
-        put(id, { msgs: c.messages, busy: c.busy, opening: false, more: c.more, err: lost ? NOT_SENT : null });
+        put(id, { msgs: c.messages, busy: c.busy, opening: false, more: c.more, err: lost ? NOT_SENT : null, stale: null });
         if (lost) setDrafts((d) => ({ ...d, [id]: sent }));
         if (!c.busy) {
           const last = c.messages.at(-1);
@@ -151,7 +153,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
         }
         worked = true;
       } else if (c === "gone" || ++misses >= 5) {
-        put(id, { busy: false, opening: false, err: c !== "gone" ? "Could not reach the app. Answers are saved as they arrive: open this chat again to see it." : sent ? NOT_SENT : "That chat was not found." });
+        put(id, { busy: false, opening: false, stale: c === "gone" ? null : { sent }, err: c !== "gone" ? "Could not reach the app. Answers are saved as they arrive: open this chat again to see it." : sent ? NOT_SENT : "That chat was not found." });
         break;
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
@@ -212,9 +214,10 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const open = useCallback((id: string) => {
     setStrategyIdea(null);
     show(id);
-    if (liveRef.current[id]?.msgs.length || liveRef.current[id]?.opening) return;
+    const l = liveRef.current[id];
+    if (l && (l.busy || l.opening || (l.msgs.length && !l.stale))) return;
     put(id, { opening: true, err: null });
-    void watch(id);
+    void watch(id, l?.stale?.sent);
   }, [put, show, watch]);
 
   const loadEarlier = useCallback(async () => {

@@ -35,7 +35,16 @@ describe("what the gated tests say", () => {
   it("counts earlier runs that already showed the held back days", () => {
     const run = (kind: string, to: string | null, extra = {}) => ({ summary: { kind, ...extra }, dataset: { to } });
     const earlier = [run("backtest", "2025-12-31"), run("backtest", "2025-06-30"), run("code", null), run("validation", "2025-12-31"), run("series_stats", null)];
-    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(2);
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(3);
+  });
+
+  it("counts studies of returns, and no run whose days do not overlap the held back ones", () => {
+    const run = (kind: string, start: string | null, end: string | null) => ({ summary: { kind }, dataset: { start, end } });
+    const earlier = [
+      run("series_stats", "2025-01-01", "2025-08-31"), run("order_book", null, "2025-08-31"), run("series_stats", null, "2025-06-30"),
+      run("backtest", "2026-01-01", null), run("backtest", "2025-12-31", null), run("code_check", null, null),
+    ];
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(3);
   });
 
   it("counts earlier gated tests with a later cutoff, and time profiles of every session", () => {
@@ -56,6 +65,7 @@ describe("what the gated tests say", () => {
     const earlier = [
       bulk("2025-09-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m@15m"], "queued"),
       bulk("2025-06-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/NIFTYBEES/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m"], "failed_to_start"),
+      { ...bulk("2026-09-30", ["nse/SENSEX/5m", "nse/NIFTY/5m"]), grid: { ideas: [{}, { start: "2026-01-01" }] } },
     ];
     expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(2);
   });
