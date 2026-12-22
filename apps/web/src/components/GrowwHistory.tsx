@@ -1,15 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type DhanRecording } from "@/lib/dhanTypes";
+import { type GrowwRecording } from "@/lib/growwTypes";
 import { type Kind } from "@/lib/market";
 import { ErrorNote } from "./ui";
 
-const path="/api/dhan/recordings";
+const path="/api/groww/recordings";
 const clock=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Kolkata",timeStyle:"medium",hour12:false});
 
-export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string)=>void}) {
+export function GrowwHistory({kind,read}:{kind:Kind;read:(text:string,name:string)=>void}) {
   const [date,setDate]=useState("");
-  const [parts,setParts]=useState<DhanRecording[]>([]);
+  const [parts,setParts]=useState<GrowwRecording[]>([]);
   const [selected,setSelected]=useState("");
   const [symbol,setSymbol]=useState("");
   const [error,setError]=useState("");
@@ -37,7 +37,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
   const stream=symbol || symbols[0];
   const slices=useMemo(()=>parts.filter(p=>p.symbol===stream),[parts,stream]);
   const part=slices.find(p=>p.id===selected) ?? slices[0];
-  const link=(p:DhanRecording)=>path+"?id="+encodeURIComponent(p.id);
+  const link=(p:GrowwRecording)=>path+"?id="+encodeURIComponent(p.id);
   // A whole IV day can exceed the replay parser's 100k row limit. Start with
   // the chosen batch and include up to 30 minutes leading up to its end.
   const windowParts=useMemo(()=>{
@@ -53,7 +53,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
     }
     return clips.reverse();
   },[part,slices,kind]);
-  async function load(clips:DhanRecording[]) {
+  async function load(clips:GrowwRecording[]) {
     const controller=new AbortController();
     download.current=controller;
     const signal=controller.signal;
@@ -72,7 +72,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
         setProgress("Loading "+Math.min(i+4,clips.length)+" / "+clips.length);
       }
       const from=clock.format(new Date(clips[0].first)), to=clock.format(new Date(part.last));
-      read(csv,"Dhan · "+stream+" · "+date+" · "+from+" – "+to+" IST · "+(part.clock==="exchange"?"Exchange time":"Collector time"));
+      read(csv,"Groww · "+stream+" · "+date+" · "+from+" – "+to+" IST · "+(part.clock==="exchange"?"Exchange time":"Collector time"));
     } catch(e) {
       if (!signal.aborted) setError(e instanceof Error ? e.message : "Could not open this recording.");
     } finally {
@@ -81,7 +81,7 @@ export function DhanHistory({kind,read}:{kind:Kind;read:(text:string,name:string
     }
   }
   return <fieldset className="panel space-y-3" disabled={busy}>
-    <h3 className="font-medium">Dhan recordings · Cloud storage</h3>
+    <h3 className="font-medium">Groww recordings · Cloud storage</h3>
     <div className="flex flex-wrap items-end gap-3">
       <label className="field">Session date · IST<input className="input" type="date" value={date} onChange={e=>{setDate(e.target.value);setParts([]);}} /></label>
       {part && <>

@@ -5,7 +5,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { auth, requireUserId } from "@/auth";
-import { demoKey, demoSeries } from "@/lib/demo";
 import { db } from "@/lib/db";
 import { engine, EngineError, EngineTimeoutError } from "@/lib/engine";
 import { deleteInboxObject, directUploads, MAX_UPLOAD_BYTES, presignInboxUpload } from "@/lib/storage";
@@ -533,30 +532,11 @@ const ingestMeta = (input: { market: string; symbol: string; timeframe: string; 
   ...(input.session_cutover ? { session_cutover: z.string().regex(/^\d{1,2}:\d{2}$/).parse(input.session_cutover) } : {}),
 });
 
-/** The only writer for the shared, versioned synthetic series. */
-export async function loadDemoBars() {
-  return run(async () => {
-    const userId = await requireAdmin("Only a desk admin can load the demo.");
-    const { demoCsv, demoCoverage } = await import("@/lib/demoStore");
-    return withIngestLock(demoKey, userId, () => withEngineSlot(userId, async () => {
-      const existing = await demoCoverage();
-      if (existing?.rows === 18_720 && existing.sessions === 240) return existing;
-      await engine.lakeIngest({ ...demoSeries, tz: "America/Chicago", csv: await demoCsv() });
-      const loaded = await demoCoverage();
-      if (!loaded || loaded.rows !== 18_720 || loaded.sessions !== 240)
-        throw new EngineError("The demo series is incomplete. Check Data and retry.");
-      revalidatePath("/app/data");
-      return loaded;
-    }));
-  });
-}
-
 /** Small CSVs sent through the app (local development, or a lake on local disk). */
 export async function marketIngest(input: { market: string; symbol: string; timeframe: string; tz: string; session_cutover?: string; csv: string }) {
   return run(async () => {
     const userId = await requireAdmin();
     const meta = ingestMeta(input);
-    if (meta.market === demoSeries.market) throw new EngineError("The demo market is reserved for built-in data.");
     const body = { ...meta, csv: z.string().min(1).max(20_000_000).parse(input.csv) };
     const r = await withIngestLock(`${meta.market}/${meta.symbol}/${meta.timeframe}`, userId, () =>
       withEngineSlot(userId, () => engine.lakeIngest(body)));
@@ -585,7 +565,6 @@ export async function marketIngestUpload(input: { key: string; market: string; s
     let meta;
     try {
       meta = ingestMeta(input);
-      if (meta.market === demoSeries.market) throw new EngineError("The demo market is reserved for built-in data.");
     } catch (e) {
       if (key0.startsWith(`inbox/${owner}/`)) await deleteInboxObject(key0);
       throw e;

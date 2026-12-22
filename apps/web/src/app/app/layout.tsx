@@ -20,7 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const dock = agentReady() && admin;
   return (
     <div className="min-h-screen md:flex">
-      <Sidebar user={{ name: session.user.name ?? "", email: session.user.email ?? "" }} signOutAction={doSignOut} showDhan={admin} />
+      <Sidebar user={{ name: session.user.name ?? "", email: session.user.email ?? "" }} signOutAction={doSignOut} showGroww={admin} />
       <OutputProvider>
         <AgentChatProvider>
           <main id="main" className="min-w-0 flex-1 px-4 pb-28 pt-6 sm:px-6 md:px-10 md:pt-10">

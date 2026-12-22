@@ -1,17 +1,11 @@
 import { breezeBook } from "./breeze-feed.mjs";
-import { depthQuoteRow, dhanCredentials, indiaTime, json, requestDepthQuote } from "./adapters.mjs";
+import { depthQuoteRow, growwInstrument, growwRead, indiaTime, json, requestDepthQuote } from "./adapters.mjs";
 
 export const maxAge = { depth: 30_000, iv: 90_000 };
 const maxFuture = 2_000;
 const dayMs = 86_400_000;
 const indiaOffsetMs = 330 * 60_000;
 const positive = (value, max) => Number.isFinite(value) && value > 0 && value <= max;
-
-export function dhanInstrument(symbol) {
-  const parts = /^([A-Z_]+):([1-9]\d*)(?::(CE|PE))?$/.exec(symbol);
-  if (!parts || !Number.isSafeInteger(Number(parts[2]))) throw new Error("Use a Dhan segment and security ID");
-  return { segment: parts[1], id: Number(parts[2]), side: parts[3] };
-}
 
 export function validExpiry(value) {
   const time = Date.parse(value);
@@ -56,7 +50,7 @@ async function readDepth({ provider, symbol, levels, feed }, call, now) {
   if (provider === "ICICI Direct") quote = pushedBook(feed);
   else {
     const packet = await requestDepthQuote(provider, symbol, call);
-    validPacket(packet);
+    if (provider !== "Groww") validPacket(packet);
     quote = depthQuoteRow(provider, symbol, packet);
   }
   const receivedAt = now();
@@ -68,14 +62,12 @@ async function readDepth({ provider, symbol, levels, feed }, call, now) {
   return { rows, ...quoteTime(quote.timestamp, receivedAt) };
 }
 
-async function readChain(instrument, expiry, headers, call, now) {
-  const body = JSON.stringify({ UnderlyingScrip: instrument.id, UnderlyingSeg: instrument.segment, Expiry: expiry });
-  const packet = await call("https://api.dhan.co/v2/optionchain", headers, body, "POST");
+async function readChain({ exchange, name }, expiry, call, now) {
+  const { strikes, underlying_ltp: spot } = await growwRead(
+    `option-chain/exchange/${exchange}/underlying/${encodeURIComponent(name)}`, { expiry_date: expiry }, call);
   const receivedAt = now();
-  validPacket(packet);
-  const { oc, last_price: spot } = packet.data;
-  if (!oc || typeof oc !== "object" || Array.isArray(oc)) throw new Error("Missing Dhan option chain");
-  return { expiry, spot, oc, ...quoteTime(packet.data.timestamp, receivedAt) };
+  if (!strikes || typeof strikes !== "object" || Array.isArray(strikes)) throw new Error("Missing Groww option chain");
+  return { expiry, spot, strikes, ...quoteTime(undefined, receivedAt) };
 }
 
 function daysToExpiry(expiry, at) {
@@ -83,21 +75,20 @@ function daysToExpiry(expiry, at) {
 }
 
 async function readSurface({ symbol, expiries }, call, now) {
-  const instrument = dhanInstrument(symbol);
-  const side = instrument.side.toLowerCase();
-  const headers = dhanCredentials();
+  const instrument = growwInstrument(symbol);
+  const { side } = instrument;
   const chains = [];
   const startedAt = now();
   const activeExpiries = expiries.filter(expiry => {
     const days = daysToExpiry(expiry, startedAt);
     return days >= 1 && days <= 3650;
   });
-  if (activeExpiries.length < 2) throw new Error("Use at least two future Dhan expiries");
-  // Dhan allows independent expiry requests concurrently, with a cooldown per expiry.
+  if (activeExpiries.length < 2) throw new Error("Use at least two future Groww expiries");
+  // Groww allows ten live requests a second.
   for (let start = 0; start < activeExpiries.length; start += 8) {
     const batch = activeExpiries.slice(start, start + 8);
-    const results = await Promise.allSettled(batch.map(expiry => readChain(instrument, expiry, headers, call, now)));
-    if (results.some(result => result.status === "rejected")) throw new Error("Dhan option chain request failed");
+    const results = await Promise.allSettled(batch.map(expiry => readChain(instrument, expiry, call, now)));
+    if (results.some(result => result.status === "rejected")) throw new Error("Groww option chain request failed");
     chains.push(...results.map(result => result.value));
   }
   const { at, clock } = chains.reduce((earliest, chain) => chain.at < earliest.at ? chain : earliest);
@@ -108,11 +99,11 @@ async function readSurface({ symbol, expiries }, call, now) {
     const days = daysToExpiry(chain.expiry, observedAt);
     if (days < 1 || days > 3650) continue;
     const seen = new Set();
-    for (const [key, option] of Object.entries(chain.oc)) {
+    for (const [key, option] of Object.entries(chain.strikes)) {
       const strike = Number(key);
-      const iv = option?.[side]?.implied_volatility;
+      const iv = option?.[side]?.greeks?.iv;
       if (!/^\d+(?:\.\d+)?$/.test(key) || !positive(strike, 1e10) || !positive(iv, 1000)) continue;
-      if (seen.has(strike)) throw new Error("Duplicate strike in Dhan option chain");
+      if (seen.has(strike)) throw new Error("Duplicate strike in Groww option chain");
       seen.add(strike);
       strikes.set(strike, (strikes.get(strike) ?? 0) + 1);
       rows.push([days, strike, iv]);
@@ -123,7 +114,7 @@ async function readSurface({ symbol, expiries }, call, now) {
   const selected = new Set([...strikes.keys()].sort((a, b) =>
     strikes.get(b) - strikes.get(a) || Math.abs(a - spot) - Math.abs(b - spot) || a - b).slice(0, 60));
   const surface = rows.filter(([, strike]) => selected.has(strike)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (surface.length < 4 || new Set(surface.map(row => row[0])).size < 2 || selected.size < 2) throw new Error("Insufficient Dhan IV observations");
+  if (surface.length < 4 || new Set(surface.map(row => row[0])).size < 2 || selected.size < 2) throw new Error("Insufficient Groww IV observations");
   return { at, clock, rows: surface };
 }
 

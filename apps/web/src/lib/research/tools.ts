@@ -24,7 +24,7 @@ import { scheduleDrain } from "./jobs";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "demo"; client?: string; t0?: number };
+export type ToolContext = { userId: string; via: "agent" | "api" | "mcp"; client?: string; t0?: number };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 

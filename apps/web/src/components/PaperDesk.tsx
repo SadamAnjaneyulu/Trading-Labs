@@ -10,7 +10,7 @@ import { Empty, ErrorNote, GateBadge, Kpi } from "./ui";
 import { useOutput } from "./Output";
 
 type Strategy = { id: string; name: string; market: string; stage: string; gates: GateVerdict };
-const placeholder = { Manual: "NIFTY", Dhan: "NSE_EQ:1333", Zerodha: "NSE:INFY", "ICICI Direct": "NSE|ICICIBANK|cash", ProjectX: "CON.F.US.…" };
+const placeholder = { Manual: "NIFTY", Groww: "NSE:RELIANCE", Zerodha: "NSE:INFY", "ICICI Direct": "NSE|ICICIBANK|cash", ProjectX: "CON.F.US.…" };
 const fields = [
   ["tick", "Tick size", "any", "0.00000001"], ["point", "Value per point per unit", "any", "0.00000001"],
   ["fee", "Round trip fee per unit", "any", "0"], ["slip", "Slippage ticks per side", "1", "0"],

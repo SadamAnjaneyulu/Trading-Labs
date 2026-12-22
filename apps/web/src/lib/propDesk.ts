@@ -1,4 +1,4 @@
-export const SOURCES = ["Generic CSV", "Dhan", "ICICI Direct", "Zerodha", "NinjaTrader", "Tradovate", "Rithmic", "ProjectX"] as const;
+export const SOURCES = ["Generic CSV", "Groww", "ICICI Direct", "Zerodha", "NinjaTrader", "Tradovate", "Rithmic", "ProjectX"] as const;
 export type Currency = "INR" | "USD";
 export const currencyFor = (market: string): Currency => market.startsWith("Indian ") ? "INR" : "USD";
 export const cash = (currency: Currency, amount: number | null | undefined) => amount == null ? "n/a" :

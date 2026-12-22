@@ -66,7 +66,7 @@ ${RESEARCH_RULES}
 const PAGE_CONTEXT = new Set([
   "desk status", "pipeline", "strategy registry", "metrics lab", "validation tools", "gates",
   "funded lab", "market data", "live and paper", "settings", "research agent", "new strategy",
-  "strategy detail", "research charts", "guided research demo",
+  "strategy detail", "research charts",
 ]);
 
 export const TOOLS = AGENT_TOOLS.map((name) => ({

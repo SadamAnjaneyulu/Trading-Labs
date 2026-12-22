@@ -31,8 +31,8 @@ model User {
   jobs          Job[]
   strategyCode  StrategyCode[]
   marketFrames  MarketFrame[]
-  dhan          DhanConnection?
-  recordings    DhanRecording[]
+  groww         GrowwConnection?
+  recordings    GrowwRecording[]
 }
 
 model Account {
@@ -400,13 +400,16 @@ model MarketFrame {
   @@id([userId, kind, provider, symbol])
 }
 
-model DhanConnection {
+// The key and secret stay until the person disconnects. Groww ends every login at 06:00 IST, so the
+// session token is separate and renewed once the key has been approved for the day.
+model GrowwConnection {
   userId       String    @id
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   generation   String    @unique
   encrypted    String?
   masked       String
-  expiresAt    DateTime  @db.Timestamptz(3)
+  session      String?
+  sessionEnds  DateTime? @db.Timestamptz(3)
   depth        String?
   underlying   String?
   expiries     String[]
@@ -421,7 +424,7 @@ model DhanConnection {
 
 // While awaiting storage, keep each bounded, replayable segment in a durable outbox.
 // Once verified, only the archive index and digest remain in Postgres.
-model DhanRecording {
+model GrowwRecording {
   id          String    @id @default(cuid())
   userId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)

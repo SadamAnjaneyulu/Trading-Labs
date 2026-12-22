@@ -8,11 +8,11 @@ Use **Save as strategy** on your message, choose a name and market, and review t
 
 ## Follow or replay the market
 
-In **Research charts** choose **IV surface** or **Order book**. **Live feed** polls for your latest snapshot every five seconds. For Dhan, connect through [Data → Dhan recording](DHAN_CLOUD.md) to collect in the cloud and save to the storage bucket. The [optional runner](../services/quotes/MARKET.md) supports Dhan and Zerodha. The latest snapshot per owner, provider, instrument and chart is stored in Postgres. Quotes older than 30 seconds for depth or 90 seconds for IV are marked stale. A receipt time tells you when the collector saw the response. Individual quotes can be older.
+In **Research charts** choose **IV surface** or **Order book**. **Live feed** polls for your latest snapshot every five seconds. For Groww, connect through [Data → Groww live](GROWW_LIVE.md) to collect in the cloud and save to the storage bucket. The [optional runner](../services/quotes/MARKET.md) supports Groww and Zerodha. The latest snapshot per owner, provider, instrument and chart is stored in Postgres. Quotes older than 30 seconds for depth or 90 seconds for IV are marked stale. A receipt time tells you when the collector saw the response. Individual quotes can be older.
 
-The browser keeps up to 300 depth or 20 IV observations. Save this buffer as CSV before switching streams or leaving the page. The buffer restarts on a new UTC day, a change of depth count or an IV grid exceeding 120 strikes, 60 tenors or 3,600 cells. Dhan cloud archives are independent of this buffer. Separate sessions and option sides. This sampled feed cannot reconstruct every order event.
+The browser keeps up to 300 depth or 20 IV observations. Save this buffer as CSV before switching streams or leaving the page. The buffer restarts on a new UTC day, a change of depth count or an IV grid exceeding 120 strikes, 60 tenors or 3,600 cells. Groww cloud archives are independent of this buffer. Separate sessions and option sides. This sampled feed cannot reconstruct every order event.
 
-In **Historical replay**, select a Dhan recording from storage, choose a session file from the runner or **Try sample replay**. Scrub the time slider, play at a selected number of samples per second, or inspect the final observation. Paste a single snapshot only when you want to check a specific quote. Local files stay in your browser. The charts support up to 8 MB, 100,000 rows and 5,000 snapshots per session.
+In **Historical replay**, select a Groww recording from storage, choose a session file from the runner or **Try sample replay**. Scrub the time slider, play at a selected number of samples per second, or inspect the final observation. Paste a single snapshot only when you want to check a specific quote. Local files stay in your browser. The charts support up to 8 MB, 100,000 rows and 5,000 snapshots per session.
 
 - For depth, compare the next midpoint change after imbalance above 20%, below −20% or in between. Replay reveals only completed pairs through the current cursor. Long gaps are excluded. Compare the size of those moves with spreads and fees before pursuing a strategy. Only matched event data can help test a replenishment hypothesis.
 - For IV, compare the surface with the previous observation and the adjacent strikes. Keep the same underlying, option side and expiry dates throughout a session. Every frame shares the recording’s strike grid and color scale. A blank cell means that quote is missing. The full recording sets the display range, so avoid using the replay as a blind test of future price action.
@@ -36,12 +36,12 @@ Use the separate Node 22 runner in `services/quotes` on a machine permitted by t
 
 | Provider | Instrument key | Environment variables | Data |
 | --- | --- | --- | --- |
-| [Dhan](https://github.com/dhan-oss/DhanHQ-py/blob/main/src/dhanhq/_market_feed.py) | Segment and security ID such as `NSE_EQ:1333` | `DHAN_CLIENT_ID`, `DHAN_ACCESS_TOKEN` | Full quote snapshot, top bid/ask, last trade time |
+| [Groww](https://groww.in/trade-api/docs/curl) | Exchange and trading symbol such as `NSE:RELIANCE` or `NSE:NIFTY26DECFUT` | `GROWW_API_KEY`, `GROWW_API_SECRET`, with the key approved for the day | Full quote snapshot, top bid/ask, last trade time |
 | [Zerodha Kite](https://kite.trade/docs/connect/v3/market-quotes/) | `NSE:INFY` or exact exchange trading symbol | `KITE_API_KEY`, `KITE_ACCESS_TOKEN` | Full quote snapshot and exchange timestamp |
 | [ICICI Direct Breeze](https://github.com/Idirect-Tech/Breeze-Python-SDK) | `NSE|ICICIBANK|cash` or `exchange|code|product|expiry|right|strike` with the documented expiry format | `BREEZE_KEY`, `BREEZE_SECRET`, `BREEZE_SESSION` (the authenticated base64 session token accepted by X-SessionToken) | Best prices with last traded time. History and the 5 level book: [BREEZE.md](BREEZE.md) |
 | [ProjectX / TopstepX](https://gateway.docs.projectx.com/docs/realtime/) | Exact ProjectX contract ID | `PROJECTX_TOKEN` | SignalR market hub, sampled GatewayQuote events |
 
-Dhan and Breeze last-trade times may lag changed quotes. The runner drops unchanged timestamps and stops after five consecutive polling errors. ProjectX samples the latest quote and resubscribes after reconnect. It targets the TopstepX market hub specifically. Confirm your firm's endpoint before use. No external account or live data subscription was used for the fixture tests.
+Groww and Breeze last-trade times may lag changed quotes. The runner drops unchanged timestamps and stops after five consecutive polling errors. ProjectX samples the latest quote and resubscribes after reconnect. It targets the TopstepX market hub specifically. Confirm your firm's endpoint before use. No external account or live data subscription was used for the fixture tests.
 
 ### Send strategy signals
 

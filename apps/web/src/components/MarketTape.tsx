@@ -6,7 +6,7 @@ import { demoFrames, depthStats, depthStudy, ivAxes, ivGrid, maxAge, parseRecord
 import { num, pct01 } from "@/lib/format";
 import { Matrix, Snapshot } from "./Plots";
 import Link from "next/link";
-import { DhanHistory } from "./DhanHistory";
+import { GrowwHistory } from "./GrowwHistory";
 import { ErrorNote, Kpi } from "./ui";
 
 const time = (at: string) => at ? at.slice(0,10)+" "+at.slice(11,23)+" UTC" : "Undated snapshot";
@@ -208,10 +208,10 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
       </div>}
       {error && <ErrorNote>{error}</ErrorNote>}
       {!error && !frames.length && <h3 className="font-medium">{ready ? "Waiting for a feed" : "Checking for a feed…"}</h3>}
-      <p className="hint">{kind === "iv" ? "Dhan option chains · one underlying and option side" : "Dhan, Zerodha or ICICI Direct · paired depth snapshots"}. Checks every 5 seconds.
-        {admin && <>{" "}<Link className="underline" href="/app/dhan">Connect Dhan and record to storage</Link></>}</p>
+      <p className="hint">{kind === "iv" ? "Groww option chains · one underlying and option side" : "Groww, Zerodha or ICICI Direct · paired depth snapshots"}. Checks every 5 seconds.
+        {admin && <>{" "}<Link className="underline" href="/app/groww">Connect Groww and record to storage</Link></>}</p>
       {ready && !source && <p className="hint">To try the charts without a feed, select Historical replay and then Try sample replay.</p>}
-      {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Dhan cloud recordings appear under Historical replay.</p>}
+      {source && <p className="hint">{source.clock === "exchange" ? "Exchange timestamp." : "Collector time. Individual quotes may be older."} Groww cloud recordings appear under Historical replay.</p>}
     </div>
     {source && frames.length > 0 && <Tape kind={kind} frames={frames} source={source.provider+" "+source.symbol} live />}
   </>;
@@ -228,7 +228,7 @@ function Recording({kind,admin}: {kind: Kind;admin:boolean}) {
     catch (e) { setTape(undefined); setError(e instanceof Error ? e.message : "Check the file."); }
   }
   return <>
-    {admin && <DhanHistory kind={kind} read={read} />}
+    {admin && <GrowwHistory kind={kind} read={read} />}
     {tape && <Tape key={tape.key} kind={kind} frames={tape.frames} source={tape.name} />}
     {error && <ErrorNote>{error}</ErrorNote>}
     <div className="panel space-y-3">

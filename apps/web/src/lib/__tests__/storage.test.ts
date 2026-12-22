@@ -3,7 +3,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 vi.mock("server-only", () => ({}));
 vi.mock("aws4fetch", () => ({ AwsClient: class { fetch(url: RequestInfo | URL, init?: RequestInit) { return globalThis.fetch(url, init); } } }));
-import { getDhanArchive, putDhanArchive } from "../storage";
+import { getGrowwArchive, putGrowwArchive } from "../storage";
 
 const env = {
   LAKE_ROOT: "s3://private-bucket/lake",
@@ -13,7 +13,7 @@ const env = {
   S3_SECRET_ACCESS_KEY: "test-secret",
 };
 
-describe("Dhan archive storage", () => {
+describe("Groww archive storage", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it("stores gzip CSV without content encoding and reads it back", async () => {
@@ -38,20 +38,20 @@ describe("Dhan archive storage", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const csv = "timestamp,open,high\n2025-01-01,1,2\n";
-    await putDhanArchive("owner-1", "cuid_2", csv);
-    expect(putUrl).toContain("/private-bucket/lake/recordings/dhan/owner-1/cuid_2.csv.gz");
+    await putGrowwArchive("owner-1", "cuid_2", csv);
+    expect(putUrl).toContain("/private-bucket/lake/recordings/groww/owner-1/cuid_2.csv.gz");
     expect(putHeaders.get("content-type")).toBe("application/gzip");
     expect(putHeaders.get("x-amz-content-sha256")).toMatch(/^[0-9a-f]{64}$/);
     expect(putHeaders.has("content-encoding")).toBe(false);
     expect(gunzipSync(saved).toString()).toBe(csv);
-    expect(await getDhanArchive("owner-1", "cuid_2")).toBe(csv);
+    expect(await getGrowwArchive("owner-1", "cuid_2")).toBe(csv);
   });
 
   it("rejects unsafe paths before making a request", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    await expect(putDhanArchive("../owner", "id", "csv")).rejects.toThrow("Invalid Dhan archive identifier");
-    await expect(getDhanArchive("owner", "id/slash")).rejects.toThrow("Invalid Dhan archive identifier");
+    await expect(putGrowwArchive("../owner", "id", "csv")).rejects.toThrow("Invalid Groww archive identifier");
+    await expect(getGrowwArchive("owner", "id/slash")).rejects.toThrow("Invalid Groww archive identifier");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -62,8 +62,8 @@ describe("Dhan archive storage", () => {
     vi.stubEnv("S3_ACCESS_KEY_ID", env.S3_ACCESS_KEY_ID);
     vi.stubEnv("S3_SECRET_ACCESS_KEY", env.S3_SECRET_ACCESS_KEY);
     vi.stubGlobal("fetch", vi.fn(async () => new Response("secret bucket detail", { status: 500 })));
-    await expect(putDhanArchive("owner", "id", "private csv")).rejects.toThrow("Could not store Dhan archive");
-    await expect(getDhanArchive("owner", "id")).rejects.toThrow("Could not read Dhan archive");
+    await expect(putGrowwArchive("owner", "id", "private csv")).rejects.toThrow("Could not store Groww archive");
+    await expect(getGrowwArchive("owner", "id")).rejects.toThrow("Could not read Groww archive");
   });
 
   // Hugging Face answers a download with a 302 to its CDN; the signature must not travel there.
@@ -77,7 +77,7 @@ describe("Dhan archive storage", () => {
       return new Response(null, { status: 302, headers: { location: "https://us.aws.cdn.hf.co/x?sig=1" } });
     });
     vi.stubGlobal("fetch", fetchMock);
-    expect(await getDhanArchive("owner", "id")).toBe("a,b\n");
+    expect(await getGrowwArchive("owner", "id")).toBe("a,b\n");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -86,7 +86,7 @@ describe("Dhan archive storage", () => {
     for (const location of ["https://evil.example/x", "http://us.aws.cdn.hf.co/x", "https://hf.co.evil.example/x", "https://evilhf.co/x"]) {
       const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location } }));
       vi.stubGlobal("fetch", fetchMock);
-      await expect(getDhanArchive("owner", "id")).rejects.toThrow("Could not read Dhan archive");
+      await expect(getGrowwArchive("owner", "id")).rejects.toThrow("Could not read Groww archive");
       expect(fetchMock).toHaveBeenCalledTimes(1);
     }
   });
