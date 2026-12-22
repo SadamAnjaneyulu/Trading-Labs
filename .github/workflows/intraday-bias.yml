@@ -1,5 +1,5 @@
 name: Intraday bias study
-run-name: "Intraday bias: ${{ inputs.symbol || 'BTCUSDT' }}"
+run-name: "Intraday bias: ${{ inputs.symbol }}"
 
 # Tests every 5 minute slot of the day for a repeatable bias on public Binance spot data. No keys, nothing is stored.
 permissions:
@@ -14,8 +14,6 @@ on:
       last:
         description: "Last UTC day of the study year, YYYY-MM-DD (must be over)"
         required: true
-  push:                                   # temporary, for the first run
-    branches: [claude/project-thread-jbgk8v]
 
 jobs:
   study:
@@ -23,8 +21,8 @@ jobs:
     timeout-minutes: 15
     env:
       PYTHONPATH: services/engine
-      SYMBOL: ${{ inputs.symbol || 'BTCUSDT' }}
-      LAST: ${{ inputs.last || '2026-12-21' }}
+      SYMBOL: ${{ inputs.symbol }}
+      LAST: ${{ inputs.last }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
