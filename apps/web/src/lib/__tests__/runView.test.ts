@@ -68,6 +68,8 @@ describe("the figures a list shows", () => {
     expect(glance({ kind: "backtest", rows: [{ metrics: m(4) }] })).toMatchObject({ sharpe: 0.4, profit_factor: 0.8, max_drawdown_pct: 5, total_trades: 10 });
     expect(glance({ kind: "backtest", rows: [{ metrics: m(4) }, { metrics: m(-1) }] })).toBeNull();
     expect(glance({ kind: "time_profile" })).toBeNull();
+    expect(glance({ kind: "validation", rows: [{ in_sample: m(4), out_of_sample: m(-1) }] })).toMatchObject({ sharpe: 0.4, inSample: true });
+    expect(glance({ kind: "backtest", rows: [{ metrics: m(4) }] })?.inSample).toBeUndefined();
   });
   it("counts the passed tests and draws the running total to its last trade", () => {
     const g = glance({ kind: "checks", report: { metrics: m(4) }, steps: [{ status: "pass" }, { status: "fail" }, { status: "not_run" }], curve: Array.from({ length: 200 }, () => ({ pnl: 1 })) });

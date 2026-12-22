@@ -45,6 +45,7 @@ export function RunTable({ rows, deleted = false, full = false }: { rows: Row[];
                   <Link href={`/app/runs/${r.id}`} className="font-medium text-text hover:text-accent hover:underline">{r.title}</Link>
                   {r.rules && <span className="block text-[14px] text-dim md:truncate" title={r.rules}>{r.rules}</span>}
                   <span className="num block text-[14px] text-mute">{when(r.createdAt)} IST{full && `, ${WHO[r.via] ?? r.via}`}</span>
+                  {g && !g.steps && r.outcome && <span className={`block text-[14px] ${r.outcome.bad ? "text-loss" : "text-dim"}`}>{r.outcome.text}{g.inSample && " The figures here are in sample."}</span>}
                   {/* a phone has no room for the columns, so the same figures sit under the name */}
                   <div className="mt-2 space-y-2 md:hidden">
                     {g ? <p className="num flex flex-wrap items-center gap-x-4 gap-y-1">

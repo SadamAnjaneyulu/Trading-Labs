@@ -4,12 +4,17 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Matrix, ParameterPlot, LinePlot } from "../Plots";
 afterEach(cleanup);
 
-it("retains numeric cells and never fills in holes on a rotated surface", () => {
-  render(<Matrix title="IV" xName="Strike" yName="Days" grid={{ x:[90,100], y:[7,14], z:[[15,20],[null,25]] }} />);
+it("shows one point per quote in 3D, keeps the numbers, and turns and tilts", () => {
+  const { container } = render(<Matrix title="IV" xName="Strike" yName="Days" grid={{ x:[90,100], y:[7,14], z:[[15,20],[null,25]] }} />);
   fireEvent.click(screen.getByText("3D view"));
-  fireEvent.change(screen.getByRole("slider"), { target:{value:212} });
+  fireEvent.change(screen.getByRole("slider", { name:/Turn/ }), { target:{value:212} });
+  fireEvent.change(screen.getByRole("slider", { name:/Tilt/ }), { target:{value:60} });
   expect(screen.getByText("212°")).toBeTruthy();
-  expect(screen.getByRole("img").querySelector("polygon")).toBeNull();
+  expect(screen.getByText("60°")).toBeTruthy();
+  // no WebGL here, so the measured points stand in for the sheet
+  expect(container.querySelectorAll("circle")).toHaveLength(3);
+  fireEvent.click(screen.getByText("Reset view"));
+  expect(screen.getByText("40°")).toBeTruthy();
   fireEvent.click(screen.getByText("Numbers"));
   expect(screen.getByText("—")).toBeTruthy();
   expect(screen.getByRole("cell", { name:"25.00" })).toBeTruthy();
@@ -32,18 +37,39 @@ it("uses the supplied domain for color and surface height, and marks clipped sca
   expect(screen.getByLabelText(/Color scale 0.00% to ≥20.00%/)).toBeTruthy();
   expect(screen.getByText("25.00%")).toBeTruthy();
   fireEvent.click(screen.getByText("3D view"));
-  const dots = [...container.querySelectorAll("circle")];
-  expect(dots[2].getAttribute("fill")).toBe(dots[3].getAttribute("fill"));
-  expect(container.querySelector("polygon")?.getAttribute("fill")).toMatch(/^color-mix\(/);
+  const fills = [...container.querySelectorAll("circle")].map((c) => c.getAttribute("fill"));
+  expect(fills).toHaveLength(4);
+  expect(new Set(fills).size).toBe(3);   // 20 and 25 share the top of the scale
   expect(screen.getByText(/Higher implied volatility/)).toBeTruthy();
 });
 
-it("clears the inspected cell when the matrix values change", () => {
+it("never leaves an old value on the inspected cell", () => {
   const props = { title:"Score", xName:"A", yName:"B", grid:{x:[1],y:[2],z:[[3]]} };
   const { rerender } = render(<Matrix {...props} />);
   fireEvent.click(screen.getByRole("cell", { name:"3.00" }));
   expect(screen.getByText(/A 1 · B 2 · 3.00/)).toBeTruthy();
   rerender(<Matrix {...props} grid={{...props.grid,z:[[4]]}} />);
   expect(screen.queryByText(/A 1 · B 2 · 3.00/)).toBeNull();
+  expect(screen.getByText(/A 1 · B 2 · 4.00/)).toBeTruthy();
+  rerender(<Matrix {...props} grid={{x:[5],y:[2],z:[[4]]}} />);
   expect(screen.getByText("Inspect any cell for its coordinates.")).toBeTruthy();
+});
+
+it("writes every tick in full, including steps of 2.5", () => {
+  render(<LinePlot title="Price" labels={["a","b"]} values={[0,10]} />);
+  expect(screen.getByText("2.5")).toBeTruthy();
+  expect(screen.getByText("7.5")).toBeTruthy();
+});
+
+it("keeps the picked colours in this browser", () => {
+  const props = { title:"Score", xName:"A", yName:"B", grid:{x:[1,2],y:[2],z:[[3,4]]} };
+  const { unmount } = render(<Matrix {...props} />);
+  const before = screen.getByRole("cell", { name:"3.00" }).style.background;
+  fireEvent.change(screen.getByLabelText("Colours"), { target:{value:"viridis"} });
+  const after = screen.getByRole("cell", { name:"3.00" }).style.background;
+  expect(after).not.toBe(before);
+  unmount();
+  render(<Matrix {...props} />);
+  expect(screen.getByRole("cell", { name:"3.00" }).style.background).toBe(after);
+  localStorage.clear();
 });

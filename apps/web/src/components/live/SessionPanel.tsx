@@ -5,7 +5,7 @@ import Link from "next/link";
 import { clock, minute, readSession, sessionDay, type Profile, type Venue } from "@/lib/live/session";
 import type { SessionBar } from "@/lib/live/sessionBars";
 import { pct01 } from "@/lib/format";
-import { ticks } from "../Plots";
+import { ticks } from "@/lib/ticks";
 import { Note } from "../ui";
 
 const price = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : n < 10 ? 4 : 2 });
