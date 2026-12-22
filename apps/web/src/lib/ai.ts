@@ -15,6 +15,10 @@ export type { Provider } from "./agentProviders";
 
 type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
 
+/** A page that follows the answer as it is made. `reset` takes back the words sent since the last one: they were not the answer. */
+export type AgentLive = { text: (delta: string) => void; reset: () => void; step: (step: AgentStep) => void };
+type Words = Pick<AgentLive, "text" | "reset">;
+
 /** What a tool gives back: `forModel` goes into the conversation (kept small), `forUser` is shown in the page. */
 export type ToolOutput = { forModel: string; forUser?: unknown; runId?: string };
 export type ToolRunner = (name: string, args: unknown) => Promise<ToolOutput>;
@@ -126,7 +130,8 @@ export function trimHistory(messages: ChatMessage[], maxChars = AI_SETTINGS.maxI
 type Env = { GROQ_API_KEY?: string; NVIDIA_API_KEY?: string; CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string };
 type Target = { provider: Provider; url: string; token: string; model: string; extra: Record<string, unknown> };
 
-type Failure = "dead" | "retry" | "too_large";
+/** "broken" is a streamed reply that could not be read: the same provider is asked again without streaming. */
+type Failure = "dead" | "retry" | "too_large" | "broken";
 class ProviderError extends Error {
   constructor(message: string, readonly kind: Failure = "dead", readonly waitMs?: number) {
     super(message);
@@ -168,9 +173,62 @@ type ModelReply = { content: string; toolCalls: ToolCall[] };
 
 type Tools = ReturnType<typeof offeredTools> | null;
 
-async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, timeout: number, requestTokens: number): Promise<ModelReply> {
+const badToolCall = (text: string) => /tool_use_failed|tool call validation/i.test(text);
+const late = () => new ProviderError("did not answer in time");
+
+type Chunk = {
+  error?: unknown;
+  choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
+};
+
+/** A reply sent as server sent events: words are passed on as they land and tool calls are put back together. */
+async function readStream(res: Response, onText: (delta: string) => void, signal: AbortSignal) {
+  let content = "", finish: string | undefined, done = false, buffer = "";
+  const calls: ToolCall[] = [];
+  const take = (line: string) => {
+    if (done || !line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (data === "[DONE]") { done = true; return; }
+    const j = JSON.parse(data) as Chunk;
+    if (j.error) throw new ProviderError("could not form a valid tool call", badToolCall(JSON.stringify(j.error)) ? "retry" : "broken");
+    const choice = j.choices?.[0];
+    if (choice?.delta?.content) {
+      content += choice.delta.content;
+      onText(choice.delta.content);
+    }
+    for (const d of choice?.delta?.tool_calls ?? []) {
+      const i = d.index ?? (d.id ? calls.length : Math.max(0, calls.length - 1));
+      const call = (calls[i] ??= { id: "", type: "function", function: { name: "", arguments: "" } });
+      if (d.id) call.id = d.id;
+      if (d.function?.name) call.function.name = d.function.name;
+      call.function.arguments += d.function?.arguments ?? "";
+    }
+    if (choice?.finish_reason) finish = choice.finish_reason;
+  };
+  try {
+    const reader = res.body!.getReader(), decoder = new TextDecoder();
+    while (!done) {
+      const part = await reader.read();
+      buffer += part.done ? "\n" : decoder.decode(part.value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      lines.forEach(take);
+      if (part.done) break;
+    }
+    void reader.cancel().catch(() => null);
+  } catch (e) {
+    if (e instanceof ProviderError) throw e;
+    throw signal.aborted ? late() : new ProviderError("sent a reply that could not be read", "broken");
+  }
+  if (!done && !finish) throw new ProviderError("stopped in the middle of its reply", "broken");
+  return { content, toolCalls: calls.filter((c) => c.id && c.function.name), finish };
+}
+
+async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, timeout: number, requestTokens: number,
+  onText?: (delta: string) => void): Promise<ModelReply> {
   const fixed = AI_SETTINGS.maxOutputTokens + (tools ? estimateTokens(JSON.stringify(tools)) : 0);
   const fitted = fitMessages(messages, requestTokens - fixed);
+  const signal = AbortSignal.timeout(timeout);
   let res: Response;
   try {
     res = await fetcher(t.url, {
@@ -182,15 +240,15 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
         temperature: AI_SETTINGS.temperature,
         reasoning_effort: AI_SETTINGS.reasoningEffort,
         [t.provider === "nvidia" ? "max_tokens" : "max_completion_tokens"]: AI_SETTINGS.maxOutputTokens,
-        stream: false,
+        stream: Boolean(onText),
         ...(tools ? { tools, tool_choice: "auto" } : {}),
         ...t.extra,
       }),
       cache: "no-store",
-      signal: AbortSignal.timeout(timeout),
+      signal,
     });
   } catch {
-    throw new ProviderError("did not answer in time");
+    throw late();
   }
   if (res.status === 429) {
     const wait = retryAfter(res);
@@ -202,33 +260,45 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
   if (res.status === 400) {
     // Groq refuses a tool call the model wrote badly. Asking again usually gives a valid one.
     const body = await res.text().catch(() => "");
-    throw new ProviderError("could not form a valid tool call", /tool_use_failed|tool call validation/i.test(body) ? "retry" : "dead");
+    throw new ProviderError("could not form a valid tool call", badToolCall(body) ? "retry" : onText ? "broken" : "dead");
   }
   if (!res.ok) throw new ProviderError(`error ${res.status}`);
-  const j = (await res.json().catch(() => null)) as
-    | { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[] }
-    | null;
-  const choice = j?.choices?.[0];
-  const content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
-  const rawCalls = choice?.message?.tool_calls;
-  const toolCalls = Array.isArray(rawCalls) ? rawCalls.filter(c =>
-    c?.type === "function" && typeof c.id === "string" && typeof c.function?.name === "string" &&
-    typeof c.function.arguments === "string") : [];
+
+  let content: string, toolCalls: ToolCall[], finish: string | undefined;
+  // A provider may answer in one piece even when asked to stream.
+  const streamed = Boolean(onText && res.body && res.headers.get("content-type")?.includes("text/event-stream"));
+  if (streamed) {
+    ({ content, toolCalls, finish } = await readStream(res, onText!, signal));
+    content = content.trim();
+  } else {
+    const j = (await res.json().catch(() => null)) as
+      | { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[] }
+      | null;
+    const choice = j?.choices?.[0];
+    content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
+    const rawCalls = choice?.message?.tool_calls;
+    toolCalls = Array.isArray(rawCalls) ? rawCalls.filter(c =>
+      c?.type === "function" && typeof c.id === "string" && typeof c.function?.name === "string" &&
+      typeof c.function.arguments === "string") : [];
+    finish = choice?.finish_reason;
+  }
   if (!content && !toolCalls.length)
-    throw new ProviderError(choice?.finish_reason === "length" ? "ran out of room before answering" : "sent an empty answer");
+    throw new ProviderError(finish === "length" ? "ran out of room before answering" : "sent an empty answer", streamed ? "broken" : "dead");
   return { content, toolCalls };
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** What one question has learned about each provider: given up on, waiting for a limit, or already retried. */
-type Health = { dead: Set<Provider>; readyAt: Map<Provider, number>; retried: Set<string>; problems: Map<Provider, string> };
+type Health = { dead: Set<Provider>; readyAt: Map<Provider, number>; retried: Set<string>; problems: Map<Provider, string>;
+  /** Providers whose streamed reply could not be read in this question. */
+  plain: Set<Provider> };
 
 /**
  * The first provider that answers. One that asks for a short wait is used again after it, so a per minute limit
  * slows a question down instead of ending it. Any other failure rules a provider out for the rest of the question.
  */
-async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, deadline: number, wait: typeof pause) {
+async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, deadline: number, wait: typeof pause, words?: Words) {
   const size = new Map<Provider, number>();
   for (;;) {
     const live = ts.filter((t) => !h.dead.has(t.provider));
@@ -246,10 +316,16 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
     const timeout = Math.min(AI_SETTINGS.timeoutMs, deadline - now);
     if (timeout <= 0) return null;
     try {
-      return { reply: await callModel(t, messages, tools, fetcher, timeout, size.get(t.provider) ?? AI_SETTINGS.requestTokens), provider: t.provider };
+      const onText = words && !h.plain.has(t.provider) ? words.text : undefined;
+      return { reply: await callModel(t, messages, tools, fetcher, timeout, size.get(t.provider) ?? AI_SETTINGS.requestTokens, onText), provider: t.provider };
     } catch (e) {
       const err = e instanceof ProviderError ? e : new ProviderError("failed");
+      words?.reset();
       h.problems.set(t.provider, err.message);
+      if (err.kind === "broken") {
+        h.plain.add(t.provider);
+        continue;
+      }
       if (err.kind === "retry" && err.waitMs !== undefined) {
         h.readyAt.set(t.provider, Date.now() + err.waitMs + 500);
         continue;
@@ -264,6 +340,27 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
   }
 }
 
+/** Passes words on to the page, holding back the start until it cannot be the out of scope marker. */
+function gate(live: Words): Words {
+  const marker = "OUT_OF_SCOPE";
+  let held = "", open = false;
+  return {
+    text(delta) {
+      if (open) return live.text(delta);
+      held += delta;
+      const start = held.trimStart();
+      if (!start || marker.startsWith(start) || start.startsWith(marker)) return;
+      open = true;
+      live.text(held);
+    },
+    reset() {
+      held = "";
+      if (open) live.reset();
+      open = false;
+    },
+  };
+}
+
 function parseArgs(raw: string): unknown {
   try {
     return raw ? JSON.parse(raw) : {};
@@ -275,9 +372,12 @@ function parseArgs(raw: string): unknown {
 /** Ask the agent. It may call tools for up to maxSteps model calls, then must answer in words. */
 export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRunner, fetcher: typeof fetch = fetch, page?: string, wait: typeof pause = pause,
   /** True once the user pressed Stop: nothing more is asked of the model and no further tool starts. */
-  stopped: () => Promise<boolean> = async () => false): Promise<AgentReply> {
+  stopped: () => Promise<boolean> = async () => false,
+  /** Follows the answer while it is made. Without it the models are asked for whole replies. */
+  live?: AgentLive): Promise<AgentReply> {
   const chat = trimHistory(history);
   const steps: AgentStep[] = [];
+  const record = (s: AgentStep) => { steps.push(s); live?.step(s); };
   if (!chat.length || chat[chat.length - 1].role !== "user") return { ok: false, error: "Type a question first.", steps };
 
   const ts = targets(env);
@@ -292,7 +392,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     ...chat,
   ];
   const providers: Provider[] = [];
-  const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map() };
+  const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
   const deadline = now.getTime() + AI_SETTINGS.questionBudgetMs;
   let checked = chat.some((m) => m.role === "assistant" && m.content.includes("check_strategy_code"));
 
@@ -307,7 +407,10 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     if (await stopped()) return halted();
     const last = waiting || step === AI_SETTINGS.maxSteps - 1 || deadline - Date.now() < AI_SETTINGS.wrapUpMs;
     const tools = last ? null : offeredTools(loaded, checked);
-    const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait);
+    // A reply that may be replaced by the nudge below is not shown until it is known to stand.
+    const mayNudge = !last && !nudged && !steps.length && readyToRun(chat[chat.length - 1].content);
+    const words = live && !mayNudge ? gate(live) : undefined;
+    const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words);
     if (!got) {
       const status = health.problems.size
         ? [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ") + "."
@@ -320,7 +423,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     providers.push(got.provider);
     const { content, toolCalls } = got.reply;
     if (content.trim() === "OUT_OF_SCOPE") return { ok: true, text: SCOPE_REPLY, providers, steps };
-    if (!toolCalls.length && !last && !nudged && !steps.length && content.includes("?") && readyToRun(chat[chat.length - 1].content)) {
+    if (!toolCalls.length && mayNudge && content.includes("?")) {
       nudged = true;
       messages.push({ role: "assistant", content }, { role: "user", content: NUDGE });
       continue;
@@ -329,6 +432,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       if (!content) return { ok: false, error: "The agent stopped without an answer. Try asking again more simply.", steps };
       return { ok: true, text: content, providers, steps };
     }
+    words?.reset(); // What came with a tool call is not the answer.
     const calls = toolCalls.slice(0, 3);
     messages.push({ role: "assistant", content, tool_calls: calls });
     for (const call of calls) {
@@ -344,15 +448,15 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
         forModel = `Loaded: ${TOOL_GROUPS[group].join(", ")}. Call them now.`;
       } else if (!AGENT_TOOLS.some(name => name === call.function.name)) {
         forModel = "Error: this tool is unavailable in the research chat.";
-        steps.push({ tool: call.function.name, args, ok: false, error: "tool unavailable" });
+        record({ tool: call.function.name, args, ok: false, error: "tool unavailable" });
       } else if (args === null) {
         forModel = "Error: the tool arguments were not valid JSON.";
-        steps.push({ tool: call.function.name, args: call.function.arguments, ok: false, error: "invalid arguments" });
+        record({ tool: call.function.name, args: call.function.arguments, ok: false, error: "invalid arguments" });
       } else {
         try {
           const out = await runTool(call.function.name, args);
           forModel = out.forModel;
-          steps.push({ tool: call.function.name, args, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+          record({ tool: call.function.name, args, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
           if (call.function.name === "check_strategy_code") checked = true;
           const status = (out.forUser as { status?: unknown } | undefined)?.status;
           if ((call.function.name === "submit_job" || call.function.name === "get_job") && status === "queued") waiting = true;
@@ -361,7 +465,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
           forModel = `Error: ${msg}`;
           const closed = (e as { run?: AgentStep["closed"] } | null)?.run;
           const say = (e as { say?: string } | null)?.say ?? (/call test_idea again/i.test(msg) ? "Not run yet: the agent's code was refused and it was told to fix it." : undefined);
-          steps.push({ tool: call.function.name, args, ok: false, error: msg, ...(say ? { say } : {}), ...(closed ? { closed } : {}) });
+          record({ tool: call.function.name, args, ok: false, error: msg, ...(say ? { say } : {}), ...(closed ? { closed } : {}) });
         }
       }
       messages.push({ role: "tool", tool_call_id: call.id, content: forModel.slice(0, AI_SETTINGS.maxToolChars) });

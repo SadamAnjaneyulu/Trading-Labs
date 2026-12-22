@@ -336,3 +336,99 @@ describe("agent tool list", () => {
     expect(bt.properties.execution.required).toBeUndefined();
   });
 });
+
+const sse = (...chunks: object[]) => {
+  const text = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
+  // Cut into small pieces, as a network would.
+  const bytes = new TextEncoder().encode(text);
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7));
+      c.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8" } });
+};
+const delta = (d: object, finish_reason: string | null = null) => ({ choices: [{ delta: d, finish_reason }] });
+const follow = () => {
+  const seen: string[] = [];
+  return { seen, live: { text: (d: string) => void seen.push(d), reset: () => void seen.push("<reset>"), step: (s: { tool: string }) => void seen.push(`<${s.tool}>`) } };
+};
+const streamed = (history: ChatMessage[], f: typeof fetch, live: ReturnType<typeof follow>["live"], tools: ToolRunner = noTools) =>
+  runAgent(history, GROQ, tools, f, undefined, undefined, undefined, live);
+
+describe("runAgent followed by a page", () => {
+  it("passes the words on as they arrive", async () => {
+    let asked: unknown;
+    const f = (async (_u: string, init: RequestInit) => {
+      asked = JSON.parse(String(init.body)).stream;
+      return sse(delta({ content: "The lake " }), delta({ content: "is empty." }, "stop"));
+    }) as unknown as typeof fetch;
+    const { seen, live } = follow();
+    const r = await streamed(q, f, live);
+    expect(asked).toBe(true);
+    expect(seen).toEqual(["The lake ", "is empty."]);
+    expect(r).toMatchObject({ ok: true, text: "The lake is empty." });
+  });
+
+  it("puts a tool call sent in pieces back together, and takes back the words that came with it", async () => {
+    let calls = 0;
+    const ran: unknown[] = [];
+    const f = (async () =>
+      ++calls === 1
+        ? sse(delta({ content: "Looking." }), delta({ tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "list_market_data", arguments: '{"mar' } }] }),
+            delta({ tool_calls: [{ index: 0, function: { arguments: 'ket":"nse"}' } }] }, "tool_calls"))
+        : sse(delta({ content: "Nothing there." }, "stop"))) as unknown as typeof fetch;
+    const { seen, live } = follow();
+    const r = await streamed(q, f, live, async (_n, args) => { ran.push(args); return { forModel: "none" }; });
+    expect(ran).toEqual([{ market: "nse" }]);
+    expect(seen).toEqual(["Looking.", "<reset>", "<list_market_data>", "Nothing there."]);
+    expect(r).toMatchObject({ ok: true, text: "Nothing there." });
+  });
+
+  it("never shows the out of scope marker", async () => {
+    const f = (async () => sse(delta({ content: "OUT_" }), delta({ content: "OF_SCOPE" }, "stop"))) as unknown as typeof fetch;
+    const { seen, live } = follow();
+    const r = await streamed(q, f, live);
+    expect(seen).toEqual([]);
+    expect(r).toMatchObject({ ok: true, text: SCOPE_REPLY });
+  });
+
+  it("holds back a reply that the nudge may replace", async () => {
+    const whole: ChatMessage[] = [{ role: "user", content: "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk." }];
+    let calls = 0;
+    // The reply that may be nudged is asked for in one piece, so nothing of it can reach the page.
+    const f = (async () =>
+      ++calls === 1 ? reply({ content: "How many bars?" }) : sse(delta({ content: "Here it is." }, "stop"))) as unknown as typeof fetch;
+    const { seen, live } = follow();
+    const r = await streamed(whole, f, live);
+    expect(seen).toEqual(["Here it is."]);
+    expect(r).toMatchObject({ ok: true, text: "Here it is." });
+  });
+
+  it("asks the same provider again in one piece when its stream breaks", async () => {
+    const bodies: boolean[] = [];
+    const f = (async (_u: string, init: RequestInit) => {
+      const stream = JSON.parse(String(init.body)).stream as boolean;
+      bodies.push(stream);
+      return stream
+        ? new Response('data: {"choices":[{"delta":{"content":"Half"}}]}\n\n', { headers: { "content-type": "text/event-stream" } })
+        : reply({ content: "Whole." });
+    }) as unknown as typeof fetch;
+    const { seen, live } = follow();
+    const r = await streamed(q, f, live);
+    expect(bodies).toEqual([true, false]);
+    expect(seen).toEqual(["Half", "<reset>"]);
+    expect(r).toMatchObject({ ok: true, text: "Whole.", providers: ["groq"] });
+  });
+
+  it("asks for whole replies when nothing is following", async () => {
+    let asked: unknown;
+    const f = (async (_u: string, init: RequestInit) => {
+      asked = JSON.parse(String(init.body)).stream;
+      return reply({ content: "hi" });
+    }) as unknown as typeof fetch;
+    await runAgent(q, GROQ, noTools, f);
+    expect(asked).toBe(false);
+  });
+});

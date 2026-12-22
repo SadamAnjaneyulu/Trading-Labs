@@ -1,8 +1,9 @@
 import "server-only";
+import { after } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
-import { runAgent, type AgentReply } from "@/lib/ai";
+import { runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
@@ -13,7 +14,9 @@ export const maxDuration = 300;
 
 const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max(60_000), page: z.string().max(60).optional(),
   /** An earlier question the user edited. It and what followed are replaced. */
-  replace: z.number().int().positive().optional() });
+  replace: z.number().int().positive().optional(),
+  /** The page reads the answer while it is written, one JSON object per line. */
+  stream: z.boolean().optional() });
 
 /** One question in one saved chat. The answer is saved here, so it is kept when the page that asked has gone. */
 export async function POST(req: Request) {
@@ -28,12 +31,42 @@ export async function POST(req: Request) {
   const started = await startAnswer(userId, chatId, parsed.data.question.replaceAll("\0", ""), replace);
   if (!started.ok) return Response.json({ ok: false, error: started.error }, { status: started.status });
   const { turn } = started;
-  const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn)).catch((e): AgentReply => {
-    console.error("agent failed", e);
-    return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
-  });
-  const saved = await saveAnswer(chatId, turn, reply);
-  const questionId = turn.questionId;
-  if (saved === "stopped") return Response.json({ ok: false, error: STOPPED, steps: reply.steps, saved: true, questionId });
-  return Response.json({ ...reply, saved: saved === "saved", questionId }, { status: reply.ok ? 200 : 503 });
+
+  const answer = async (live?: AgentLive) => {
+    const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live).catch((e): AgentReply => {
+      console.error("agent failed", e);
+      return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
+    });
+    const saved = await saveAnswer(chatId, turn, reply);
+    const questionId = turn.questionId;
+    if (saved === "stopped") return { status: 200, body: { ok: false, error: STOPPED, steps: reply.steps, saved: true, questionId } };
+    return { status: reply.ok ? 200 : 503, body: { ...reply, saved: saved === "saved", questionId } };
+  };
+
+  if (!parsed.data.stream) {
+    const { body, status } = await answer();
+    return Response.json(body, { status });
+  }
+
+  const encoder = new TextEncoder();
+  let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const lines = new ReadableStream<Uint8Array>({ start(c) { out = c; }, cancel() { out = undefined; } });
+  // Writing never fails the work: a page that has gone just stops being written to.
+  const send = (event: object) => {
+    try { out?.enqueue(encoder.encode(JSON.stringify(event) + "\n")); } catch { out = undefined; }
+  };
+  const work = answer({ text: (delta) => send({ type: "text", delta }), reset: () => send({ type: "reset" }), step: (step) => send({ type: "step", step }) })
+    .then(({ body, status }) => {
+      // The steps have already gone one by one.
+      const { steps: _sent, ...reply } = body;
+      send({ type: "done", status, reply });
+    })
+    .catch((e) => console.error("answer stream failed", e))
+    .finally(() => {
+      try { out?.close(); } catch { /* already closed */ }
+    });
+  // The function stays up until the answer is saved, also when nobody is reading.
+  after(work);
+  // no-transform: compression would hold the lines back.
+  return new Response(lines, { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store, no-transform" } });
 }
