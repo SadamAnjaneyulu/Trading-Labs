@@ -63,12 +63,17 @@ export function setupRules(template: Template, params: Record<string, unknown>, 
   return { entry: ENTRY[template](params), exit: exitSaid ? exitText(template, params) : null };
 }
 
-/** A stop or target the user named must be in the settings, or the test would quietly run without it. */
+/** A stop or target given with its size or place. A bare mention ("remove the stop") is not one. */
+const GIVEN = {
+  stop: /(\bstop([ -]?loss)?|\bsl\b)\s*(is |at |of |= ?|: ?)?(the )?(\d|other|opposite)|\d\s*(%|points?|pts?)?\s*(stop|sl)\b/i,
+  target: /(\btarget|take[ -]profit|\btp\b)\s*(is |at |of |= ?|: ?)?(the )?(\d|other|opposite)|times (the )?risk|\d\s*(%|points?|pts?|r)\s*(target|tp)\b/i,
+};
+
+/** A stop or target the user gave must be in the settings, or the test would quietly run without it. */
 export function droppedExit(params: Record<string, unknown>, words: string): string | null {
   const gone = (["stop", "target"] as const).filter((k) => {
-    const said = new RegExp(k === "stop" ? "\\bstop\\b|\\bsl\\b" : "\\btarget\\b|\\btake profit\\b|times (the )?risk", "i");
-    const none = new RegExp(`\\b(no|without( a)?)\\s+${k}`, "i");
-    return said.test(words) && !none.test(words) && (params[`${k}_type`] ?? "none") === "none";
+    const removed = new RegExp(`\\b(no|without( a| any)?|remove( the)?|drop( the)?|skip( the)?)\\s+${k}`, "i");
+    return GIVEN[k].test(words) && !removed.test(words) && (params[`${k}_type`] ?? "none") === "none";
   });
   return gone.length ? `The user gave a ${gone.join(" and a ")}, and params leaves ${gone.map((k) => `${k}_type`).join(" and ")} out. Set ${gone.length > 1 ? "them" : "it"} and call test_idea again.` : null;
 }

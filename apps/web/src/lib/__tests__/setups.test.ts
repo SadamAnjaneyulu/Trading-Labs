@@ -48,6 +48,10 @@ describe("a named setup in the user's words", () => {
     expect(droppedExit({ ...PARAMS, stop_type: "none" }, ASKED)).toContain("stop_type");
     expect(droppedExit(PARAMS, ASKED)).toBeNull();
     expect(droppedExit({}, "no stop and no target, close at the end of the day")).toBeNull();
+    // A follow up that takes one away must not be refused for ever.
+    expect(droppedExit({}, "now remove the stop")).toBeNull();
+    expect(droppedExit({}, `${ASKED}\nno stop, no target this time`)).toBeNull();
+    for (const given of ["20 point stop", "1% stop loss, no target", "SL: 15 points"]) expect(droppedExit({}, given)).toContain("stop_type");
   });
 });
 
