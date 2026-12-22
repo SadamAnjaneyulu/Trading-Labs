@@ -151,7 +151,7 @@ async function AllStocks({ run }: { run: { id: string; label: string; summary: u
         {running ? "This page updates by itself." : "Saved by the server when the test ran. The model cannot write or change it."}
       </PageHeader>
       {running && <AutoRefresh seconds={30} />}
-      <UniverseCard r={view} />
+      <UniverseCard r={view} canOpen />
     </>
   );
 }

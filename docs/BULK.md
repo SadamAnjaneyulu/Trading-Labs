@@ -52,4 +52,4 @@ the stock list from Groww and the industry of each company from NSE's index cons
 split date for all stocks (the newest 30% of NIFTY sessions are held back). Shards trade their share; reduce
 adds them into all stocks, sectors and single stocks. Each trade puts in the same amount and a group's return
 is the average stock's total, without compounding. Delisted companies are not stored, so results are
-flattered by survivorship.
+flattered by survivorship. The page shows in sample first; held back results open only on the user's own click.

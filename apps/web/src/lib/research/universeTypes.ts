@@ -8,6 +8,8 @@ export type UniverseMetrics = {
 type Split = { in_sample: UniverseMetrics | null; out_of_sample: UniverseMetrics | null };
 export type UniverseRow = { symbol: string; sector: string; first: string; last: string; skipped_days: number } & Split;
 export type UniverseHead = {
+  /** The held back numbers are left out until the user opens them. */
+  closed?: boolean;
   kind: "universe"; run_id: string; first: string; cut: string; end: string;
   rule: { bar_minutes: number; range_minutes: number; direction: string; target_r: number; fee_pct: number; slippage_pct: number; intrabar: string };
   sector_source: string; stored_stocks: number; n_trials: number; pooled: Split; sectors: ({ sector: string } & Split)[];
@@ -27,8 +29,8 @@ export function universeSummary(h: UniverseHead, rereads: boolean): string {
   return [
     `All stocks test ${h.run_id}: ${h.stored_stocks} stored stocks. In sample ${h.first} to the day before ${h.cut}; held back ${h.cut} to ${h.end}.`,
     `All stocks, in sample: ${line(h.pooled.in_sample)}. Deflated Sharpe ${n(h.pooled.in_sample?.dsr, 3)} with ${h.n_trials} tries.`,
-    `All stocks, held back: ${line(h.pooled.out_of_sample)}.${rereads ? " CONTAMINATED: an earlier test already showed some of these days, so they are not independent evidence." : ""}`,
-    ...h.sectors.map((s) => `${s.sector}: IS ${n(s.in_sample?.return_pct)}% PF ${n(s.in_sample?.profit_factor)}; held back ${n(s.out_of_sample?.return_pct)}% PF ${n(s.out_of_sample?.profit_factor)}`),
+    h.closed ? "Held back results are closed. Only the user can open them, on the run page." : `All stocks, held back: ${line(h.pooled.out_of_sample)}.${rereads ? " CONTAMINATED: an earlier test already showed some of these days, so they are not independent evidence." : ""}`,
+    ...h.sectors.map((s) => `${s.sector}: IS ${n(s.in_sample?.return_pct)}% PF ${n(s.in_sample?.profit_factor)}${h.closed ? "" : `; held back ${n(s.out_of_sample?.return_pct)}% PF ${n(s.out_of_sample?.profit_factor)}`}`),
     SURVIVORS_NOTE,
     `Return is the average stock's total, equal amount per trade, not compounded. The full tables are on the run page.`,
   ].join("\n");
