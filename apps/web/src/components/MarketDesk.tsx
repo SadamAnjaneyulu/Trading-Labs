@@ -9,15 +9,17 @@ import { kinds, noOptions, parseInstrument, WATCH, type Instrument } from "@/lib
 import { SECTIONS } from "@/lib/nav";
 import { BookStudy } from "./BookStudy";
 import { LiveOptions } from "./live/LiveOptions";
+import { NextSession } from "./live/NextSession";
+import { PriceSimulation } from "./live/PriceSimulation";
 import { SessionPanel } from "./live/SessionPanel";
-import { StoredUS } from "./live/StoredUS";
+import { StoredNext, StoredUS } from "./live/StoredUS";
 import { OrderBook } from "./OrderBook";
 import { TabRow } from "./SectionTabs";
 
 const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
-const HOME = "/app/markets", PAST = "/app/markets/past";
+const HOME = "/app/markets", PAST = "/app/markets/past", NEXT = "/app/markets/next", FORECAST = "/app/markets/forecast";
 const OPTION_VIEWS: Record<string, View> = {
-  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", "/app/markets/forecast": "Forecast", "/app/markets/book": "Depth",
+  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [FORECAST]: "Forecast", "/app/markets/book": "Depth",
 };
 const KEY = "tl-instrument";
 const FIRST = WATCH[0].items[0];
@@ -111,6 +113,10 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const none = noOptions(at);
   const input = at.venue === "us" ? null : sessionInput(at.venue, product, at.symbol, contract);
   const book = path === "/app/markets/book" && at.venue === "crypto";
+  // The stored series behind this instrument, for the views that count past sessions.
+  const series = at.venue === "us" ? "" : sessionInput(at.venue, at.stock ? "stock" : at.venue === "india" ? "cash" : kind === "perp" ? "perp" : "spot", at.symbol).profile;
+  const stored = Object.fromEntries(new URLSearchParams(series)) as { market?: string; symbol?: string };
+  const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
   return (
     <div className="bg-panel lg:grid lg:min-h-[calc(100vh-57px)] lg:grid-cols-[280px_minmax(0,1fr)]">
@@ -128,7 +134,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && at.venue !== "us" && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && path !== NEXT && at.venue !== "us" && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
@@ -138,6 +144,10 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
 
         <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
           {children}
+          {ready && path === NEXT && (at.venue === "us" ? <StoredNext key={at.symbol} product={at.symbol} />
+            : sessions ? <NextSession key={series} {...sessions} name={at.label} india={at.venue === "india"} />
+            : <p className="hint">No stored series is matched to {at.label}. Import its daily prices under Data.</p>)}
+          {ready && path === FORECAST && sessions && <PriceSimulation key={series} {...sessions} />}
           {ready && view && (
             <>
               {path === HOME && (at.venue === "us" ? <StoredUS key={at.symbol} product={at.symbol} />

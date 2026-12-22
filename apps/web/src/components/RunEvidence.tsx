@@ -5,6 +5,7 @@ import { runCharts, type RunCharts } from "@/app/runActions";
 import type { Check } from "@/lib/runView";
 import { monthlyReturns } from "@/lib/runView";
 import { EquityCharts, Months } from "./ResultCharts";
+import { TradeSimulation } from "./TradeSimulation";
 import { ErrorNote } from "./ui";
 
 const REASONS: Record<string, [string, string]> = {
@@ -79,6 +80,7 @@ export function RunEvidence({ runId, combinations, checks, noCharts }: { runId: 
               <EquityCharts trades={c.curve} capital={c.capital} total={c.total} />
               <Months data={monthlyReturns(c.curve, c.capital)} />
               <Exits reasons={c.exit_reasons} />
+              <TradeSimulation key={`${runId}:${combination}`} runId={runId} combination={combination} />
             </div>
           ) : (
             <p className="hint mt-2">This combination made no trades, so there is nothing to draw.</p>
