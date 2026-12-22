@@ -533,3 +533,27 @@ describe("test_idea", () => {
     await expect(runTool({ userId: "u", via: "mcp" }, "run_backtest", ask)).rejects.toThrow(/execution/);
   });
 });
+
+describe("the user's own opening range message", () => {
+  const words = "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.";
+  // What the model sent in the failed chat: no entry, no exit, no range_bars, and hours without a zone.
+  const sent = { market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { stop_type: "range", target_type: "r", target_value: 2 }, hours: "09:15-15:30" };
+  beforeEach(() => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+    h.engine.window = vi.fn(async () => { throw new Error("REACHED THE DATA"); });
+  });
+
+  it("goes to the data without asking for any rule again", async () => {
+    await expect(runTool({ ...ctx, words }, "test_idea", sent)).rejects.toThrow("REACHED THE DATA");
+    expect(h.engine.window.mock.calls[0][0]).toMatchObject({ hours: "09:15-15:30 Asia/Kolkata", resample_minutes: 5 });
+  });
+
+  it("still asks when the user gave no way out, and keeps the model's wording off the page", async () => {
+    const bare = { ...sent, params: {} };
+    await expect(runTool({ ...ctx, words: "Test an opening range breakout on NIFTY 5 minute bars" }, "test_idea", bare)).rejects.toMatchObject({ say: "Not run yet: a rule was still missing." });
+  });
+
+  it("refuses to run without the stop the user gave", async () => {
+    await expect(runTool({ ...ctx, words }, "test_idea", { ...sent, params: {} })).rejects.toThrow(/stop_type/);
+  });
+});
