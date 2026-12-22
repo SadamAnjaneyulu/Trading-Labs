@@ -410,3 +410,12 @@ def test_coverage_says_which_of_the_most_traded_stocks_are_saved_and_in_full(tmp
     assert out["dropped_from_latest_year"] == {"total": 2, "saved": 0}
     assert out["missing_by_latest_rank"] == ["SBIN", "GONE", "HALF"]
     assert "symbol=FULL" in str(lake.store.get("catalog/stats.json"))
+
+
+def test_the_latest_years_most_traded_stocks_can_be_fetched_first():
+    universe = {"symbols": ["AAA", "BBB", "GONE", "OLD", "ZZZ"],
+                "years": [{"symbols": ["OLD", "AAA"]}, {"symbols": ["ZZZ", "GONE", "BBB", "AAA"]}]}
+    shares = {s: f"NSE-{s}" for s in ("AAA", "BBB", "OLD", "ZZZ")}
+
+    assert list(gh.chosen_stocks(universe, shares)) == ["AAA", "BBB", "OLD", "ZZZ"]
+    assert list(gh.chosen_stocks(universe, shares, 3)) == ["ZZZ", "BBB"]   # rank order, GONE is no longer listed

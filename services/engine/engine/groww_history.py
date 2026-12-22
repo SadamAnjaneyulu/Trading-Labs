@@ -739,6 +739,13 @@ def universe(lake: Lake, api: GrowwApi, shares: dict[str, str], start: date, end
     return out
 
 
+def chosen_stocks(universe: dict, shares: dict[str, str], latest_top: int | None = None) -> dict[str, str]:
+    """{symbol: Groww symbol} to download: every chosen stock A to Z, or only the latest year's most traded
+    `latest_top`, most traded first."""
+    symbols = universe["years"][-1]["symbols"][:latest_top] if latest_top else universe["symbols"]
+    return {s: shares[s] for s in symbols if s in shares}
+
+
 # ---------------------------------------------------------------- what is saved
 def coverage(lake: Lake, start: date = START) -> dict:
     """Which of the chosen stocks are saved, how far back each goes, and which of the most traded are not saved.
@@ -827,6 +834,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--start", type=date.fromisoformat, default=START)
     ap.add_argument("--end", type=date.fromisoformat, help="default: yesterday in India")
     ap.add_argument("--stocks-file", help="NSE symbols, one per line, in place of the 1,000 most traded in each year")
+    ap.add_argument("--latest-top", type=int,
+                    help="stocks only: just the latest year's this many most traded, most traded first")
     ap.add_argument("--max-minutes", type=float, default=330)
     ap.add_argument("--retry-empty", action="store_true", help="ask again where Groww had no data before")
     a = ap.parse_args(argv)
@@ -866,7 +875,7 @@ def main(argv: list[str] | None = None) -> int:
             elif a.cmd == "download":
                 u = universe(lake, api, shares, a.start, end)
                 gone = [s for s in u["symbols"] if s not in shares]
-                stocks = {s: shares[s] for s in u["symbols"] if s in shares}
+                stocks = chosen_stocks(u, shares, a.latest_top)
                 print(f"{len(stocks)} stocks chosen; {len(u['unranked'])} could not be ranked: {u['unranked']}")
                 if gone:
                     print(f"warning: no longer in Groww's list, so not updated: {', '.join(gone)}")
