@@ -1,0 +1,293 @@
+"use client";
+
+import type { Analysis, AnalyzedSlice, Forecast, Level, Row } from "@/lib/live/types";
+import { atTheMoney, mispricings, modelTrust } from "@/lib/live/view";
+import { num, pct01 } from "@/lib/format";
+import { Kpi } from "../ui";
+
+const signed = (v: number | null | undefined, dp = 2) => (v == null ? "—" : (v > 0 ? "+" : "") + num(v, dp));
+const price = (v: number | null | undefined) => (v == null ? "—" : num(v, v >= 1000 ? 1 : 2));
+const vol = (v: number | null | undefined) => (v == null ? "—" : pct01(v, 1));
+const whole = (v: number | null | undefined) => (v == null ? "—" : v >= 100 ? Math.round(v).toLocaleString("en-IN") : String(Math.round(v * 100) / 100));
+const tone = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.2 ? "text-dim" : v > 0 ? "text-cyan-300" : "text-orange-300");
+
+/** Calls on the left, puts on the right. Press a strike for its book and Greeks. */
+export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; strike: number | null; pick: (k: number) => void }) {
+  const atm = atTheMoney(slice)?.strike;
+  const call = (r: Row) => (
+    <>
+      <td className="num">{whole(r.call?.oi)}</td>
+      <td className={`num ${tone(r.call?.imbalance)}`}>{signed(r.call?.imbalance)}</td>
+      <td className="num">{signed(r.call?.delta)}</td>
+      <td className="num">{vol(r.call?.iv)}</td>
+      <td className="num">{price(r.call?.bid)}</td>
+      <td className="num">{price(r.call?.ask)}</td>
+    </>
+  );
+  const put = (r: Row) => (
+    <>
+      <td className="num">{price(r.put?.bid)}</td>
+      <td className="num">{price(r.put?.ask)}</td>
+      <td className="num">{vol(r.put?.iv)}</td>
+      <td className="num">{signed(r.put?.delta)}</td>
+      <td className={`num ${tone(r.put?.imbalance)}`}>{signed(r.put?.imbalance)}</td>
+      <td className="num">{whole(r.put?.oi)}</td>
+    </>
+  );
+  const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
+  return (
+    <div className="table-scroll max-h-[32rem] overflow-auto rounded-[10px] border border-line bg-panel">
+      <table className="table">
+        <thead>
+          <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
+          <tr>
+            {heads.map((h) => <th key={"c" + h} className="text-right">{h}</th>)}
+            <th className="text-center">Strike</th>
+            {[...heads].reverse().map((h) => <th key={"p" + h} className="text-right">{h}</th>)}
+            <th className="text-right">Model price</th>
+            <th className="text-right">Market less model</th>
+          </tr>
+        </thead>
+        <tbody>
+          {slice.rows.map((r) => (
+            <tr key={r.strike} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
+              {call(r)}
+              <td className="text-center">
+                <button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button>
+              </td>
+              {put(r)}
+              <td className="num">{price(r.model?.price)}</td>
+              <td className={`num ${r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(r.model?.mispricing)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Book({ title, depth }: { title: string; depth?: Level[] }) {
+  if (!depth?.length) return <p className="hint">{title}: no five level book has arrived for this strike.</p>;
+  const most = Math.max(...depth.flatMap((r) => [r[1], r[3]]), 1);
+  return (
+    <div className="table-wrap">
+      <table className="table">
+        <caption className="pb-1 text-left font-medium">{title}</caption>
+        <thead><tr>{["Bid size", "Bid", "Ask", "Ask size"].map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
+        <tbody>
+          {depth.map(([bid, bidSize, ask, askSize], i) => (
+            <tr key={i}>
+              <td className="num" style={{ background: `linear-gradient(to left,#22d3ee38 ${pct01(bidSize / most)},transparent 0)` }}>{whole(bidSize)}</td>
+              <td className="num">{bid ? price(bid) : "—"}</td>
+              <td className="num">{ask ? price(ask) : "—"}</td>
+              <td className="num" style={{ background: `linear-gradient(to right,#fb923c38 ${pct01(askSize / most)},transparent 0)` }}>{whole(askSize)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function StrikeDetail({ row, books }: { row: Row; books: { C?: Level[]; P?: Level[] } }) {
+  return (
+    <section className="panel space-y-4">
+      <h3 className="font-semibold">Strike {row.strike}</h3>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Book title="Call book" depth={books.C} />
+        <Book title="Put book" depth={books.P} />
+      </div>
+      <div className="table-wrap">
+        <table className="table">
+          <thead><tr>{["", "IV", "Delta", "Gamma", "Theta a day", "Vega a vol point", "Book imbalance"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <tbody>
+            {(["call", "put"] as const).map((side) => {
+              const q = row[side];
+              return (
+                <tr key={side}>
+                  <td className="capitalize">{side}</td>
+                  <td className="num">{vol(q?.iv)}</td>
+                  <td className="num">{signed(q?.delta, 3)}</td>
+                  <td className="num">{q?.gamma == null ? "—" : q.gamma.toPrecision(3)}</td>
+                  <td className="num">{signed(q?.theta)}</td>
+                  <td className="num">{price(q?.vega)}</td>
+                  <td className="num">{q?.imbalance == null ? "—" : `${signed(q.imbalance)} (${q.levels} level${q.levels === 1 ? "" : "s"})`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">Delta and gamma are to the forward implied by the options. Theta holds the forward still.</p>
+    </section>
+  );
+}
+
+const W = 1000, H = 260;
+
+/** Market IV at each strike against the Heston line. */
+export function Smile({ slice }: { slice: AnalyzedSlice }) {
+  const market = slice.rows.filter((r) => r.iv != null).map((r) => [r.strike, r.iv!] as const);
+  const model = slice.rows.filter((r) => r.model?.iv != null).map((r) => [r.strike, r.model!.iv!] as const);
+  if (market.length < 2) return <p className="hint">The smile needs two or more strikes with a two sided quote.</p>;
+  const xs = market.map((p) => p[0]), ys = [...market, ...model].map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const x = (k: number) => (W * (k - x0)) / (x1 - x0 || 1);
+  const y = (v: number) => H - 12 - ((H - 24) * (v - y0)) / (y1 - y0 || 1);
+  const line = model.filter(([k]) => k >= x0 && k <= x1).map(([k, v], i) => `${i ? "L" : "M"}${x(k)},${y(v)}`).join(" ");
+  return (
+    <figure className="min-w-0 space-y-2">
+      <figcaption className="flex flex-wrap justify-between gap-2">
+        <span className="font-medium">Volatility smile</span>
+        <span className="text-xs text-dim">● market · ─ Heston · ┊ forward</span>
+      </figcaption>
+      <div className="flex gap-2">
+        <div className="num flex flex-col justify-between text-xs text-mute"><span>{pct01(y1)}</span><span>{pct01(y0)}</span></div>
+        <svg className="h-64 min-w-0 grow overflow-visible" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Implied volatility by strike">
+          {[12, H / 2, H - 12].map((v) => <line key={v} x2={W} y1={v} y2={v} className="stroke-line" />)}
+          {slice.forward >= x0 && slice.forward <= x1 && <line x1={x(slice.forward)} x2={x(slice.forward)} y2={H} className="stroke-mute" strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />}
+          <path d={line} className="stroke-text" strokeWidth="1.5" fill="none" vectorEffect="non-scaling-stroke" />
+          {market.map(([k, v]) => (
+            <line key={k} x1={x(k)} x2={x(k)} y1={y(v)} y2={y(v)} className="stroke-cyan-300" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke">
+              <title>{`${k}: ${pct01(v, 2)}`}</title>
+            </line>
+          ))}
+        </svg>
+      </div>
+      <div className="num flex justify-between text-xs text-mute"><span>{x0}</span><span>{x1}</span></div>
+    </figure>
+  );
+}
+
+/** One bar per strike for calls and for puts: up is more size bid, down is more size offered. */
+export function ImbalanceBars({ slice }: { slice: AnalyzedSlice }) {
+  const rows = slice.rows.filter((r) => r.call?.imbalance != null || r.put?.imbalance != null);
+  if (!rows.length) return <p className="hint">No book sizes have arrived yet.</p>;
+  return (
+    <figure className="min-w-0 space-y-3">
+      <figcaption className="font-medium">Book imbalance by strike</figcaption>
+      {(["call", "put"] as const).map((side) => (
+        <div key={side}>
+          <div className="text-xs capitalize text-dim">{side}s</div>
+          <svg viewBox={`0 0 ${rows.length * 10} 100`} preserveAspectRatio="none" className="h-20 w-full bg-desk" role="img" aria-label={`${side} book imbalance by strike`}>
+            <line x2={rows.length * 10} y1="50" y2="50" className="stroke-line-strong" />
+            {rows.map((r, i) => {
+              const v = r[side]?.imbalance;
+              return v == null ? null : (
+                <rect key={r.strike} x={i * 10 + 1} width="8" y={50 - 50 * Math.max(v, 0)} height={50 * Math.abs(v)} fill={v > 0 ? "#67e8f9" : "#fdba74"}>
+                  <title>{`${r.strike}: ${signed(v)}`}</title>
+                </rect>
+              );
+            })}
+          </svg>
+        </div>
+      ))}
+      <div className="num flex justify-between text-xs text-mute"><span>{rows[0].strike}</span><span>{rows.at(-1)!.strike}</span></div>
+      <p className="hint">(bid size − ask size) ÷ (bid size + ask size), over five levels where the book was read and the best level elsewhere. Whether it predicts the next move has not been tested here.</p>
+    </figure>
+  );
+}
+
+export function HestonPanel({ analysis, slice }: { analysis: Analysis; slice: AnalyzedSlice }) {
+  const fit = analysis.heston, trust = modelTrust(analysis, slice), { beyond } = mispricings(slice);
+  return (
+    <section className="panel space-y-3">
+      <h3 className="font-semibold">Heston pricing and mispricing</h3>
+      {fit && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <Kpi label="Spot vol √v0" value={pct01(Math.sqrt(fit.params.v0))} />
+            <Kpi label="Long run vol √θ" value={pct01(Math.sqrt(fit.params.theta))} />
+            <Kpi label="Reversion κ" value={num(fit.params.kappa)} />
+            <Kpi label="Vol of vol ξ" value={num(fit.params.xi)} />
+            <Kpi label="Correlation ρ" value={num(fit.params.rho)} />
+            <Kpi label="Fit error" value={num(fit.rmse_vol_points) + " vol pts"} note={`${fit.quotes} quotes, ${fit.expiries} expir${fit.expiries === 1 ? "y" : "ies"}`} />
+          </div>
+          {fit.at_bound.length > 0 && <p className="hint text-caution">{fit.at_bound.join(", ")} hit the edge of the allowed range, so read the parameters as a curve fit, not as facts about the market.</p>}
+          {fit.expiries === 1 && <p className="hint">With one expiry, κ and θ are not pinned down.</p>}
+        </>
+      )}
+      <p className={`hint ${trust.ok ? "" : "text-caution"}`}>{trust.why}</p>
+      {trust.ok && beyond.length > 0 && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr>{["Strike", "Option", "Market less model", "In vol points"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>
+              {beyond.slice(0, 8).map((r) => (
+                <tr key={r.strike}>
+                  <td className="num">{r.strike}</td>
+                  <td>{r.otm === "C" ? "Call" : "Put"}</td>
+                  <td className="num">{signed(r.model!.mispricing)}</td>
+                  <td className="num">{signed(r.model!.iv_points)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="hint">The model is fitted to these same quotes, so a gap says one quote is out of line with its neighbours. It is not a forecast, and it has not been tested for profit after costs.</p>
+    </section>
+  );
+}
+
+export function ForecastPanel({ forecast, slice, closesNote }: { forecast: Forecast; slice: AnalyzedSlice; closesNote: string }) {
+  const { garch, models, edges } = forecast;
+  const tallest = Math.max(...Object.values(models).flatMap((m) => m.histogram), 1e-9);
+  const names = Object.keys(models) as ("garch" | "heston")[];
+  const label = { garch: "GARCH", heston: "Heston" };
+  const rows = forecast.strikes.map((k, i) => {
+    const row = slice.rows.find((r) => r.strike === k);
+    const side = row ? (k >= slice.forward ? row.call : row.put) : null;
+    return { k, i, right: k >= slice.forward ? "Call" : "Put", market: side?.mid ?? null };
+  });
+  return (
+    <section className="panel space-y-4">
+      <h3 className="font-semibold">GARCH forecast and Monte Carlo</h3>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Kpi label="GARCH vol to expiry" value={pct01(forecast.vol_to_expiry)} note={`${num(forecast.days_left, 1)} trading days left`} />
+        <Kpi label="Market ATM IV" value={vol(slice.atm_iv)} note={slice.atm_iv == null ? "" : `${signed((slice.atm_iv - forecast.vol_to_expiry) * 100)} points over GARCH`} />
+        <Kpi label="Long run vol" value={pct01(garch.long_run_vol)} note={`persistence ${num(garch.persistence, 3)}`} />
+        <Kpi label="α, β" value={`${num(garch.alpha, 3)}, ${num(garch.beta, 3)}`} note={`${garch.returns} daily returns`} />
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {names.map((name) => {
+          const m = models[name]!;
+          return (
+            <figure key={name} className="min-w-0 space-y-2">
+              <figcaption className="text-sm font-medium">{label[name]}: where it could finish</figcaption>
+              <div className="flex h-28 items-end gap-px border-b border-line">
+                {m.histogram.map((h, i) => <div key={i} className="flex-1 bg-dim" style={{ height: pct01(h / tallest, 2) }} title={`${price(edges[i])} to ${price(edges[i + 1])}: ${pct01(h, 1)}`} />)}
+              </div>
+              <div className="num flex justify-between text-xs text-mute"><span>{price(edges[0])}</span><span>{price(edges.at(-1))}</span></div>
+              <p className="num text-xs text-dim">5% {price(m.percentiles["5"])} · middle {price(m.percentiles["50"])} · 95% {price(m.percentiles["95"])}</p>
+            </figure>
+          );
+        })}
+      </div>
+      <div className="table-scroll max-h-72 overflow-auto rounded border border-line">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Strike</th><th>Option</th><th className="text-right">Market mid</th>
+              {names.map((n) => <th key={n} className="text-right">{label[n]} value</th>)}
+              {names.map((n) => <th key={n + "p"} className="text-right">{label[n]} chance above</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ k, i, right, market }) => (
+              <tr key={k}>
+                <td className="num">{k}</td><td>{right}</td><td className="num">{price(market)}</td>
+                {names.map((n) => <td key={n} className="num">{price(models[n]!.value[i])} ± {price(2 * models[n]!.value_error[i])}</td>)}
+                {names.map((n) => <td key={n + "p"} className="num">{pct01(models[n]!.above[i])}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="hint">
+        {forecast.paths.toLocaleString("en-IN")} paths a model. GARCH(1,1) with normal shocks, fitted to {closesNote}, with no drift: its value says what an option is worth if that volatility comes true.
+        Heston values use the parameters fitted to the market above, so they should sit near the market price. Exchange holidays are not counted. Neither model knows about events ahead.
+      </p>
+    </section>
+  );
+}

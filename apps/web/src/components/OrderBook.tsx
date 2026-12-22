@@ -249,7 +249,7 @@ export function OrderBook() {
           <button type="button" className="btn" disabled={!usable} onClick={save}>Save {usable.toLocaleString("en-US")} samples as CSV</button>
           <p className="hint max-w-[72ch] min-w-60 flex-1">
             The top {CSV_LEVELS} levels once a second, for at most the last hour. Nothing is stored for you, so save before you leave or change the pair. Replay the file in{" "}
-            <Link className="underline" href="/app/charts?kind=depth&history=1">Research charts</Link>.
+            <Link className="underline" href="/app/charts?kind=depth&history=1">Live market</Link>.
           </p>
         </section>
       )}

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Factors, PerformanceChart, RegimeChart, Surface, Depth, Comparison } from "./charts";
 import type { Allocation, Monitor } from "./propDesk";
+import type { Analysis, Forecast, ForecastRequest, HestonParams, Slice } from "./live/types";
 
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
 
@@ -326,6 +327,9 @@ export type DataWindow = {
 
 export const engine = {
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
+  optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[] }) =>
+    post<Analysis>("/options/analyze", b),
+  optionsForecast: (b: ForecastRequest) => post<Forecast>("/options/forecast", b),
   performanceChart: (b: unknown) => post<PerformanceChart>("/charts/performance", b),
   regimeChart: (b: unknown) => post<RegimeChart>("/charts/regime", b),
   ivChart: (b: unknown) => post<Surface>("/charts/iv", b),

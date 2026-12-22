@@ -22,7 +22,7 @@ export const SECTIONS: Section[] = [
       { href: "/app/assistant", label: "Agent" },
       { href: "/app/lab", label: "Import trades" },
       { href: "/app/validate", label: "Robustness" },
-      { href: "/app/charts", label: "Research charts" },
+      { href: "/app/charts", label: "Live market" },
     ],
   },
   { label: "Runs", icon: "pipeline", tabs: [{ href: "/app/runs", label: "Runs" }] },

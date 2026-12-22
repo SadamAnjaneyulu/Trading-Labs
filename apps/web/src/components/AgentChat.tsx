@@ -76,7 +76,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/app": "desk status", "/app/pipeline": "pipeline", "/app/strategies": "strategy registry", "/app/lab": "metrics lab",
   "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
   "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
-  [NEW_STRATEGY_PATH]: "new strategy", "/app/charts": "research charts",
+  [NEW_STRATEGY_PATH]: "new strategy", "/app/charts": "live market",
 };
 
 async function readChat(id: string, before?: number): Promise<OpenChat | "gone" | null> {

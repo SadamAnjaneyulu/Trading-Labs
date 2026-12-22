@@ -157,7 +157,7 @@ export function takeSample(book: LocalBook, sec: number, step: number): Sample |
   };
 }
 
-/** Rows the Research charts replay reads: timestamp, bid, bid size, ask, ask size. */
+/** Rows the Live market page's replay reads: timestamp, bid, bid size, ask, ask size. */
 export function toCsv(samples: Sample[]): string {
   return samples
     .filter((s) => s.levels.length === CSV_LEVELS)

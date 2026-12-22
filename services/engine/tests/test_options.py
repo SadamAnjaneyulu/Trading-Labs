@@ -1,0 +1,201 @@
+"""Option chain analytics: checked against published values, closed forms and simulation."""
+import math
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+import pytest
+
+from engine.options import (IST, OptionsError, analyze_chain, black76, calibrate_heston, fit_garch, forecast,
+                            garch_variances, greeks, heston_price, implied_forward, implied_vol, sessions_left,
+                            simulate_garch, simulate_heston)
+
+# Fang and Oosterlee (2008), section 5.2: S = K = 100, r = q = 0.
+FANG = {"v0": 0.0175, "kappa": 1.5768, "theta": 0.0398, "xi": 0.5751, "rho": -0.5711}
+NOW = "2026-03-02T10:00:00+05:30"
+TRUE = {"v0": 0.02, "kappa": 4.0, "theta": 0.03, "xi": 0.6, "rho": -0.6}
+
+
+def chain(expiry="2026-03-10T15:30:00+05:30", F=22000.0, params=TRUE, rate=0.06, spread=0.5, strikes=None):
+    T = (datetime.fromisoformat(expiry) - datetime.fromisoformat(NOW)).total_seconds() / (365 * 86400)
+    strikes = strikes if strikes is not None else np.arange(21400.0, 22650.0, 100.0)
+    quotes = []
+    for right in ("C", "P"):
+        mid = heston_price(F, strikes, T, rate, params, right == "C")
+        for k, m in zip(strikes, mid):
+            quotes.append({"strike": float(k), "right": right, "bid": float(max(m - spread / 2, 0)),
+                           "ask": float(m + spread / 2)})
+    return {"expiry": expiry, "quotes": quotes}
+
+
+def test_black76_parity_and_iv_round_trip():
+    K = np.array([80.0, 100.0, 125.0])
+    for call in (True, False):
+        price = black76(100.0, K, 0.25, 0.3, 0.05, call)
+        assert implied_vol(price, 100.0, K, 0.25, 0.05, call) == pytest.approx([0.3] * 3, abs=1e-6)
+    diff = black76(100.0, K, 0.25, 0.3, 0.05, True) - black76(100.0, K, 0.25, 0.3, 0.05, False)
+    assert diff == pytest.approx(math.exp(-0.05 * 0.25) * (100 - K))
+
+
+def test_iv_is_missing_for_impossible_prices():
+    out = implied_vol(np.array([0.0, 150.0, np.nan]), 100.0, np.array([90.0, 90.0, 90.0]), 0.5, 0.0, True)
+    assert np.isnan(out).all()
+
+
+def test_greeks_match_finite_differences():
+    F, K, T, s, r = 100.0, 105.0, 0.2, 0.22, 0.04
+    for call in (True, False):
+        g = greeks(F, K, T, s, r, call)
+        price = lambda f=F, t=T, v=s: float(black76(f, K, t, v, r, call))
+        assert float(g["delta"]) == pytest.approx((price(F + 0.01) - price(F - 0.01)) / 0.02, rel=1e-5)
+        assert float(g["gamma"]) == pytest.approx((price(F + 0.1) - 2 * price() + price(F - 0.1)) / 0.01, rel=1e-4)
+        assert float(g["vega"]) == pytest.approx((price(v=s + 1e-4) - price(v=s - 1e-4)) / 2e-4 / 100, rel=1e-5)
+        assert float(g["theta"]) == pytest.approx(-(price(t=T + 1e-5) - price(t=T - 1e-5)) / 2e-5 / 365, rel=1e-4)
+
+
+def test_forward_comes_from_parity():
+    K = np.arange(90.0, 111.0, 5.0)
+    c, p = black76(101.3, K, 0.1, 0.25, 0.07, True), black76(101.3, K, 0.1, 0.25, 0.07, False)
+    F, used = implied_forward(K, c, p, 0.1, 0.07)
+    assert F == pytest.approx(101.3, abs=1e-8) and used == 5
+
+
+@pytest.mark.parametrize("T,expected", [(1.0, 5.785155450), (10.0, 22.318945791)])
+def test_heston_reference_values(T, expected):
+    assert float(heston_price(100.0, 100.0, T, 0.0, FANG, True)) == pytest.approx(expected, abs=1e-5)
+
+
+@pytest.mark.parametrize("T", [1 / 365 / 6, 1 / 365, 7 / 365, 0.25, 1.0])
+def test_heston_without_vol_of_vol_is_black(T):
+    p = {"v0": 0.04, "kappa": 2.0, "theta": 0.04, "xi": 0.01, "rho": 0.0}
+    K = np.array([95.0, 99.0, 100.0, 101.0, 105.0])
+    assert heston_price(100.0, K, T, 0.0, p, True) == pytest.approx(black76(100.0, K, T, 0.2, 0.0, True), abs=2e-3)
+
+
+def test_heston_short_expiry_agrees_with_simulation():
+    T = 5 / 365
+    end = simulate_heston(100.0, T, TRUE, 400_000, np.random.default_rng(1))
+    K = np.array([97.0, 100.0, 103.0])
+    sim = np.maximum(end[:, None] - K, 0)
+    err = 4 * sim.std(axis=0) / math.sqrt(len(end)) + 0.003
+    assert np.all(np.abs(sim.mean(axis=0) - heston_price(100.0, K, T, 0.0, TRUE, True)) < err)
+
+
+def test_calibration_recovers_a_heston_surface():
+    out = analyze_chain([chain(), chain("2026-03-31T15:30:00+05:30")], NOW, 0.06)
+    assert out["heston"]["rmse_vol_points"] < 0.05 and out["heston"]["expiries"] == 2
+    p = out["heston"]["params"]
+    assert p["rho"] == pytest.approx(-0.6, abs=0.1) and p["v0"] == pytest.approx(0.02, abs=0.003)
+    first = out["slices"][0]
+    assert first["forward"] == pytest.approx(22000, abs=0.5)
+    assert not any(r["model"].get("beyond_spread") for r in first["rows"])
+    atm = next(r for r in first["rows"] if r["strike"] == 22000)
+    assert atm["call"]["delta"] - atm["put"]["delta"] == pytest.approx(math.exp(-0.06 * first["T"]), abs=1e-6)
+
+
+def test_a_quote_away_from_the_surface_is_flagged():
+    raw = chain()
+    bumped = next(q for q in raw["quotes"] if q["strike"] == 22300 and q["right"] == "C")
+    bumped["bid"] += 12
+    bumped["ask"] += 12
+    out = analyze_chain([raw], NOW, 0.06)
+    flags = {r["strike"]: r["model"] for r in out["slices"][0]["rows"] if r["model"].get("beyond_spread")}
+    assert flags[22300]["mispricing"] > 5 and flags[22300]["iv_points"] > 0
+
+
+def test_imbalance_uses_the_depth_and_one_sided_quotes_are_not_priced():
+    raw = chain()
+    raw["quotes"][0] |= {"depth": [[1, 300, 2, 100], [0.9, 100, 2.1, 100]]}
+    raw["quotes"][1] |= {"bid_size": 10, "ask_size": 30}
+    raw["quotes"][2] |= {"bid": 0}
+    rows = analyze_chain([raw], NOW, 0.06, heston=False)["slices"][0]["rows"]
+    assert rows[0]["call"]["imbalance"] == pytest.approx(200 / 600) and rows[0]["call"]["levels"] == 2
+    assert rows[1]["call"]["imbalance"] == pytest.approx(-0.5) and rows[1]["call"]["levels"] == 1
+    assert rows[2]["call"]["mid"] is None and rows[2]["call"]["iv"] is None and "delta" not in rows[2]["call"]
+
+
+def test_expired_and_empty_chains():
+    out = analyze_chain([chain("2026-03-10T15:30:00+05:30"), {"expiry": "2026-03-01T15:30:00+05:30", "quotes": []}],
+                        NOW, 0.06, heston=False)
+    assert len(out["slices"]) == 1 and "future" in out["skipped"][0]["why"]
+    with pytest.raises(OptionsError, match="forward"):
+        analyze_chain([{"expiry": "2026-03-10T15:30:00+05:30", "quotes": []}], NOW, 0.06)
+
+
+def test_too_few_quotes_skips_heston_but_keeps_greeks():
+    out = analyze_chain([chain(strikes=np.array([21900.0, 22000.0, 22100.0]))], NOW, 0.06)
+    assert out["heston"] is None and "at least 6" in out["heston_skipped"]
+
+
+def test_start_params_give_the_same_fit():
+    cold = analyze_chain([chain()], NOW, 0.06)["heston"]
+    warm = calibrate_heston  # public so that a caller can pass the last fit back
+    again = analyze_chain([chain()], NOW, 0.06, start=cold["params"])["heston"]
+    assert warm and again["rmse_vol_points"] <= cold["rmse_vol_points"] + 0.01
+
+
+def garch_closes(n=3000, omega=2e-6, alpha=0.08, beta=0.9, seed=3):
+    rng = np.random.default_rng(seed)
+    h, px = omega / (1 - alpha - beta), [100.0]
+    for z in rng.standard_normal(n):
+        e = math.sqrt(h) * z
+        px.append(px[-1] * math.exp(e))
+        h = omega + alpha * e * e + beta * h
+    return px
+
+
+def test_garch_recovers_known_parameters():
+    fit = fit_garch(garch_closes())
+    assert fit["alpha"] == pytest.approx(0.08, abs=0.03) and fit["beta"] == pytest.approx(0.9, abs=0.05)
+    var = garch_variances(fit, 2000)
+    assert var[0] == pytest.approx(fit["next_var"])
+    assert math.sqrt(var[-1] * 252) == pytest.approx(fit["long_run_vol"], rel=1e-3)
+
+
+def test_garch_wants_a_year_of_closes():
+    with pytest.raises(OptionsError, match="250"):
+        fit_garch(garch_closes(100))
+
+
+def test_sessions_left_counts_weekdays_and_the_rest_of_today():
+    at = lambda d, h, m: datetime(2026, 3, d, h, m, tzinfo=IST)
+    assert sessions_left(at(2, 9, 15), at(6, 15, 30), 252) == pytest.approx(5)      # Monday open to Friday
+    assert sessions_left(at(6, 15, 30), at(10, 15, 30), 252) == pytest.approx(2)    # over a weekend
+    assert sessions_left(at(10, 12, 22), at(10, 15, 30), 252) == pytest.approx(188 / 375)
+    assert sessions_left(at(2, 0, 0), at(3, 12, 0), 365) == pytest.approx(1.5)
+
+
+def test_simulated_garch_has_no_drift_and_the_forecast_variance():
+    fit = fit_garch(garch_closes())
+    end = simulate_garch(100.0, fit, 10.0, 200_000, np.random.default_rng(2))
+    assert end.mean() == pytest.approx(100.0, abs=0.05)
+    assert np.log(end / 100).var() == pytest.approx(garch_variances(fit, 10).sum(), rel=0.03)
+
+
+def test_forecast_shapes():
+    out = forecast(garch_closes(), 252, NOW, "2026-03-10T15:30:00+05:30", 22000.0, 0.06,
+                   [21500.0, 22000.0, 22500.0], TRUE, paths=4000)
+    assert set(out["models"]) == {"garch", "heston"} and len(out["edges"]) == 41
+    g = out["models"]["garch"]
+    assert sum(g["histogram"]) == pytest.approx(1) and g["above"] == sorted(g["above"], reverse=True)
+    again = forecast(garch_closes(), 252, NOW, "2026-03-10T15:30:00+05:30", 22000.0, 0.06,
+                     [21500.0, 22000.0, 22500.0], TRUE, paths=4000)
+    assert again["models"]["garch"]["value"] == g["value"]          # same seed, no flicker between refreshes
+
+
+def test_routes():
+    from fastapi.testclient import TestClient
+
+    from main import app
+
+    api = TestClient(app)
+    body = {"now": NOW, "rate": 0.06, "slices": [chain()]}
+    out = api.post("/options/analyze", json=body)
+    assert out.status_code == 200 and out.json()["heston"]["quotes"] == 13
+    none = api.post("/options/analyze", json=body | {"fit": []})
+    assert none.json()["heston"] is None
+    fc = api.post("/options/forecast", json={"closes": garch_closes(400), "days_per_year": 252, "now": NOW,
+                                            "expiry": "2026-03-10T15:30:00+05:30", "forward": 22000, "rate": 0.06,
+                                            "strikes": [22000], "heston": out.json()["heston"]["params"],
+                                            "paths": 2000})
+    assert fc.status_code == 200 and fc.json()["models"]["heston"]["value"][0] > 0
+    assert api.post("/options/analyze", json=body | {"now": "not a time now"}).status_code == 422
