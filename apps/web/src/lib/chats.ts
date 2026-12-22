@@ -63,6 +63,14 @@ export async function stopAnswer(userId: string, id: string): Promise<boolean> {
 }
 
 /**
+ * Takes a chat and its messages out. The tests it ran are kept apart in the research ledger, so they stay under Runs
+ * and still count as tries. An answer still being worked out finds its chat gone and stops.
+ */
+export async function deleteChat(userId: string, id: string): Promise<boolean> {
+  return (await db.chatSession.deleteMany({ where: { id, userId } })).count > 0;
+}
+
+/**
  * Saves the answer with everything its page shows, and frees the chat. After a Stop the answer is dropped, but what
  * had already run is kept under the "stopped" line, so no test goes unseen.
  */

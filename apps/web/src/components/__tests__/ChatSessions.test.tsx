@@ -103,4 +103,28 @@ describe("saved chats", () => {
     expect(await screen.findByText(/did not reach the app/)).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Message to the research agent").value).toBe("And on NIFTY?"));
   });
+
+  it("deletes a chat only after the user says so, and says its tests still count", async () => {
+    const gone: string[] = [];
+    saved[old.id] = { ...old, more: false, messages: [{ id: 1, role: "user", content: "Fade the gap" }, { id: 2, role: "assistant", content: "It failed." }] };
+    const online = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return online(url, init);
+      gone.push(url);
+      listed = [];
+      return Promise.resolve(json({ ok: true }));
+    }));
+    start();
+    fireEvent.click(await list().findByRole("button", { name: /Gap fade/ }));
+    await screen.findByText("It failed.");
+    fireEvent.click(list().getByRole("button", { name: "Delete this chat" }));
+    expect(list().getByText(/still count as tries/)).toBeTruthy();
+    fireEvent.click(list().getByRole("button", { name: "Keep" }));
+    expect(gone).toEqual([]);
+    fireEvent.click(list().getByRole("button", { name: "Delete this chat" }));
+    fireEvent.click(list().getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(list().queryByText(old.title)).toBeNull());
+    expect(gone).toEqual([`/api/chats/${old.id}`]);
+    expect(screen.queryByText("It failed.")).toBeNull();
+  });
 });
