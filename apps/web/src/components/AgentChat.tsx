@@ -34,7 +34,7 @@ type Chat = {
 const Ctx = createContext<Chat | null>(null);
 
 /** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
-const AGENT_MAX_STEPS = 8;
+const AGENT_MAX_STEPS = 10;
 
 export const NEW_STRATEGY_PATH = "/app/strategies/new";
 
@@ -121,6 +121,24 @@ const STEP_NAMES: Record<string, string> = {
   order_book_study: "Ran an order book study",
   run_python_strategy: "Ran AI written code in a sandbox",
   score_trades: "Scored a trade list",
+  list_templates: "Read the backtest templates",
+  list_strategies: "Read your strategy list",
+  get_strategy: "Read a saved strategy",
+  save_strategy: "Saved a strategy",
+  save_strategy_code: "Saved strategy code",
+  read_strategy_code: "Read saved strategy code",
+  edit_strategy_code: "Edited saved strategy code",
+  list_research_runs: "Read your research ledger",
+  get_research_run: "Read an earlier result",
+  rerun_research_run: "Reran an earlier result",
+  train_ml_model: "Trained and tested an ML model",
+  start_bulk_backtest: "Started a bulk backtest",
+  get_bulk_backtest: "Read a bulk backtest",
+  estimate_run: "Estimated a run",
+  submit_job: "Queued a run",
+  get_job: "Read a queued run",
+  cancel_job: "Cancelled a queued run",
+  set_oos_lock: "Locked an out of sample window",
 };
 
 export const STARTERS = [

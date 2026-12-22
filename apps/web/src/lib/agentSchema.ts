@@ -24,6 +24,14 @@ const SHORT: Partial<Record<ToolName, string>> = {
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
   series_stats: "Hurst exponent, variance ratios and half life of mean reversion on one series.",
   get_example_code: "Example strategy code: no name gives the list, a name gives the code.",
+  train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
+  start_bulk_backtest: "A large search run on GitHub Actions. Kill gates use in sample metrics; survivors get full validation. Returns a run id.",
+  get_bulk_backtest: "Status and results of a bulk run.",
+  rerun_research_run: "Run a ledger entry again and check it reproduces.",
+  set_oos_lock: "Lock a series' out of sample window from a date the user gave.",
+  save_strategy: "Create a registry strategy (needs name and market) or change the one with this id. Only given fields change. No performance numbers.",
+  estimate_run: "Size and expected time of a run before starting it.",
+  submit_job: "Queue one heavy tool call with its usual arguments. Returns a job id.",
 };
 
 const DROP = new Set(["$schema", "additionalProperties", "propertyNames", "minLength", "maxLength", "minItems", "maxItems", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"]);
@@ -55,17 +63,13 @@ function compact(node: unknown, seen: Set<string>, isPropertyMap = false, name =
   return out;
 }
 
-/** Arguments for saved code, which the in app agent has no tool to save. */
-const OMIT = ["code_name", "code_version"];
-
 export function agentTools(names: readonly ToolName[]) {
   const seen = new Set<string>();
   return names.map((name) => {
     const schema = toolJsonSchema(name);
-    const properties = Object.fromEntries(Object.entries((schema.properties ?? {}) as Record<string, unknown>).filter(([k]) => !OMIT.includes(k)));
     return {
       type: "function" as const,
-      function: { name, description: SHORT[name] ?? TOOL_SPECS[name].description, parameters: compact({ ...schema, properties }, seen) as Record<string, unknown> },
+      function: { name, description: SHORT[name] ?? TOOL_SPECS[name].description, parameters: compact(schema, seen) as Record<string, unknown> },
     };
   });
 }
