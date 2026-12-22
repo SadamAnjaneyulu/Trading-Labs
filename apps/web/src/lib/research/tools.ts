@@ -102,6 +102,9 @@ async function oosLook(userId: string, series: string, first: string, last: stri
   return { looksBefore };
 }
 
+/** Annual Sharpe spread when a search had fewer than two versions with a Sharpe: the value the engine uses for a single idea. */
+const NO_SPREAD = 0.5;
+
 const seriesKey = (a: { market: string; symbol: string; timeframe: string; resample_minutes?: number }) =>
   `${a.market}/${a.symbol}/${a.timeframe}${a.resample_minutes ? `@${a.resample_minutes}m` : ""}`;
 
@@ -597,7 +600,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
             series, isEnd, label: `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`, grid: { of: src.id, combination: number, is_end: isEnd },
             request: { ...series, id: src.id, combination: number, is_end: isEnd, go_past: goPast }, prior: Math.max(0, before.combinations + elsewhere - size), goPast, of: src.id, summary: {},
             run: async (gates) => {
-              const r = await slot(() => engine.checks({ ...series, is_end: isEnd, combination: local, trial_sharpe_sd_annual: found.ideas[row.idea].trial_sharpe_sd_annual ?? undefined, ...gates }));
+              const r = await slot(() => engine.checks({ ...series, is_end: isEnd, combination: local, trial_sharpe_sd_annual: found.ideas[row.idea].trial_sharpe_sd_annual ?? NO_SPREAD, ...gates }));
               if (Object.entries(row.params).some(([k, v]) => r.params[k] !== v)) throw new ToolInputError("The version in the bulk run and the one tested do not match, so nothing was kept.");
               return { ...r, combination: number, combinations: found.combinations };
             },

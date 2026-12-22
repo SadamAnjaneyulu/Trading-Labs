@@ -132,6 +132,10 @@ describe("a bulk search", () => {
     expect(h.engine.checks.mock.calls[0][0]).toMatchObject({ symbol: "BBB", combination: 2, is_end: "2024-12-31", prior_trials: 13, trial_sharpe_sd_annual: 0.8, params: { gap_pct: [1, 2] } });
     expect(r.data).toMatchObject({ combination: 5, combinations: 5, of: OTHER });
     expect(r.summary).not.toContain("CONTAMINATED");
+    // Too few versions traded to have a spread: the engine must still know this is a pick from a search.
+    h.engine.bulkResult = vi.fn(async () => ({ ...result, ideas: result.ideas.map((i) => ({ ...i, trial_sharpe_sd_annual: null })) }));
+    await runTool(ctx, "run_checks", { id: OTHER, combination: 5 });
+    expect(h.engine.checks.mock.calls[1][0]).toMatchObject({ trial_sharpe_sd_annual: 0.5 });
     h.engine.bulkResult = vi.fn(async () => ({ ...result, rows: [{ ...result.rows[0], params: { gap_pct: 1 } }] }));
     await expect(runTool(ctx, "run_checks", { id: OTHER, combination: 5 })).rejects.toThrow(/do not match/);
     await expect(runTool(ctx, "run_checks", { id: OTHER })).rejects.toThrow(/which version/);
