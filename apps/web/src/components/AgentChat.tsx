@@ -8,6 +8,7 @@ import { withSteps } from "@/lib/agentHistory";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { ToolResultView } from "./ResearchResults";
 import { evidence, notChecked } from "@/lib/evidence";
+import { lotWarning } from "@/lib/baseCosts";
 import { ErrorNote } from "./ui";
 import { Icon } from "./Icon";
 
@@ -132,6 +133,12 @@ function Basis({ steps }: { steps?: AgentStep[] }) {
   );
 }
 
+function LotWarning({ args }: { args: unknown }) {
+  const a = args as { symbol?: unknown; execution?: unknown } | null;
+  const text = lotWarning(a?.symbol, a?.execution);
+  return text ? <p className="mt-2 text-[13px] text-loss">{text}</p> : null;
+}
+
 const STEP_NAMES: Record<string, string> = {
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
@@ -237,6 +244,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     {STEP_NAMES[st.tool] ?? st.tool}
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
+                  {st.ok && <LotWarning args={st.args} />}
                   {st.ok ? <ToolResultView tool={st.tool} result={st.result} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (

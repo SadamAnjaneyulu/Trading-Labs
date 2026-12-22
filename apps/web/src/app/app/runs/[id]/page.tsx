@@ -5,6 +5,7 @@ import { AttachRun } from "@/components/AttachRun";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { PageHeader } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
+import { lotWarning } from "@/lib/baseCosts";
 
 export const metadata = { title: "Stored run" };
 
@@ -14,8 +15,10 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if (!run) notFound();
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
-  const sources = (run.dataset as { sources?: Record<string, string>; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown> } } | null) ?? {};
-  const sent = sources.request?.execution ?? sources.execution ?? {};
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; execution?: Record<string, unknown>; request?: { execution?: Record<string, unknown> }; sources?: Record<string, string> };
+  const sent = dataset.request?.execution ?? dataset.execution ?? {};
+  // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
+  const lot = dataset.sources?.point_value === "saved instrument" ? null : lotWarning(dataset.symbol, dataset.execution);
   // The same rule the attach action applies: a single run of code is one combination; grids list their rows.
   const combinations =
     summary.kind === "code" ? (summary.score ? ["this run"] : [])
@@ -28,7 +31,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     ["Run by", summary.via ?? "unknown"],
     ["Combinations", String(run.combinations)],
     ...proof(run.dataset),
-    ...Object.entries(sources.sources ?? {}).map(([k, from]): [string, string] => [`Setting: ${k.replaceAll("_", " ")}`, `${sent[k]} (${from})`]),
+    ...Object.entries(dataset.sources ?? {}).map(([k, from]): [string, string] => [`Setting: ${k.replaceAll("_", " ")}`, `${sent[k]} (${from})`]),
   ];
   return (
     <>
@@ -40,6 +43,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
           <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
         ))}
       </dl>
+      {lot && <p className="mb-3 text-[13px] text-loss">{lot}</p>}
       {combinations.length > 0 && (
         <div className="mb-4">
           <AttachRun runId={run.id} combinations={combinations} strategies={strategies.map((s) => ({ id: s.id, name: s.name }))} />
