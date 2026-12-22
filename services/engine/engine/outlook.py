@@ -36,7 +36,7 @@ class Sessions:
 
     def __init__(self, table: pa.Table, step_minutes: int, before: date):
         if table.num_rows == 0:
-            raise ValueError("No bars are stored for this instrument in that period.")
+            raise ValueError("No 1 minute bars are stored for this instrument in that period. This view needs 1 minute bars.")
         ts = table["ts"].cast(pa.timestamp("us", tz="UTC")).cast(pa.int64()).to_numpy()
         day = table["session_date"].cast(pa.int32()).to_numpy()
         o, h, l, c, v = (np.asarray(table[k].to_numpy(zero_copy_only=False), dtype=float)

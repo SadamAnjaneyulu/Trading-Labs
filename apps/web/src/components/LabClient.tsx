@@ -163,7 +163,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         <section className="panel space-y-5">
           {m.rejected_lines > 0 && (
             <p className="text-[14.5px] text-caution">
-              {m.rejected_lines} line(s) were skipped because they are not date,pnl. First one: <code>{m.rejected_examples[0]}</code>
+              {m.rejected_lines} line(s) were skipped: not a date and a number, or a figure like 1,250 that could mean 1250 or 1.25. First one: <code>{m.rejected_examples[0]}</code>
             </p>
           )}
           <div>
@@ -189,6 +189,11 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
               <Kpi label="Days in sample" value={m.days} />
             </div>
           </div>
+          {m.days < 30 && (
+            <p className="text-[15px] font-medium text-caution">
+              Only {m.days} {m.days === 1 ? "day" : "days"} of results. Sharpe and deflated Sharpe mean very little on so few, even when they clear your gate.
+            </p>
+          )}
           <div>
             <h2 className="panel-title">Fragility</h2>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">

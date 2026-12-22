@@ -6,6 +6,8 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { getGates, getSearchRun, listStrategies } from "@/lib/data";
 import { requireUserId } from "@/auth";
 import { RunEvidence } from "@/components/RunEvidence";
+import { TradeSimulation } from "@/components/TradeSimulation";
+import { templateVersion } from "@/lib/research/tools";
 import { checkRows, runTitle, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
 import { RunChecks } from "@/components/RunChecks";
@@ -38,7 +40,9 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     : summary.idea ? ["this idea"]
     : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => (r.params && ruleLine({ template: dataset.request?.template, params: r.params as Params })) || "no parameters")
     : [];
-  const strategies = combinations.length ? (await listStrategies()).filter((s) => !s.hasTrades) : [];
+  const all = combinations.length ? await listStrategies() : [];
+  const strategies = all.filter((s) => !s.hasTrades);
+  const hidden = all.length - strategies.length;
   // A checks run's card says where it stopped, so the page does not say it a second time.
   const line = summary.kind === "checks" ? null : verdict(run.summary);
   // Charts and checks are per combination, so only for tests that list their combinations.
@@ -81,6 +85,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
             r={{ ...(card.result as ChecksView), code: summary.kind === "checks" ? dataset.request?.code : undefined }}
             action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : null}
           />
+          {hidden > 0 && <p className="hint mt-1">{hidden === 1 ? "1 strategy is" : `${hidden} strategies are`} not listed: they hold an imported trade list, and a run cannot replace it.</p>}
         </div>
       )}
       {summary.kind === "checks" && dataset.of && (
@@ -111,6 +116,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <RunChecks runId={run.id} combinations={combinations} isEnd={dataset.is_end ?? dataset.to ?? ""} />
       )}
       {summary.kind === "bulk" && summary.status !== "failed_to_start" && <RunChecks runId={run.id} combinations={[]} count={run.combinations} isEnd={dataset.is_end ?? ""} />}
+      {summary.kind === "checks" && templateVersion(dataset.request) && <div className="my-6"><TradeSimulation runId={run.id} combination={1} /></div>}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <section className="panel my-6">
         <h2 className="panel-title">Proof this really ran</h2>

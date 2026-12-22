@@ -35,7 +35,7 @@ from datetime import date
 
 import numpy as np
 
-from .backtest import COMMON, DIRECTIONS, TEMPLATES, BacktestError, Bars, Execution, _cast, _check, _rsi, _sma, expand_grid, signals, simulate
+from .backtest import COMMON, DIRECTIONS, TEMPLATES, BacktestError, Bars, Execution, _cast, _check, _rsi, _sma, expand_grid, signals, simulate, simulate_split
 
 MODELS = {
     "linear": {"l2": float},
@@ -441,6 +441,7 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
         return i_[m], y[m]
 
     is_last_bar = int(last[is_sess[-1]])
+    fitted_from = n                    # the first bar any model could predict
     model_rows, per_combo, combos, ambiguous = [], [], [], []
     for cfg in configs:
         h = cfg.get("horizon_bars")
@@ -461,6 +462,7 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
                                     "note": "too few training samples, no predictions"})
                     continue
                 fm = _fit(model, cfg, X_all[li], tgt)
+                fitted_from = min(fitted_from, int(t0))
                 if len(rows):
                     score[rows] = fm.predict(X_all[rows])
                 tot = fm.importance.sum()
@@ -495,22 +497,25 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
                         if direction in ("short", "both"):
                             entry[1:][dn] = -1
                         sig = (entry, np.zeros(n, dtype=np.int8), np.full(n, np.nan))
-                        tr, _, amb = simulate("ml", e_p, b, ex, first, last, sig=sig, hold_bars=h)
+                        tr, amb = simulate_split("ml", e_p, b, ex, is_end, ({}, {}), sig=sig, hold_bars=h)
                         params = {"model": model, **cfg, "threshold": thr, "direction": direction, **e_p}
                     else:
-                        s = np.r_[score[1:], np.nan]       # score at decision bar j - 1 for entry at j
+                        s = np.r_[np.nan, score[:-1]]      # s[j] is the score at decision bar j - 1, for an entry at j
                         take = np.isfinite(s) & (s >= thr)
                         entry = np.where(take, t_entry, 0).astype(np.int8)
-                        tr, _, amb = simulate(template, base_p, b, ex, first, last, sig=(entry, t_exit_, t_stop))
+                        tr, amb = simulate_split(template, base_p, b, ex, is_end, ({}, {}), sig=(entry, t_exit_, t_stop))
                         params = {"model": model, **cfg, "threshold": thr, "template": template, **base_p}
                     combos.append(params)
-                    per_combo.append([t for t, _ in tr])
+                    per_combo.append(tr)
                     ambiguous.append(amb)
 
     out = {"combos": combos, "per_combo": per_combo, "ambiguous": ambiguous, "models": model_rows,
            "features": {f: FEATURE_DOCS[f] for f in features}}
     if mode == "filter":
-        out["unfiltered_trades"] = [t for t, _ in base_tr]
+        # Split at the cutoff like the filtered versions, so the two are compared like for like.
+        # The filter cannot trade before its first fit, so the template without it starts there too.
+        entry = np.where(np.arange(n) > fitted_from, t_entry, 0).astype(np.int8)     # decided on the bar before
+        out["unfiltered_trades"] = simulate_split(template, base_p, b, ex, is_end, ({}, {}), sig=(entry, t_exit_, t_stop))[0]
     return out
 
 

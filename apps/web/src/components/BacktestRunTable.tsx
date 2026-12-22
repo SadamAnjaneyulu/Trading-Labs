@@ -64,7 +64,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
       <p className="hint mb-2">
         {TEMPLATE_NAMES[r.template] ?? r.template}: {r.combinations} combination{r.combinations === 1 ? "" : "s"}, {r.bars.toLocaleString("en-US")} bars,{r.sessions ? ` ${r.sessions} sessions,` : ""} {r.first_session} to {r.last_session}.
         {" "}Fixed: {[...fixed.map((k) => `${LABELS[k] ?? k} ${cell(k, p0)}`), ...(stopVaries ? [] : [`Stop ${stop(p0)}`]), ...(targetVaries ? [] : [`Target ${target(p0)}`])].join(", ")}.
-        {" "}Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
+        {" "}Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}{ex.funding_excluded ? "perpetual funding not charged, " : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
       </p>
       <div className="table-scroll max-h-96 overflow-auto rounded-[6px] border border-line bg-panel">
         <table className="table">
@@ -78,6 +78,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
               <th className="text-right">Win rate</th>
               <th className="text-right">Profit factor</th>
               <th className="text-right">Sharpe</th>
+              <th className="text-right" title="The chance the Sharpe is more than the best of this many random tries would show">Deflated Sharpe</th>
               <th className="text-right">Return</th>
               <th className="text-right">Max drawdown</th>
               <th className="text-right">Trades per day</th>
@@ -94,6 +95,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
                 <td className="num">{pct(x.metrics.win_rate)}</td>
                 <td className="num">{pf(x.metrics.profit_factor, x.metrics.profit_factor_infinite)}</td>
                 <td className="num">{num(x.metrics.sharpe)}</td>
+                <td className="num">{num(x.metrics.dsr, 3)}</td>
                 <td className="num">{pct(x.metrics.return_pct, 2)}</td>
                 <td className="num">{pct(x.metrics.max_drawdown_pct, 2)}</td>
                 <td className="num">{num(x.metrics.trades_per_day)}</td>

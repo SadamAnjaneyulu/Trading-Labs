@@ -48,12 +48,36 @@ _MAE_NAMES = {"mae", "max_adverse", "max_adverse_excursion", "maxadverse"}
 _MFE_NAMES = {"mfe", "max_favorable", "max_favourable", "max_favorable_excursion", "maxfavorable"}
 
 
-def _to_float(raw: str, delimiter: str) -> float:
-    s = raw.strip().strip('"').strip("'").replace(" ", "").replace("$", "")
-    if delimiter != "," and "," in s and "." not in s:
-        s = s.replace(",", ".")          # decimal comma in a ; or tab separated file
+#: One comma with exactly three digits after it: 1,250 is 1250 in one country and 1.25 in another.
+_EITHER = re.compile(r"[+-]?[1-9]\d{0,2},\d{3}")
+
+
+def _clean_number(raw: str) -> str:
+    return raw.strip().strip('"').strip("'").replace(" ", "").replace("$", "")
+
+
+def _comma_style(values: list[str]) -> str | None:
+    """What a comma means in a ; or tab separated file, told by the values that can only be read one way."""
+    for s in values:
+        if "," in s and "." in s:
+            return "decimal" if s.rfind(",") > s.rfind(".") else "thousands"
+        if s.count(",") > 1 or re.fullmatch(r"[+-]?\d+\.\d+", s):
+            return "thousands"
+        if "," in s and not _EITHER.fullmatch(s):
+            return "decimal"
+    return None
+
+
+def _to_float(raw: str, delimiter: str, comma: str | None = None) -> float:
+    s = _clean_number(raw)
+    if "," in s and "." in s and s.rfind(",") > s.rfind("."):
+        s = s.replace(".", "").replace(",", ".")       # 1.234,50
+    elif delimiter != "," and "," in s and "." not in s:
+        if comma is None and _EITHER.fullmatch(s):
+            raise ValueError("1,250 could be 1250 or 1.25")
+        s = s.replace(",", "" if comma == "thousands" else ".")
     else:
-        s = s.replace(",", "")           # thousands separator inside a quoted value
+        s = s.replace(",", "")                         # thousands separator inside a quoted value
     v = float(s)
     if not math.isfinite(v):
         raise ValueError("non finite")
@@ -80,6 +104,8 @@ def parse_trades_report(text: str) -> ParseReport:
         mfe_col = next((j for j, n in enumerate(names) if n in _MFE_NAMES), None)
     elif first is not None and len(first) == 4:
         mae_col, mfe_col = 2, 3
+    cols = [c for c in (1, mae_col, mfe_col) if c is not None]
+    comma = _comma_style([_clean_number(r[c]) for r in rows for c in cols if len(r) > c])
     for i, row in enumerate(rows):
         if not row or not any(c.strip() for c in row):
             continue
@@ -94,9 +120,9 @@ def parse_trades_report(text: str) -> ParseReport:
             d = date(int(m[1]), int(m[2]), int(m[3]))
             if not (MIN_YEAR <= d.year <= MAX_YEAR):
                 raise ValueError("year out of range")
-            pnl = _to_float(row[1], delim)
-            mae = _to_float(row[mae_col], delim) if mae_col is not None and len(row) > mae_col and row[mae_col].strip() else None
-            mfe = _to_float(row[mfe_col], delim) if mfe_col is not None and len(row) > mfe_col and row[mfe_col].strip() else None
+            pnl = _to_float(row[1], delim, comma)
+            mae = _to_float(row[mae_col], delim, comma) if mae_col is not None and len(row) > mae_col and row[mae_col].strip() else None
+            mfe = _to_float(row[mfe_col], delim, comma) if mfe_col is not None and len(row) > mfe_col and row[mfe_col].strip() else None
             # An excursion that contradicts the trade's own P&L is a data error, never silently fixed.
             if mae is not None and mae > min(0.0, pnl) + 1e-9:
                 raise ValueError("MAE above min(0, pnl)")

@@ -21,7 +21,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate, MAX_WORK
+from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, simulate_split, MAX_WORK
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 from .validation import pbo_cscv, walk_forward_efficiency
@@ -160,12 +160,11 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
     if len(oos_s) < MIN_SESSIONS:
         raise BacktestError(f"The out of sample window has {len(oos_s)} sessions; move is_end earlier.")
 
-    first, last = b.session_bounds()
-    cache: dict = {}
+    caches: tuple[dict, dict] = ({}, {})
     per_combo, ambiguous = [], []
     for p in combos:
-        tr, _, amb = simulate(template, p, b, ex, first, last, cache)
-        per_combo.append([t for t, _ in tr])
+        tr, amb = simulate_split(template, p, b, ex, is_end, caches)
+        per_combo.append(tr)
         ambiguous.append(amb)
     return {"template": template, **evaluate_trade_lists(
         combos, per_combo, ambiguous, b, ex, is_end, walk_forward=walk_forward, extra_costs=extra_costs,
@@ -173,17 +172,31 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         prior_trials=prior_trials)}
 
 
+def search_checks(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date], ex: Execution,
+                  walk_forward: dict | None = None, pbo_blocks: int = 16, seed: int = 0) -> dict:
+    """PBO and walk forward over the in sample trades of every version that was searched."""
+    # Probability of backtest overfitting on the IS daily returns of every combination.
+    if len(combos) >= 2 and len(is_s) >= 2 * pbo_blocks:
+        pbo = pbo_cscv(daily_matrix(is_tr, is_s, ex.capital), pbo_blocks, 5000, seed).to_dict()
+        pbo.pop("logits", None)
+    else:
+        pbo = {"skipped": f"needs at least 2 combinations and {2 * pbo_blocks} in sample sessions"}
+    return {"pbo": pbo} | ({"walk_forward": _walk_forward(is_tr, combos, is_s, ex, walk_forward)} if walk_forward else {})
+
+
 def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambiguous: list[int], b: Bars,
                          ex: Execution, is_end: date, *, walk_forward: dict | None = None,
                          extra_costs: list[float] | None = None, monte_carlo_runs: int = 0,
                          regime_lookback: int | None = None, pbo_blocks: int = 16, seed: int = 0,
                          prior_trials: int = 0, trial_sharpe_sd_annual: float | None = None,
-                         held_back: bool = True) -> dict:
+                         held_back: bool = True, search_wide: bool = True) -> dict:
     """The IS and OOS checks for any set of trade lists on the same bars, one list per combination.
     held_back=False: the bars stop at is_end, so nothing out of sample is read or reported.
     prior_trials: variants of the same idea tested in earlier runs; they widen the deflated Sharpe's trial count.
     trial_sharpe_sd_annual: spread of annual Sharpe across every trial, when these lists are a selected subset
-    (for example the survivors of kill gates). Without it the spread is taken from these lists themselves."""
+    (for example the survivors of kill gates). Without it the spread is taken from these lists themselves.
+    search_wide=False leaves out PBO and walk forward: both judge how a version was picked, so they mean nothing on a
+    subset already picked on this window. The caller then runs search_checks on every version it searched."""
     n = len(combos)
     sessions = list(b.session_date)
     is_s = [d for d in sessions if d <= is_end]
@@ -228,16 +241,8 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         "rows": rows,
     }
 
-    # Probability of backtest overfitting on the IS daily returns of every combination.
-    if n >= 2 and len(is_s) >= 2 * pbo_blocks:
-        pbo = pbo_cscv(daily_matrix(is_tr, is_s, ex.capital), pbo_blocks, 5000, seed).to_dict()
-        pbo.pop("logits", None)
-        out["pbo"] = pbo
-    else:
-        out["pbo"] = {"skipped": f"needs at least 2 combinations and {2 * pbo_blocks} in sample sessions"}
-
-    if walk_forward:
-        out["walk_forward"] = _walk_forward(is_tr, combos, is_s, ex, walk_forward)
+    if search_wide:
+        out.update(search_checks(is_tr, combos, is_s, ex, walk_forward, pbo_blocks, seed))
 
     if extra_costs:
         for i in range(n):
@@ -303,12 +308,13 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
         raise BacktestError("Give one trade list per combination.")
     if len(combos) > MAX_CODE_COMBOS:
         raise BacktestError(f"{len(combos)} combinations; the limit for code is {MAX_CODE_COMBOS}. Split the grid.")
-    rows = []
+    rows, scored = [], []
     for p, text in zip(combos, trades_csv):
         tr = code_trades(text, b)
         m = compute_metrics(tr, ex.capital, ex.days_per_year, len(combos),
                             window=(b.session_date[0], b.session_date[-1])) if tr else None
         md = m.to_dict() if m else None
+        scored.append(m)
         rows.append({
             "params": p,
             "metrics": {k: (md[k] if md else (0 if k == "total_trades" else None)) for k in SEVEN} | (
@@ -317,6 +323,7 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
             "exit_reasons": {},
             "ambiguous_bars": None,
         })
+    grid_deflated_sharpe(rows, scored, ex.days_per_year)
     return {"template": "ai_code", "combinations": len(combos), "bars": b.n, "sessions": len(b.session_date),
             "first_session": b.session_date[0].isoformat(), "last_session": b.session_date[-1].isoformat(),
             "execution": ex.to_dict(), "rows": rows, "trades": None}
@@ -380,7 +387,7 @@ def _walk_forward(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date]
     first_test = is_s[chunks[1][0]]
     return {
         "folds": folds, "mode": mode, "select_by": key, "n_folds": k,
-        "efficiency": walk_forward_efficiency(wfe_in) if wfe_in else None,
+        "efficiency": walk_forward_efficiency(wfe_in, ex.days_per_year) if wfe_in else None,
         "stitched_test": _seven(_metrics(stitched, ex, (first_test, is_s[-1]))),
         "distinct_choices": len({str(f["chosen"]) for f in folds if f.get("chosen")}),
     }
@@ -439,6 +446,36 @@ def _bh(p: np.ndarray) -> np.ndarray:
     return out
 
 
+def student_t_p(t: float, df: int) -> float:
+    """Two sided p value of Student's t: the regularised incomplete beta I_x(df/2, 1/2) at x = df / (df + t^2),
+    by Lentz's continued fraction. With a handful of sessions the normal curve calls noise significant."""
+    x = df / (df + t * t)
+    if x <= 0.0:
+        return 0.0
+    if x >= 1.0:
+        return 1.0
+    a, b = df / 2.0, 0.5
+    front = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log1p(-x))
+    flip = x >= (a + 1) / (a + b + 2)          # the fraction converges on one side of this point
+    if flip:
+        a, b, x = b, a, 1 - x
+    tiny = 1e-300
+    c, d = 1.0, 1.0 / max(abs(1 - (a + b) * x / (a + 1)), tiny) * math.copysign(1, 1 - (a + b) * x / (a + 1))
+    h = d
+    for m in range(1, 300):
+        for num in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
+                    -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
+            d = 1 + num * d
+            d = 1 / (d if abs(d) > tiny else tiny)
+            c = 1 + num / c
+            c = c if abs(c) > tiny else tiny
+            h *= d * c
+        if abs(d * c - 1) < 1e-14:
+            break
+    part = front * h / a
+    return min(1.0, max(0.0, 1 - part if flip else part))
+
+
 def _stats(x: np.ndarray) -> dict:
     n = len(x)
     if n == 0:
@@ -446,7 +483,7 @@ def _stats(x: np.ndarray) -> dict:
     mu = float(x.mean())
     sd = float(x.std(ddof=1)) if n > 1 else 0.0
     t = mu / (sd / math.sqrt(n)) if sd > 0 else None
-    p = math.erfc(abs(t) / math.sqrt(2)) if t is not None else None
+    p = student_t_p(t, n - 1) if t is not None else None
     return {"n": n, "mean_bps": mu * 1e4, "sd_bps": sd * 1e4, "t_stat": t, "p_value": p,
             "hit_rate": float((x > 0).mean() * 100)}
 
@@ -460,7 +497,7 @@ def time_of_day_profile(t, tz: str, bucket_minutes: int, return_kind: str, group
       close_to_close  ln(close / previous bar close); the first bar of a session carries the overnight gap
     Bars are grouped by the local time (in tz) of their open, floored to bucket_minutes. A session's value
     for a bucket is the sum of its bars' log returns in that bucket. Each bucket's t stat is mean / (sd / sqrt n)
-    across sessions, its p value two sided from the normal, and q values are Benjamini Hochberg across the
+    across sessions, its p value two sided from Student's t with n - 1 degrees of freedom, and q values are Benjamini Hochberg across the
     in sample buckets. A bucket is flagged when its in sample q value is at or below fdr_alpha; held_out_of_sample
     says whether the out of sample mean has the same sign.
     """

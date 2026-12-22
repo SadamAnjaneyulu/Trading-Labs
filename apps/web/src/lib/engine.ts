@@ -186,6 +186,8 @@ export type SeriesStatsResult = {
 export type BacktestExecution = {
   point_value: number; contracts: number; cost_per_contract: number; slippage_points: number; fee_pct?: number;
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
+  /** Set by the desk on perpetual results: funding payments are not part of the profit or loss. */
+  funding_excluded?: boolean;
 };
 export type BacktestRequest = {
   market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number; hours?: string;

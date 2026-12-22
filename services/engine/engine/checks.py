@@ -20,7 +20,7 @@ from datetime import date, datetime, timezone
 
 import numpy as np
 
-from .backtest import MAX_COMBOS, MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate
+from .backtest import MAX_COMBOS, MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate, head_bars as _head
 from .metrics import expected_max_sharpe, probabilistic_sharpe
 from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, code_trades, daily_matrix, session_regimes
 from .trades import Trade
@@ -31,12 +31,6 @@ STEPS = ("backtest", "lookahead", "overfitting", "walk_forward", "stress", "held
 
 MAX_CURVE = 5000      # trades listed for the charts
 MAX_SEARCH = 20_000   # largest grid of one idea in a bulk search, engine.bulk.MAX_COMBOS_PER_IDEA
-
-
-def _head(b: Bars, sessions: int) -> Bars:
-    """The bars of the first `sessions` sessions."""
-    n = int(np.searchsorted(b.session, sessions))
-    return Bars(b.ts[:n], b.session[:n], b.session_date[:sessions], b.o[:n], b.h[:n], b.l[:n], b.c[:n])
 
 
 def _trades(template: str, params: dict, b: Bars, ex: Execution, cache: dict | None = None):

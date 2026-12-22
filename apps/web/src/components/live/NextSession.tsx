@@ -96,7 +96,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
   const { forecast: f, reach, implied, window: w, momentum, gaps, levels, ranges, probabilities: p } = data;
   const tf = Math.max(choice.tf, data.bar_minutes);
   const bars = group(data.bars, tf, venue);
-  const stale = !data.locked_from && daysOld(data.last) > 4;
+  const stale = daysOld(data.last) > 4;
   const outer = reach.rows.filter((r) => r.chance === 0.1);
   const top = outer.find((r) => r.side === "above"), bottom = outer.find((r) => r.side === "below");
   const size = f.move / f.usual;
@@ -111,7 +111,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
           {" "}the forecast is above {pct01(f.rank, 0)} of the last {f.rank_of} days&apos; forecasts. It says how far price may travel, not which way.
           {top && bottom && ` 1 day in 10 reaches ${price(top.price)} above, and 1 in 10 reaches ${price(bottom.price)} below.`}
         </p>
-        {stale && <p className="text-[15px] font-medium text-caution">The stored prices end on {data.last}, {daysOld(data.last)} days ago, so this is not about the next trading day. Download newer data first.</p>}
+        {stale && <p className="text-[15px] font-medium text-caution">The stored prices end on {data.last}, {daysOld(data.last)} days ago, so this is not about the next trading day.{data.locked_from ? "" : " Download newer data first."}</p>}
         {data.locked_from && <p className="text-[15px] font-medium text-caution">You hold back prices from {data.locked_from} for an out of sample test, so nothing from that date on is read below.</p>}
       </div>
 

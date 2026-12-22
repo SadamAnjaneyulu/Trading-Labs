@@ -171,16 +171,16 @@ def null_best_sharpes(returns: np.ndarray, n_boot: int = 2000, mean_block: float
                      for _ in range(n_boot)])
 
 
-def walk_forward_efficiency(folds: list[tuple[float, int, float, int]]) -> dict:
+def walk_forward_efficiency(folds: list[tuple[float, int, float, int]], days_per_year: int = 252) -> dict:
     """folds: (in_sample_total_return, in_sample_days, out_of_sample_total_return, oos_days) per fold.
 
-    Each side is annualised linearly (return / days * 252) so different window lengths compare.
+    Each side is annualised linearly (return / days * days_per_year) so different window lengths compare.
     WFE = mean annualised OOS / mean annualised IS. Undefined (None) when mean IS is not positive.
     """
     if not folds:
         raise ValueError("no folds")
-    is_ann = [r / d * 252 for r, d, _, _ in folds if d > 0]
-    oos_ann = [r / d * 252 for _, _, r, d in folds if d > 0]
+    is_ann = [r / d * days_per_year for r, d, _, _ in folds if d > 0]
+    oos_ann = [r / d * days_per_year for _, _, r, d in folds if d > 0]
     mi, mo = float(np.mean(is_ann)), float(np.mean(oos_ann))
     return {
         "wfe": (mo / mi) if mi > 0 else None,

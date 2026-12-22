@@ -391,6 +391,17 @@ describe("test_idea", () => {
     expect(r.summary.length).toBeLessThan(4000);
   });
 
+  it("lists an idea's trades again, in sample only", async () => {
+    await runTool(ctx, "test_idea", idea);
+    h.db.searchRun.findFirst = vi.fn(async () => ({ id: "i1", label: "Idea", ...h.db.searchRun.create.mock.calls[0][0].data }));
+    h.db.oosLock.findFirst = vi.fn(async () => null);
+    h.engine.deepStats = vi.fn(async () => ({ trades: [], total_trades: 0, metrics: {}, exit_reasons: {}, deep: {} }));
+    const r = await runTool({ ...ctx, via: "app" }, "get_run_trades", { id: "i1", combination: 1 });
+    expect(h.engine.deepStats.mock.calls[0][0]).toMatchObject({ template: "ma_cross", is_end: w.is_end, params: { fast: 5, slow: 20 } });
+    expect(r.data).toMatchObject({ in_sample_to: w.is_end });
+    await expect(runTool({ ...ctx, via: "app" }, "get_run_trades", { id: "i1", combination: 2 })).rejects.toThrow(/1 combination/);
+  });
+
   it("runs nothing when the user has not said when a trade opens or closes, and shows both as understood", async () => {
     const { exit: _x, ...open } = idea;
     await expect(runTool(ctx, "test_idea", open)).rejects.toThrow(/when it closes is missing.*ask them/i);
@@ -481,6 +492,15 @@ describe("test_idea", () => {
     expect(h.jobs.mock.calls[0][4].at(-1)).toEqual({ name: "futures", futures: 10 });
     expect(h.db.oosLook.create).toHaveBeenCalledOnce();
     expect(r.summary).toContain("Passed all six steps");
+  });
+
+  it("passes on nothing the code raised on the run that sees the held back days", async () => {
+    const run = sandbox(true);
+    h.jobs = vi.fn(async (...a: Parameters<typeof run>) => (a[4].length === 1 ? { ok: false, error: "ValueError: close 25111.5", trace: "2026-01-02 25111.5" } : run(...a)) as never);
+    h.engine.codeChecks = vi.fn(async () => result({ held_back_due: true }));
+    const err = await runTool(ctx, "test_idea", rule).then(() => null, (e: Error) => e);
+    expect(err?.message).toMatch(/failed on the run that includes the held back days/);
+    expect(err?.message).not.toContain("25111");
   });
 
   it("sends back code that leaves out costs, without a result or a count", async () => {

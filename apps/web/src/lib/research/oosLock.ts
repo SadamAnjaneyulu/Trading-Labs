@@ -28,7 +28,7 @@ export function checkLock(lockStart: string | null, a: { end?: string; is_end?: 
   const last = dayBefore(lockStart);
   if (a.is_end) {
     if (a.is_end >= lockStart)
-      return { ok: false, message: `${series} has its out of sample window locked from ${lockStart}. Set is_end on or before ${last}, so the in sample has no locked data.` };
+      return { ok: false, message: `${series} has its out of sample window locked from ${lockStart}. Set the split date (is_end) to ${last} or earlier, so the in sample has no locked data.` };
     return { ok: true };
   }
   // The engine reads bars with ts before the end instant (a naive value is UTC). Compare instants, so an

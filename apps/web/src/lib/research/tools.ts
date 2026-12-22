@@ -27,7 +27,7 @@ import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
 import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
-import { checkLock } from "./oosLock";
+import { checkLock, dayBefore } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
 import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
@@ -91,20 +91,24 @@ function storable(data: Record<string, unknown>): Record<string, unknown> {
   return { ...data, rows: undefined, buckets: undefined, stored_note: "The result was too large to store in full." };
 }
 
+/** Postgres refuses the NUL character in text and JSON, and one in a rule or in code output would lose the whole record. */
+const noNul = <T,>(x: T): T => JSON.parse(JSON.stringify(x, (_k, v) => (typeof v === "string" ? v.replaceAll("\u0000", "") : v)));
+
+/** Records a run. A run that cannot be recorded would not count as a try, so its result is not shown either. */
 async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; combinations: number; dataset: unknown; summary: Record<string, unknown> }) {
-  const row = await db.searchRun
-    .create({
-      data: {
+  try {
+    const row = await db.searchRun.create({
+      data: noNul({
         userId: ctx.userId, label: entry.label, grid: entry.grid as object, combinations: entry.combinations,
         dataset: { ...(entry.dataset as object), ...(ctx.sources ? { sources: ctx.sources } : {}), ...(ctx.editedFrom ? { edited_from: ctx.editedFrom } : {}) }, summary: storable({ ...entry.summary, via: ctx.via, client: ctx.client ?? null, ms: ctx.t0 ? Date.now() - ctx.t0 : null }) as object,
-      },
+      }),
       select: { id: true },
-    })
-    .catch((e) => {
-      console.error("research ledger write failed", e);
-      return null;
     });
-  return row?.id;
+    return row.id;
+  } catch (e) {
+    console.error("research ledger write failed", e);
+    throw new ToolInputError("The run could not be recorded, so its result is not shown: an unrecorded run would not count as a try. Ask again.");
+  }
 }
 
 /** Count earlier looks at an overlapping out of sample window on the same instrument, then log this one.
@@ -114,9 +118,17 @@ async function oosLook(userId: string, series: string, first: string, last: stri
   const l = new Date(`${last}T00:00:00Z`);
   const [market, symbol] = series.split("/");
   const own = { series: { startsWith: `${market}/${symbol}/` } };
-  const looksBefore = await db.oosLook.count({ where: { userId, oosFirst: { lte: l }, oosLast: { gte: f }, ...(isShare({ market, symbol }) ? { OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : own) } });
-  await db.oosLook.create({ data: { userId, series, oosFirst: f, oosLast: l, label: label.slice(0, 200) } }).catch(() => null);
-  return { looksBefore };
+  const logged = await db.oosLook.count({ where: { userId, oosFirst: { lte: l }, oosLast: { gte: f }, ...(isShare({ market, symbol }) ? { OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : own) } });
+  // A backtest or search that covered these days showed them too, though it never entered the log.
+  const earlier = await db.searchRun.findMany({
+    where: {
+      userId,
+      OR: [{ AND: [{ dataset: { path: ["market"], equals: market } }, { dataset: { path: ["symbol"], equals: symbol } }] }, { label: { startsWith: "Bulk: " } }],
+    },
+    select: { dataset: true, summary: true, grid: true },
+  });
+  await db.oosLook.create({ data: { userId, series, oosFirst: f, oosLast: l, label: noNul(label).slice(0, 200) } });
+  return { looksBefore: logged + sawAfter(earlier, dayBefore(first), `${market}/${symbol}`, last) };
 }
 
 /** Annual Sharpe spread when a search had fewer than two versions with a Sharpe: the value the engine uses for a single idea. */
@@ -143,6 +155,17 @@ export async function lockStart(userId: string, a: { market: string; symbol: str
 async function enforceLock(userId: string, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
   const r = checkLock(await lockStart(userId, a), a, instrument(a));
   if (!r.ok) throw new ToolInputError(r.message);
+}
+
+/**
+ * For tools whose numbers cover the days after is_end. Only the user, on their own pages, may split across the lock:
+ * the agent, the API and MCP stay on the days before it, and the held back days open through the gated tests alone.
+ */
+async function openDaysOnly(ctx: ToolContext, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
+  if (ctx.via === "app") return enforceLock(ctx.userId, a);
+  const lock = await lockStart(ctx.userId, a);
+  if (lock && !checkLock(lock, { end: a.end }, instrument(a)).ok)
+    throw new ToolInputError(`${instrument(a)} has its days from ${lock} held back, and only the gated tests (test_idea, run_checks) open them, after the steps before pass. Set end on or before ${dayBefore(lock)}; an is_end before that end still splits those days into in and out of sample.`);
 }
 
 /**
@@ -339,6 +362,14 @@ function runIdea(slot: Slot, q: IdeaRequest, gates: Record<string, unknown>): Pr
   return slot(() => engine.checks({ ...series, template, params, execution, is_end, combination: 1, stress_multiple: STRESS_MULTIPLE, ...gates }));
 }
 
+/** The parameters of a stored request that is one version of a template, or null. */
+export function templateVersion(request: unknown): Record<string, string | number | boolean> | null {
+  const q = request as { template?: unknown; code?: unknown; is_end?: unknown; params?: Record<string, unknown> } | null | undefined;
+  if (typeof q?.template !== "string" || q.code || typeof q.is_end !== "string" || !q.params) return null;
+  const values = Object.values(q.params);
+  return values.every((v) => ["string", "number", "boolean"].includes(typeof v)) ? (q.params as Record<string, string | number | boolean>) : null;
+}
+
 type GatedRun = {
   series: IdeaSeries & { start?: string; end?: string }; isEnd: string; label: string; grid: unknown; request: object; code?: string;
   /** Everything tried on the instrument before this version. */
@@ -352,22 +383,13 @@ async function gatedTests(ctx: ToolContext, a: GatedRun): Promise<{ result: Chec
   await a.done?.();
   let seen = 0;
   if (r.opened_held_back) {
-    const earlier = await db.searchRun.findMany({
-      where: {
-        userId: ctx.userId,
-        OR: [
-          { AND: [{ dataset: { path: ["market"], equals: a.series.market } }, { dataset: { path: ["symbol"], equals: a.series.symbol } }] },
-          { label: { startsWith: "Bulk: " } },
-        ],
-      },
-      select: { dataset: true, summary: true, grid: true },
-    });
-    const looks = await oosLook(ctx.userId, seriesKey(a.series), r.held_back.first, r.held_back.last, a.label);
-    seen = looks.looksBefore + sawAfter(earlier, a.isEnd, instrument(a.series), r.held_back.last);
+    seen = (await oosLook(ctx.userId, seriesKey(a.series), r.held_back.first, r.held_back.last, a.label)).looksBefore;
     const last = r.steps.at(-1)!;
     if (seen) {
-      last.status = "contaminated";
-      last.note = `These days were already shown by ${seen} earlier run${seen === 1 ? "" : "s"}. CONTAMINATED OOS: not independent evidence.`;
+      const note = `These days were already shown by ${seen} earlier run${seen === 1 ? "" : "s"}. CONTAMINATED OOS: not independent evidence.`;
+      // Seen days cannot prove a success, but a fail on them is still a fail.
+      if (last.status === "fail") last.note = [last.note, note].filter(Boolean).join(" ");
+      else Object.assign(last, { status: "contaminated", note });
     }
   }
   const { fingerprint: engineFp, held_back_due: _due, ...result } = r;
@@ -429,7 +451,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
   // A crypto test given no fee is charged the exchange's published one, and the run says so.
-  const priced = ["run_backtest", "validate_strategy", "train_ml_model", "start_bulk_backtest"].includes(name) ? withExchangeFee(args) : { args, added: false };
+  const priced = ["run_backtest", "validate_strategy", "train_ml_model", "start_bulk_backtest", "run_python_strategy"].includes(name) ? withExchangeFee(args) : { args, added: false };
   args = priced.args;
   ctx.sources = name === "test_idea" ? undefined : await checkSettings(ctx.userId, args);
   if (filled.sources) ctx.sources = { ...ctx.sources, ...filled.sources };
@@ -437,7 +459,17 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
 
   const on = args as { market?: unknown; symbol?: unknown } | null;
   const run = () => runNamed(ctx, slot, name, args);
-  return TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run();
+  const out = await (TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run());
+  return on?.market === "binance-perp" && ["run_backtest", "validate_strategy", "train_ml_model", "run_python_strategy"].includes(name) ? withFundingNote(out) : out;
+}
+
+/** Funding is not in any backtest yet, so every perpetual result says so. */
+function withFundingNote(r: ToolResult): ToolResult {
+  const data = r.data as { execution?: object } | undefined;
+  return {
+    ...r, summary: `${r.summary}\nPerpetual funding payments are not charged in these results.`,
+    ...(data?.execution ? { data: { ...data, execution: { ...data.execution, funding_excluded: true } } } : {}),
+  };
 }
 
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
@@ -494,7 +526,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "validate_strategy": {
       const { count_prior_trials, ...a } = parse(name, args);
-      await enforceLock(ctx.userId, a);
+      await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const prior = count_prior_trials ? before.combinations : 0;
       const r: ValidateResult = await slot(() => engine.validate({ ...a, prior_trials: prior }));
@@ -592,7 +624,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const before = await searchSize(ctx.userId, found);
         const idea = {
           instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
-          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings,
+          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings, ...(a.is_end && lock && w.held_back.first < lock ? { own_split: lock } : {}),
           ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
           settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
         };
@@ -736,7 +768,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         ({ args, stops } = whole);
       }
       const a = parse(name, args);
-      await enforceLock(ctx.userId, a);
+      await openDaysOnly(ctx, a);
       const r: TimeProfileResult = await slot(() => engine.timeProfile(a));
       let oos: OosLookInfo | null = null;
       if (a.is_end) oos = await oosLook(ctx.userId, seriesKey(a), nextDay(a.is_end), r.last_session, `Time profile ${a.group} ${a.bucket_minutes}m`);
@@ -781,7 +813,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "train_ml_model": {
       const a = parse(name, args);
-      await enforceLock(ctx.userId, a);
+      await openDaysOnly(ctx, a);
       const key = seriesKey(a);
       // Everything tried on this instrument counts toward the deflated Sharpe's trials.
       const priorTrials = (await searchSize(ctx.userId, a)).combinations;
@@ -868,7 +900,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const val = r.validation.map((v) =>
         v.skipped
           ? `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, further checks skipped: ${v.skipped}`
-          : `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, probability of overfitting among them ${v.pbo && "pbo" in v.pbo ? n(v.pbo.pbo, 3) : `n/a (${v.pbo?.skipped ?? "not measured"})`}` +
+          : `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, probability of overfitting across all of the idea's versions ${v.pbo && "pbo" in v.pbo ? n(v.pbo.pbo, 3) : `n/a (${v.pbo?.skipped ?? "not measured"})`}` +
             (v.walk_forward ? `, walk forward efficiency ${n(v.walk_forward.efficiency?.wfe)}` : ""),
       );
       return {
@@ -885,7 +917,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_python_strategy": {
       const a = needCode(parse(name, args));
-      await enforceLock(ctx.userId, a);
+      await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const passedCheck = await db.searchRun.findFirst({
         where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["passed"], equals: true } },
@@ -960,13 +992,16 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (!r) throw new ToolInputError("No research run with that id.");
       const ds = (r.dataset ?? {}) as Record<string, unknown>;
       const stored = (r.summary ?? {}) as Record<string, unknown>;
-      if ((stored.kind !== "backtest" && stored.kind !== "validation") || !ds.request)
-        throw new ToolInputError("Trades are listed for template backtests and validations saved after reruns were recorded.");
-      const rows = Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
+      // An idea or checks run holds one version in its request rather than a table of rows.
+      const one = stored.kind === "checks" ? templateVersion(ds.request) : null;
+      if ((stored.kind !== "backtest" && stored.kind !== "validation" && !one) || !ds.request)
+        throw new ToolInputError("Trades are listed for template ideas, backtests and validations saved after reruns were recorded.");
+      const rows = one ? [{ params: one }] : Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
       const row = rows[a.combination - 1];
       if (!row) throw new ToolInputError(`That run has ${rows.length} combinations.`);
       const q = ds.request as Record<string, unknown>;
-      const isEnd = stored.kind === "validation" && typeof q.is_end === "string" ? q.is_end : null;
+      // An idea's trades stop at its split for the same reason: the held back days stay with the gated tests.
+      const isEnd = (stored.kind === "validation" || one) && typeof q.is_end === "string" ? q.is_end : null;
       // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
       // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
       // session is on or before is_end, the same split the validation used. The deeper statistics use those trades only.
@@ -976,15 +1011,16 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       let trades: ListedTrade[] = x.trades ?? [];
       if (isEnd) trades = trades.filter((t) => (t.session ?? t.exit_ts.slice(0, 10)) <= isEnd);
       const page = { offset: a.offset ?? 0, limit: a.limit ?? 50 };
+      const truncated = x.total_trades > (x.trades ?? []).length;
       const stats = tradeStats(trades);
       const shown = trades.slice(page.offset, page.offset + page.limit);
       const lines = shown.map((t, i) => `${page.offset + i + 1}. ${t.side} ${t.entry_ts} @ ${t.entry} -> ${t.exit_ts} @ ${t.exit} ${t.reason} pnl ${t.pnl} mae ${t.mae ?? "n/a"} mfe ${t.mfe ?? "n/a"}`);
       const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
       return {
-        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.total_trades > trades.length && !isEnd ? `\nThe engine lists the first 5,000 of ${x.total_trades} trades; the statistics use all of them.` : ""}`,
+        summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${isEnd ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${truncated ? `\nThe engine lists only the first ${(x.trades ?? []).length.toLocaleString("en-US")} of ${x.total_trades.toLocaleString("en-US")} trades. The metrics and risk figures use all of them; the list, its trade stats (streaks, by year), its charts and Monte Carlo cover the listed ones only.` : ""}`,
         data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, exit_reasons: x.exit_reasons, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
           // Every listed trade, for the charts in chat. The engine caps the list, so the full count goes with it.
-          curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: x.total_trades },
+          curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: x.total_trades, truncated },
       };
     }
     case "series_stats": {
@@ -1081,6 +1117,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const was = old.oosStart.toISOString().slice(0, 10);
       if (was === a.oos_start) return { summary: `${series} is already locked from ${a.oos_start}.`, data: { series, oos_start: a.oos_start } };
+      if (ctx.via !== "app" && a.oos_start > was) throw new ToolInputError(`${series} is locked from ${was}. A later date would open held back days, so only the user can do that, not the agent, the API or MCP. An earlier date is allowed.`);
       if (!a.reason) throw new ToolInputError(`${series} is locked from ${was}. Moving the lock needs a reason, and the window from ${was} will count as contaminated.`);
       const history = [...(Array.isArray(old.history) ? (old.history as unknown[]) : []), { oos_start: was, moved_at: new Date().toISOString(), reason: a.reason }];
       await db.oosLock.update({ where: { id: old.id }, data: { oosStart: start, reason: a.reason, history: history as object } });
@@ -1110,28 +1147,29 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         }
         case "validation": {
           const { count_prior_trials: _c, ...req } = parse("validate_strategy", ds.request);
-          await enforceLock(ctx.userId, req);
+          await openDaysOnly(ctx, req);
           const x = await slot(() => engine.validate({ ...req, prior_trials: Number(ds.prior_trials ?? 0) }));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.rows, x.rows] };
           break;
         }
         case "time_profile": {
           const req = parse("time_of_day_profile", ds.request);
-          await enforceLock(ctx.userId, req);
+          await openDaysOnly(ctx, req);
           const x = await slot(() => engine.timeProfile(req));
           fresh = { engine: x.fingerprint, result: x, compare: [stored.buckets, x.buckets] };
           break;
         }
         case "code": {
           const req = needCode(parse("run_python_strategy", ds.request));
-          await enforceLock(ctx.userId, req);
+          await openDaysOnly(ctx, req);
           const x = await pythonRun(slot, req);
           fresh = { engine: x.bars.fingerprint, result: x.result, code: req.code, compare: [stored.score, x.score] };
           break;
         }
         case "code_grid": {
           const req = needCode(parse("run_python_strategy", ds.request));
-          await enforceLock(ctx.userId, { ...req, ...searchSplit(ds) });
+          // A search's own end is the last open day it read; an in and out of sample grid is checked like a validation.
+          await (searchSplit(ds).is_end ? enforceLock(ctx.userId, { ...req, ...searchSplit(ds) }) : openDaysOnly(ctx, req));
           const declared = Object.keys((await engine.codeCheck({ code: req.code })).params ?? {});
           const x = await pythonGrid(slot, req, declared, Number(ds.prior_trials ?? 0));
           fresh = { engine: x.r.fingerprint, result: x.r, code: req.code, compare: [stored.rows, x.r.rows] };
@@ -1247,6 +1285,13 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const d = parse(name, args);
       if (!Object.keys(d).length) throw new ToolInputError("Give at least one threshold.");
       const before = await effectiveGates(ctx.userId);
+      // A looser gate lets a stopped test run on into the held back days, so only the user loosens one.
+      const looser = GATES.filter((g) => {
+        const was = before[g.key], now = d[g.key];
+        return now !== undefined && was != null && (now === null || (g.dir === "min" ? now < was : now > was));
+      });
+      if (ctx.via !== "app" && looser.length)
+        throw new ToolInputError(`Not changed: that would loosen ${looser.map((g) => `"${g.label}" (now ${before[g.key]})`).join(" and ")}. Only the user loosens or turns off a gate, on the Gates page. Tightening is allowed.`);
       const gates = { ...before, ...d };
       await db.settings.upsert({ where: { userId: ctx.userId }, create: { userId: ctx.userId, gates }, update: { gates } });
       return { summary: `Gates changed from ${JSON.stringify(before)} to ${JSON.stringify(gates)}.`, data: { before, after: gates } };

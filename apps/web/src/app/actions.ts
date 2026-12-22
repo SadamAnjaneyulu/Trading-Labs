@@ -1,7 +1,8 @@
 "use server";
 
 import { checkLock } from "@/lib/research/oosLock";
-import { evidenceFromRun, keepJudgements } from "@/lib/runEvidence";
+import { lockStart } from "@/lib/research/tools";
+import { evidenceFromRun, importedEvidence, keepJudgements } from "@/lib/runEvidence";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -220,16 +221,7 @@ export async function saveLabResult(input: z.input<typeof labSaveSchema>) {
     } else {
       // A new backtest replaces the evidence that was computed from the old trade list, even when the
       // new value is empty, so the gates never grade a new backtest on old numbers.
-      const v = { ...((s.validation ?? {}) as object) } as Record<string, unknown>;
-      v.dsr = d.dsr ?? null;
-      v.top5 = d.top5 ?? null;
-      v.trials = d.trials ?? null;
-      const from: Record<string, string> = { ...((v.from ?? {}) as Record<string, string>), backtest: "import" };
-      for (const k of ["dsr", "top5", "trials"]) {
-        if (v[k] === null) delete from[k];
-        else from[k] = "import";
-      }
-      v.from = from;
+      const v = importedEvidence((s.validation ?? {}) as Validation, d);
       // Trades are stored one row per trade, normalised by the engine's parser (the same one the metrics used).
       const parsed = d.tradesCsv ? await engine.parseTrades({ trades_csv: d.tradesCsv }) : null;
       await db.$transaction([
@@ -479,19 +471,6 @@ export async function runCostStress(input: { strategyId: string; capital: number
   });
 }
 
-// ---------- backup ----------
-export async function exportData() {
-  return run(async () => {
-    const userId = await requireUserId();
-    const [strategies, settings, ruleSets] = await Promise.all([
-      db.strategy.findMany({ where: { userId }, include: { ledger: true, forwardSnapshot: true } }),
-      db.settings.findUnique({ where: { userId } }),
-      db.ruleSet.findMany({ where: { userId } }),
-    ]);
-    return { version: 1, exportedAt: new Date().toISOString(), strategies, gates: settings?.gates ?? null, ruleSets };
-  });
-}
-
 // ---------- market data ----------
 /** Market data in the lake is shared by every user, so only admins (ADMIN_EMAILS) may write to it. */
 async function requireAdmin(message = "Only an admin can add market data. Set ADMIN_EMAILS on the server."): Promise<string> {
@@ -715,8 +694,8 @@ export async function chartRegime(input: { market: string; symbol: string; timef
       window: roll, days_per_year: z.union([z.literal(252), z.literal(365)]) }).parse(input);
     if (d.start >= d.end) throw new EngineError("End must be after start.");
     const series = [d.market, d.symbol, d.timeframe].join("/");
-    const lock = await db.oosLock.findUnique({ where: { userId_series: { userId, series } } });
-    const check = checkLock(lock?.oosStart.toISOString().slice(0, 10) ?? null, d, series);
+    // The instrument's earliest lock: another bar size, or a test across all stocks, holds the same days back.
+    const check = checkLock(await lockStart(userId, d), d, series);
     if (!check.ok) throw new EngineError(check.message);
     return withEngineSlot(userId, () => engine.regimeChart(d));
   });

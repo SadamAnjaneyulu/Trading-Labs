@@ -318,7 +318,8 @@ export const TOOL_SPECS = {
       "Validation stage. Runs a template grid split at is_end and returns in sample and out of sample metrics for every combination, " +
       "the deflated Sharpe (trials = combinations), the probability of backtest overfitting (PBO) on the in sample returns, and optionally " +
       "walk forward inside the in sample window, cost stress, Monte Carlo and volatility and trend regimes. Each call is logged, and a repeat look " +
-      "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them.",
+      "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them. " +
+      "On a locked instrument end must be before the lock: the held back days open only through test_idea or run_checks.",
     input: validateSchema,
     readOnly: false,
   },
@@ -400,7 +401,7 @@ export const TOOL_SPECS = {
     description:
       "Runs many ideas and large grids on GitHub Actions in parallel (free runner minutes), for searches too big for run_backtest. It reads in sample " +
       "bars only, with the same fills and costs as run_backtest. The user's kill gates then drop combinations on their in sample metrics, and only the survivors " +
-      "get further in sample checks (deflated Sharpe counting every combination of the run, earlier bulk runs and other tests on its instruments, PBO, optional checks). " +
+      "get further in sample checks (deflated Sharpe counting every combination of the run, earlier bulk runs and other tests on its instruments, PBO and walk forward over every version of an idea with survivors, optional checks). " +
       "The days after is_end are never read here: run_checks opens them for one version the user picks. " +
       "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
     input: bulkSchema,
@@ -465,7 +466,7 @@ export const TOOL_SPECS = {
   },
   set_gates: {
     title: "Change gate thresholds",
-    description: "Changes only the thresholds given; null turns a gate off. Gates decide what counts as passing, so change them only to values the user gave.",
+    description: "Changes only the thresholds given. Gates decide what counts as passing, so change them only to values the user gave. Only the user can loosen or turn off a gate.",
     input: z.object({ dsr: gate, pbo: gate, wfe: gate, null: gate, top5: gate }),
     readOnly: false,
   },
@@ -498,8 +499,8 @@ export const TOOL_SPECS = {
     title: "Lock a series' out of sample window",
     description:
       "Locks every session from oos_start on for one market, symbol and timeframe. Afterwards discovery runs (run_backtest, time profiles, " +
-      "code runs without is_end) must end before the lock, and validations must put is_end before it, so the in sample never contains locked data. " +
-      "Only the user sets or moves a lock: never call this unless the user gave the date. Moving a lock needs a reason and marks the old window contaminated.",
+      "code runs and validations) must end before the lock. Only test_idea and run_checks open the locked days, after their earlier steps pass. " +
+      "Only the user sets or moves a lock: never call this unless the user gave the date. Moving a lock needs a reason and marks the old window contaminated; a later date is refused.",
     input: oosLockSchema,
     readOnly: false,
   },
@@ -524,8 +525,8 @@ export const TOOL_SPECS = {
   get_run_trades: {
     title: "List one combination's trades",
     description:
-      "The trades of one combination of a template backtest or validation from the ledger, recomputed from its stored request: entry and exit, side, exit reason, P&L, MAE and MFE, paged, " +
-      "with streaks, time held, exit reasons and results per year, and the deeper statistics: Sortino, skew and excess kurtosis of days and trades, Kelly (win/loss and continuous), beta and correlation to the instrument. The seven desk metrics stay the headline. For a validation only in sample trades are listed, so the out of sample window stays unseen.",
+      "The trades of one combination of a template backtest, validation or idea test from the ledger, recomputed from its stored request: entry and exit, side, exit reason, P&L, MAE and MFE, paged, " +
+      "with streaks, time held, exit reasons and results per year, and the deeper statistics: Sortino, skew and excess kurtosis of days and trades, Kelly (win/loss and continuous), beta and correlation to the instrument. The seven desk metrics stay the headline. For a validation or idea test only in sample trades are listed, so the out of sample window stays unseen.",
     input: z.object({
       id: z.string().min(1).max(40), combination: z.number().int().min(1).describe("Row number of the combination in the run, from 1"),
       offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional(),
@@ -614,7 +615,7 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - For a trading idea, start with test_idea. It works out the data, the split, costs and capital itself, so do not ask the user for them. Say which values it filled in.
 - With the other tools, never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
-- Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates; the out of sample window is locked. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
+- Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates, on days before any lock; the held back days open only through test_idea or run_checks. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
