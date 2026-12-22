@@ -3,6 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "./db";
+import { verdict } from "./runView";
 import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
 
 /** Pages render in parallel with the layout's sign in check, so reads redirect instead of throwing. */
@@ -130,5 +131,5 @@ export async function listSearchRuns(page: number) {
       select: { id: true, label: true, combinations: true, createdAt: true, summary: true, strategy: { select: { id: true, name: true } } },
     }),
   ]);
-  return { total, rows: rows.map(({ summary, ...r }) => ({ ...r, via: (summary as { via?: string } | null)?.via ?? "unknown" })) };
+  return { total, rows: rows.map(({ summary, ...r }) => ({ ...r, via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary) })) };
 }

@@ -38,7 +38,7 @@ export function PropCompare({ sources, rules, gates }: {
           <tbody>{eligible.map(s => <tr key={s.id}>
             <td><label className="flex items-center gap-2"><input name="choice" type="checkbox" value={s.id} />{s.name}</label></td>
             <td>{s.stage}</td><td><GateBadge v={gates[s.id]} /></td><td><input aria-label={"Units for "+s.name} name={"units"+s.id} type="number" min={1} max={1000} className="input num max-w-24" defaultValue={1} /></td>
-          </tr>)}</tbody></table></div> : <p>Save a USD backtest in <Link className="underline" href="/app/lab">Performance</Link> to start.</p>}
+          </tr>)}</tbody></table></div> : <p>Save a USD backtest in <Link className="underline" href="/app/lab">Import trades</Link> to start.</p>}
         <h3 className="font-medium">Evaluation rules · choose up to four</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           {[...rules, ...examples].map((r,i) => <label key={r.id} className="flex items-center gap-2">

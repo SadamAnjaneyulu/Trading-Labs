@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getGates, getStrategy } from "@/lib/data";
 import { evaluateGates } from "@/lib/gates";
 import { StrategyForm } from "@/components/StrategyForm";
+import { StrategyTabs } from "@/components/StrategyTabs";
 import { Ledger } from "@/components/Ledger";
 import { GateBadge, PageHeader } from "@/components/ui";
 import type { MARKETS, StageId } from "@/lib/constants";
@@ -27,16 +28,17 @@ export default async function StrategyPage({
   const dock = agentReady() && isAdminEmail(session?.user?.email);
   return (
     <>
-      <PageHeader section="Research / Strategies" title={s.name}>
+      <PageHeader title={s.name}>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <GateBadge v={evaluateGates(s.validation, gates)} />
           <span className="hint">
             {s.hasTrades
               ? "A trade list is stored, so the evaluation simulator and cost stress can use it."
-              : "No trade list stored yet. Save one from Performance to use the prop sim and cost stress."}
+              : "No trade list stored yet. Save one in Import trades to use the prop sim and cost stress."}
           </span>
         </span>
       </PageHeader>
+      <StrategyTabs id={s.id} current="strategy" />
       <div className="space-y-5">
         <StrategyForm
           created={created}

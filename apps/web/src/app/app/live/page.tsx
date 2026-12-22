@@ -10,7 +10,7 @@ export default async function Live() {
   const rows = (await listStrategies()).filter((r) => r.stage === "live" || r.stage === "paper");
   return (
     <>
-      <PageHeader section="Trade" title="Live" actions={<Link className="btn" href="/app/prop">Check strategy health</Link>}>
+      <PageHeader title="Live" actions={<Link className="btn" href="/app/prop">Check strategy health</Link>}>
         Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
         drop is usually the first sign that the backtest edge was selection noise or curve fitting.
       </PageHeader>

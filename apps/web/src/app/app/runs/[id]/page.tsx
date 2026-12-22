@@ -46,7 +46,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
   return (
     <>
-      <PageHeader section="Research ledger" title={run.label || "Stored run"} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
+      <PageHeader title={run.label || "Stored run"} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
         Saved by the server when the test ran. The model cannot write or change it.
       </PageHeader>
       {line && (

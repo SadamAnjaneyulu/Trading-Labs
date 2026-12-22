@@ -12,7 +12,7 @@ export default async function Runs({ searchParams }: { searchParams: Promise<{ p
   const pages = Math.max(1, Math.ceil(total / RUNS_PAGE));
   return (
     <>
-      <PageHeader section="Research" title="Runs">
+      <PageHeader title="Runs">
         Every test the server has run and stored, newest first. Open one to see its numbers and data fingerprint, or to attach it to a strategy.
       </PageHeader>
       {!rows.length ? (

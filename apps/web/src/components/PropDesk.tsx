@@ -71,7 +71,7 @@ export function PropDesk({ sources, ruleSets, gates }: Props & { gates?: Record<
             <label className="field grow">Find strategy<input className="input" type="search" placeholder="Name, market or instrument" value={filter} onChange={e => setFilter(e.target.value)} /></label>
           </div>
           <p className="hint">{replay ? "Choose the first day to hold out. Calibration needs 100 earlier trades. Repeated replays are exploratory." :
-            "Import the full paper or live trade list in Performance. It must begin after the backtest ends. Checks run on demand."}</p>
+            "Import the full paper or live trade list in Import trades. It must begin after the backtest ends. Checks run on demand."}</p>
           <div className="table-wrap max-h-80 overflow-auto">
             <table className="table">
               <thead><tr><th>Strategy</th><th className="hidden md:table-cell">Stage</th><th className="hidden md:table-cell">Data</th><th className="hidden md:table-cell">Health</th><th className="hidden text-right md:table-cell">Drawdown</th><th>Analysis</th></tr></thead>

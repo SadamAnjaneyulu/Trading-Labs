@@ -4,92 +4,46 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Mark } from "./Brand";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
+import { locate, SECTIONS } from "@/lib/nav";
 
-type Item = { href: string; label: string; icon: IconName; admin?: boolean };
-
-export const NAV: { group: string; items: Item[] }[] = [
-  {
-    group: "Trade",
-    items: [
-      { href: "/app", label: "Desk", icon: "status" },
-      { href: "/app/live", label: "Live", icon: "live" },
-      { href: "/app/paper", label: "Paper trading", icon: "funded" },
-    ],
-  },
-  {
-    group: "Research",
-    items: [
-      { href: "/app/pipeline", label: "Pipeline", icon: "pipeline" },
-      { href: "/app/charts", label: "Research charts", icon: "live" },
-      { href: "/app/strategies", label: "Strategies", icon: "strategies" },
-      { href: "/app/assistant", label: "Agent", icon: "assistant" },
-      { href: "/app/runs", label: "Runs", icon: "lab" },
-    ],
-  },
-  {
-    group: "Validate",
-    items: [
-      { href: "/app/lab", label: "Performance", icon: "lab" },
-      { href: "/app/validate", label: "Robustness", icon: "validate" },
-      { href: "/app/gates", label: "Gates", icon: "gates" },
-    ],
-  },
-  { group: "Prop", items: [{ href: "/app/prop", label: "Prop desk", icon: "prop" }, { href: "/app/funded", label: "Prop sim", icon: "funded" }] },
-  {
-    group: "Data",
-    items: [
-      { href: "/app/data", label: "Data", icon: "data" },
-      { href: "/app/crypto", label: "Crypto order book", icon: "live" },
-      { href: "/app/groww", label: "Groww live", icon: "live", admin: true },
-    ],
-  },
-];
-
-const isActive = (path: string, href: string) => (href === "/app" ? path === "/app" : path === href || path.startsWith(href + "/"));
-
-function NavList({ path, showGroww, onNavigate }: { path: string; showGroww: boolean; onNavigate?: () => void }) {
+function NavList({ path, onNavigate }: { path: string; onNavigate?: () => void }) {
+  const here = locate(path)?.section.label;
   return (
-    <div className="flex flex-col gap-5">
-      {NAV.map((g) => (
-        <div key={g.group}>
-          <p className="px-2.5 pb-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{g.group}</p>
-          <ul className="flex flex-col gap-0.5">
-            {g.items.filter((i) => !i.admin || showGroww).map((i) => {
-              const on = isActive(path, i.href);
-              return (
-                <li key={i.href}>
-                  <Link
-                    href={i.href}
-                    onClick={onNavigate}
-                    aria-current={on ? "page" : undefined}
-                    className={`relative flex items-center gap-2.5 rounded-[6px] px-2.5 py-[7px] text-[14px] transition-colors ${
-                      on ? "bg-raise text-text" : "text-dim hover:bg-raise/60 hover:text-text"
-                    }`}
-                  >
-                    {on && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[2px] rounded-full bg-accent" />}
-                    <Icon name={i.icon} className={on ? "text-accent" : "text-mute"} />
-                    {i.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
-    </div>
+    <ul className="flex flex-col gap-1">
+      {SECTIONS.map((s) => {
+        const on = s.label === here;
+        return (
+          <li key={s.label}>
+            <Link
+              href={s.tabs[0].href}
+              onClick={onNavigate}
+              aria-current={on ? (path === s.tabs[0].href ? "page" : "true") : undefined}
+              className={`relative flex items-center gap-2.5 rounded-[6px] px-2.5 py-2.5 text-[14.5px] transition-colors ${
+                on ? "bg-raise text-text" : "text-dim hover:bg-raise/60 hover:text-text"
+              }`}
+            >
+              {on && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[2px] rounded-full bg-accent" />}
+              <Icon name={s.icon} className={on ? "text-accent" : "text-mute"} />
+              {s.label}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function Account({ user, signOutAction, path, onNavigate }: { user: { name: string; email: string }; signOutAction: () => Promise<void>; path: string; onNavigate?: () => void }) {
   const initial = (user.name || user.email || "?").trim().charAt(0).toUpperCase();
+  const on = locate(path)?.section.label === "Settings";
   return (
     <div className="border-t border-line pt-3">
       <Link
         href="/app/settings"
         onClick={onNavigate}
-        aria-current={isActive(path, "/app/settings") ? "page" : undefined}
-        className={`flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 transition-colors hover:bg-raise/60 ${isActive(path, "/app/settings") ? "bg-raise" : ""}`}
+        aria-current={on ? "page" : undefined}
+        className={`flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 transition-colors hover:bg-raise/60 ${on ? "bg-raise" : ""}`}
       >
         <span aria-hidden className="grid size-7 flex-none place-items-center rounded-full border border-line bg-desk text-[12px] font-semibold text-accent">
           {initial}
@@ -110,7 +64,7 @@ function Account({ user, signOutAction, path, onNavigate }: { user: { name: stri
   );
 }
 
-export function Sidebar({ user, signOutAction, showGroww = false }: { user: { name: string; email: string }; signOutAction: () => Promise<void>; showGroww?: boolean }) {
+export function Sidebar({ user, signOutAction }: { user: { name: string; email: string }; signOutAction: () => Promise<void> }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -141,7 +95,7 @@ export function Sidebar({ user, signOutAction, showGroww = false }: { user: { na
               <Mark size={22} />
               Trading Labs
             </span>
-            <NavList path={path} showGroww={showGroww} onNavigate={() => setOpen(false)} />
+            <NavList path={path} onNavigate={() => setOpen(false)} />
             <div className="mt-auto">
               <Account user={user} signOutAction={signOutAction} path={path} onNavigate={() => setOpen(false)} />
             </div>
@@ -155,7 +109,7 @@ export function Sidebar({ user, signOutAction, showGroww = false }: { user: { na
           <Mark size={22} />
           Trading Labs
         </Link>
-        <NavList path={path} showGroww={showGroww} />
+        <NavList path={path} />
         <div className="mt-auto">
           <Account user={user} signOutAction={signOutAction} path={path} />
         </div>

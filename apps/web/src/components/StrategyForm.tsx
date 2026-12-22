@@ -226,7 +226,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
         <h2 className="panel-title">Backtest metrics</h2>
         <Metrics value={s.backtest} source={s.validation.from?.backtest} />
         <p className="hint mt-3">
-          Filled only by a test: attach a stored run from <Link href="/app/runs" className="underline">Runs</Link>, or import a trade list in Performance.
+          Filled only by a test: attach a stored run from <Link href="/app/runs" className="underline">Runs</Link>, or import a trade list in Import trades.
         </p>
       </section>
 
@@ -275,7 +275,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
         <h2 className="panel-title">Forward results, paper or live</h2>
         <Metrics value={s.forward} source={s.validation.from?.forward} />
         {s.forward.since && <p className="num mt-2 text-[13px] text-dim">Forward since {s.forward.since}</p>}
-        <p className="hint mt-3">Filled by saving a forward trade list in Performance.</p>
+        <p className="hint mt-3">Filled by saving a forward trade list in Import trades.</p>
       </section>
 
       <section className="panel">
