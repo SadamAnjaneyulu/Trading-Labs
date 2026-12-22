@@ -28,7 +28,7 @@ async function bulkShareTries(userId: string): Promise<number> {
     .reduce((n, i) => n + gridSize(i.params), 0);
 }
 
-type Summary = { kind?: string; status?: string; via?: string; rereads?: boolean; prior_trials?: number; head?: UniverseHead; error?: string };
+type Summary = { kind?: string; status?: string; via?: string; opened?: boolean; rereads?: boolean; prior_trials?: number; head?: UniverseHead; error?: string };
 
 const earlierRuns = (userId: string) =>
   db.searchRun.findMany({ where: { userId, label: { startsWith: UNIVERSE_LABEL }, NOT: { summary: { path: ["status"], equals: "failed_to_start" } } }, orderBy: { createdAt: "desc" }, select: { id: true, grid: true, summary: true, createdAt: true } });
@@ -87,31 +87,56 @@ async function alreadyShown(userId: string, runId: string, first: string, last: 
   return looks.some((l) => { const symbol = l.series.split("/")[1]; return symbol === "*" || isShare({ market: "nse", symbol }); });
 }
 
+type Result = { head: UniverseHead; rows: UniverseRow[] };
+
+async function fetchResult(id: string): Promise<Result | null> {
+  const first = await engine.bulkResult(id, 0, PAGE, "all");
+  if (!first) return null;
+  const { rows, rows_total, offset: _offset, ...head } = first as unknown as UniverseHead & { rows: UniverseRow[]; rows_total: number; offset: number };
+  for (let offset = PAGE; offset < rows_total; offset += PAGE) {
+    const next = await engine.bulkResult(id, offset, PAGE, "all");
+    if (next) rows.push(...(next.rows as unknown as UniverseRow[]));
+  }
+  return { head, rows };
+}
+
+/** The same result without any held back number. What the model, the ledger and the page see until the user opens them. */
+function inSampleOnly({ head, rows }: Result): Result {
+  const closed = <T,>(x: T) => ({ ...x, out_of_sample: null });
+  return { head: { ...head, closed: true, pooled: closed(head.pooled), sectors: head.sectors.map(closed), exit_reasons: {}, ambiguous_bars: 0 }, rows: rows.map(closed) };
+}
+
 /** The stored rows of a finished test, or where it has got to. A result found for the first time is saved and locks its held back days. */
 export async function readUniverse(userId: string, run: { id: string; summary: unknown }): Promise<UniverseView> {
   const s = (run.summary ?? {}) as Summary;
   const view = { kind: "universe" as const, id: run.id, rereads: s.rereads };
   if (s.status === "failed_to_start") return { ...view, state: `It did not start: ${s.error ?? "GitHub refused it."}` };
-  const first = await engine.bulkResult(run.id, 0, PAGE, "all");
-  if (!first) {
+  const full = await fetchResult(run.id);
+  if (!full) {
     const gh = await bulkRunState(run.id).catch(() => null);
     if (gh?.status === "completed" && gh.conclusion !== "success") return { ...view, state: `It failed on GitHub (${gh.conclusion}).${gh.url ? ` Logs: ${gh.url}` : ""}` };
     return { ...view, state: gh ? `Running on GitHub (${gh.status.replaceAll("_", " ")}). It takes about 15 to 30 minutes.` : "Waiting for GitHub to start it." };
   }
-  const { rows, rows_total, offset: _offset, ...head } = first as unknown as UniverseHead & { rows: UniverseRow[]; rows_total: number; offset: number };
-  for (let offset = PAGE; offset < rows_total; offset += PAGE) {
-    const next = await engine.bulkResult(run.id, offset, PAGE, "all");
-    if (next) rows.push(...(next.rows as unknown as UniverseRow[]));
-  }
+  const result = s.opened ? full : inSampleOnly(full);
   if (s.status !== "done") {
-    view.rereads = await alreadyShown(userId, run.id, head.cut, head.end);
-    // The days this run showed, so a later test of any one share says they are no longer fresh.
-    await db.oosLook.create({ data: { userId, series: `${ALL_SHARES_SERIES}1m`, oosFirst: new Date(`${head.cut}T00:00:00Z`), oosLast: new Date(`${head.end}T00:00:00Z`), label: `All stocks test ${run.id}` } });
-    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", rereads: view.rereads, head } as object } });
+    await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, status: "done", head: result.head } as object } });
     await db.oosLock.upsert({
       where: { userId_series: { userId, series: `${ALL_SHARES_SERIES}1m` } }, update: {},
-      create: { userId, series: `${ALL_SHARES_SERIES}1m`, oosStart: new Date(`${head.cut}T00:00:00Z`), reason: "Held back by the all stocks test" },
+      create: { userId, series: `${ALL_SHARES_SERIES}1m`, oosStart: new Date(`${full.head.cut}T00:00:00Z`), reason: "Held back by the all stocks test" },
     });
   }
-  return { ...view, head, rows };
+  return { ...view, ...result };
+}
+
+/** Shows the held back results. Only the user's own click calls this: no agent, API or MCP tool does. */
+export async function openHeldBack(userId: string, run: { id: string; summary: unknown }): Promise<void> {
+  const s = (run.summary ?? {}) as Summary;
+  if (s.opened) return;
+  const full = s.status === "done" ? await fetchResult(run.id) : null;
+  if (!full) throw new Error("The test has not finished yet.");
+  const { cut, end } = full.head;
+  const rereads = await alreadyShown(userId, run.id, cut, end);
+  // The days shown, so a later test of any one share says they are no longer fresh. Logged before they are shown.
+  await db.oosLook.create({ data: { userId, series: `${ALL_SHARES_SERIES}1m`, oosFirst: new Date(`${cut}T00:00:00Z`), oosLast: new Date(`${end}T00:00:00Z`), label: `All stocks test ${run.id}` } });
+  await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, opened: true, rereads, head: full.head } as object } });
 }

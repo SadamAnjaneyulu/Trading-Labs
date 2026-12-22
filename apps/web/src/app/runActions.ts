@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUserId } from "@/auth";
 import { db } from "@/lib/db";
 import { lockStart, runTool } from "@/lib/research/tools";
+import { openHeldBack } from "@/lib/research/universe";
 import { engine, type TradeMonteCarlo } from "@/lib/engine";
 import { withEngineSlot } from "@/lib/slots";
 import { toolError } from "@/lib/research/errors";
@@ -96,6 +97,20 @@ export async function setRunDeleted(id: string, deleted: boolean): Promise<{ ok:
     const r = await db.searchRun.updateMany({ where: { id: z.string().min(1).max(40).parse(id), userId }, data: { deletedAt: deleted ? new Date() : null } });
     if (!r.count) return { ok: false, error: "Run not found" };
     revalidatePath("/app", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: toolError(e).message };
+  }
+}
+
+/** The user's own click: shows the held back half of an all stocks test. No agent or API path calls it. */
+export async function openAllStocksHeldBack(runId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    const run = await db.searchRun.findFirst({ where: { id: z.string().min(1).max(40).parse(runId), userId } });
+    if (!run || (run.summary as { kind?: string } | null)?.kind !== "universe") return { ok: false, error: "No such run." };
+    await openHeldBack(userId, run);
+    revalidatePath(`/app/runs/${run.id}`);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: toolError(e).message };

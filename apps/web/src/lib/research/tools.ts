@@ -593,7 +593,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const rule = { bar_minutes: bar, range_minutes: p.range_bars * bar, direction: p.direction as "long" | "short" | "both", target_r: Number(p.target_value) };
         const run = await startUniverse(ctx.userId, ctx.via, rule).catch((e: Error) => { throw new ToolInputError(e.message); });
         return {
-          summary: `${run.running ? "This test is already running" : "Started the test on every stored NSE stock"} (run ${run.id}, ${run.prior} earlier tries counted). No result yet. It takes about 15 to 30 minutes; the run page shows progress and then results by sector, in sample and held back. Say that, and give no numbers.`,
+          summary: `${run.running ? "This test is already running" : "Started the test on every stored NSE stock"} (run ${run.id}, ${run.prior} earlier tries counted). No result yet. It takes about 15 to 30 minutes; the run page shows progress and then in sample results by sector; held back results stay closed until the user opens them there. Say that, and give no numbers.`,
           data: { kind: "universe", id: run.id, state: "Running. It takes about 15 to 30 minutes." },
           runId: run.id,
         };
