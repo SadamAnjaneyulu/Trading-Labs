@@ -404,7 +404,20 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             else:
                 px_out, why = tgt, "target"
             next_j = k + 1
-            mae_hi, mae_lo = b.h[j:k + 1], b.l[j:k + 1]
+            mae_hi, mae_lo = b.h[j:k + 1].copy(), b.l[j:k + 1].copy()
+            # The trade is closed inside this bar, so what the bar did beyond the fill is not the trade's excursion.
+            if beyond_stop or (why == "target" and beyond_tgt and i > 0):
+                mae_hi[-1] = mae_lo[-1] = o_k
+            elif why == "stop":
+                if side > 0:
+                    mae_lo[-1] = stop
+                else:
+                    mae_hi[-1] = stop
+            elif why == "target":
+                if side > 0:
+                    mae_hi[-1] = tgt
+                else:
+                    mae_lo[-1] = tgt
         elif k_sig <= k_end:
             k = k_sig
             px_out, why = b.o[k] - side * slip, ("time" if timed else "signal")
