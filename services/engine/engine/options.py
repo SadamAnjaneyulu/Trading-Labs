@@ -502,7 +502,8 @@ def forecast(closes, days_per_year: int, now: str, expiry: str, F: float, rate: 
     sims = {"garch": simulate_garch(F, fit, days, paths, rng)}
     if heston:
         sims["heston"] = simulate_heston(F, T, heston, paths, rng)
-    spread = max(vol * math.sqrt(T), 1e-4)
+    # Wide enough for the wider model, so that no tail piles up in an end bar.
+    spread = max([float(np.std(np.log(s / F))) for s in sims.values()] + [1e-4])
     edges = F * np.exp(np.linspace(-4 * spread, 4 * spread, 41))
     return {"garch": fit, "days_left": days, "T": T, "vol_to_expiry": vol, "strikes": K.tolist(),
             "edges": edges.tolist(), "paths": paths, "seed": seed,

@@ -171,6 +171,13 @@ def test_simulated_garch_has_no_drift_and_the_forecast_variance():
     assert np.log(end / 100).var() == pytest.approx(garch_variances(fit, 10).sum(), rel=0.03)
 
 
+def test_histogram_covers_the_wider_model():
+    wild = {"v0": 0.25, "kappa": 2.0, "theta": 0.25, "xi": 0.8, "rho": -0.3}       # far wider than the GARCH fit
+    out = forecast(garch_closes(), 252, NOW, "2026-03-10T15:30:00+05:30", 22000.0, 0.06, [22000.0], wild, paths=4000)
+    for model in out["models"].values():
+        assert model["histogram"][0] < 0.01 and model["histogram"][-1] < 0.01
+
+
 def test_forecast_shapes():
     out = forecast(garch_closes(), 252, NOW, "2026-03-10T15:30:00+05:30", 22000.0, 0.06,
                    [21500.0, 22000.0, 22500.0], TRUE, paths=4000)

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import type { Analysis, AnalyzedSlice, Forecast, Level, Row } from "@/lib/live/types";
 import { atTheMoney, mispricings, modelTrust } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
@@ -14,6 +15,12 @@ const tone = (v: number | null | undefined) => (v == null || Math.abs(v) < 0.2 ?
 /** Calls on the left, puts on the right. Press a strike for its book and Greeks. */
 export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; strike: number | null; pick: (k: number) => void }) {
   const atm = atTheMoney(slice)?.strike;
+  const box = useRef<HTMLDivElement>(null), middle = useRef<HTMLTableRowElement>(null);
+  // Open on the money once per expiry, without moving the page or fighting the user's own scrolling.
+  useEffect(() => {
+    const view = box.current, row = middle.current;
+    if (view && row) view.scrollTop = row.offsetTop - view.clientHeight / 2;
+  }, [slice.expiry]);
   const call = (r: Row) => (
     <>
       <td className="num">{whole(r.call?.oi)}</td>
@@ -36,8 +43,8 @@ export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; stri
   );
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
   return (
-    <div className="table-scroll max-h-[32rem] overflow-auto rounded-[10px] border border-line bg-panel">
-      <table className="table">
+    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[10px] border border-line bg-panel">
+      <table className="table text-xs [&_td]:px-2 [&_th]:px-2">
         <thead>
           <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
           <tr>
@@ -50,7 +57,7 @@ export function ChainTable({ slice, strike, pick }: { slice: AnalyzedSlice; stri
         </thead>
         <tbody>
           {slice.rows.map((r) => (
-            <tr key={r.strike} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
+            <tr key={r.strike} ref={r.strike === atm ? middle : undefined} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
               {call(r)}
               <td className="text-center">
                 <button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button>
@@ -201,7 +208,7 @@ export function HestonPanel({ analysis, slice }: { analysis: Analysis; slice: An
             <Kpi label="Reversion κ" value={num(fit.params.kappa)} />
             <Kpi label="Vol of vol ξ" value={num(fit.params.xi)} />
             <Kpi label="Correlation ρ" value={num(fit.params.rho)} />
-            <Kpi label="Fit error" value={num(fit.rmse_vol_points) + " vol pts"} note={`${fit.quotes} quotes, ${fit.expiries} expir${fit.expiries === 1 ? "y" : "ies"}`} />
+            <Kpi label="Fit error" value={num(fit.rmse_vol_points) + " pts"} note={`${fit.quotes} quotes, ${fit.expiries} expir${fit.expiries === 1 ? "y" : "ies"}`} />
           </div>
           {fit.at_bound.length > 0 && <p className="hint text-caution">{fit.at_bound.join(", ")} hit the edge of the allowed range, so read the parameters as a curve fit, not as facts about the market.</p>}
           {fit.expiries === 1 && <p className="hint">With one expiry, κ and θ are not pinned down.</p>}
@@ -230,7 +237,8 @@ export function HestonPanel({ analysis, slice }: { analysis: Analysis; slice: An
   );
 }
 
-export function ForecastPanel({ forecast, slice, closesNote }: { forecast: Forecast; slice: AnalyzedSlice; closesNote: string }) {
+export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forecast: Forecast; slice: AnalyzedSlice; closesNote: string; yearDays: 252 | 365 }) {
+  const dayName = yearDays === 252 ? "trading days" : "days";
   const { garch, models, edges } = forecast;
   const tallest = Math.max(...Object.values(models).flatMap((m) => m.histogram), 1e-9);
   const names = Object.keys(models) as ("garch" | "heston")[];
@@ -244,9 +252,9 @@ export function ForecastPanel({ forecast, slice, closesNote }: { forecast: Forec
     <section className="panel space-y-4">
       <h3 className="font-semibold">GARCH forecast and Monte Carlo</h3>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label="GARCH vol to expiry" value={pct01(forecast.vol_to_expiry)} note={`${num(forecast.days_left, 1)} trading days left`} />
-        <Kpi label="Market ATM IV" value={vol(slice.atm_iv)} note={slice.atm_iv == null ? "" : `${signed((slice.atm_iv - forecast.vol_to_expiry) * 100)} points over GARCH`} />
-        <Kpi label="Long run vol" value={pct01(garch.long_run_vol)} note={`persistence ${num(garch.persistence, 3)}`} />
+        <Kpi label="GARCH vol to expiry" value={pct01(forecast.vol_to_expiry)} note={`${num(forecast.days_left, 1)} ${dayName} left, on IV's calendar clock`} />
+        <Kpi label="Market ATM IV" value={vol(slice.atm_iv)} note={slice.atm_iv == null ? "" : `IV less GARCH: ${signed((slice.atm_iv - forecast.vol_to_expiry) * 100)} points`} />
+        <Kpi label="Long run vol" value={pct01(garch.long_run_vol)} note={`${yearDays} day year, persistence ${num(garch.persistence, 3)}`} />
         <Kpi label="α, β" value={`${num(garch.alpha, 3)}, ${num(garch.beta, 3)}`} note={`${garch.returns} daily returns`} />
       </div>
       <div className="grid gap-4 md:grid-cols-2">
@@ -286,7 +294,7 @@ export function ForecastPanel({ forecast, slice, closesNote }: { forecast: Forec
       </div>
       <p className="hint">
         {forecast.paths.toLocaleString("en-IN")} paths a model. GARCH(1,1) with normal shocks, fitted to {closesNote}, with no drift: its value says what an option is worth if that volatility comes true.
-        Heston values use the parameters fitted to the market above, so they should sit near the market price. Exchange holidays are not counted. Neither model knows about events ahead.
+        Heston values use the parameters fitted to the market above, so they should sit near the market price. {yearDays === 252 ? "Exchange holidays are not counted." : ""} Neither model knows about events ahead.
       </p>
     </section>
   );

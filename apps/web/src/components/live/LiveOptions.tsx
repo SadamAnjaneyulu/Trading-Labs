@@ -175,7 +175,7 @@ export function LiveOptions() {
           {grid && <section className="panel min-w-0"><Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" /></section>}
           <HestonPanel analysis={data!} slice={slice} />
           {forecast && forecast.expiry === slice.expiry && feed.closes
-            ? <ForecastPanel forecast={forecast.data} slice={slice} closesNote={`${feed.closes.source} from ${feed.closes.first} to ${feed.closes.last}`} />
+            ? <ForecastPanel forecast={forecast.data} slice={slice} yearDays={where === "india" ? 252 : 365} closesNote={`${feed.closes.source} from ${feed.closes.first} to ${feed.closes.last}`} />
             : <p className="panel hint">{forecastError || (feed.closes ? "Running the GARCH forecast…" : "The GARCH forecast needs daily prices, and none were received.")}</p>}
           <Snapshot data={{ chain: analysis!.chain, analysis: data, forecast: forecast?.data }} name="live-options" />
         </>
