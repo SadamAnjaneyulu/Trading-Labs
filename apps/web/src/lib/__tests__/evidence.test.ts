@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lotWarning } from "../baseCosts";
 import { evidence, notChecked } from "../evidence";
 import { proof, storedResult } from "../storedRun";
 
@@ -15,6 +16,14 @@ describe("what stands behind an answer", () => {
   });
   it("says a single backtest is in sample", () => {
     expect(notChecked("run_backtest", {})).toMatch(/In sample only/);
+  });
+});
+
+describe("lot size", () => {
+  it("is questioned when it differs from the published one", () => {
+    expect(lotWarning("NIFTY", { point_value: 50 })).toMatch(/published value for NIFTY is 65/);
+    expect(lotWarning("NIFTY", { point_value: 65 })).toBeNull();
+    expect(lotWarning("BTCUSDT", { point_value: 1 })).toBeNull();
   });
 });
 

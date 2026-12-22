@@ -4,6 +4,7 @@ import { getSearchRun } from "@/lib/data";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { PageHeader } from "@/components/ui";
 import { proof, storedResult } from "@/lib/storedRun";
+import { lotWarning } from "@/lib/baseCosts";
 
 export const metadata = { title: "Stored run" };
 
@@ -13,6 +14,8 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if (!run) notFound();
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; rows?: object[] };
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; execution?: unknown };
+  const lot = lotWarning(dataset.symbol, dataset.execution);
   const facts: [string, string][] = [
     ["Run id", run.id],
     ["Saved", `${run.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" })} IST`],
@@ -30,6 +33,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
           <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
         ))}
       </dl>
+      {lot && <p className="mb-3 text-[13px] text-loss">{lot}</p>}
       {card ? <ToolResultView tool={card.tool} result={card.result} /> : <StoredRows rows={summary.rows} />}
       <details className="mt-4">
         <summary className="cursor-pointer text-[13px] text-dim">Everything stored for this run</summary>

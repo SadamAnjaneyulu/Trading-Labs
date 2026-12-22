@@ -62,3 +62,12 @@ export function baseCostFor(symbol: string): BaseCost | null {
   const s = symbol.trim().toUpperCase();
   return BASE_COSTS[s] ?? BASE_COSTS[`${s}FUT`] ?? null;
 }
+
+/** Says so when a run used a point value other than the published lot, which scales every rupee or dollar figure. */
+export function lotWarning(symbol: unknown, execution: unknown): string | null {
+  const used = (execution as { point_value?: unknown } | null | undefined)?.point_value;
+  if (typeof symbol !== "string" || typeof used !== "number") return null;
+  const base = baseCostFor(symbol);
+  if (!base || base.pointValue === used) return null;
+  return `CHECK THE LOT SIZE: this run used point value ${used}, but the published value for ${symbol} is ${base.pointValue}. Profit, loss, return and drawdown change with it.`;
+}

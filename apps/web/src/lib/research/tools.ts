@@ -7,7 +7,7 @@ import { applyPaper, books } from "@/lib/paperStore";
 import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS } from "@/lib/baseCosts";
+import { BASE_COSTS, lotWarning } from "@/lib/baseCosts";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
@@ -279,6 +279,17 @@ async function effectiveGates(userId: string): Promise<GateThresholds> {
 }
 
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
+  const r = await dispatch(ctx, name, args);
+  const a = args as { symbol?: unknown; execution?: unknown } | null;
+  // Only when this user has no saved instrument of that name: a saved one is their own figure.
+  const warning = lotWarning(a?.symbol, a?.execution);
+  if (!warning) return r;
+  const own = await db.instrument.findMany({ where: { userId: ctx.userId } });
+  if (own.some((x) => x.symbol.toUpperCase() === String(a?.symbol).toUpperCase())) return r;
+  return { ...r, summary: `${warning} If the user did not give that value, run again with the published one.\n${r.summary}` };
+}
+
+async function dispatch(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
