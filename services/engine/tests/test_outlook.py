@@ -75,6 +75,14 @@ def test_a_random_walk_shows_no_level_that_beats_random_lines():
     assert tested and all(r["resolved"] >= o.MIN_TOUCHES and r["held"] <= r["resolved"] <= r["touches"] <= r["days"] for r in tested)
 
 
+def test_a_level_that_really_holds_is_found():
+    table, last = walk(250, seed=3)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    # Each day's own high, which no real level could know, turns price back by construction.
+    out = o.test_level(s, np.r_[s.H, np.nan] - 1e-6, 20, np.random.default_rng(1))
+    assert out["rate"] == 1 and out["random"] < 0.7 and out["p"] <= o.BAR
+
+
 def test_ranges_widen_with_confidence_and_report_how_often_they_held():
     table, last = walk(250)
     s = o.Sessions(table, 5, last + timedelta(days=1))

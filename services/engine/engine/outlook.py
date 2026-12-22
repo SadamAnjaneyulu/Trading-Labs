@@ -23,7 +23,7 @@ US_CASH = {"nyse", "nasdaq", "amex", "arca", "iex", "us", "us_equities", "cboe"}
 EXCHANGE_DAYS, CRYPTO_DAYS = 760, 420     # calendar days read back
 MIN_SESSIONS = 60
 MIN_TOUCHES = 30
-NULL_RUNS = 200
+NULL_RUNS, NULL_RUNS_MAX = 200, 999      # the longer run is needed to get under the bar below
 BARRIER = 0.25          # share of a usual day's range the price must move to count as held or broken
 NEAR = 0.05             # a level this close to the open has no side, so that day is left out
 EWMA = 0.94
@@ -109,6 +109,10 @@ LEVELS = {
     "turns_above": ("Turning points above", "reaction"),
     "turns_below": ("Turning points below", "reaction"),
 }
+
+
+# Testing a dozen kinds of level means one looks good by luck now and then, so the bar is divided by their count.
+BAR = 0.05 / len(LEVELS)
 
 
 def volume_profile(low: np.ndarray, high: np.ndarray, weight: np.ndarray, bins: int = 50) -> tuple[float, float, float]:
@@ -230,18 +234,22 @@ def test_level(s: Sessions, values: np.ndarray, start: int, rng: np.random.Gener
     n = held + broke
     rate = held / n if n else None
     offset = (level - s.O[days]) / (s.usual[days] * s.O[days])
-    null = []
+    null, beat = [], 0
     if n >= MIN_TOUCHES:
-        for _ in range(NULL_RUNS):
+        for i in range(NULL_RUNS_MAX):
+            # Past the first batch, go on only while the result could still pass.
+            if i >= NULL_RUNS and (1 + beat) / (1 + NULL_RUNS_MAX) > BAR:
+                break
             fake = s.O[days] * (1 + rng.permutation(offset) * s.usual[days])
             a, b, _ = approach(s, days, fake)
             if a + b:
                 null.append(a / (a + b))
+                beat += null[-1] >= rate
     lo, hi = wilson(rate, n) if n else (None, None)
     return {
         "days": int(len(days)), "touches": held + broke + neither, "held": held, "resolved": n, "rate": rate, "low": lo, "high": hi,
         "random": float(np.mean(null)) if null else None,
-        "p": float((1 + sum(x >= rate for x in null)) / (1 + len(null))) if null else None,
+        "p": float((1 + beat) / (1 + len(null))) if null else None,
     }
 
 
@@ -257,13 +265,11 @@ def levels(s: Sessions, k: int, seed: int = 7) -> list[dict]:
             continue
         out.append({"key": key, "name": name, "group": group, "price": float(price),
                     "away": float(price / last - 1), **test_level(s, table[key], start, rng)})
-    # Testing a dozen kinds of level means one looks good by luck now and then, so the bar is divided by their count.
-    bar = 0.05 / len(LEVELS)
     for row in out:
         if row["p"] is None:
             row["verdict"] = "few"
         else:
-            row["verdict"] = "better" if row["p"] <= bar else "chance"
+            row["verdict"] = "better" if row["p"] <= BAR else "chance"
     return sorted(out, key=lambda r: -r["price"])
 
 
