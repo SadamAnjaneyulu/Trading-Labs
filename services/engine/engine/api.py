@@ -28,7 +28,8 @@ from .trades import daily_map, daily_series_with_mask, date_range, has_excursion
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
-from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .backtest import MAX_COMBOS, TEMPLATES, BacktestError, Bars, Execution, run_backtest
+from .checks import run_checks
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -522,6 +523,7 @@ class ExecutionIn(Strict):
     intrabar: Literal["stop_first", "target_first", "skip"]
     capital: float = Field(gt=0)
     days_per_year: Literal[252, 365] = 252
+    fee_pct: float = Field(0, ge=0, le=5)
 
 
 class BacktestIn(Strict):
@@ -581,6 +583,47 @@ def research_deep_stats(body: DeepStatsIn):
     try:
         r = deep_backtest(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end)
     except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class RuleIn(Strict):
+    metric: Literal["total_trades", "win_rate", "profit_factor", "sharpe", "return_pct", "max_drawdown_pct", "trades_per_day"]
+    op: Literal[">", ">=", "<="]
+    value: float
+
+
+class LimitsIn(Strict):
+    dsr: float | None = None
+    pbo: float | None = None
+    wfe: float | None = None
+    null: float | None = None
+    top5: float | None = None
+
+
+class ChecksIn(BacktestIn):
+    is_end: date
+    combination: int = Field(1, ge=1, le=MAX_COMBOS)
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    rule_mode: Literal["all", "any"] = "all"
+    limits: LimitsIn
+    prior_trials: int = Field(0, ge=0, le=10**7)
+    folds: int = Field(5, ge=2, le=20)
+    regime_lookback: int = Field(20, ge=5, le=250)
+    stress_multiple: float = Field(2.0, ge=1, le=10)
+
+
+@app.post("/research/checks")
+def research_checks(body: ChecksIn):
+    """One version through the tests in order, stopping at the first that fails."""
+    t = _load_bars(body)
+    try:
+        r = run_checks(
+            body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.is_end,
+            body.combination, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode,
+            limits=body.limits.model_dump(), prior_trials=body.prior_trials, folds=body.folds,
+            regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple)
+    except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
 

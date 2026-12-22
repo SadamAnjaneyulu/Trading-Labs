@@ -50,17 +50,17 @@ class SpecError(ValueError):
 
 
 def _exec(d: dict) -> Execution:
-    keys = {"point_value", "contracts", "cost_per_contract", "slippage_points", "intrabar", "capital", "days_per_year"}
-    need = keys - {"days_per_year"}
+    keys = {"point_value", "contracts", "cost_per_contract", "slippage_points", "intrabar", "capital", "days_per_year", "fee_pct"}
+    need = keys - {"days_per_year", "fee_pct"}
     if not isinstance(d, dict) or need - set(d) or set(d) - keys:
-        raise SpecError(f"execution needs {', '.join(sorted(need))} (days_per_year optional)")
+        raise SpecError(f"execution needs {', '.join(sorted(need))} (days_per_year and fee_pct optional)")
     ex = Execution(**d)
     if ex.intrabar not in ("stop_first", "target_first", "skip"):
         raise SpecError("intrabar must be stop_first, target_first or skip")
     for k in ("point_value", "contracts", "capital"):
         if not getattr(ex, k) > 0:
             raise SpecError(f"{k} must be above 0")
-    if ex.cost_per_contract < 0 or ex.slippage_points < 0 or ex.days_per_year not in (252, 365):
+    if ex.cost_per_contract < 0 or ex.slippage_points < 0 or not 0 <= ex.fee_pct <= 5 or ex.days_per_year not in (252, 365):
         raise SpecError("costs must be 0 or more and days_per_year 252 or 365")
     return ex
 
@@ -251,7 +251,7 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         "prior_trials": spec["prior_trials"], "n_trials": n_trials, "gates": spec["gates"], "gate_rule": spec["gate_rule"],
         "survivors": n_surv,
         "ideas": [{"name": i.get("name"), "market": i["market"], "symbol": i["symbol"], "timeframe": i["timeframe"],
-                   "template": i["template"], "combinations": len(i["_combos"]), "execution": i["_ex"].__dict__}
+                   "template": i["template"], "combinations": len(i["_combos"]), "execution": i["_ex"].to_dict()}
                   for i in spec["ideas"]],
         "rows": rows, "validation": validation,
     }

@@ -71,3 +71,25 @@ export function lotWarning(symbol: unknown, execution: unknown): string | null {
   if (!base || base.pointValue === used) return null;
   return `CHECK THE LOT SIZE: this run used point value ${used}, but the published value for ${symbol} is ${base.pointValue}. Profit, loss, return and drawdown change with it.`;
 }
+
+/**
+ * Crypto exchanges charge a percentage of the value of each fill, which a fixed amount per contract cannot
+ * express. Binance fee pages, regular user, no BNB discount, read 22 Dec 2026. The backtest fills at market,
+ * so these are the taker rates. Funding on perpetuals is not included.
+ */
+export const EXCHANGE_FEE_PCT: Record<string, number> = { binance: 0.1, "binance-perp": 0.05 };
+
+type Priced = { market?: unknown; execution?: unknown };
+
+/** The request with the published fee filled in where a crypto market was given none. A given fee, 0 included, is kept. */
+export function withExchangeFee<T>(args: T): { args: T; added: boolean } {
+  const a = (args ?? {}) as Priced & { ideas?: unknown };
+  if (Array.isArray(a.ideas)) {
+    const ideas = a.ideas.map((i) => withExchangeFee(i));
+    return ideas.some((i) => i.added) ? { args: { ...a, ideas: ideas.map((i) => i.args) } as T, added: true } : { args, added: false };
+  }
+  const fee = typeof a.market === "string" ? EXCHANGE_FEE_PCT[a.market] : undefined;
+  if (fee === undefined || !a.execution || typeof a.execution !== "object" || (a.execution as { fee_pct?: unknown }).fee_pct !== undefined)
+    return { args, added: false };
+  return { args: { ...a, execution: { ...a.execution, fee_pct: fee } } as T, added: true };
+}

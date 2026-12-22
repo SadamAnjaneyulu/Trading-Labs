@@ -250,3 +250,46 @@ describe("scoring AI written code", () => {
     expect(h.engine.score).toHaveBeenCalledWith(expect.objectContaining({ sessions: [dates[0], dates[1]] }));
   });
 });
+
+describe("the gated tests", () => {
+  const request = { ...s, template: "gap", params: { gap_pct: 1 }, execution: ex, end: "2024-06-30" };
+  const stored = { id: "src", combinations: 1, summary: { kind: "backtest", rows: [{}] }, dataset: { request, to: "2024-06-28" } };
+  const result = (opened: boolean) => ({
+    combination: 1, combinations: 1, params: {}, in_sample: { first: "2024-01-01", last: "2024-06-28", sessions: 120 }, held_back: { first: "2024-07-01", last: "2024-09-30", sessions: 60 },
+    execution: ex, report: { metrics: { total_trades: 5, win_rate: 60, profit_factor: 2, sharpe: 1, return_pct: 3, max_drawdown_pct: 1, trades_per_day: 0.1, net_pnl: 30 }, dsr: 0.5, n_trials: 1, prior_trials: 0, pbo: null, pbo_note: "n/a", regimes: null },
+    stress_multiple: 2, opened_held_back: opened,
+    steps: ["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"].map((key) => ({ key, status: opened ? "pass" : key === "backtest" ? "fail" : "not_run", checks: [], note: null })),
+  });
+  beforeEach(() => {
+    h.db.searchRun.findFirst = vi.fn(async () => stored);
+    h.db.settings = { findUnique: vi.fn(async () => null) };
+    h.db.oosLook = { count: vi.fn(async () => 0), create: vi.fn(async () => ({})) };
+  });
+
+  it("reads past the first backtest's end, with the user's limits and the chosen pass mark", async () => {
+    h.engine.checks = vi.fn(async () => result(false));
+    const r = await runTool(ctx, "run_checks", { id: "src" });
+    const sent = h.engine.checks.mock.calls[0][0];
+    expect(sent).toMatchObject({ is_end: "2024-06-28", combination: 1, limits: DEFAULT_GATES, rule: [{ metric: "return_pct", op: ">", value: 0 }, { metric: "profit_factor", op: ">", value: 1 }] });
+    expect(sent.end).toBeUndefined();
+    expect(r.summary).toContain("Stopped at step 1, Backtest");
+    expect(h.db.oosLook.create).not.toHaveBeenCalled();
+  });
+
+  it("records the look when the held back days are opened, and marks them seen if they were before", async () => {
+    h.engine.checks = vi.fn(async () => result(true));
+    expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("Passed all six steps");
+    expect(h.db.oosLook.create).toHaveBeenCalledOnce();
+    h.db.oosLook.count = vi.fn(async () => 1);
+    h.engine.checks = vi.fn(async () => result(true));
+    expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("seen before");
+  });
+
+  it("will not pick a version for the user, or test a locked window", async () => {
+    h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, combinations: 2, summary: { kind: "backtest", rows: [{}, {}] } }));
+    await expect(runTool(ctx, "run_checks", { id: "src" })).rejects.toThrow(/Say which one/);
+    h.db.searchRun.findFirst = vi.fn(async () => stored);
+    h.db.oosLock.findUnique = vi.fn(async () => ({ oosStart: new Date("2024-03-01T00:00:00Z") }));
+    await expect(runTool(ctx, "run_checks", { id: "src" })).rejects.toThrow(/locked from 2024-03-01/);
+  });
+});

@@ -15,6 +15,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction). Every template also needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), " +
     "target_value, intraday (true closes at session end). Entries fill at the next bar open. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
+  run_checks: "Gated tests on one version of a stored template backtest, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
   time_of_day_profile: "Study, not a strategy: mean log return per time bucket or weekday, one observation per session, with t stats and false discovery control.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:

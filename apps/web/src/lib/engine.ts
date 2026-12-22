@@ -183,7 +183,7 @@ export type SeriesStatsResult = {
   half_life: { slope: number | null; t_stat: number | null; half_life: number | null; unit: string }; fingerprint?: EngineFingerprint;
 };
 export type BacktestExecution = {
-  point_value: number; contracts: number; cost_per_contract: number; slippage_points: number;
+  point_value: number; contracts: number; cost_per_contract: number; slippage_points: number; fee_pct?: number;
   intrabar: "stop_first" | "target_first" | "skip"; capital: number; days_per_year?: 252 | 365;
 };
 export type BacktestRequest = {
@@ -288,6 +288,30 @@ async function bulkResult(id: string, offset: number, limit: number, only: "all"
   return res.json() as Promise<BulkResult>;
 }
 
+export type CheckRow = {
+  name: string; value: number | null; op: string; limit: number | null; infinite?: boolean;
+  status: "pass" | "fail" | "not_measured" | "no_limit";
+};
+export type CheckStep = {
+  key: "backtest" | "lookahead" | "overfitting" | "walk_forward" | "stress" | "held_back";
+  status: "pass" | "fail" | "not_run" | "not_measured" | "contaminated";
+  checks: CheckRow[]; note: string | null; metrics?: ChecksMetrics;
+};
+export type ChecksMetrics = {
+  total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean;
+  sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null; net_pnl: number;
+};
+export type ChecksResult = {
+  combination: number; combinations: number; params: Record<string, unknown>;
+  in_sample: { first: string; last: string; sessions: number }; held_back: { first: string; last: string; sessions: number };
+  execution: Record<string, unknown>;
+  report: {
+    metrics: ChecksMetrics; dsr: number | null; n_trials: number; prior_trials: number; pbo: number | null; pbo_note: string | null;
+    regimes: { lookback_sessions: number; rows: Record<string, { total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; net_pnl: number }> } | null;
+  };
+  stress_multiple: number; steps: CheckStep[]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
+};
+
 export const engine = {
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   performanceChart: (b: unknown) => post<PerformanceChart>("/charts/performance", b),
@@ -301,6 +325,7 @@ export const engine = {
   bulkResult,
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
+  checks: (b: unknown) => post<ChecksResult>("/research/checks", b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),

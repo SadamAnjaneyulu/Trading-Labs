@@ -1,0 +1,130 @@
+"""The gated tests: in order, stopping at the first fail, held back days opened only on a clean pass."""
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from engine.backtest import BacktestError, run_backtest
+from engine.checks import STEPS, _head, run_checks
+from test_golden import EX, random_walk
+
+PARAMS = {"fast": 5, "slow": 20, "direction": "both", "stop_type": "none", "stop_value": 0, "target_type": "none",
+          "target_value": 0, "intraday": True}
+RULE = [{"metric": "return_pct", "op": ">", "value": 0}, {"metric": "profit_factor", "op": ">", "value": 1}]
+NO_LIMITS = {"dsr": None, "pbo": None, "wfe": None, "null": None, "top5": None}
+ANYTHING = [{"metric": "total_trades", "op": ">=", "value": 0}]
+
+
+def bars():
+    return random_walk(4, sessions=80, per=20)
+
+
+def states(r):
+    return [s["status"] for s in r["steps"]]
+
+
+def run(b, rule=RULE, limits=NO_LIMITS, params=PARAMS, ex=EX, **kw):
+    return run_checks("ma_cross", params, b, ex, b.session_date[59], rule=rule, limits=limits, **kw)
+
+
+def test_a_failed_backtest_runs_nothing_after_it_and_keeps_the_held_back_days_closed():
+    b = bars()
+    r = run(b, rule=[{"metric": "return_pct", "op": ">", "value": 1e9}])
+    assert [s["key"] for s in r["steps"]] == list(STEPS)
+    assert states(r) == ["fail"] + ["not_run"] * 5
+    assert r["opened_held_back"] is False and "metrics" not in r["steps"][-1]
+    # The report is still complete: every metric, deflated Sharpe and regimes.
+    assert r["report"]["metrics"]["total_trades"] > 0 and r["report"]["dsr"] is not None and r["report"]["regimes"]["rows"]
+
+
+def test_all_steps_passing_opens_the_held_back_days():
+    b = bars()
+    r = run(b, rule=ANYTHING)
+    assert states(r) == ["pass"] * 6, r["steps"]
+    assert r["opened_held_back"] is True and r["steps"][-1]["metrics"]["total_trades"] > 0
+
+
+def test_in_sample_numbers_do_not_change_with_the_held_back_bars():
+    b = bars()
+    a = run(b, rule=ANYTHING)
+    moved = b.__class__(b.ts, b.session, b.session_date, *(np.where(b.session >= 60, x * 1.5, x) for x in (b.o, b.h, b.l, b.c)))
+    c = run(moved, rule=ANYTHING)
+    assert a["report"] == c["report"] and a["steps"][:5] == c["steps"][:5]
+
+
+def test_the_report_matches_a_plain_backtest_of_the_same_days():
+    b = bars()
+    plain = run_backtest("ma_cross", PARAMS, _head(b, 60), EX)["rows"][0]["metrics"]
+    assert run(b)["report"]["metrics"] == {k: plain[k] for k in run(b)["report"]["metrics"]}
+
+
+def test_an_unmet_limit_stops_before_walk_forward():
+    r = run(bars(), rule=ANYTHING, limits=NO_LIMITS | {"dsr": 1.01})
+    assert states(r) == ["pass", "pass", "fail", "not_run", "not_run", "not_run"]
+
+
+def test_a_grid_reports_overfitting_and_counts_every_version_as_a_try():
+    b = bars()
+    r = run(b, rule=ANYTHING, params=PARAMS | {"fast": [3, 5, 8]}, limits=NO_LIMITS | {"pbo": 1.0, "null": 0}, prior_trials=7)
+    assert r["combinations"] == 3 and r["report"]["n_trials"] == 10 and 0 <= r["report"]["pbo"] <= 1
+    assert {c["name"] for c in r["steps"][2]["checks"]} == {"dsr", "pbo", "top5", "null"}
+    assert r["steps"][2]["status"] == "pass"
+
+
+def test_one_version_has_no_overfitting_probability_and_says_why():
+    r = run(bars(), rule=ANYTHING)
+    assert r["report"]["pbo"] is None and "one version" in r["report"]["pbo_note"]
+    assert "pbo" not in {c["name"] for c in r["steps"][2]["checks"]}
+
+
+def test_a_limit_that_cannot_be_measured_keeps_the_held_back_days_closed():
+    b = bars()
+    # Two versions but 25 in sample sessions: too few to measure overfitting.
+    r = run_checks("ma_cross", PARAMS | {"fast": [3, 5]}, b, EX, b.session_date[24], rule=ANYTHING,
+                   limits=NO_LIMITS | {"pbo": 0.2})
+    assert states(r)[2] == "not_measured" and states(r)[3] == "pass" and states(r)[5] == "not_run"
+    assert r["opened_held_back"] is False
+
+
+def test_doubled_costs_are_judged_by_the_same_rule():
+    b, ex = bars(), replace(EX, cost_per_contract=3)
+    net = run(b, rule=ANYTHING, ex=ex)["report"]["metrics"]["return_pct"]
+    # The plain backtest meets this exactly; with costs doubled it makes less.
+    r = run(b, rule=[{"metric": "return_pct", "op": ">=", "value": net}], ex=ex)
+    assert states(r)[0] == "pass" and states(r)[4] == "fail" and states(r)[5] == "not_run"
+
+
+def test_look_ahead_is_caught(monkeypatch):
+    import engine.backtest as bt
+    real = bt.signals
+
+    def peeking(template, p, b, first, last, cache=None):
+        entry, exit_, stop = real(template, p, b, first, last, cache)
+        # Trade only when the very last close of the data is above the first: it changes when later bars are cut.
+        return entry * (1 if b.c[-1] > b.c[0] else -1), exit_, stop
+
+    monkeypatch.setattr(bt, "signals", peeking)
+    b = next(x for x in (random_walk(s, sessions=80, per=20) for s in range(40))
+             if len({bool(x.c[n - 1] > x.c[0]) for n in (400, 800, 1200)}) > 1)
+    r = run(b, rule=ANYTHING)
+    assert states(r)[:3] == ["pass", "fail", "not_run"]
+    assert r["steps"][1]["checks"][0]["value"] > 0
+
+
+def test_no_rule_and_bad_split_are_refused():
+    b = bars()
+    with pytest.raises(BacktestError):
+        run(b, rule=[])
+    with pytest.raises(BacktestError):
+        run_checks("ma_cross", PARAMS, b, EX, b.session_date[-1], rule=RULE, limits=NO_LIMITS)
+    with pytest.raises(BacktestError):
+        run(b, combination=2)
+
+
+def test_percent_fee_is_charged_on_both_fills():
+    b = bars()
+    free = run_backtest("ma_cross", PARAMS, b, EX)["rows"][0]
+    paid = run_backtest("ma_cross", PARAMS, b, replace(EX, fee_pct=0.1))["rows"][0]
+    lost = free["metrics"]["net_pnl"] - paid["metrics"]["net_pnl"]
+    price, mult = float(np.median(b.c)), EX.point_value * EX.contracts
+    assert np.isclose(lost, paid["metrics"]["total_trades"] * 2 * price * mult * 0.001, rtol=0.2)

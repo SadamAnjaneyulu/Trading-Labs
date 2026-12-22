@@ -87,6 +87,30 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
+## Gated tests (run_checks)
+
+One version of a stored template backtest or validation goes through these in order and stops at the first fail.
+Steps 1 to 5 read only sessions up to `is_end`.
+
+1. **Backtest**: return above 0 and profit factor above 1.
+2. **Look ahead**: rerun with the data cut at one third and two thirds. Trades that closed before the cut must be identical.
+3. **Overfitting**: the user's gate limits for deflated Sharpe, probability of backtest overfitting (grids only), share of
+   profit from the 5 best trades, and the null percentile (this version's Sharpe against the best of the grid in
+   block bootstrap resamples with no edge). A gate without a limit is skipped.
+4. **Walk forward**: 5 rolling folds picking by Sharpe, efficiency against the user's limit. For a grid this judges
+   picking from the grid, not the one version. No ratio because training lost money counts as a fail.
+5. **Costs doubled**: commission, exchange fee and slippage times 2, judged by the rule of step 1.
+6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
+   measured and passed. If any earlier run already showed those days the step is marked contaminated.
+
+Every metric, deflated Sharpe, probability of overfitting and regimes (20 sessions of history, in sample terciles) are
+reported whether or not a step fails. The trial count is this grid plus earlier combinations tested on the same series;
+with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
+
+**Exchange fee.** A backtest on `binance` or `binance-perp` that gives no `fee_pct` is charged the published regular
+user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
+run_python_strategy does not apply `fee_pct`.
+
 ## Deeper statistics (get_run_trades, series_stats)
 
 The seven desk metrics stay the headline. The deeper statistics sit under them and never rank or gate a result.

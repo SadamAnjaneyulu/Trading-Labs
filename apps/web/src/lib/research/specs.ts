@@ -19,6 +19,7 @@ export const executionSchema = z
     intrabar: z.enum(["stop_first", "target_first", "skip"]).describe("When one bar touches both stop and target"),
     capital: z.number().positive().describe("Starting capital for returns, Sharpe and drawdown"),
     days_per_year: z.union([z.literal(252), z.literal(365)]).optional().describe("252 for exchange calendars (default), 365 for crypto"),
+    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on binance markets, the published taker fee is used"),
   })
   .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
 
@@ -148,7 +149,7 @@ export const codeCheckSchema = z.object({
     .describe("How many cut points the look ahead test uses, evenly spaced through the window's sessions. 2 when left out"),
 });
 
-export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run"] as const;
+export const JOB_TOOLS = ["run_backtest", "validate_strategy", "time_of_day_profile", "check_strategy_code", "run_python_strategy", "train_ml_model", "rerun_research_run", "run_checks"] as const;
 export const jobIdSchema = z.object({ id: z.string().min(1).max(40).describe("Job id from submit_job") });
 
 export const rerunSchema = z.object({ id: z.string().min(1).max(40).describe("Research run id from list_research_runs") });
@@ -289,6 +290,20 @@ export const TOOL_SPECS = {
       "walk forward inside the in sample window, cost stress, Monte Carlo and volatility and trend regimes. Each call is logged, and a repeat look " +
       "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them.",
     input: validateSchema,
+    readOnly: false,
+  },
+  run_checks: {
+    title: "Run the gated tests on a stored backtest",
+    description:
+      "Takes one version of a stored template backtest or validation through the tests in order and stops at the first fail: backtest " +
+      "(return above 0 and profit factor above 1), look ahead, overfitting (the user's gate limits), walk forward, costs and slippage doubled, " +
+      "then the held back sessions after is_end. Reports every metric, deflated Sharpe, probability of overfitting and regimes. Held back " +
+      "sessions are read only when every step before passes. For a clean held back test, backtest only up to a date first.",
+    input: z.object({
+      id: z.string().min(1).max(40).describe("Run id of the backtest or validation"),
+      combination: z.number().int().min(1).optional().describe("Version in that run, from 1. Needed when it has several"),
+      is_end: isEnd.optional().describe("Sessions after this date are held back. Left out: the run's is_end or last session"),
+    }),
     readOnly: false,
   },
   time_of_day_profile: {

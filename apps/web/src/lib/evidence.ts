@@ -2,7 +2,7 @@ import type { AgentStep } from "@/lib/ai";
 
 /** Tools that compute something new from market or trade data. A code check is not a test of an idea. */
 const TESTS = new Set([
-  "run_backtest", "validate_strategy", "time_of_day_profile", "order_book_study", "run_python_strategy", "train_ml_model",
+  "run_backtest", "validate_strategy", "run_checks", "time_of_day_profile", "order_book_study", "run_python_strategy", "train_ml_model",
   "series_stats", "score_trades", "run_funded_lab", "rerun_research_run", "get_run_trades",
 ]);
 const QUEUED = new Set(["start_bulk_backtest", "submit_job"]);

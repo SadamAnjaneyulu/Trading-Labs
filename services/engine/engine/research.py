@@ -218,7 +218,7 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         "combinations": n, "bars": b.n,
         "in_sample": {"first": is_s[0].isoformat(), "last": is_s[-1].isoformat(), "sessions": len(is_s)},
         "out_of_sample": {"first": oos_s[0].isoformat(), "last": oos_s[-1].isoformat(), "sessions": len(oos_s)},
-        "execution": ex.__dict__,
+        "execution": ex.to_dict(),
         "deflated_sharpe": {"n_trials": n_trials, "prior_trials": prior_trials, "trial_sharpe_sd_annual": sd_annual,
                             "null_best_sharpe_annual": None if sr_star is None else sr_star * math.sqrt(ex.days_per_year)},
         "rows": rows,
@@ -315,7 +315,7 @@ def score_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Exec
         })
     return {"template": "ai_code", "combinations": len(combos), "bars": b.n, "sessions": len(b.session_date),
             "first_session": b.session_date[0].isoformat(), "last_session": b.session_date[-1].isoformat(),
-            "execution": ex.__dict__, "rows": rows, "trades": None}
+            "execution": ex.to_dict(), "rows": rows, "trades": None}
 
 
 def validate_code_sets(combos: list[dict], trades_csv: list[str], b: Bars, ex: Execution, is_end: date, *,

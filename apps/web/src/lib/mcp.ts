@@ -12,7 +12,7 @@ export const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "20
 export const SERVER_INFO = { name: "trading-labs", title: "Trading Labs", version: "1.0.0" };
 
 export const INSTRUCTIONS = `Trading Labs is a quant research desk. These tools run backtests, validation, time of day studies and AI written strategy code on the user's own market data lake, and record every run in a research ledger.
-Start with list_market_data and list_instruments. Use run_backtest for discovery (in sample dates only), validate_strategy for in and out of sample with walk forward, PBO, deflated Sharpe, cost stress, Monte Carlo and regimes, time_of_day_profile for bias by time slot or weekday, and run_python_strategy when no template fits.
+Start with list_market_data and list_instruments. Use run_backtest for discovery (in sample dates only), run_checks to take one version of a backtest through the gated tests in order (it stops at the first fail), validate_strategy for in and out of sample with walk forward, PBO, deflated Sharpe, cost stress, Monte Carlo and regimes, time_of_day_profile for bias by time slot or weekday, and run_python_strategy when no template fits.
 Long result tables are paged: get_research_run with the run id and an offset returns the next rows.
 
 ${RESEARCH_RULES}`;

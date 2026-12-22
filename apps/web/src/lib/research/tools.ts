@@ -7,7 +7,8 @@ import { applyPaper, books } from "@/lib/paperStore";
 import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS } from "@/lib/baseCosts";
+import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
+import { BACKTEST_RULE, sawAfter, summariseChecks } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestResult, type BarsResult, type BulkRow, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
@@ -304,7 +305,11 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   ctx = { ...ctx, t0: Date.now() };
   if (name === "check_strategy_code" || name === "run_python_strategy") args = await resolveCode(ctx.userId, args);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn);
+  // A crypto test given no fee is charged the exchange's published one, and the run says so.
+  const priced = ["run_backtest", "validate_strategy", "train_ml_model", "start_bulk_backtest"].includes(name) ? withExchangeFee(args) : { args, added: false };
+  args = priced.args;
   ctx.sources = await checkSettings(ctx.userId, args);
+  if (priced.added && ctx.sources) ctx.sources.fee_pct = "published exchange fee";
 
   switch (name) {
     case "list_market_data": {
@@ -372,6 +377,65 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
         summary: { kind: "validation", ...r, oos_looks_before: oos.looksBefore },
       });
       return { summary: summariseValidation(r, oos, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, Boolean(count_prior_trials)), data: { ...r, oos_looks_before: oos.looksBefore }, runId };
+    }
+    case "run_checks": {
+      const a = parse(name, args);
+      const src = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
+      if (!src) throw new ToolInputError("No research run with that id.");
+      const from = (src.summary ?? {}) as { kind?: string; rows?: unknown[] };
+      if (from.kind !== "backtest" && from.kind !== "validation")
+        throw new ToolInputError("These tests cover template backtests and validations. For AI written code, check_strategy_code runs the look ahead test.");
+      const ds = (src.dataset ?? {}) as { request?: unknown; to?: string; is_end?: string };
+      if (ds.request === undefined) throw new ToolInputError("This run was saved before reruns were recorded, so its settings are not on file. Run the backtest again.");
+      const versions = from.rows?.length ?? src.combinations;
+      if (a.combination === undefined && versions > 1) throw new ToolInputError(`This run has ${versions} versions. Say which one with combination.`);
+      const combination = a.combination ?? 1;
+      const stored = withExchangeFee(ds.request);
+      const sources = await checkSettings(ctx.userId, stored.args);
+      ctx.sources = sources && stored.added ? { ...sources, fee_pct: "published exchange fee" } : sources;
+      const req = parse("run_backtest", stored.args);
+      const isEnd = a.is_end ?? ds.is_end ?? ds.to;
+      if (!isEnd) throw new ToolInputError("Give is_end: the sessions after it are held back.");
+      // No end: the held back sessions are the ones after is_end, which the first backtest may have stopped short of.
+      const { end: _end, ...series } = req;
+      await enforceLock(ctx.userId, { ...series, is_end: isEnd });
+      const before = await searchSize(ctx.userId, series);
+      const label = `Checks: ${series.template} on ${series.symbol} ${series.timeframe}`;
+      let r;
+      try {
+        r = await slot(async () =>
+          engine.checks({
+            ...series, is_end: isEnd, combination, rule: BACKTEST_RULE, limits: await effectiveGates(ctx.userId),
+            prior_trials: Math.max(0, before.combinations - src.combinations),
+          }),
+        );
+      } catch (e) {
+        if (e instanceof Error && e.message.includes("is_end must leave"))
+          throw new ToolInputError(`There are no sessions after ${isEnd} to hold back. Give an earlier is_end. Because the first backtest already showed those days, the last step will be marked as seen.`);
+        throw e;
+      }
+      let seen = 0;
+      if (r.opened_held_back) {
+        const earlier = await db.searchRun.findMany({
+          where: { userId: ctx.userId, AND: [{ dataset: { path: ["market"], equals: series.market } }, { dataset: { path: ["symbol"], equals: series.symbol } }, { dataset: { path: ["timeframe"], equals: series.timeframe } }] },
+          select: { dataset: true, summary: true },
+        });
+        const looks = await oosLook(ctx.userId, seriesKey(series), r.held_back.first, r.held_back.last, label);
+        seen = looks.looksBefore + sawAfter(earlier, isEnd);
+        const last = r.steps.at(-1)!;
+        if (seen) {
+          last.status = "contaminated";
+          last.note = `These days were already shown by ${seen} earlier run${seen === 1 ? "" : "s"}. CONTAMINATED OOS: not independent evidence.`;
+        }
+      }
+      const { fingerprint: engineFp, ...result } = r;
+      const request = { ...series, id: a.id, combination, is_end: isEnd };
+      const runId = await ledger(ctx, {
+        label, grid: { of: src.id, combination, is_end: isEnd }, combinations: r.combinations,
+        dataset: dataset(series, { of: src.id, is_end: isEnd, execution: r.execution, request, fingerprint: makeFingerprint({ engine: engineFp, request, result }) }),
+        summary: { kind: "checks", of: src.id, seen_before: seen, ...result },
+      });
+      return { summary: summariseChecks(r, runId), data: result, runId };
     }
     case "time_of_day_profile": {
       const a = parse(name, args);

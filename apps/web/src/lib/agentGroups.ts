@@ -10,7 +10,7 @@ export const BASE_TOOLS = ["list_market_data", "list_instruments"] as const sati
 
 export const TOOL_GROUPS = {
   backtest: ["run_backtest", "time_of_day_profile"],
-  validate: ["validate_strategy"],
+  validate: ["validate_strategy", "run_checks"],
   code: ["check_strategy_code", "run_python_strategy", "get_example_code"],
   code_files: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
   study: ["order_book_study", "series_stats", "list_templates"],

@@ -5,6 +5,8 @@ import { num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 import type { FundedRun } from "@/lib/engine";
 import { fundedRows } from "@/lib/research/format";
+import { ChecksCard } from "./ChecksCard";
+import type { ChecksResult } from "@/lib/engine";
 
 type P = Record<string, string | number | boolean>;
 
@@ -34,7 +36,7 @@ function SevenCells({ m }: { m: Seven | null | undefined }) {
 function ExecutionLine({ ex }: { ex: BacktestExecution }) {
   return (
     <>
-      Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
+      Execution: {ex.contracts} contract(s), point value {ex.point_value}, cost {ex.cost_per_contract} per contract round trip, slippage {ex.slippage_points} points per side, {ex.fee_pct ? `exchange fee ${ex.fee_pct}% per fill, ` : ""}both hit in one bar: {ex.intrabar.replace("_", " ")}, capital {ex.capital.toLocaleString("en-US")}.
     </>
   );
 }
@@ -570,6 +572,7 @@ export function ToolResultView({ tool, result }: { tool: string; result: unknown
   if (!result || typeof result !== "object") return null;
   if (tool === "run_backtest") return <BacktestRunTable r={result as BacktestResult} />;
   if (tool === "validate_strategy") return <ValidationCard r={result as ValidateResult} />;
+  if (tool === "run_checks") return <ChecksCard r={result as ChecksResult} />;
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
   if (tool === "check_strategy_code") return <CodeCheckCard r={result as CodeCheckData} />;
   if (tool === "run_python_strategy" && "rows" in result) {

@@ -1,0 +1,81 @@
+/** The gated tests: the pass mark of the first step, and what a stored result says in words. Pure. */
+import type { ChecksResult, CheckRow, CheckStep } from "@/lib/engine";
+
+/** What a backtest must show before the harder tests run. The user chose "profit after costs" on 22 Dec 2026. */
+export const BACKTEST_RULE = [
+  { metric: "return_pct", op: ">", value: 0 },
+  { metric: "profit_factor", op: ">", value: 1 },
+] as const;
+
+export const STEP_NAMES: Record<CheckStep["key"], string> = {
+  backtest: "Backtest",
+  lookahead: "Look ahead",
+  overfitting: "Overfitting",
+  walk_forward: "Walk forward",
+  stress: "Costs and slippage doubled",
+  held_back: "Held back days",
+};
+
+export const STATUS_NAMES: Record<CheckStep["status"] | CheckRow["status"], string> = {
+  pass: "Pass", fail: "Fail", not_run: "Not run", not_measured: "Not measured", no_limit: "No limit set", contaminated: "Already seen",
+};
+
+export const CHECK_STYLE: Record<CheckStep["status"], string> = {
+  pass: "text-gain", fail: "text-loss", not_run: "text-mute", not_measured: "text-caution", contaminated: "text-caution",
+};
+
+const CHECK_NAMES: Record<string, string> = {
+  total_trades: "Trades", win_rate: "Win rate %", profit_factor: "Profit factor", sharpe: "Sharpe", return_pct: "Return %",
+  max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", changed_trades: "Trades that changed when later bars were cut off",
+  dsr: "Deflated Sharpe", pbo: "Probability of overfitting", top5: "Share of profit from the 5 best trades %", null: "Beats luck in % of resamples",
+  wfe: "Walk forward efficiency",
+};
+
+const OPS: Record<string, string> = { ">": "above", ">=": "at least", "<=": "at most" };
+
+const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
+
+export function checkText(c: CheckRow): string {
+  const name = CHECK_NAMES[c.name] ?? c.name;
+  const limit = c.limit == null ? " (no limit set, so not judged)" : ` (needs ${OPS[c.op] ?? c.op} ${num(c.limit)})`;
+  const value = c.infinite ? "no losing trade" : c.value == null ? "no value" : num(c.value);
+  return `${name}: ${value}${limit}`;
+}
+
+export function checksVerdict(r: Pick<ChecksResult, "steps">): { bad: boolean; text: string } {
+  const failed = r.steps.find((s) => s.status === "fail");
+  if (failed) return { bad: true, text: `Stopped at step ${r.steps.indexOf(failed) + 1}, ${STEP_NAMES[failed.key]}. Later tests did not run.` };
+  const unmeasured = r.steps.filter((s) => s.status === "not_measured");
+  if (unmeasured.length) return { bad: true, text: `${unmeasured.map((s) => STEP_NAMES[s.key]).join(", ")} could not be measured, so the held back days stay closed.` };
+  if (r.steps.at(-1)?.status === "contaminated") return { bad: true, text: "Steps 1 to 5 passed. The held back days were seen before, so they prove nothing new." };
+  return { bad: false, text: "Passed all six steps. Passing is not proof of an edge; paper trade it next." };
+}
+
+/** Sessions after is_end that an earlier run already showed: they can no longer count as unseen. */
+export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string): number {
+  return runs.filter((r) => {
+    const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown };
+    // Validations are counted by the out of sample log itself.
+    if (s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
+    if (s.in_sample) return false;
+    const d = (r.dataset ?? {}) as { to?: string | null; end?: string | null };
+    const last = d.to ?? d.end;
+    return !last || last.slice(0, 10) > isEnd;
+  }).length;
+}
+
+export function summariseChecks(r: ChecksResult, runId?: string): string {
+  const m = r.report.metrics;
+  const f = (x: number | null | undefined) => (x == null ? "n/a" : num(x));
+  const metrics =
+    `trades ${m.total_trades}, win rate ${f(m.win_rate)}%, profit factor ${m.profit_factor_infinite ? "no losses" : f(m.profit_factor)}, Sharpe ${f(m.sharpe)}, ` +
+    `return ${f(m.return_pct)}%, max drawdown ${f(m.max_drawdown_pct)}%, trades per day ${f(m.trades_per_day)}, deflated Sharpe ${f(r.report.dsr)} over ${r.report.n_trials} tries, ` +
+    `probability of overfitting ${r.report.pbo == null ? (r.report.pbo_note ?? "n/a") : `${(r.report.pbo * 100).toFixed(0)}%`}`;
+  const regimes = Object.entries(r.report.regimes?.rows ?? {}).map(([k, v]) => `${k}: ${v.total_trades} trades, net ${f(v.net_pnl)}`).join("; ");
+  const steps = r.steps.map((s, i) => `${i + 1}. ${STEP_NAMES[s.key]}: ${STATUS_NAMES[s.status]}${s.checks.length ? ` | ${s.checks.map(checkText).join("; ")}` : ""}${s.note ? ` | ${s.note}` : ""}`);
+  return `${checksVerdict(r).text}${runId ? ` Run id ${runId}.` : ""}
+Version ${r.combination} of ${r.combinations}, ${r.in_sample.first} to ${r.in_sample.last} (${r.in_sample.sessions} sessions), ${r.held_back.sessions} sessions held back.
+Metrics: ${metrics}
+Regimes: ${regimes || "not enough sessions"}
+${steps.join("\n")}`;
+}
