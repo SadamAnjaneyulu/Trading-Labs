@@ -53,3 +53,9 @@ Run once on real data on 22 December 2026
 open and India VIX from Groww daily candles because it was not yet stored: 1,021 days counted from 24 September 2020
 to 14 November 2024. The close stayed within 1 SD on 72% and within 2 SD on 95% of them (the study: 71% and 95%).
 The card counts more days than the study's 861 because it needs less warm up.
+
+## During the day
+
+Under the card, "Read today so far" gives how much is left to move at each 5 minute close from 9:20 to 15:00, from
+today's ICICI bars, using the forecast that passed `docs/UPDATE_STUDY.md`. It needs an ICICI login and the stored
+days up to yesterday. Never tried against a live ICICI session.
