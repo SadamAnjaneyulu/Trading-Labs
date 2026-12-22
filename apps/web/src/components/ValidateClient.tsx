@@ -58,8 +58,9 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
   const [boot, setBoot] = useState("2000");
   const [meanBlock, setMeanBlock] = useState("5");
   const [ppy, setPpy] = useState("252");
-  const [pbo, setPbo] = useState<PboResult | null>(null);
-  const [rc, setRc] = useState<RealityCheck | null>(null);
+  // Each result keeps the inputs that produced it, so saving records the number on screen even if a box changed since.
+  const [pbo, setPbo] = useState<(PboResult & { sent: Parameters<typeof runPbo>[0] }) | null>(null);
+  const [rc, setRc] = useState<(RealityCheck & { sent: Parameters<typeof runRealityCheck>[0] }) | null>(null);
   const [mErr, setMErr] = useState<string | null>(null);
 
   // walk forward
@@ -101,9 +102,10 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
             onClick={() =>
               start(async () => {
                 setMErr(null);
-                const r = await runPbo({ csv: matrix, n_blocks: Number(blocks) });
+                const sent = { csv: matrix, n_blocks: Number(blocks) };
+                const r = await runPbo(sent);
                 if (!r.ok) return setMErr(r.error);
-                setPbo(r.data);
+                setPbo({ ...r.data, sent });
                 log(`PBO: ${num(r.data.pbo, 3)} over ${r.data.n_splits} splits, ${r.data.n_strategies} combinations`);
               })
             }
@@ -125,7 +127,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
             label="Record this PBO on"
             pending={pending}
             onSave={async (strategyId) => {
-              const r = await saveRobustness({ strategyId, test: "pbo", csv: matrix, n_blocks: Number(blocks) });
+              const r = await saveRobustness({ strategyId, test: "pbo", ...pbo.sent });
               return r.ok ? `Saved PBO ${num(r.data.value, 3)} to ${r.data.name}.` : r.error;
             }}
           />
@@ -156,9 +158,10 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
             onClick={() =>
               start(async () => {
                 setMErr(null);
-                const r = await runRealityCheck({ csv: matrix, n_boot: Number(boot), mean_block: Number(meanBlock), periods_per_year: Number(ppy) });
+                const sent = { csv: matrix, n_boot: Number(boot), mean_block: Number(meanBlock), periods_per_year: Number(ppy) };
+                const r = await runRealityCheck(sent);
                 if (!r.ok) return setMErr(r.error);
-                setRc(r.data);
+                setRc({ ...r.data, sent });
                 log(`Reality Check: p = ${num(r.data.p_value, 4)}, best Sharpe ${num(r.data.max_sharpe_annual)} vs null 95th ${num(r.data.null_best_sharpe_p95)}`);
               })
             }
@@ -182,7 +185,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
             label="Record the noise percentile on"
             pending={pending}
             onSave={async (strategyId) => {
-              const r = await saveRobustness({ strategyId, test: "reality_check", csv: matrix, n_boot: Number(boot), mean_block: Number(meanBlock), periods_per_year: Number(ppy) });
+              const r = await saveRobustness({ strategyId, test: "reality_check", ...rc.sent });
               return r.ok ? `Saved null percentile ${pct(r.data.value)} to ${r.data.name}.` : r.error;
             }}
           />

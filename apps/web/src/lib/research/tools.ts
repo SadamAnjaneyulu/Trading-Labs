@@ -617,7 +617,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const more = page.offset + shown.length < trades.length ? `\nTrades ${page.offset + 1} to ${page.offset + shown.length} of ${trades.length}; next offset ${page.offset + shown.length}.` : "";
       return {
         summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.total_trades > trades.length && !isEnd ? `\nThe engine lists the first 5,000 of ${x.total_trades} trades; the statistics use all of them.` : ""}`,
-        data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
+        data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, exit_reasons: x.exit_reasons, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
           // Every listed trade, for the charts in chat. The engine caps the list, so the full count goes with it.
           curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: x.total_trades },
       };
@@ -732,6 +732,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const stored = (r.summary ?? {}) as Record<string, unknown>;
       const old = ds.fingerprint as RunFingerprint | undefined;
       if (!old || ds.request === undefined) throw new ToolInputError("This run was saved before reruns were recorded, so its exact request is not on file.");
+      // The stored request may predate the lot size check, so it goes through it like a new one.
+      ctx.sources = await checkSettings(ctx.userId, ds.request);
       let fresh: { engine?: EngineFingerprint; result: unknown; code?: string; compare: [unknown, unknown] };
       switch (stored.kind) {
         case "backtest": {

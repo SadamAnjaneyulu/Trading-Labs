@@ -229,4 +229,11 @@ describe("lot size check", () => {
     expect(h.engine.backtest).not.toHaveBeenCalled();
     expect(h.db.searchRun.create).not.toHaveBeenCalled();
   });
+  it("refuses to rerun a stored request with a wrong lot size", async () => {
+    h.engine.backtest = vi.fn();
+    const request = { ...s, template: "ma_cross", params: {}, execution: { ...ex, point_value: 50 } };
+    h.db.searchRun.findFirst = vi.fn(async () => ({ id: "old", label: "Backtest", summary: { kind: "backtest", rows: [] }, dataset: { request, fingerprint: {} } }));
+    await expect(runTool(ctx, "rerun_research_run", { id: "old" })).rejects.toThrow(/NIFTY point value is 65/);
+    expect(h.engine.backtest).not.toHaveBeenCalled();
+  });
 });

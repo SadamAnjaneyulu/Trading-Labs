@@ -97,3 +97,20 @@ def test_api_deep_stats_and_series_stats(tmp_path, monkeypatch):
     assert s.status_code == 200, s.text
     assert s.json()["points"] == 60
     assert _post(c, "/research/series-stats", {**base, "level": "sessions", "max_lag": 10}).status_code == 422
+
+
+def test_deep_stats_in_sample_equals_the_validation(tmp_path, monkeypatch):
+    """One trade list and one window must give one set of numbers, flat days at the edges included."""
+    c = _lake(tmp_path, monkeypatch)
+    one = {"range_bars": 6, "direction": "long", "stop_type": "range", "stop_value": 0, "target_type": "r", "target_value": 2, "intraday": True}
+    base = {"market": "cme", "symbol": "MNQ", "timeframe": "1m", "template": "opening_range_breakout", "execution": EX.__dict__}
+    days = [d.isoformat() for d in sorted(set(random_walk(9, sessions=60, per=30).session_date))]
+    traded = {t["session"] for t in _post(c, "/research/deep-stats", {**base, "params": one}).json()["trades"]}
+    # end the in sample window on a session without a trade, where the two calendars differed
+    cut = next(d for d in days[30:] if d not in traded)
+    v = _post(c, "/research/validate", {**base, "params": one, "is_end": cut})
+    assert v.status_code == 200, v.text
+    d = _post(c, "/research/deep-stats", {**base, "params": one, "is_end": cut}).json()
+    want = v.json()["rows"][0]["in_sample"]
+    for k, x in d["metrics"].items():
+        assert x == want[k], k
