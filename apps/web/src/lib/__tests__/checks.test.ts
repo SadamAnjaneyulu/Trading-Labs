@@ -35,13 +35,20 @@ describe("what the gated tests say", () => {
   it("counts earlier runs that already showed the held back days", () => {
     const run = (kind: string, to: string | null, extra = {}) => ({ summary: { kind, ...extra }, dataset: { to } });
     const earlier = [run("backtest", "2025-12-31"), run("backtest", "2025-06-30"), run("code", null), run("validation", "2025-12-31"), run("series_stats", null)];
-    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY")).toBe(2);
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(2);
   });
 
   it("counts earlier gated tests with a later cutoff, and time profiles of every session", () => {
     const run = (kind: string, is_end: string | null, to: string | null = null) => ({ summary: { kind }, dataset: { is_end, to } });
     const earlier = [run("checks", "2025-09-30"), run("checks", "2025-06-30"), run("time_profile", null), run("time_profile", "2025-09-30")];
-    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY")).toBe(2);
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(2);
+  });
+
+  it("counts days an earlier validation was built on, unless the out of sample log already has it", () => {
+    const at = (is_end: string) => [{ summary: { kind: "validation", in_sample: {} }, dataset: { is_end } }, { summary: { in_sample: {} }, dataset: { is_end } }, { summary: { kind: "code_grid", in_sample: {} }, dataset: { request: { is_end } } }];
+    expect(sawAfter(at("2025-06-30"), "2025-03-31", "nse/NIFTY", "2025-06-30")).toBe(3);
+    expect(sawAfter(at("2025-06-30"), "2025-03-31", "nse/NIFTY", "2025-12-31")).toBe(0);
+    expect(sawAfter(at("2025-03-31"), "2025-03-31", "nse/NIFTY", "2025-06-30")).toBe(0);
   });
 
   it("counts a bulk search of the same series that went past the cutoff", () => {
@@ -50,7 +57,7 @@ describe("what the gated tests say", () => {
       bulk("2025-09-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m@15m"], "queued"),
       bulk("2025-06-30", ["nse/NIFTY/5m"]), bulk("2025-09-30", ["nse/NIFTYBEES/5m"]), bulk("2025-09-30", ["nse/NIFTY/5m"], "failed_to_start"),
     ];
-    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY")).toBe(2);
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY", "2025-12-31")).toBe(2);
   });
 });
 

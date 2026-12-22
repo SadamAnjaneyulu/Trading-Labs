@@ -318,7 +318,7 @@ async function gatedTests(ctx: ToolContext, a: GatedRun): Promise<{ result: Chec
       select: { dataset: true, summary: true },
     });
     const looks = await oosLook(ctx.userId, seriesKey(a.series), r.held_back.first, r.held_back.last, a.label);
-    seen = looks.looksBefore + sawAfter(earlier, a.isEnd, instrument(a.series));
+    seen = looks.looksBefore + sawAfter(earlier, a.isEnd, instrument(a.series), r.held_back.last);
     const last = r.steps.at(-1)!;
     if (seen) {
       last.status = "contaminated";

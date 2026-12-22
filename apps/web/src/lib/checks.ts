@@ -76,8 +76,11 @@ export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: Che
   return { next, goPast: next === "held_back" ? [...goPast, "held_back"] : goPast };
 }
 
-/** Sessions after is_end that an earlier run already showed: they can no longer count as unseen. */
-export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, instrument: string): number {
+/**
+ * Earlier runs that already showed sessions after is_end, up to the last held back one: those can no longer count as
+ * unseen. Looks the out of sample log holds are left to it, so none counts twice.
+ */
+export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
   return runs.filter((r) => {
     const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown; status?: string };
     // A bulk run searches every session up to its own is_end, and lists its series under ideas.
@@ -86,11 +89,15 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: 
       if (s.status === "failed_to_start" || !b.ideas?.some((k) => k.startsWith(`${instrument}/`))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
-    const own = (r.dataset ?? {}) as { is_end?: string | null };
+    const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
     // Gated tests read every session up to their own is_end, whether or not they went on to the held back days.
     if (s.kind === "checks") return !!own.is_end && own.is_end.slice(0, 10) > isEnd;
-    // A time profile with no is_end studies every session. Validations, ML runs and profiles with an is_end are
-    // counted by the out of sample log itself.
+    // A validation, ML run or profile was built on every session up to its own cutoff. The log has only what came after
+    // that, so when the held back days end by then, nothing else would count it.
+    const cutoff = (own.is_end ?? own.request?.is_end)?.slice(0, 10);
+    if (cutoff && cutoff > isEnd && cutoff >= heldLast) return true;
+    // A time profile with no is_end studies every session. Later looks by validations, ML runs and profiles with
+    // an is_end are in the out of sample log.
     const profile = s.kind === "time_profile" && !own.is_end;
     if (!profile && s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
     if (s.in_sample) return false;
