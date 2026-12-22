@@ -31,7 +31,7 @@ import pyarrow.compute as pc
 from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, simulate
 from .lake import TIMEFRAMES, Lake, LakeError, parse_hours
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
-from .research import evaluate_trade_lists
+from .research import evaluate_trade_lists, search_checks
 
 MAX_IDEAS = 50
 MAX_COMBOS_PER_IDEA = 20_000
@@ -228,19 +228,30 @@ def reduce(spec: dict, lake: Lake, shards: list[dict], with_validation: bool = T
         b = _bars(lake, idea, spec["is_end_date"])
         first, last = b.session_bounds()
         ex, cache = idea["_ex"], {}
-        per, amb = [], []
-        for r in surv:
-            tr, _, a = simulate(idea["template"], r["params"], b, ex, first, last, cache)
-            per.append([t for t, _ in tr])
-            amb.append(a)
+        # PBO and walk forward judge how a version gets picked, so they need every version searched. The
+        # survivors were picked on this same window: measured on them alone, both would look too good.
+        versions = idea["_combos"] if len(idea["_combos"]) <= MAX_VALIDATE else [r["params"] for r in surv]
+        lists, amb_of = [], {}
+        for p in versions:
+            tr, _, a = simulate(idea["template"], p, b, ex, first, last, cache)
+            lists.append([t for t, _ in tr])
+            amb_of[json.dumps(p, sort_keys=True)] = a
+        at = {json.dumps(p, sort_keys=True): i for i, p in enumerate(versions)}
+        keys = [json.dumps(r["params"], sort_keys=True) for r in surv]
         try:
-            ev = evaluate_trade_lists([r["params"] for r in surv], per, amb, b, ex, spec["is_end_date"],
-                                      walk_forward=v_spec.get("walk_forward"), extra_costs=v_spec.get("extra_costs") or [],
+            ev = evaluate_trade_lists([r["params"] for r in surv], [lists[at[x]] for x in keys], [amb_of[x] for x in keys],
+                                      b, ex, spec["is_end_date"], extra_costs=v_spec.get("extra_costs") or [],
                                       monte_carlo_runs=int(v_spec.get("monte_carlo_runs") or 0),
                                       regime_lookback=v_spec.get("regime_lookback"),
                                       prior_trials=n_trials - len(surv),
                                       # survivors are a selected subset: use the spread of every tested combination
-                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year), held_back=False)
+                                      trial_sharpe_sd_annual=sd_annual.get(ex.days_per_year), held_back=False,
+                                      search_wide=False)
+            if len(versions) == len(idea["_combos"]):
+                ev.update(search_checks(lists, versions, list(b.session_date), ex, v_spec.get("walk_forward")))
+            else:
+                ev["pbo"] = {"skipped": f"this idea has {len(idea['_combos']):,} versions; overfitting and walk forward "
+                                        f"checks run on all of them or not at all, up to {MAX_VALIDATE:,}"}
         except (BacktestError, ValueError) as e:
             validation.append(head | {"skipped": str(e)})
             continue

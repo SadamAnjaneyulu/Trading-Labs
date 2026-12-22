@@ -401,7 +401,7 @@ export const TOOL_SPECS = {
     description:
       "Runs many ideas and large grids on GitHub Actions in parallel (free runner minutes), for searches too big for run_backtest. It reads in sample " +
       "bars only, with the same fills and costs as run_backtest. The user's kill gates then drop combinations on their in sample metrics, and only the survivors " +
-      "get further in sample checks (deflated Sharpe counting every combination of the run, earlier bulk runs and other tests on its instruments, PBO, optional checks). " +
+      "get further in sample checks (deflated Sharpe counting every combination of the run, earlier bulk runs and other tests on its instruments, PBO and walk forward over every version of an idea with survivors, optional checks). " +
       "The days after is_end are never read here: run_checks opens them for one version the user picks. " +
       "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
     input: bulkSchema,

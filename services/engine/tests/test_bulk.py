@@ -86,6 +86,29 @@ def test_reduce_counts_every_trial_and_validates_only_survivors(tmp_path, monkey
     assert r2["survivors"] == 0 and r2["validation"] == []
 
 
+def test_overfitting_and_walk_forward_judge_every_version_not_the_survivors(tmp_path, monkeypatch):
+    lake, _ = setup_lake(tmp_path, monkeypatch)
+    wf = {"walk_forward": {"folds": 3, "mode": "rolling", "select_by": "sharpe"}}
+
+    def run(gates):
+        s = spec(gates=gates, validate=wf)
+        return bulk.reduce(s, lake, [bulk.run_shard(s, lake, 0, 1)])
+
+    everything = run([])
+    sharpes = sorted(r["in_sample"]["sharpe"] for r in everything["rows"] if r["idea"] == 0)
+    best_only = run([{"metric": "sharpe", "op": ">=", "value": sharpes[-1]}])
+    a = next(v for v in everything["validation"] if v["idea"] == 0)
+    b = next(v for v in best_only["validation"] if v["idea"] == 0)
+    assert len(b["rows"]) < len(a["rows"])
+    assert b["pbo"] == a["pbo"] and b["pbo"]["n_strategies"] == len(a["rows"])
+    assert b["walk_forward"] == a["walk_forward"]
+
+    monkeypatch.setattr(bulk, "MAX_VALIDATE", 2)
+    big = run([{"metric": "sharpe", "op": ">=", "value": sharpes[-1]}])
+    v = next(v for v in big["validation"] if v["idea"] == 0)
+    assert "all of them or not at all" in v["pbo"]["skipped"] and "walk_forward" not in v
+
+
 def test_a_bulk_run_never_reads_or_reports_the_held_back_days(tmp_path, monkeypatch):
     lake, t = setup_lake(tmp_path, monkeypatch)
     checks = {"walk_forward": {"folds": 3, "mode": "rolling", "select_by": "sharpe"}, "extra_costs": [5.0], "monte_carlo_runs": 100, "regime_lookback": 5}

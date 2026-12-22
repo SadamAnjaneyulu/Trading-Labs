@@ -172,17 +172,31 @@ def validate_grid(template: str, params: dict, b: Bars, ex: Execution, is_end: d
         prior_trials=prior_trials)}
 
 
+def search_checks(is_tr: list[list[Trade]], combos: list[dict], is_s: list[date], ex: Execution,
+                  walk_forward: dict | None = None, pbo_blocks: int = 16, seed: int = 0) -> dict:
+    """PBO and walk forward over the in sample trades of every version that was searched."""
+    # Probability of backtest overfitting on the IS daily returns of every combination.
+    if len(combos) >= 2 and len(is_s) >= 2 * pbo_blocks:
+        pbo = pbo_cscv(daily_matrix(is_tr, is_s, ex.capital), pbo_blocks, 5000, seed).to_dict()
+        pbo.pop("logits", None)
+    else:
+        pbo = {"skipped": f"needs at least 2 combinations and {2 * pbo_blocks} in sample sessions"}
+    return {"pbo": pbo} | ({"walk_forward": _walk_forward(is_tr, combos, is_s, ex, walk_forward)} if walk_forward else {})
+
+
 def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambiguous: list[int], b: Bars,
                          ex: Execution, is_end: date, *, walk_forward: dict | None = None,
                          extra_costs: list[float] | None = None, monte_carlo_runs: int = 0,
                          regime_lookback: int | None = None, pbo_blocks: int = 16, seed: int = 0,
                          prior_trials: int = 0, trial_sharpe_sd_annual: float | None = None,
-                         held_back: bool = True) -> dict:
+                         held_back: bool = True, search_wide: bool = True) -> dict:
     """The IS and OOS checks for any set of trade lists on the same bars, one list per combination.
     held_back=False: the bars stop at is_end, so nothing out of sample is read or reported.
     prior_trials: variants of the same idea tested in earlier runs; they widen the deflated Sharpe's trial count.
     trial_sharpe_sd_annual: spread of annual Sharpe across every trial, when these lists are a selected subset
-    (for example the survivors of kill gates). Without it the spread is taken from these lists themselves."""
+    (for example the survivors of kill gates). Without it the spread is taken from these lists themselves.
+    search_wide=False leaves out PBO and walk forward: both judge how a version was picked, so they mean nothing on a
+    subset already picked on this window. The caller then runs search_checks on every version it searched."""
     n = len(combos)
     sessions = list(b.session_date)
     is_s = [d for d in sessions if d <= is_end]
@@ -227,16 +241,8 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         "rows": rows,
     }
 
-    # Probability of backtest overfitting on the IS daily returns of every combination.
-    if n >= 2 and len(is_s) >= 2 * pbo_blocks:
-        pbo = pbo_cscv(daily_matrix(is_tr, is_s, ex.capital), pbo_blocks, 5000, seed).to_dict()
-        pbo.pop("logits", None)
-        out["pbo"] = pbo
-    else:
-        out["pbo"] = {"skipped": f"needs at least 2 combinations and {2 * pbo_blocks} in sample sessions"}
-
-    if walk_forward:
-        out["walk_forward"] = _walk_forward(is_tr, combos, is_s, ex, walk_forward)
+    if search_wide:
+        out.update(search_checks(is_tr, combos, is_s, ex, walk_forward, pbo_blocks, seed))
 
     if extra_costs:
         for i in range(n):

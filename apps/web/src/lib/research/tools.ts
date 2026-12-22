@@ -882,7 +882,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const val = r.validation.map((v) =>
         v.skipped
           ? `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, further checks skipped: ${v.skipped}`
-          : `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, probability of overfitting among them ${v.pbo && "pbo" in v.pbo ? n(v.pbo.pbo, 3) : `n/a (${v.pbo?.skipped ?? "not measured"})`}` +
+          : `Idea ${v.idea + 1} (${v.name}): ${v.survivors} survivors, probability of overfitting across all of the idea's versions ${v.pbo && "pbo" in v.pbo ? n(v.pbo.pbo, 3) : `n/a (${v.pbo?.skipped ?? "not measured"})`}` +
             (v.walk_forward ? `, walk forward efficiency ${n(v.walk_forward.efficiency?.wfe)}` : ""),
       );
       return {
