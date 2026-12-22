@@ -5,6 +5,7 @@ import pytest
 
 from engine import day_study as ds
 from engine import morning
+from engine import update_study as us
 
 from test_day_study import days
 
@@ -69,3 +70,59 @@ def test_levels_and_refusals(data):
         ask(d, {k: v for k, v in vix.items() if k != d.dates[699]}, 700)
     with pytest.raises(ValueError, match="needs 500"):
         ask(d, vix, 400)
+
+
+def minutes_of(d, t, bars):
+    """Today's first 5 minute bars as minute bars: the first and last minute of each."""
+    out = []
+    for j in range(bars):
+        out.append((5 * j, d.o[t, j], d.h[t, j], d.l[t, j], d.c[t, j]))
+        out.append((5 * j + 4, d.c[t, j], d.c[t, j], d.c[t, j], d.c[t, j]))
+    return out
+
+
+def test_the_update_says_what_the_study_scored_at_that_time(data):
+    d, vix = data
+    t = 700
+    f = us.forecasts(d, vix)
+    for bars in (1, 30, 69):
+        r = morning.during(d, vix, d.dates[t], minutes_of(d, t, bars), d.dates[t])
+        assert r["as_at"] == us.clock(bars) and r["price"] == d.c[t, bars - 1]
+        assert r["reading"] == pytest.approx(np.sqrt(f["updated"][bars - 1, t] / f["kept"][bars - 1, t]), rel=1e-9)
+
+
+def test_the_update_reads_nothing_after_now(data):
+    d, vix = data
+    t = 700
+    wild = ds.Days(d.dates, d.o.copy(), d.h.copy(), d.l.copy(), d.c.copy(), d.bars)
+    for k in (wild.o, wild.h, wild.l, wild.c):
+        k[t:] *= 1.5
+    ask_ = lambda days_: morning.during(days_, vix, d.dates[t], minutes_of(d, t, 30), d.dates[t])
+    assert ask_(wild) == ask_(d)
+    # A minute of a bar that has not finished changes nothing either.
+    unfinished = minutes_of(d, t, 30) + [(151, d.c[t, 29] * 1.05, d.c[t, 29] * 1.05, d.c[t, 29], d.c[t, 29] * 1.05)]
+    assert morning.during(d, vix, d.dates[t], unfinished, d.dates[t]) == ask_(d)
+
+
+def test_the_update_refuses_bars_it_cannot_trust(data):
+    d, vix = data
+    t = 700
+    bars = minutes_of(d, t, 30)
+    with pytest.raises(ValueError, match="do not start at 09:15"):
+        morning.today_slots(bars[2:])
+    with pytest.raises(ValueError, match="first update comes at 09:20"):
+        morning.today_slots(bars[:1])
+    with pytest.raises(ValueError, match="gaps"):
+        morning.today_slots(bars[:10] + bars[40:])
+    assert len(morning.today_slots(minutes_of(d, t, 75))[1]) == 69       # nothing is updated after 15:00
+
+
+def test_the_update_fits_and_counts_nothing_held_back(data):
+    d, vix = data
+    t, lock = 780, d.dates[650]
+    ask_ = lambda days_: morning.during(days_, vix, d.dates[t], minutes_of(d, t, 30), lock)
+    wild = ds.Days(d.dates, d.o, d.h.copy(), d.l.copy(), d.c, d.bars)
+    wild.h[650:t] *= 1.1
+    wild.l[650:t] *= 0.9
+    a = ask_(d)
+    assert ask_(wild) == a and a["fitted_to"] == d.dates[649].isoformat()
