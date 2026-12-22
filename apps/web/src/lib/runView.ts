@@ -1,0 +1,84 @@
+/** What the run page says about a stored run, worked out from its stored numbers. Pure. */
+import type { GateThresholds } from "@/lib/constants";
+
+type Seven = { total_trades: number; sharpe: number | null; return_pct: number | null };
+type Row = {
+  metrics?: Seven; in_sample?: Seven; out_of_sample?: Seven; dsr?: number | null;
+  cost_stress?: { extra_cost_per_trade: number; in_sample: Seven; out_of_sample: Seven }[];
+};
+type Summary = {
+  kind?: string; rows?: Row[]; pbo?: { pbo?: number } | null;
+  walk_forward?: { efficiency?: { wfe: number | null } | null } | null; oos_looks_before?: number;
+};
+
+const loses = (m: Seven | undefined) => (m?.return_pct ?? 0) < 0;
+
+function count(rows: (Seven | undefined)[]): string {
+  const n = rows.length, k = rows.filter(loses).length;
+  if (n === 1) return k ? "this version loses money" : "this version does not lose money";
+  if (k === n) return `all ${n} versions lose money`;
+  return k ? `${k} of ${n} versions ${k === 1 ? "loses" : "lose"} money` : `none of the ${n} versions loses money`;
+}
+
+const sentence = (t: string) => `${t[0].toUpperCase()}${t.slice(1)}.`;
+
+/** One factual line. It counts losing versions and never ranks them or calls one good. */
+export function verdict(summary: unknown): { bad: boolean; text: string } | null {
+  const s = (summary ?? {}) as Summary;
+  const rows = s.rows ?? [];
+  if (!rows.length) return null;
+  const split = rows.every((r) => r.in_sample && r.out_of_sample);
+  if (!split && !rows.every((r) => r.metrics)) return null;
+  const main = rows.map((r) => (split ? r.in_sample : r.metrics));
+  const all = split ? [...main, ...rows.map((r) => r.out_of_sample)] : main;
+  if (all.every((m) => !m?.total_trades)) return { bad: true, text: "No version made a trade." };
+  if (!split) return { bad: main.every(loses), text: `${sentence(count(main))} Out of sample has not been run.` };
+  const oos = rows.map((r) => r.out_of_sample);
+  const second = rows.length === 1 ? (loses(oos[0]) ? "it loses money" : "it does not lose money") : count(oos);
+  return { bad: main.every(loses) || oos.every(loses), text: `In sample ${count(main)}. Out of sample ${second}.` };
+}
+
+export type Check = { label: string; value: string; state: "pass" | "fail" | "not run" | "first look" | "your call" | "no limit" };
+
+function graded(name: string, x: number | null | undefined, limit: number | null | undefined, dir: "least" | "most", unit = ""): Check {
+  const label = limit == null ? name : `${name} at ${dir} ${limit}${unit}`;
+  if (x == null) return { label, value: "", state: "not run" };
+  const state = limit == null ? "no limit" : (dir === "least" ? x >= limit : x <= limit) ? "pass" : "fail";
+  return { label, value: x.toFixed(3), state };
+}
+
+const two = (x: number | null) => (x == null ? "n/a" : x.toFixed(2));
+
+/** The checks for one combination (counted from 1), against the user's own gate limits. */
+export function checkRows(summary: unknown, combination: number, limits: GateThresholds): Check[] {
+  const s = (summary ?? {}) as Summary;
+  const row = s.rows?.[combination - 1];
+  const oos = row?.out_of_sample;
+  const looks = s.oos_looks_before ?? 0;
+  const stress = row?.cost_stress ?? [];
+  return [
+    graded("Deflated Sharpe", row?.dsr, limits.dsr, "least"),
+    graded("Probability of overfitting", oos ? s.pbo?.pbo : null, limits.pbo, "most"),
+    graded("Walk forward efficiency", oos ? s.walk_forward?.efficiency?.wfe : null, limits.wfe, "least"),
+    graded("Null percentile", null, limits.null, "least", "%"),
+    graded("Top 5 trades share", null, limits.top5, "most", "%"),
+    !oos ? { label: "Out of sample", value: "", state: "not run" }
+      : looks > 0 ? { label: "Out of sample", value: `looked at ${looks} time${looks === 1 ? "" : "s"} before`, state: "fail" }
+      : { label: "Out of sample", value: `Sharpe ${two(oos.sharpe)}, return ${two(oos.return_pct)}%`, state: "first look" },
+    stress.length
+      ? { label: "Cost and slippage stress", value: stress.map((c) => `+${c.extra_cost_per_trade}: in sample Sharpe ${two(c.in_sample.sharpe)}, out of sample ${two(c.out_of_sample.sharpe)}`).join("; "), state: "your call" }
+      : { label: "Cost and slippage stress", value: "", state: "not run" },
+  ];
+}
+
+export function monthlyReturns(trades: { exit_ts: string; pnl: number }[], capital: number): { month: string; pct: number }[] {
+  const sum = new Map<string, number>();
+  for (const t of trades) sum.set(t.exit_ts.slice(0, 7), (sum.get(t.exit_ts.slice(0, 7)) ?? 0) + t.pnl);
+  return [...sum].sort(([a], [b]) => a.localeCompare(b)).map(([month, pnl]) => ({ month, pct: (pnl / capital) * 100 }));
+}
+
+/** Whether a rebuilt result is the stored one: same trade count, Sharpe and return. */
+export function sameResult(stored: Seven, rebuilt: Seven): boolean {
+  const near = (a: number | null, b: number | null) => (a == null || b == null ? a == b : Math.abs(a - b) < 1e-6);
+  return stored.total_trades === rebuilt.total_trades && near(stored.sharpe, rebuilt.sharpe) && near(stored.return_pct, rebuilt.return_pct);
+}
