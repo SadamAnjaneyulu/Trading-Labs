@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sessionBars, sessionInstrument, storedSessionBars } from "../live/sessionBars";
+import { historyBars, sessionBars, sessionInstrument, storedSessionBars } from "../live/sessionBars";
 
 const day = "2026-06-26";
 const login = { appKey: "test-key", sessionToken: "test-session" };
@@ -163,5 +163,52 @@ describe("Binance session bars", () => {
     expect(url.origin + url.pathname).toBe(endpoint);
     expect(url.searchParams.get("symbol")).toBe(pair);
     expect(url.searchParams.get("limit")).toBe("1439");
+  });
+});
+
+describe("when today has no bars", () => {
+  it("reads the last session that has them, passing over the weekend", async () => {
+    // Saturday just after midnight in India: Friday is read, today is not asked for.
+    const fetch = vi.fn().mockImplementation(async () => Response.json({ Status: 200, Success: [candle(`${day} 09:15:00`)] }));
+    vi.stubGlobal("fetch", fetch);
+    const result = await sessionBars(india("TATSTE"), login, Date.parse("2026-06-27T00:09:00+05:30"));
+    expect(result.bars).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get("from_date")).toBe(`${day}T00:00:00.000Z`);
+  });
+
+  it("steps back over a holiday and gives up after about a week", async () => {
+    const fetch = vi.fn().mockImplementation(async (url: string) =>
+      Response.json({ Status: 200, Success: url.includes("from_date=2026-06-24") ? [candle("2026-06-24 09:15:00")] : [] }));
+    vi.stubGlobal("fetch", fetch);
+    expect((await sessionBars(india("TATSTE"), login, Date.parse("2026-06-26T08:00:00+05:30"))).bars).toHaveLength(1);
+    fetch.mockImplementation(async () => Response.json({ Status: 200, Success: [] }));
+    expect((await sessionBars(india("TATSTE"), login, Date.parse("2026-06-26T12:00:00+05:30"))).bars).toEqual([]);
+    expect(fetch.mock.calls.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe("past bars for the chart", () => {
+  it("asks Binance for the chosen timeframe and keeps the bar still forming", async () => {
+    const at = Date.parse(`${day}T00:00:00Z`);
+    const fetch = vi.fn().mockResolvedValue(Response.json([[at, "100", "103", "99", "102"]]));
+    vi.stubGlobal("fetch", fetch);
+    const result = await historyBars(crypto("spot", "BTC"), 10080, undefined, 3);
+    expect(result.bars).toEqual([{ at, open: 100, high: 103, low: 99, close: 102 }]);
+    expect(Object.fromEntries(new URL(fetch.mock.calls[0][0]).searchParams)).toEqual({ symbol: "BTCUSDT", interval: "1w", limit: "3" });
+  });
+
+  it("splits Breeze minute bars into calls under 1,000 candles and dates daily bars in India", async () => {
+    const fetch = vi.fn().mockImplementation(async () => Response.json({ Status: 200, Success: [candle(`${day} 00:00:00`), candle(`${day} 09:15:00`)] }));
+    vi.stubGlobal("fetch", fetch);
+    const now = Date.parse(`${day}T12:00:00+05:30`);
+    const minute = await historyBars(india("TATSTE"), 1, login, 1000, now);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(minute.bars.map((b) => b.at)).toEqual([Date.parse(`${day}T09:15:00+05:30`)]);
+    fetch.mockClear();
+    const daily = await historyBars(india("TATSTE"), 1440, login, 1000, now);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get("interval")).toBe("1day");
+    expect(daily.bars.map((b) => b.at)).toEqual([Date.parse(`${day}T00:00:00+05:30`)]);
   });
 });

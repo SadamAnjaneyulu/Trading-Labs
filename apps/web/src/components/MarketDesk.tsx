@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { sessionInput } from "@/lib/live/session";
 import type { View } from "@/lib/live/view";
 import { kinds, noOptions, parseInstrument, WATCH, type Instrument } from "@/lib/markets";
 import { SECTIONS } from "@/lib/nav";
 import { BookStudy } from "./BookStudy";
+import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
 import { NextSession } from "./live/NextSession";
 import { PriceSimulation } from "./live/PriceSimulation";
@@ -40,21 +41,6 @@ function useExpiries(on: boolean, venue: string, symbol: string) {
   return state;
 }
 
-function AddStock({ go }: { go: (i: Instrument) => string }) {
-  const [code, setCode] = useState("");
-  const found = parseInstrument("india:" + code), router = useRouter();
-  return (
-    <form className="px-5 pb-1 pt-4" onSubmit={(e) => { e.preventDefault(); if (found) { setCode(""); router.push(go(found)); } }}>
-      <label className="field">Add an Indian stock
-        <input className="input" placeholder="ICICI short code, like RELIND" value={code} onChange={(e) => setCode(e.target.value.toUpperCase().trim())} />
-      </label>
-      {code.length > 1 && (found
-        ? <Link href={go(found)} onClick={() => setCode("")} className="mt-2 inline-block text-[15px] font-medium text-accent underline">Open {found.label}</Link>
-        : <p className="hint mt-2">Use the letters and digits ICICI Direct shows for the stock.</p>)}
-    </form>
-  );
-}
-
 function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
   const live = usePathname() !== PAST;
   // A live view is drawn here in the browser and only the address changes, so the server is not asked.
@@ -65,7 +51,7 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
   };
   return (
     <>
-      <AddStock go={go} />
+      <StockSearch go={go} />
       {WATCH.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <div className="flex items-baseline justify-between px-5 pb-1.5 pt-4 text-[14px] text-mute"><h2 className="font-semibold text-dim">{g.title}</h2>{g.source}</div>
@@ -121,7 +107,10 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const input = at.venue === "us" ? null : sessionInput(at.venue, product, at.symbol, contract);
   const book = path === "/app/markets/book" && at.venue === "crypto";
   // The stored series behind this instrument, for the views that count past sessions.
-  const series = at.venue === "us" ? "" : sessionInput(at.venue, at.stock ? "stock" : at.venue === "india" ? "cash" : kind === "perp" ? "perp" : "spot", at.symbol).profile;
+  const share = useShare(at.stock ? at.symbol : "");
+  const label = share?.name ?? at.label;
+  const series = share ? new URLSearchParams({ market: "nse", symbol: share.symbol }).toString()
+    : at.venue === "us" ? "" : sessionInput(at.venue, at.stock ? "stock" : at.venue === "india" ? "cash" : kind === "perp" ? "perp" : "spot", at.symbol).profile;
   const stored = Object.fromEntries(new URLSearchParams(series)) as { market?: string; symbol?: string };
   const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
@@ -130,7 +119,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
       <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={at} go={go} /></div></aside>
       <div className="min-w-0">
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
-          <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : at.label}</h1>
+          <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : label}</h1>
           {!past && path === HOME && choices.length > 1 && (
             <div role="group" aria-label="Price shown" className="flex rounded-[6px] border border-line-strong p-0.5">
               {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
@@ -152,14 +141,14 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
         <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
           {children}
           {ready && path === NEXT && (at.venue === "us" ? <StoredNext key={at.symbol} product={at.symbol} />
-            : sessions ? <NextSession key={series} {...sessions} name={at.label} india={at.venue === "india"} />
-            : <p className="hint">No stored series is matched to {at.label}. Import its daily prices under Data.</p>)}
+            : sessions ? <NextSession key={series} {...sessions} name={label} india={at.venue === "india"} />
+            : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
           {ready && path === FORECAST && sessions && <PriceSimulation key={series} {...sessions} />}
           {ready && view && (
             <>
               {path === HOME && (at.venue === "us" ? <StoredUS key={at.symbol} product={at.symbol} />
                 : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
-                : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} />)}
+                : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
                 <div role="group" aria-label="Which order book" className="flex w-fit rounded-[6px] border border-line-strong p-0.5">
                   {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}

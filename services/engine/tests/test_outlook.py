@@ -5,6 +5,7 @@ import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
 
+from engine import nextday as nd
 from engine import outlook as o
 from engine.api import app
 from engine.lake import Lake
@@ -70,7 +71,8 @@ def test_a_random_walk_shows_no_level_that_beats_random_lines():
     table, last = walk(250, seed=3)
     s = o.Sessions(table, 5, last + timedelta(days=1))
     rows = o.levels(s, 5)
-    assert rows and all(r["verdict"] != "better" for r in rows)
+    assert [r["key"] for r in sorted(rows, key=lambda r: r["key"])] == sorted(o.LEVELS)
+    assert all(r["verdict"] != "better" for r in rows)
     tested = [r for r in rows if r["rate"] is not None and r["random"] is not None]
     assert tested and all(r["resolved"] >= o.MIN_TOUCHES and r["held"] <= r["resolved"] <= r["touches"] <= r["days"] for r in tested)
 
@@ -112,6 +114,81 @@ def test_probabilities_carry_their_counts():
         assert row["all"]["k"] <= row["all"]["n"] and row["like"]["n"] <= row["all"]["n"]
     assert p["day"][0]["all"]["n"] == s.n - 20
     assert len(o.probabilities(s, crypto=True)["day"]) == len(p["day"]) - 2
+
+
+def test_forecasts_use_only_earlier_days():
+    var = np.exp(np.random.default_rng(5).normal(-9, 0.5, 200))
+    full = nd.har_forecast(var)
+    for t in (100, 150):
+        assert nd.har_forecast(var[:t])[t] == pytest.approx(full[t])
+    for name, forecast in nd.simple_forecasts(var).items():
+        assert nd.simple_forecasts(var[:120])[name][120] == pytest.approx(forecast[120]), name
+    assert np.isnan(full[:nd.HAR_START + nd.HAR_WARM - 1]).all()
+
+
+def test_har_beats_simple_guesses_when_volatility_really_clusters():
+    rng = np.random.default_rng(11)
+    log = np.zeros(900)
+    for t in range(1, 900):
+        log[t] = 0.7 * log[t - 1] + 0.25 * log[max(0, t - 5):t].mean() + rng.normal(0, 0.4)
+    var = np.exp(log - 9)
+    days = np.arange(100, 900)
+    ours = nd.qlike(var[days], nd.har_forecast(var)[days]).mean()
+    for name, forecast in nd.simple_forecasts(var).items():
+        assert ours < nd.qlike(var[days], forecast[days]).mean(), name
+
+
+def test_reach_levels_are_reached_about_as_often_as_said():
+    table, last = walk(400, seed=8)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    var, _ = nd.day_variance(s)
+    _, sigma = nd.volatility(s, var, None, 252)
+    out = nd.reach_levels(s, sigma)
+    assert [r["side"] for r in out["rows"]] == ["above"] * 3 + ["below"] * 3
+    assert [r["chance"] for r in out["rows"]] == [0.10, 0.25, 0.5, 0.5, 0.25, 0.10]
+    for r in out["rows"]:
+        assert r["of"] > 200 and r["reached"] / r["of"] == pytest.approx(r["chance"], abs=0.08)
+    assert [r["price"] for r in out["rows"]] == sorted((r["price"] for r in out["rows"]), reverse=True)
+
+
+def test_a_random_walk_shows_no_intraday_momentum():
+    table, last = walk(300, seed=12)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    rows = nd.intraday_momentum(s, 5)
+    assert len(rows) == 2 and all(r["n"] > 250 and not r["better"] for r in rows)
+    assert nd._coin(60, 60) < 1e-17 and nd._coin(0, 60) == pytest.approx(1)
+
+
+def test_gaps_and_the_window_carry_their_counts():
+    table, last = walk(200)
+    s = o.Sessions(table, 5, last + timedelta(days=1))
+    var, gap = nd.day_variance(s)
+    _, sigma = nd.volatility(s, var, None, 252)
+    rows = nd.gap_study(s, gap, sigma)
+    assert all(0 <= r["carried"] <= r["n"] and 0 <= r["filled"] <= r["n"] for r in rows) and sum(r["n"] for r in rows) > 0
+    one, quarter = nd.window_read(s, var, 1, 252), nd.window_read(s, var, 63, 252)
+    assert one["straightness"] is None and one["high"] == s.H[-1] and one["runs"] == s.n - 1
+    assert quarter["low"] == s.L[-63:].min() and quarter["change"] == pytest.approx(s.C[-1] / s.C[-64] - 1)
+    assert 0 <= quarter["vol_rank"] <= 1 and 0 <= quarter["close_at"] <= 1
+
+
+def test_india_vix_is_used_and_scored_when_stored(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path))
+    table, last = walk(130, step=1, per_day=375)
+    Lake.from_env().write_bars(table, "nse", "NIFTY", "1m")
+    s, _ = o.load("nse", "NIFTY", last + timedelta(days=1))
+    assert o.india_vix("nse", "NIFTY", s) is None
+    level = 12 + np.sin(np.arange(table.num_rows) / 900)
+    vix = table.set_column(table.schema.get_field_index("open"), "open", pa.array(level))
+    for name in ("high", "low", "close"):
+        vix = vix.set_column(vix.schema.get_field_index(name), name, pa.array(level))
+    Lake.from_env().write_bars(vix, "nse", "INDIAVIX", "1m")
+    values = o.india_vix("nse", "NIFTY", s)
+    assert np.isfinite(values[:s.n]).all() and o.india_vix("nse", "BANKNIFTY", s) is None
+    out = o.outlook(s, 5, False, 5, values)
+    assert out["forecast"]["model"] == "HAR with implied volatility"
+    assert out["forecast"]["against"][0]["name"] == "HAR without implied volatility"
+    assert out["implied"]["of"] == s.n - 1 and out["implied"]["move"] == pytest.approx(values[s.n - 1] / 100 / 252 ** 0.5)
 
 
 def test_price_monte_carlo_offers_four_checked_methods():

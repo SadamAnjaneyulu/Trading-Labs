@@ -13,6 +13,9 @@ export type Quote = {
   ltp?: number;
   oi?: number;
   volume?: number;
+  /** Shares only: all quantity waiting to buy and to sell. */
+  total_buy?: number;
+  total_sell?: number;
   depth?: Level[];
 };
 /** `expiry` is the exact moment with a time zone. */

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { findPages, locate, SECTIONS, SETTINGS } from "@/lib/nav";
 import { readTheme, saveTheme, THEMES, type Theme } from "@/lib/theme";
 import { findInstruments } from "@/lib/markets";
+import { useShareSearch } from "./StockSearch";
 import { AgentButton } from "./AgentDock";
 import { Mark } from "./Brand";
 import { Icon } from "./Icon";
@@ -62,10 +63,13 @@ function Search({ admin }: { admin: boolean }) {
     return () => window.removeEventListener("keydown", key);
   }, []);
   useEffect(() => { if (open) input.current?.focus(); }, [open]);
+  const { hits } = useShareSearch(open ? text : "");
   const found = useMemo(() => {
     const instruments = text.trim() ? findInstruments(text).slice(0, 5).map((i) => ({ href: `/app/markets?at=${i.venue}:${i.symbol}`, label: i.label, section: "Instrument" })) : [];
-    return [...findPages(text, admin), ...instruments];
-  }, [text, admin]);
+    const shares = hits.slice(0, 6).map((s) => ({ href: `/app/markets?at=india:${encodeURIComponent(s.code)}`, label: `${s.symbol} · ${s.name}`, section: "Stock" }))
+      .filter((s) => !instruments.some((i) => i.href === s.href));
+    return [...findPages(text, admin), ...instruments, ...shares];
+  }, [text, admin, hits]);
   const go = (href: string) => { setOpen(false); setText(""); setAt(0); router.push(href); };
   return (
     <div ref={box} className="relative">

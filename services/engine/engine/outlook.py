@@ -1,5 +1,5 @@
 """Preparing for the next session from stored bars: levels and how they have held, ranges, probabilities
-and Monte Carlo. Every figure is counted on past sessions and comes with its count. Nothing here is a signal."""
+and Monte Carlo. The volatility forecast and the levels from it are in nextday.py. Every figure is counted on past sessions and comes with its count. Nothing here is a signal."""
 from __future__ import annotations
 
 import math
@@ -11,6 +11,7 @@ import pyarrow as pa
 from fastapi import HTTPException
 from pydantic import Field
 
+from . import nextday
 from .api import Strict, app
 from .funded import wilson
 from .lake import ON_DEMAND, Lake
@@ -96,22 +97,13 @@ def load(market: str, symbol: str, before: date) -> tuple[Sessions, int]:
 
 # ------------------------------------------------------------------- levels
 LEVELS = {
-    "prev_high": ("Last session high", "basic"),
-    "prev_low": ("Last session low", "basic"),
-    "prev_close": ("Last session close", "basic"),
-    "k_high": ("Highest of the days chosen", "basic"),
-    "k_low": ("Lowest of the days chosen", "basic"),
-    "pivot_r1": ("Pivot R1", "basic"),
-    "pivot_s1": ("Pivot S1", "basic"),
-    "poc": ("Most traded price", "profile"),
-    "value_high": ("Top of the value area", "profile"),
-    "value_low": ("Bottom of the value area", "profile"),
-    "turns_above": ("Turning points above", "reaction"),
-    "turns_below": ("Turning points below", "reaction"),
+    "poc": "Most traded price",
+    "value_high": "Top of the value area",
+    "value_low": "Bottom of the value area",
 }
 
 
-# Testing a dozen kinds of level means one looks good by luck now and then, so the bar is divided by their count.
+# Testing several kinds of level means one looks good by luck now and then, so the bar is divided by their count.
 BAR = 0.05 / len(LEVELS)
 
 
@@ -142,47 +134,13 @@ def volume_profile(low: np.ndarray, high: np.ndarray, weight: np.ndarray, bins: 
     return lo + (top + 0.5) * width, lo + left * width, lo + (right + 1) * width
 
 
-def swing_points(high: np.ndarray, low: np.ndarray, side: int = 3) -> np.ndarray:
-    """Prices where a session turned: a bar higher (or lower) than `side` bars on each side of it."""
-    if len(high) < 2 * side + 1:
-        return np.empty(0)
-    hw = np.lib.stride_tricks.sliding_window_view(high, 2 * side + 1)
-    lw = np.lib.stride_tricks.sliding_window_view(low, 2 * side + 1)
-    return np.r_[high[side:-side][hw.argmax(axis=1) == side], low[side:-side][lw.argmin(axis=1) == side]]
-
-
-def cluster(points: np.ndarray, width: float, ref: float, above: bool) -> float:
-    """The price on one side of `ref` where the most turning points sit within `width`. NaN under three."""
-    p = np.sort(points[points > ref] if above else points[points < ref])
-    if len(p) < 3 or width <= 0:
-        return math.nan
-    count = np.searchsorted(p, p + width, side="right") - np.arange(len(p))
-    best = int(count.argmax())
-    return float(p[best:best + count[best]].mean()) if count[best] >= 3 else math.nan
-
-
 def level_table(s: Sessions, k: int) -> dict[str, np.ndarray]:
-    """Level i of each kind is worked out only from sessions before i. Index s.n is the next session."""
+    """The volume profile of the `k` sessions before each day. Index s.n is the next session."""
     out = {key: np.full(s.n + 1, np.nan) for key in LEVELS}
-    turns = [swing_points(s.h5[r], s.l5[r]) for r in s.rows]
     for t in range(k, s.n + 1):
-        h, l, c = s.H[t - 1], s.L[t - 1], s.C[t - 1]
-        pivot = (h + l + c) / 3
         r = np.concatenate(s.rows[t - k:t])
         weight = s.v5[r] if s.by_volume else np.ones(len(r))
-        poc, val, vah = volume_profile(s.l5[r], s.h5[r], weight)
-        pts = np.concatenate(turns[t - k:t])
-        width = 0.15 * s.usual[t] * c if np.isfinite(s.usual[t]) else math.nan
-        values = {
-            "prev_high": h, "prev_low": l, "prev_close": c,
-            "k_high": s.H[t - k:t].max(), "k_low": s.L[t - k:t].min(),
-            "pivot_r1": 2 * pivot - l, "pivot_s1": 2 * pivot - h,
-            "poc": poc, "value_high": vah, "value_low": val,
-            "turns_above": cluster(pts, width, c, True) if np.isfinite(width) else math.nan,
-            "turns_below": cluster(pts, width, c, False) if np.isfinite(width) else math.nan,
-        }
-        for key, value in values.items():
-            out[key][t] = value
+        out["poc"][t], out["value_low"][t], out["value_high"][t] = volume_profile(s.l5[r], s.h5[r], weight)
     return out
 
 
@@ -259,11 +217,11 @@ def levels(s: Sessions, k: int, seed: int = 7) -> list[dict]:
     start = max(k, 20)
     last = s.C[-1]
     out = []
-    for key, (name, group) in LEVELS.items():
+    for key, name in LEVELS.items():
         price = table[key][s.n]
         if not np.isfinite(price):
             continue
-        out.append({"key": key, "name": name, "group": group, "price": float(price),
+        out.append({"key": key, "name": name, "price": float(price),
                     "away": float(price / last - 1), **test_level(s, table[key], start, rng)})
     for row in out:
         if row["p"] is None:
@@ -375,16 +333,40 @@ def probabilities(s: Sessions, crypto: bool) -> dict:
     return {"day": day, "week": week, "close_at": ("bottom", "middle", "top")[int(third[-1])]}
 
 
-def outlook(s: Sessions, k: int, crypto: bool) -> dict:
+def outlook(s: Sessions, k: int, crypto: bool, step: int, vix: np.ndarray | None = None) -> dict:
     shown = s.rows[-k:]
     r = np.concatenate(shown)
     bars = [{"at": int(s.ts[i] // 1000), "open": float(s.o5[i]), "high": float(s.h5[i]), "low": float(s.l5[i]), "close": float(s.c5[i])} for i in r]
+    per_year = 365 if crypto else 252
+    var, gap = nextday.day_variance(s)
+    implied = None if vix is None else (vix / 100) ** 2 / 252
+    forecast, sigma = nextday.volatility(s, var, implied, per_year)
     return {
         "first": s.dates[0], "last": s.dates[-1], "sessions": s.n, "left_out": s.dropped, "days": k,
         "close": float(s.C[-1]), "by_volume": s.by_volume, "bars": bars,
+        "forecast": forecast, "reach": nextday.reach_levels(s, sigma), "implied": nextday.implied_read(s, vix),
+        "window": nextday.window_read(s, var, k, per_year),
+        # Crypto never closes, so it has no opening gap and no last half hour.
+        "momentum": [] if crypto else nextday.intraday_momentum(s, step),
+        "gaps": [] if crypto else nextday.gap_study(s, gap, sigma),
         "levels": levels(s, k), "ranges": ranges(s), "probabilities": probabilities(s, crypto),
         "barrier_share": BARRIER, "kinds_tested": len(LEVELS),
     }
+
+
+def india_vix(market: str, symbol: str, s: Sessions) -> np.ndarray | None:
+    """India VIX at the close of each session, for the Nifty 50 only, when its bars are stored."""
+    if (market, symbol) != ("nse", "NIFTY"):
+        return None
+    start = datetime.combine(date.fromisoformat(s.dates[0]), datetime.min.time(), timezone.utc)
+    end = datetime.combine(date.fromisoformat(s.dates[-1]) + timedelta(days=1), datetime.min.time(), timezone.utc)
+    table = Lake.from_env().read_bars("nse", "INDIAVIX", "1m", start.isoformat(), end.isoformat(), hours=HOURS["nse"])
+    if not table.num_rows:
+        return None
+    closes = {str(d): c for d, c in zip(table["session_date"].to_pylist(), table["close"].to_pylist()) if c and c > 0}
+    out = np.full(s.n + 1, np.nan)
+    out[:s.n] = [closes.get(d, np.nan) for d in s.dates]
+    return out
 
 
 # --------------------------------------------------------------- Monte Carlo
@@ -509,7 +491,7 @@ class OutlookIn(Strict):
     market: str = Field(min_length=1, max_length=64)
     symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9._-]+$")
     before: date
-    days: int = Field(5, ge=2, le=30)
+    days: int = Field(5, ge=1, le=63)
 
 
 class PriceMonteCarloIn(Strict):
@@ -535,7 +517,8 @@ def markets_outlook(body: OutlookIn):
     try:
         _known(body.market)
         s, step = load(body.market, body.symbol, body.before)
-        return outlook(s, body.days, body.market in ON_DEMAND) | {"bar_minutes": step}
+        vix = india_vix(body.market, body.symbol, s)
+        return outlook(s, body.days, body.market in ON_DEMAND, step, vix) | {"bar_minutes": step}
     except (ValueError, OverflowError) as err:
         raise HTTPException(422, str(err))
 

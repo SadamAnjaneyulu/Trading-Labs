@@ -328,14 +328,31 @@ export type DataWindow = {
 
 export type Count = { k: number; n: number; p: number | null; low: number | null; high: number | null };
 export type LevelRow = {
-  key: string; name: string; group: "basic" | "profile" | "reaction"; price: number; away: number;
+  key: string; name: string; price: number; away: number;
   days: number; touches: number; held: number; resolved: number;
   rate: number | null; low: number | null; high: number | null; random: number | null; p: number | null;
   verdict: "better" | "chance" | "few";
 };
 export type RangeRow = { q: number; label: string; width: number; high: number; low: number; up: number; down: number; checked: { inside: number; of: number } | null };
 export type RangeSpan = { n: number; first: string; last: string; rows: RangeRow[]; largest: { width: number; from: string } };
+export type Reach = {
+  side: "above" | "below"; chance: number; price: number; move: number; multiple: number;
+  reached: number; of: number; low: number | null; high: number | null; held: boolean | null;
+};
+export type Momentum = { name: string; k: number; n: number; p: number | null; low: number | null; high: number | null; gain_bps: number | null; luck: number; better: boolean };
+export type GapRow = { name: string; from: number; to: number | null; n: number; carried: number; filled: number };
 export type Outlook = {
+  forecast: {
+    model: string; move: number; annual: number; usual: number; rank: number; rank_of: number; scored: number; error: number;
+    against: { name: string; error: number; p: number; beaten: boolean }[];
+  };
+  reach: { days: number; rows: Reach[] };
+  implied: { vix: number; move: number; inside: number; of: number } | null;
+  window: {
+    sessions: number; name: string; from: string; to: string; high: number; low: number; change: number; change_rank: number;
+    width: number; width_rank: number; vol: number; vol_rank: number; runs: number; close_at: number; straightness: number | null;
+  };
+  momentum: Momentum[]; gaps: GapRow[];
   first: string; last: string; sessions: number; left_out: number; days: number; close: number; by_volume: boolean; bar_minutes: number;
   bars: { at: number; open: number; high: number; low: number; close: number }[];
   levels: LevelRow[]; barrier_share: number; kinds_tested: number;
