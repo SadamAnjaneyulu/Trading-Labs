@@ -78,7 +78,7 @@ export function UniverseCard({ r }: { r: UniverseView }) {
       <Table head="Sector" rows={h.sectors.flatMap((s) => both(s.sector, s))} />
       {r.rows && <Stocks rows={r.rows} />}
       <p className="mt-3 text-[14px] text-dim">
-        {SURVIVORS_NOTE} Return is the average stock&apos;s total with the same amount on every trade, without compounding. Sectors: {h.sector_source}. {h.skipped_days.toLocaleString("en-US")} stock days had no trade in the first {h.rule.bar_minutes} minutes and were left out.
+        {SURVIVORS_NOTE} Return is the average stock&apos;s total with the same amount on every trade, without compounding. Drawdown is measured at each day&apos;s close. Sectors: {h.sector_source}. {h.skipped_days.toLocaleString("en-US")} stock days had no trade in the first {h.rule.bar_minutes} minutes and were left out.
         {h.failed.length > 0 && ` ${h.failed.length} stocks could not be read: ${h.failed.slice(0, 5).map((f) => f.symbol).join(", ")}.`}
       </p>
     </div>
