@@ -10,9 +10,10 @@ import { useSeries } from "./useSeries";
 const HEADLINE = { calm: "A calm day is expected", normal: "A normal day is expected", wild: "A wild day is expected" };
 const EXPIRY_MOVED = "2025-09-01";   // Nifty's weekly expiry went from Thursday to Tuesday
 
-function Answer({ data: d }: { data: Morning }) {
-  const share = (k: number, n: number) => (n ? pct01(k / n, 0) : "—");
-  const above = d.levels.filter((l) => l.sd > 0), below = d.levels.filter((l) => l.sd < 0);
+export const share = (k: number, n: number) => (n ? pct01(k / n, 0) : "—");
+
+/** The 1 and 2 SD levels around a price, with how often earlier days reached theirs. */
+export function Levels({ levels, at, name }: { levels: Morning["levels"]; at: number; name: string }) {
   const row = (l: Morning["levels"][number]) => (
     <tr key={l.sd}>
       <td>{l.sd > 0 ? "+" : "−"}{Math.abs(l.sd)} SD</td>
@@ -21,20 +22,26 @@ function Answer({ data: d }: { data: Morning }) {
     </tr>
   );
   return (
+    <div className="table-wrap">
+      <table className="table">
+        <thead><tr><th>Level</th><th className="text-right">Price</th><th className="text-right">Reached on past days</th></tr></thead>
+        <tbody>
+          {levels.filter((l) => l.sd > 0).map(row)}
+          <tr><td>{name}</td><td className="num text-right font-semibold">{price(at)}</td><td className="text-right text-mute">—</td></tr>
+          {levels.filter((l) => l.sd < 0).map(row)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Answer({ data: d }: { data: Morning }) {
+  return (
     <div className="space-y-3">
       <p className="text-[22px] font-semibold leading-snug">{HEADLINE[d.size.label]}. One standard deviation is {price(d.sd_points)} points ({pct01(d.sd, 2)}).</p>
       {d.stale && <p className="text-[15px] font-medium text-caution">The stored data ends on {d.data_to}. If NSE traded after that, download it first, or the gap and yesterday&apos;s move are wrong.</p>}
       <p className="text-[15px] text-dim">Open {price(d.open)}, a gap of {d.gap > 0 ? "+" : ""}{pct01(d.gap, 2)} from {price(d.last_close)} on {d.data_to}. India VIX closed at <span className="num">{d.vix.toFixed(2)}</span>.</p>
-      <div className="table-wrap">
-        <table className="table">
-          <thead><tr><th>Level</th><th className="text-right">Price</th><th className="text-right">Reached on past days</th></tr></thead>
-          <tbody>
-            {above.map(row)}
-            <tr><td>Open</td><td className="num text-right font-semibold">{price(d.open)}</td><td className="text-right text-mute">—</td></tr>
-            {below.map(row)}
-          </tbody>
-        </table>
-      </div>
+      <Levels levels={d.levels} at={d.open} name="Open" />
       <p className="text-[15.5px]">{d.closes.map((c, i) => <span key={c.sd}>{i ? ", and within " : "The close stayed within "}{c.sd} SD of the open on <b className="num">{share(c.inside, c.of)}</b></span>)} of past days.</p>
       <p className="text-[15.5px]">On {d.size.days} past {d.size.label} days, high to low was typically <b className="num">{pct01(d.size.range, 2)}</b> and Nifty closed more than 1% from the open on <b className="num">{share(d.size.over_1_percent, d.size.days)}</b>.</p>
       <Note>
