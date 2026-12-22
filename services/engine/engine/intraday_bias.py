@@ -33,6 +33,7 @@ HOLDS = (3, 6, 12, 24, 48)              # in 5 minute bars
 DRAWS = 10_000
 PASS = 0.01
 DAYS, EARLIER = 365, 1096
+FEWEST = 20                             # a time seen on fewer days (or weeks) than this is not tested
 
 
 def grid(ts_us: np.ndarray, opens: np.ndarray, first: date, days: int) -> np.ndarray:
@@ -68,7 +69,7 @@ def luck(x: np.ndarray, draws: int, seed: int) -> np.ndarray:
     for i in range(0, draws, 500):
         s = rng.integers(0, 2, (min(500, draws - i), len(x))) * 2.0 - 1
         m = s @ z / n
-        out.append(np.abs(m / np.sqrt((sq - m * m) / (n - 1))).max(axis=1))
+        out.append(np.abs(m / np.sqrt((sq - m * m) / (n - 1))).max(axis=1, initial=0, where=n > 1))
     return np.concatenate(out)
 
 
@@ -117,17 +118,21 @@ def study(o: np.ndarray, first: date, old: np.ndarray, old_first: date, draws: i
     now, before = families(o, first, days), families(old, old_first, old_days)
     res, passed = {}, []
     for i, (name, (labels, raw, x)) in enumerate(now.items()):
+        x = np.where(np.sum(~np.isnan(x), axis=0) < FEWEST, np.nan, x)
+        if np.isnan(x).all():
+            raise ValueError(f"too little history for the {name} tests")
         m, se, t = tstat(x)
         null = luck(x, draws, 100 + i)
         p = (1 + (null[None, :] >= np.abs(t)[:, None]).sum(axis=1)) / (1 + draws)
+        p[np.isnan(t)] = 1.0             # not tested, so it cannot pass
         half = len(x) // 2
         bm, _, bt = tstat(before[name][2])
         need = float(np.quantile(null, 1 - PASS))
         res[name] = {
-            "tests": len(t), "t_needed_1pct": need, "t_needed_5pct": float(np.quantile(null, 0.95)),
-            "typical_luckiest_t": float(np.median(null)), "best_t": float(np.abs(t).max()), "best_p": float(p.min()),
+            "tests": int((~np.isnan(t)).sum()), "t_needed_1pct": need, "t_needed_5pct": float(np.quantile(null, 0.95)),
+            "typical_luckiest_t": float(np.median(null)), "best_t": float(np.nanmax(np.abs(t))), "best_p": float(p.min()),
             "over_2": int((np.abs(t) > 1.96).sum()),
-            "median_size_we_would_catch": float(np.median((need + 0.84) * se)),
+            "median_size_we_would_catch": float(np.nanmedian((need + 0.84) * se)),
             "sign_agrees_with_earlier": float(np.mean(np.sign(m) == np.sign(bm))),
             "corr_with_earlier": corr(m, bm), "rank_corr_with_earlier": corr(m, bm, True),
             "rows": [{"at": labels[j], "raw": float(np.nanmean(raw[:, j])), "diff": float(m[j]), "se": float(se[j]),

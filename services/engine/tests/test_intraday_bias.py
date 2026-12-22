@@ -1,6 +1,7 @@
 from datetime import date
 
 import numpy as np
+import pytest
 
 from engine.intraday_bias import SLOTS, families, forward, grid, luck, study, tstat
 
@@ -48,3 +49,20 @@ def test_random_prices_rarely_pass():
         x = families(walk(200, seed + 10), FIRST, 200)["slot"][2]
         wrong += np.abs(tstat(x)[2]).max() > np.quantile(luck(x, 500, seed), 0.95)
     assert wrong <= 6                       # 2 expected at 5%
+
+
+def test_times_with_too_little_history_never_pass():
+    o = walk(365, 3)
+    o[:200 * SLOTS] = np.nan                # listed late: 165 days left, about 24 weeks
+    o[:364 * SLOTS][np.arange(364 * SLOTS) % SLOTS == 50] = np.nan      # one slot seen once
+    out = study(o, FIRST, np.full(501 * SLOTS, np.nan), date(2024, 8, 9), draws=500)
+    row = out["families"]["slot"]["rows"][50]
+    assert row["p"] == 1 and out["families"]["slot"]["tests"] < SLOTS
+    assert np.isfinite(out["families"]["slot"]["t_needed_1pct"]) and not out["passed"]
+
+
+def test_a_pair_with_days_of_history_is_refused():
+    o = walk(365, 4)
+    o[:355 * SLOTS] = np.nan
+    with pytest.raises(ValueError, match="too little history"):
+        study(o, FIRST, walk(500, 2), date(2024, 8, 9), draws=100)
