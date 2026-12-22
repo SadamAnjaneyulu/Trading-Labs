@@ -58,7 +58,7 @@ const PRINCIPLES = [
 
 const MARKETS = ["Indian index and stock options", "Indian equity", "US futures", "US equity", "Crypto", "Commodities"];
 
-const H2 = "text-[30px] font-semibold leading-tight tracking-[-0.02em] md:text-[36px]";
+const H2 = "text-[30px] font-semibold leading-tight md:text-[36px]";
 
 export default async function Landing() {
   const session = await auth();
@@ -81,7 +81,7 @@ export default async function Landing() {
       />
 
       <header className="relative mx-auto flex max-w-[1180px] items-center justify-between px-5 py-5 md:px-8">
-        <Link href="/" className="inline-flex items-center gap-2.5 text-[16px] font-semibold tracking-[-0.01em]">
+        <Link href="/" className="inline-flex items-center gap-2.5 text-[16px] font-semibold">
           <Mark />
           Trading Labs
         </Link>
@@ -106,7 +106,7 @@ export default async function Landing() {
       <main className="relative">
         <section className="mx-auto grid max-w-[1180px] gap-12 px-5 pb-20 pt-14 md:px-8 md:pt-20 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
           <div className="max-w-[36rem]">
-            <h1 className="text-[40px] font-semibold leading-[1.06] tracking-[-0.03em] sm:text-[52px]">
+            <h1 className="text-[40px] font-semibold leading-[1.06] sm:text-[52px]">
               Know if the edge is real before you put capital behind it.
             </h1>
             <p className="mt-6 text-[17px] leading-relaxed text-dim">
@@ -125,27 +125,27 @@ export default async function Landing() {
             <p className="hint mt-5">Your strategies, ledgers and results are private to your account.</p>
           </div>
 
-          <figure className="self-start rounded-[12px] border border-line bg-panel/90 p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.8)] md:p-6">
+          <figure className="self-start rounded-[6px] border border-line bg-panel/90 p-5 md:p-6">
             <figcaption className="mb-5 flex items-baseline justify-between gap-4">
-              <span className="text-[14px] font-semibold">How a year of ideas narrows</span>
-              <span className="text-[12px] text-mute">Example figures</span>
+              <span className="text-[15px] font-semibold">How a year of ideas narrows</span>
+              <span className="text-[14px] text-mute">Example figures</span>
             </figcaption>
             <ol className="flex flex-col gap-3.5">
               {FUNNEL.map((f, i) => {
                 const last = i === FUNNEL.length - 1;
                 return (
                   <li key={f.stage} className="grid grid-cols-[7.5rem_1fr_2rem] items-center gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr_2rem]">
-                    <span className={`text-[13px] ${last ? "font-semibold text-accent" : "text-dim"}`}>{f.stage}</span>
+                    <span className={`text-[14.5px] ${last ? "font-semibold text-accent" : "text-dim"}`}>{f.stage}</span>
                     <span className="h-2 rounded-full bg-raise">
-                      <span className={`block h-2 rounded-full ${last ? "bg-accent" : "bg-[#3d3d3d]"}`} style={{ width: `${Math.max(4, (f.n / max) * 100)}%` }} />
+                      <span className={`block h-2 rounded-full ${last ? "bg-accent" : "bg-line-strong"}`} style={{ width: `${Math.max(4, (f.n / max) * 100)}%` }} />
                     </span>
-                    <span className="num text-right text-[13px]">{f.n}</span>
-                    <span className="col-span-3 text-[12px] leading-snug text-mute sm:col-span-2 sm:col-start-2">{f.stop}</span>
+                    <span className="num text-right text-[14.5px]">{f.n}</span>
+                    <span className="col-span-3 text-[14px] leading-snug text-mute sm:col-span-2 sm:col-start-2">{f.stop}</span>
                   </li>
                 );
               })}
             </ol>
-            <p className="mt-5 border-t border-line pt-4 text-[13px] leading-relaxed text-dim">
+            <p className="mt-5 border-t border-line pt-4 text-[14.5px] leading-relaxed text-dim">
               Most ideas should stop before Live. Each stop has a recorded reason, so the next search starts from what failed.
             </p>
           </figure>
@@ -153,8 +153,8 @@ export default async function Landing() {
 
         <section className="border-y border-line bg-desk">
           <div className="mx-auto flex max-w-[1180px] flex-wrap items-center gap-x-8 gap-y-3 px-5 py-6 md:px-8">
-            <span className="text-[13px] text-mute">Built for</span>
-            <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[14px] text-dim">
+            <span className="text-[14.5px] text-mute">Built for</span>
+            <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-dim">
               {MARKETS.map((m) => (
                 <li key={m}>{m}</li>
               ))}
@@ -170,11 +170,11 @@ export default async function Landing() {
               trade from one the search produced.
             </p>
           </div>
-          <div className="mt-12 grid gap-px overflow-hidden rounded-[12px] border border-line bg-line md:grid-cols-3">
+          <div className="mt-12 grid gap-px overflow-hidden rounded-[6px] border border-line bg-line md:grid-cols-3">
             {CHECKS.map((c) => (
               <article key={c.title} className="flex flex-col bg-panel p-6">
                 <h3 className="text-[17px] font-semibold">{c.title}</h3>
-                <p className="mt-3 flex-1 text-[14.5px] leading-relaxed text-dim">{c.body}</p>
+                <p className="mt-3 flex-1 text-[15.5px] leading-relaxed text-dim">{c.body}</p>
                 <ul className="mt-5 flex flex-wrap gap-1.5">
                   {c.terms.map((t) => (
                     <li key={t} className="chip">
@@ -193,9 +193,9 @@ export default async function Landing() {
             <ol className="mt-12 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
               {STEPS.map(([t, b], i) => (
                 <li key={t} className="border-t border-line-strong pt-5">
-                  <span className="num text-[13px] text-accent">Step {i + 1}</span>
+                  <span className="num text-[14.5px] text-accent">Step {i + 1}</span>
                   <h3 className="mt-2 text-[16px] font-semibold">{t}</h3>
-                  <p className="mt-2 text-[14.5px] leading-relaxed text-dim">{b}</p>
+                  <p className="mt-2 text-[15.5px] leading-relaxed text-dim">{b}</p>
                 </li>
               ))}
             </ol>
@@ -208,7 +208,7 @@ export default async function Landing() {
             {TOOLS.map((t) => (
               <div key={t.name} className="grid gap-2 border-t border-line py-6 sm:grid-cols-[11rem_1fr] sm:gap-6">
                 <dt className="text-[15px] font-semibold">{t.name}</dt>
-                <dd className="text-[14.5px] leading-relaxed text-dim">{t.body}</dd>
+                <dd className="text-[15.5px] leading-relaxed text-dim">{t.body}</dd>
               </div>
             ))}
           </dl>
@@ -219,16 +219,16 @@ export default async function Landing() {
             {PRINCIPLES.map((p) => (
               <div key={p.title}>
                 <h3 className="text-[16px] font-semibold">{p.title}</h3>
-                <p className="mt-2 text-[14.5px] leading-relaxed text-dim">{p.body}</p>
+                <p className="mt-2 text-[15.5px] leading-relaxed text-dim">{p.body}</p>
               </div>
             ))}
           </div>
         </section>
 
         <section className="mx-auto max-w-[1180px] px-5 py-20 md:px-8 md:py-24">
-          <div className="flex flex-col items-start justify-between gap-8 rounded-[12px] border border-line bg-panel p-8 md:flex-row md:items-center md:p-10">
+          <div className="flex flex-col items-start justify-between gap-8 rounded-[6px] border border-line bg-panel p-8 md:flex-row md:items-center md:p-10">
             <div className="max-w-[36rem]">
-              <h2 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Put your next idea through the desk.</h2>
+              <h2 className="text-[26px] font-semibold leading-tight">Put your next idea through the desk.</h2>
               <p className="mt-3 text-[15px] leading-relaxed text-dim">
                 Write the hypothesis, paste a trade list and see whether the result clears what noise alone would give you.
               </p>
@@ -241,7 +241,7 @@ export default async function Landing() {
       </main>
 
       <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-8 text-[13px] text-mute md:flex-row md:items-center md:justify-between md:px-8">
+        <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-8 text-[14.5px] text-mute md:flex-row md:items-center md:justify-between md:px-8">
           <span className="inline-flex items-center gap-2 text-dim">
             <Mark size={18} />
             Trading Labs

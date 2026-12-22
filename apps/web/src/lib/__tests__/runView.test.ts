@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkRows, monthlyReturns, sameResult, verdict } from "@/lib/runView";
+import { checkRows, glance, monthlyReturns, sameResult, verdict } from "@/lib/runView";
 
 const m = (return_pct: number, total_trades = 10) => ({ total_trades, win_rate: 40, profit_factor: 0.8, sharpe: return_pct / 10, return_pct, max_drawdown_pct: 5, trades_per_day: 1 });
 const limits = { dsr: 0.95, pbo: 0.2, wfe: 0.5, null: 95, top5: 50 };
@@ -61,4 +61,18 @@ it("says a rebuilt result matches only when trades, Sharpe and return are equal"
   expect(sameResult(m(-3), m(-3, 11))).toBe(false);
   expect(sameResult(m(-3), { ...m(-3), sharpe: -0.31 })).toBe(false);
   expect(sameResult({ ...m(0, 0), sharpe: null }, { ...m(0, 0), sharpe: null })).toBe(true);
+});
+
+describe("the figures a list shows", () => {
+  it("shows a run of one version and never picks one out of a search", () => {
+    expect(glance({ kind: "backtest", rows: [{ metrics: m(4) }] })).toMatchObject({ sharpe: 0.4, profit_factor: 0.8, max_drawdown_pct: 5, total_trades: 10 });
+    expect(glance({ kind: "backtest", rows: [{ metrics: m(4) }, { metrics: m(-1) }] })).toBeNull();
+    expect(glance({ kind: "time_profile" })).toBeNull();
+  });
+  it("counts the passed tests and draws the running total to its last trade", () => {
+    const g = glance({ kind: "checks", report: { metrics: m(4) }, steps: [{ status: "pass" }, { status: "fail" }, { status: "not_run" }], curve: Array.from({ length: 200 }, () => ({ pnl: 1 })) });
+    expect(g).toMatchObject({ steps: 3, passed: 1, failed: true });
+    expect(g!.line).toHaveLength(48);
+    expect(g!.line!.at(-1)).toBe(200);
+  });
 });

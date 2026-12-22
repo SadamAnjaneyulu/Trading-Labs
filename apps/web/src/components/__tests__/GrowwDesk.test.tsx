@@ -56,9 +56,9 @@ describe("Groww recording", () => {
     expect(await screen.findByText("••••4829")).toBeTruthy();
     expect(screen.getByText("NSE:BANKNIFTY · CE and PE")).toBeTruthy();
     expect(screen.getByText("Last successful storage upload").nextElementSibling?.querySelector("time")?.dateTime).toBe(connection.lastArchive);
-    expect(screen.getByRole("link", { name: "IV chart" }).getAttribute("href")).toBe("/app/charts?kind=iv");
-    expect(screen.getByRole("link", { name: "Depth chart" }).getAttribute("href")).toBe("/app/charts?kind=depth");
-    expect(screen.getByRole("link", { name: "Replay IV archive" }).getAttribute("href")).toBe("/app/charts?kind=iv&history=1");
+    expect(screen.getByRole("link", { name: "IV chart" }).getAttribute("href")).toBe("/app/markets/past?show=iv&live=1");
+    expect(screen.getByRole("link", { name: "Depth chart" }).getAttribute("href")).toBe("/app/markets/past?show=book&live=1");
+    expect(screen.getByRole("link", { name: "Replay IV archive" }).getAttribute("href")).toBe("/app/markets/past?show=iv");
   });
 
   it("supports a custom IV feed and clears the token even if connecting fails", async () => {

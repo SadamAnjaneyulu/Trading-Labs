@@ -2,7 +2,9 @@ import { CHECK_STYLE, checkText, checksVerdict, ideaLines, STATUS_NAMES, STEP_NA
 import type { ChecksResult } from "@/lib/engine";
 import { num, pct, pf } from "@/lib/format";
 import { monthlyReturns } from "@/lib/runView";
+import { Icon } from "./Icon";
 import { EquityCharts, Months } from "./ResultCharts";
+import { Metrics, Note, Verdict } from "./ui";
 
 const REGIMES: Record<string, string> = {
   low_vol: "Calm", mid_vol: "Medium volatility", high_vol: "Volatile", trend_up: "Rising trend", trend_down: "Falling trend",
@@ -17,28 +19,27 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
   const m = r.report.metrics;
   const line = checksVerdict(r);
   const held = r.steps.at(-1)?.metrics;
-  const metrics: [string, string, string | null][] = [
-    ["Total trades", String(m.total_trades), held ? String(held.total_trades) : null],
-    ["Win rate", pct(m.win_rate), held ? pct(held.win_rate) : null],
-    ["Profit factor", pf(m.profit_factor, m.profit_factor_infinite), held ? pf(held.profit_factor, held.profit_factor_infinite) : null],
-    ["Sharpe", num(m.sharpe), held ? num(held.sharpe) : null],
-    ["Return", pct(m.return_pct, 2), held ? pct(held.return_pct, 2) : null],
-    ["Max drawdown", pct(m.max_drawdown_pct, 2), held ? pct(held.max_drawdown_pct, 2) : null],
-    ["Trades per day", num(m.trades_per_day), held ? num(held.trades_per_day) : null],
-  ];
-  const tiles: [string, string, string][] = [
-    ["Deflated Sharpe", num(r.report.dsr), `Chance the edge is above luck, counting ${r.report.n_trials} ${r.report.n_trials === 1 ? "try" : "tries"}`],
-    ["Overfitting", r.report.pbo == null ? "n/a" : pct(r.report.pbo * 100), r.report.pbo_note ?? "Chance that picking the top version was luck (PBO)"],
+  const pair = (label: string, show: (x: typeof m) => string) => ({ label, value: show(m), note: held ? `Held back days: ${show(held)}` : undefined });
+  const metrics = [
+    pair("Sharpe", (x) => num(x.sharpe)),
+    pair("Profit factor", (x) => pf(x.profit_factor, x.profit_factor_infinite)),
+    pair("Win rate", (x) => pct(x.win_rate)),
+    pair("Return", (x) => pct(x.return_pct, 2)),
+    pair("Max drawdown", (x) => pct(x.max_drawdown_pct, 2)),
+    pair("Total trades", (x) => String(x.total_trades)),
+    pair("Trades per day", (x) => num(x.trades_per_day)),
+    { label: "Deflated Sharpe", value: num(r.report.dsr), note: `Chance the edge is above luck, counting ${r.report.n_trials} ${r.report.n_trials === 1 ? "try" : "tries"}` },
+    { label: "Overfitting", value: r.report.pbo == null ? "n/a" : pct(r.report.pbo * 100), note: r.report.pbo_note ?? "Chance that picking the top version was luck (PBO)" },
   ];
   const curve = r.curve ?? [];
   const capital = Number(r.execution?.capital);
   const regimes = Object.entries(r.report.regimes?.rows ?? {});
   return (
-    <div className="mt-3 space-y-4">
-      <p className={`rounded-[6px] border px-3 py-2 text-[14px] ${line.bad ? "border-loss/40 bg-loss/10 text-loss" : "border-line bg-panel"}`}>{line.text}</p>
+    <div className="mt-3 space-y-6">
+      <Verdict bad={line.bad}>{line.text}</Verdict>
 
       {r.idea && (
-        <div className="text-[13px] text-dim">
+        <div className="text-[14.5px] text-dim">
           <ul className="space-y-1">{ideaLines(r.idea).map((t) => <li key={t}>{t}</li>)}</ul>
           <details className="mt-1">
             <summary className="cursor-pointer">Costs and settings used</summary>
@@ -49,67 +50,51 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
         </div>
       )}
 
-      <ol className="divide-y divide-line rounded-[10px] border border-line bg-panel">
-        {r.steps.map((s, i) => (
-          <li key={s.key} className="px-3 py-2">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className={s.status === "not_run" ? "text-mute" : "font-medium"}>{i + 1}. {STEP_NAMES[s.key]}</span>
-              <span className={`text-[13px] ${CHECK_STYLE[s.status]}`}>
-                {STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
+      <section>
+        <h3 className="mb-2 text-[18px] font-semibold">The six tests, in order</h3>
+        <ol className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
+          {r.steps.map((s, i) => (
+            <li key={s.key} className="flex gap-3.5 px-4 py-3">
+              <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-[13.5px] font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>
+                {s.status === "pass" ? <Icon name="check" size={15} /> : s.status === "fail" ? <Icon name="close" size={13} /> : i + 1}
               </span>
-            </div>
-            {s.checks.length > 0 && (
-              <ul className="num mt-1 text-[12px] text-dim">
-                {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "text-loss" : ""}>{checkText(c)}</li>)}
-              </ul>
-            )}
-            {s.note && <p className="hint">{s.note}</p>}
-            {i === stoppedAt && action}
-          </li>
-        ))}
-      </ol>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-3 text-[16px]">
+                  <span className={s.status === "not_run" ? "text-mute" : "font-medium"}><span className={s.status === "not_run" ? "sr-only" : ""}>{i + 1}. </span>{STEP_NAMES[s.key]}</span>
+                  <span className={`text-[15px] font-medium ${CHECK_STYLE[s.status]}`}>
+                    {STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
+                  </span>
+                </div>
+                {s.checks.length > 0 && (
+                  <ul className="num mt-1 text-[14.5px] text-dim">
+                    {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "text-loss" : ""}>{checkText(c)}</li>)}
+                  </ul>
+                )}
+                {s.note && <p className="hint">{s.note}</p>}
+                {i === stoppedAt && action}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      <div className="table-scroll overflow-x-auto rounded-[10px] border border-line bg-panel">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Metric</th>
-              <th className="text-right!">{r.in_sample.first} to {r.in_sample.last}</th>
-              {held && <th className="text-right!">Held back, {r.held_back.first} to {r.held_back.last}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {metrics.map(([k, a, b]) => (
-              <tr key={k}>
-                <td>{k}</td>
-                <td className="num text-right">{a}</td>
-                {held && <td className="num text-right">{b}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <section>
+        <h3 className="mb-2 text-[18px] font-semibold">Every metric <span className="num text-[14.5px] font-normal text-mute">{r.in_sample.first} to {r.in_sample.last}{held && `, held back ${r.held_back.first} to ${r.held_back.last}`}</span></h3>
+        <Metrics items={metrics} />
+      </section>
 
       {curve.length > 0 && capital > 0 && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <EquityCharts trades={curve} capital={capital} total={m.total_trades} />
           <Months data={monthlyReturns(curve, capital)} />
-          <p className="hint">In sample days only.{held ? " The held back days are in the table above." : " The held back days are not drawn."}</p>
+          <Note>These charts show the days the idea was built on, after costs.{held ? " The held back days are in the metrics above." : " The held back days are not drawn, so they stay unseen."}</Note>
         </div>
       )}
 
-      <div className="grid gap-2 text-[13px] sm:grid-cols-2">
-        {tiles.map(([k, v, hint]) => (
-          <div key={k} className="rounded-[8px] border border-line bg-panel px-3 py-2">
-            <div className="text-mute">{k}</div>
-            <div className="num text-[15px]">{v}</div>
-            <div className="hint">{hint}</div>
-          </div>
-        ))}
-      </div>
-
       {regimes.length > 0 && (
-        <div className="table-scroll overflow-x-auto rounded-[10px] border border-line bg-panel">
+        <section>
+        <h3 className="mb-2 text-[18px] font-semibold">Which market it worked in</h3>
+        <div className="table-wrap">
           <table className="table">
             <thead>
               <tr><th>Market state</th><th className="text-right!">Trades</th><th className="text-right!">Win rate</th><th className="text-right!">Profit factor</th><th className="text-right!">Net</th></tr>
@@ -127,12 +112,13 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
             </tbody>
           </table>
         </div>
+        </section>
       )}
 
       {r.code && (
         <details>
-          <summary className="cursor-pointer text-[13px] text-dim">AI written code. The tests catch common look ahead and missing costs, not every bug.</summary>
-          <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[12px]">{r.code}</pre>
+          <summary className="cursor-pointer text-[14.5px] text-dim">AI written code. The tests catch common look ahead and missing costs, not every bug.</summary>
+          <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[14px]">{r.code}</pre>
         </details>
       )}
     </div>

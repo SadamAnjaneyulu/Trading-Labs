@@ -98,3 +98,32 @@ export function sameResult(stored: Seven, rebuilt: Seven): boolean {
   const near = (a: number | null, b: number | null) => (a == null || b == null ? a == b : Math.abs(a - b) < 1e-6);
   return stored.total_trades === rebuilt.total_trades && near(stored.sharpe, rebuilt.sharpe) && near(stored.return_pct, rebuilt.return_pct);
 }
+
+export type Glance = {
+  sharpe: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; max_drawdown_pct: number | null; total_trades: number;
+  /** Tests passed out of those there are, for a run of the gated tests. */
+  passed?: number; steps?: number; failed?: boolean;
+  /** Running profit at up to 48 points, for a small line. */
+  line?: number[];
+};
+
+/** The figures a list shows for a run of one version. A search has many versions, so it has none: showing one would be picking it. */
+export function glance(summary: unknown): Glance | null {
+  type Full = Seven & { profit_factor?: number | null; profit_factor_infinite?: boolean; max_drawdown_pct?: number | null };
+  const s = (summary ?? {}) as Summary & { report?: { metrics?: Full }; steps?: { status: string }[]; curve?: { pnl: number }[] };
+  const one = s.rows?.length === 1 ? s.rows[0] : null;
+  const m = (s.kind === "checks" ? s.report?.metrics : one?.metrics ?? one?.in_sample) as Full | undefined;
+  if (!m) return null;
+  const out: Glance = { sharpe: m.sharpe, profit_factor: m.profit_factor ?? null, profit_factor_infinite: m.profit_factor_infinite, max_drawdown_pct: m.max_drawdown_pct ?? null, total_trades: m.total_trades };
+  if (s.steps?.length) {
+    out.steps = s.steps.length;
+    out.passed = s.steps.filter((t) => t.status === "pass").length;
+    out.failed = s.steps.some((t) => t.status === "fail");
+  }
+  if (s.curve && s.curve.length > 1) {
+    let sum = 0;
+    const all = s.curve.map((t) => (sum += t.pnl)), n = Math.min(48, all.length);
+    out.line = Array.from({ length: n }, (_, i) => all[Math.round((i * (all.length - 1)) / (n - 1))]);
+  }
+  return out;
+}

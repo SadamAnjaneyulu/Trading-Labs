@@ -68,7 +68,7 @@ export function RunEvidence({ runId, combinations, checks, noCharts }: { runId: 
         <ErrorNote>{now.error}</ErrorNote>
       ) : c ? (
         <div>
-          <p className={`text-[13px] ${c.matches ? "text-dim" : "text-loss"}`}>
+          <p className={`text-[14.5px] ${c.matches ? "text-dim" : "text-loss"}`}>
             {c.matches
               ? "Rebuilt just now: trade count, Sharpe and return equal the stored run."
               : "Rebuilt just now, and it does NOT equal the stored run. The data or the engine has changed since. These charts show the new result."}
@@ -95,7 +95,7 @@ export function RunEvidence({ runId, combinations, checks, noCharts }: { runId: 
               {rows.map((r) => (
                 <tr key={r.label}>
                   <td className="wrap">{r.label}</td>
-                  <td className="wrap font-mono">{r.value || <span className="text-mute">none</span>}</td>
+                  <td className="num wrap">{r.value || <span className="text-mute">None yet</span>}</td>
                   <td className={STATE[r.state][1]}>{STATE[r.state][0]}</td>
                 </tr>
               ))}

@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { HEAT_ROWS, type Sample } from "@/lib/orderbook";
 
-export const BID = "34,211,238";       // cyan and orange are bids and asks everywhere on the desk
-export const ASK = "251,146,60";
+export const BID = "bid", ASK = "ask";   // colour tokens: blue is bids and orange is asks everywhere on the desk
 const PRICE_H = 340, STRIP_H = 64, GAP = 26, AXIS_W = 78, AXIS_H = 20;
 const HEIGHT = PRICE_H + 2 * (GAP + STRIP_H) + AXIS_H;
 const MARGIN = 25;                     // rows kept visible beyond the highest and lowest price
@@ -45,6 +44,7 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
     const c = canvas.current, g = c?.getContext("2d");
     if (!c || !g || !v) return;
     const css = getComputedStyle(document.documentElement), color = (n: string) => css.getPropertyValue(`--color-${n}`).trim();
+    const bid = color(BID), ask = color(ASK);
     const dpr = window.devicePixelRatio || 1;
     c.width = width * dpr;
     c.height = HEIGHT * dpr;
@@ -62,11 +62,13 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
       for (let i = 0; i < s.heat.length; i++) {
         const row = s.row0 + i;
         if (!(s.heat[i] > 0) || row > v.top || row <= v.top - v.rows) continue;
-        g.fillStyle = `rgba(${(row + 0.5) * step < s.mid ? BID : ASK},${(0.08 + 0.92 * Math.min(1, s.heat[i] / full)).toFixed(3)})`;
+        g.fillStyle = (row + 0.5) * step < s.mid ? bid : ask;
+        g.globalAlpha = 0.08 + 0.92 * Math.min(1, s.heat[i] / full);
         g.fillRect(x(s.sec), y(row), Math.ceil(v.col * skip + 0.2), Math.ceil(v.rowH + 0.2));
       }
     }
 
+    g.globalAlpha = 1;
     g.strokeStyle = color("text");
     g.lineWidth = 2;
     g.lineJoin = "round";
@@ -84,7 +86,7 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
       g.fillRect(0, top, v.plotW, STRIP_H);
       for (const s of shown) {
         const h = (Math.max(-1, Math.min(1, value(s) / scale)) * STRIP_H) / 2;
-        g.fillStyle = `rgb(${h > 0 ? BID : ASK})`;
+        g.fillStyle = h > 0 ? bid : ask;
         g.fillRect(x(s.sec), h > 0 ? mid - h : mid, Math.max(1, v.col - (v.col > 4 ? 1 : 0)), Math.abs(h));
       }
       g.fillStyle = color("line-strong");
@@ -93,7 +95,7 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
       g.textAlign = "left";
       g.fillText(title, 0, top - 8);
     };
-    g.font = `11px ${css.getPropertyValue("--font-mono").trim() || "monospace"}`;
+    g.font = `13px ${getComputedStyle(document.body).fontFamily}`;
     const net = shown.map((s) => Math.abs(s.buy - s.sell)).filter((q) => q > 0).sort((a, b) => a - b);
     strip(0, "Book lean, top 10 levels (up: more bids)", (s) => s.top10, 1);
     strip(1, "Net market buying each second (down: selling)", (s) => s.buy - s.sell, net[Math.floor(net.length * 0.98)] || 1);
@@ -120,7 +122,7 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
 
   return (
     <div className="space-y-2">
-      <p className="num min-h-10 text-[13px] text-dim sm:min-h-5">{hit ?? "Point at the picture to read a price and time."}</p>
+      <p className="num min-h-10 text-[14.5px] text-dim sm:min-h-5">{hit ?? "Point at the picture to read a price and time."}</p>
       <div ref={box} className="relative" style={{ height: HEIGHT }} onPointerLeave={() => setSpot(null)} onPointerMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
         setSpot({ x: e.clientX - r.left, y: e.clientY - r.top });

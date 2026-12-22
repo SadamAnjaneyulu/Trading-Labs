@@ -71,7 +71,7 @@ export function PropCompare({ sources, rules, gates }: {
           <thead><tr><th>Strategy</th><th>Units</th><th>Active days</th><th>Pass</th><th>95% interval</th><th>Breach</th><th>Median days</th></tr></thead>
           <tbody>{group.rows.map(r => <tr key={r.name}>
             <td><Link href={"/app/strategies/"+r.name}>{lookup(r.name)}</Link></td><td className="num">{r.units}</td><td className="num">{r.active}</td>
-            <td className="num" style={{background:`linear-gradient(to right,#22c55e35 ${pct01(r.probability)},transparent 0)`}}>{pct01(r.probability)}</td>
+            <td className="num" style={{background:`linear-gradient(to right,color-mix(in srgb,var(--color-gain) 20%,transparent) ${pct01(r.probability)},transparent 0)`}}>{pct01(r.probability)}</td>
             <td className="num">{pct01(r.low)} – {pct01(r.high)}</td><td className="num text-loss">{pct01(r.breach)}</td><td className="num">{num(r.median,1)}</td>
           </tr>)}</tbody></table></div>
         <PassCurve group={group} minDays={result.data.plans[i].rules.min_days} lookup={lookup} />

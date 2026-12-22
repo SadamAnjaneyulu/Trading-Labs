@@ -11,7 +11,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Desk | Status, Live and paper | Counts by stage and market; forward results against the backtest with Sharpe retention |
 | Trade | [Brokers](docs/BROKERS.md) | Each user connects Zerodha, Upstox, Dhan, Groww or ICICI Direct and sees holdings, positions and funds; read only |
 | Trade | [Paper trading](docs/PAPER_RESEARCH.md) | Simulated fills, daily stops and quote adapters for Groww, Zerodha, ICICI Direct and ProjectX |
-| Research | [Live market](docs/LIVE_MARKET.md) | Live option chains for India (ICICI Breeze) and crypto (Binance): five level book imbalance, IV smile and surface, Greeks, Heston, GARCH and Monte Carlo |
+| Research | [Markets](docs/LIVE_MARKET.md) | Live option chains for India (ICICI Breeze) and crypto (Binance): five level book imbalance, IV smile and surface, Greeks, Heston, GARCH and Monte Carlo |
 | Research | [Data charts](docs/PAPER_RESEARCH.md) | Strategy diagnostics, factor tests, market regimes, IV surfaces, visible depth and prop rule comparisons |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
 | Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |

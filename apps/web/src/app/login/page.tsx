@@ -34,7 +34,7 @@ export default async function Login() {
           Trading Labs
         </Link>
         <div className="max-w-[28rem]">
-          <p className="text-[28px] font-semibold leading-tight tracking-[-0.02em]">A research desk that tells you when a backtest could be luck.</p>
+          <p className="text-[28px] font-semibold leading-tight">A research desk that tells you when a backtest could be luck.</p>
           <ul className="mt-8 flex flex-col gap-3.5">
             {POINTS.map((p) => (
               <li key={p} className="flex gap-3 text-[15px] leading-relaxed text-dim">
@@ -53,11 +53,11 @@ export default async function Login() {
             <Mark />
             Trading Labs
           </Link>
-          <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Sign in to your lab</h1>
+          <h1 className="text-[26px] font-semibold">Sign in to your lab</h1>
           <p className="mt-2 text-[15px] leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
           <div className="mt-8 flex flex-col gap-3">
             {providerList.length === 0 && (
-              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-[13px] leading-relaxed text-caution">
+              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-[14.5px] leading-relaxed text-caution">
                 Sign in is not set up on this server yet. The owner needs to add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET, or the Google pair, to the environment.
               </p>
             )}

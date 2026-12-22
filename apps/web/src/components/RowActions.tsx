@@ -26,13 +26,13 @@ export function RowActions({ kind, id, name, deleted = false }: { kind: "run" | 
     return (
       <span className="inline-flex items-center gap-2">
         <button type="button" className="btn btn-sm" disabled={pending} aria-label={`Put back ${name}`} onClick={() => act(() => setRunDeleted(id, false))}>{pending ? "Putting back" : "Put back"}</button>
-        {error && <span role="alert" className="text-[12.5px] text-loss">{error}</span>}
+        {error && <span role="alert" className="text-[14px] text-loss">{error}</span>}
       </span>
     );
   if (sure)
     return (
       <span className="inline-flex flex-wrap items-center justify-end gap-2">
-        <span className="text-[12.5px] text-caution" role="status">
+        <span className="text-[14px] text-caution" role="status">
           {kind === "run" ? "Delete? It still counts as a try." : "Delete with its trades and paper record? This cannot be undone."}
         </span>
         <button type="button" className="btn-danger btn-sm" autoFocus disabled={pending} aria-label={`Yes, delete ${name}`}
@@ -44,7 +44,7 @@ export function RowActions({ kind, id, name, deleted = false }: { kind: "run" | 
     <span className="inline-flex items-center gap-2">
       <Link href={kind === "run" ? `/app/runs/${id}/edit` : `/app/strategies/${id}`} className="btn btn-sm" aria-label={`Edit ${name}`}>Edit</Link>
       <button type="button" className="btn-danger btn-sm" aria-label={`Delete ${name}`} onClick={() => setSure(true)}>Delete</button>
-      {error && <span role="alert" className="text-[12.5px] text-loss">{error}</span>}
+      {error && <span role="alert" className="text-[14px] text-loss">{error}</span>}
     </span>
   );
 }

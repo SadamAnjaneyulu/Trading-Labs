@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MarketDesk } from "@/components/MarketDesk";
+
+const where = vi.hoisted(() => ({ path: "/app/markets", query: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => where.path, useSearchParams: () => new URLSearchParams(where.query), useRouter: () => ({ push() {} }) }));
+vi.mock("@/app/actions", () => ({ marketCoverage: vi.fn() }));
+vi.mock("@/app/cryptoActions", () => ({ studyOrderBook: vi.fn() }));
+
+class SilentSource {
+  static CLOSED = 2;
+  addEventListener() {}
+  close() {}
+}
+class SilentSocket {
+  close() {}
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal("EventSource", SilentSource);
+  vi.stubGlobal("WebSocket", SilentSocket);
+  // No answer ever arrives: every view must be findable without one.
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const show = (path: string, query = "") => { Object.assign(where, { path, query }); return render(<MarketDesk>{null}</MarketDesk>); };
+
+it("lists every view as a tab that keeps the instrument, before any quote has arrived", () => {
+  show("/app/markets", "at=crypto:BTC");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Bitcoin, BTC");
+  const tabs = within(screen.getByRole("navigation", { name: "Views of this instrument" }));
+  for (const name of ["Day view", "Option chain", "Volatility surface", "GARCH and Monte Carlo", "Order book", "Past days"]) {
+    expect(tabs.getByRole("link", { name }).getAttribute("href")).toMatch(/\?at=crypto%3ABTC$/);
+  }
+});
+
+it("opens on the instrument used last, and an address wins over it", () => {
+  localStorage.setItem("tl-instrument", "india:CNXBAN");
+  const first = show("/app/markets");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Bank Nifty");
+  first.unmount();
+  show("/app/markets", "at=crypto:ETH");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ethereum, ETH");
+  expect(localStorage.getItem("tl-instrument")).toBe("crypto:ETH");
+});
+
+it("says why a stock has no option chain instead of showing another instrument's", () => {
+  show("/app/markets/chain", "at=india:RELIND");
+  expect(screen.getByText(/Stock options are not read here/)).toBeTruthy();
+  expect(screen.queryByText(/options$/)).toBeNull();
+});
+
+it("shows the coin's own book first and its options on request", () => {
+  show("/app/markets/book", "at=crypto:BTC");
+  const options = screen.getByRole("button", { name: "Its options" });
+  expect(screen.getByRole("button", { name: "The coin" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(options);
+  expect(options.getAttribute("aria-pressed")).toBe("true");
+});

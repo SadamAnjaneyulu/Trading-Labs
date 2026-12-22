@@ -42,9 +42,9 @@ export function StoredData({ holdings, isAdmin, onUse }: { holdings: Promise<Hol
                     className={`shrink-0 text-mute transition-transform ${open === g.id ? "rotate-90" : ""}`}><path d="M4 2l4 4-4 4" /></svg>
                   <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
                     <span className="block font-semibold sm:w-28 sm:shrink-0">{g.name}</span>
-                    <span className="block text-[13px] text-dim">{g.summary}</span>
+                    <span className="block text-[14.5px] text-dim">{g.summary}</span>
                   </span>
-                  <span className="num shrink-0 text-[13px] text-dim">{mb(g.bytes)}</span>
+                  <span className="num shrink-0 text-[14.5px] text-dim">{mb(g.bytes)}</span>
                 </button>
               </h3>
               {open === g.id && <Group group={g} onUse={onUse} />}
@@ -116,7 +116,7 @@ function SeriesTable({ label, series, onUse }: { label: string; series: StoredSe
           <input className="input" type="search" value={find} onChange={(e) => { setFind(e.target.value); setPage(0); }} />
         </label>
       )}
-      {hits.length === 0 ? <p className="text-[14px] text-dim">Nothing stored matches {find.trim()}.</p> : (
+      {hits.length === 0 ? <p className="text-[15px] text-dim">Nothing stored matches {find.trim()}.</p> : (
         <div className="relative overflow-x-auto">
           <table className="table">
             <thead>
@@ -165,7 +165,7 @@ function Expiries({ name, expiries }: { name: string; expiries: OptionExpiry[] }
       <>
         <div className="flex flex-wrap items-center gap-3">
           <button type="button" className="btn-ghost btn-sm" onClick={() => setShown(null)}>Back to expiries</button>
-          <p className="text-[13px] text-dim">
+          <p className="text-[14.5px] text-dim">
             <span className="font-medium text-text">{name} options, expiry {shown.expiry}.</span> {n(shown.data.strikes.length)} strikes, {n(shown.data.rows)} one minute bars, {shown.data.first.slice(0, 10)} to {shown.data.last.slice(0, 10)}.
           </p>
         </div>

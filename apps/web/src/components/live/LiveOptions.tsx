@@ -7,7 +7,7 @@ import { smileNote, surfaceNote } from "@/lib/live/session";
 import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { Matrix, Snapshot } from "../Plots";
-import { ErrorNote, Kpi } from "../ui";
+import { ErrorNote, Kpi, Note } from "../ui";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
 import { ChainTable, ForecastPanel, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
@@ -92,7 +92,6 @@ const ABOUT: Record<Exclude<View, "Day">, string> = {
 };
 
 const price = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: v >= 1000 ? 0 : v >= 1 ? 2 : 5 });
-const Note = ({ children }: { children: React.ReactNode }) => <p className="border-l-2 border-sky-400 pl-3 text-sm">{children}</p>;
 
 /** With `view`, a parent owns the menu and this shows only that view; the feed keeps running when it changes. */
 export function LiveOptions({where, symbol, paused, view}: {where: "india" | "crypto"; symbol: string; paused: boolean; view?: View}) {
@@ -171,7 +170,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   return (
     <div className="space-y-4">
       {menu}
-      <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
+      <div className="flex flex-wrap items-end gap-3">
         <h2 className="mr-auto pb-1 font-semibold">{symbol} options <span className="ml-1 text-xs font-normal text-dim">{where === "india" ? "ICICI Breeze · INR" : "Binance · USDT"}</span></h2>
         <label className="field">Expiry
           <select className="input num" value={feed.expiry || expiry} onChange={(e) => { setExpiry(e.target.value); setStrike(null); }} disabled={paused || !feed.expiries.length}>
@@ -197,7 +196,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
       {!slice ? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">It appears here once quotes arrive.</p></section> : (
         <>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
-            <Kpi label="Implied forward" value={num(slice.forward, slice.forward < 10 ? 5 : 2)} note={`${slice.forward_strikes} call-put pairs`} />
+            <Kpi label="Implied forward" value={slice.forward < 100 ? num(slice.forward, slice.forward < 10 ? 5 : 2) : slice.forward.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} note={`${slice.forward_strikes} call-put pairs`} />
             <Kpi label="ATM IV" value={slice.atm_iv == null ? "—" : pct01(slice.atm_iv)} />
             <Kpi label="Days to expiry" value={num(slice.T * 365, 2)} />
             <Kpi label="Call imbalance" value={num(calls?.value)} note={`${calls?.strikes} strikes`} />
@@ -213,7 +212,6 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             <section className="panel min-w-0 space-y-3">
               {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" />
                 : <p className="hint">A surface needs at least two shared strikes across two expiries. Try an earlier expiry.</p>}
-              <p className="hint">Each row is an expiry and each column a strike. A bigger number means the market is paying more for movement there.</p>
               <Note>{surfaceNote(data!.slices)}</Note>
             </section>
             <section className="panel min-w-0 space-y-3"><Smile slice={slice} />
@@ -234,7 +232,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           {shown === "Forecast" && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
             {sameExpiry && feed.closes
-              ? <><p className="hint">Expiry scenarios · snapshot {sameExpiry.at} · market prices and option sides fixed at that time</p>
+              ? <><p className="hint">Prices as they stood at {new Date(sameExpiry.at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })} IST. The simulation does not move with the live feed.</p>
                 <Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note>
                 <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} /></>
               : !forecastError && <p className="panel hint">{feed.closes ? "Running the GARCH forecast…" : "Daily prices are unavailable. GARCH needs at least 251 closes."}</p>}

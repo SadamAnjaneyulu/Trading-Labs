@@ -24,7 +24,8 @@ it("labels an old IV feed and retains the exact values in 3D", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({sources:[selected],selected})));
   render(<MarketTape kind="iv" />);
   await screen.findByText(/Stale/);
-  fireEvent.click(screen.getByText("3D surface"));
+  fireEvent.click(screen.getByText("3D view"));
+  fireEvent.click(screen.getByText("Numbers"));
   expect(screen.getByRole("cell",{name:"27.00%"})).toBeTruthy();
   expect(screen.getByText(/\+6.00 points vs neighbors/)).toBeTruthy();
 });

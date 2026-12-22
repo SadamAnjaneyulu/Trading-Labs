@@ -16,9 +16,9 @@ export function EquityCharts({ trades, capital, total }: { trades?: Trade[] | nu
   const labels = trades.map((t) => t.exit_ts.slice(0, 10));
   const partial = total != null && total > trades.length ? ` Only ${trades.length} of ${total} trades were returned, so the curves stop early.` : "";
   return (
-    <div className="my-3 grid gap-4">
-      <LinePlot title="Profit and loss, after costs" labels={labels} values={curve} hint={`Running total trade by trade on ${capital.toLocaleString("en-US")} capital.${partial}`} />
-      <LinePlot title="Drawdown" labels={labels} values={drawdown} percent />
+    <div className="grid gap-7">
+      <LinePlot title="Profit and loss, after costs" area labels={labels} values={curve} hint={`The running total, trade by trade, on ${capital.toLocaleString("en-US")} of capital. Look for long flat stretches, or profit that comes from a few trades.${partial}`} />
+      <LinePlot title="Drawdown" labels={labels} values={drawdown} percent area tone="second" hint="How far the account was below its best point so far. Deep means a big loss, wide means a slow recovery." />
     </div>
   );
 }
@@ -29,14 +29,14 @@ export function Months({ data }: { data: { month: string; pct: number }[] }) {
   const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${(Math.abs(d.pct) / top) * 100}%` : "0");
   return (
     <figure className="space-y-1.5">
-      <figcaption className="font-medium">Monthly returns (%)</figcaption>
+      <figcaption className="text-[17px] font-semibold">Monthly returns (%)</figcaption>
       <div className="flex gap-px overflow-x-auto">
         {data.map((d) => (
-          <div key={d.month} className="min-w-9 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
+          <div key={d.month} className="min-w-11 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
             <div className="flex h-14 items-end"><div className="w-full bg-gain" style={{ height: half(d, true) }} /></div>
             <div className="flex h-14 items-start border-t border-line"><div className="w-full bg-loss" style={{ height: half(d, false) }} /></div>
-            <div className="num text-[11px] text-text">{d.pct.toFixed(1)}</div>
-            <div className="num text-[10px] text-mute">{d.month.slice(2)}</div>
+            <div className="num text-[13px] text-text">{d.pct.toFixed(1)}</div>
+            <div className="num text-[13px] text-mute">{d.month.slice(2)}</div>
           </div>
         ))}
       </div>

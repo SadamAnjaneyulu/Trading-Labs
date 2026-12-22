@@ -102,7 +102,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
         <label className="field">
           Trades, one per line
           <textarea
-            className="input num text-[12px]"
+            className="input num text-[14px]"
             rows={10}
             value={csv}
             onChange={(e) => { setCsv(e.target.value); setM(null); }}
@@ -162,7 +162,7 @@ export function LabClient({ strategies, dsrGate, top5Gate }: { strategies: { id:
       {m && (
         <section className="panel space-y-5">
           {m.rejected_lines > 0 && (
-            <p className="text-[13px] text-caution">
+            <p className="text-[14.5px] text-caution">
               {m.rejected_lines} line(s) were skipped because they are not date,pnl. First one: <code>{m.rejected_examples[0]}</code>
             </p>
           )}

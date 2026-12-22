@@ -3,10 +3,10 @@ import type { GateVerdict } from "@/lib/gates";
 /** Page title block. `section` is the nav group the page lives in, shown as a quiet breadcrumb. */
 export function PageHeader({ title, children, actions }: { title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-b border-line pb-6">
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
       <div className="max-w-3xl">
-        <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] md:text-[32px]">{title}</h1>
-        {children && <div className="mt-2.5 max-w-[68ch] text-[15px] leading-relaxed text-dim">{children}</div>}
+        <h1 className="text-[26px] font-bold leading-tight">{title}</h1>
+        {children && <div className="mt-1.5 max-w-[72ch] text-[16px] leading-relaxed text-dim">{children}</div>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -15,10 +15,10 @@ export function PageHeader({ title, children, actions }: { title: string; childr
 
 export function Kpi({ label, value, note, accent }: { label: string; value: React.ReactNode; note?: React.ReactNode; accent?: boolean }) {
   return (
-    <div className="rounded-[10px] border border-line bg-panel px-4 py-3.5">
-      <div className="text-[12.5px] text-mute">{label}</div>
-      <div className={`figure mt-1.5 text-[22px] font-medium leading-none ${accent ? "text-accent" : "text-text"}`}>{value}</div>
-      {note && <div className="hint mt-1.5">{note}</div>}
+    <div className="min-w-0 border-t border-line pt-3">
+      <div className="text-[14.5px] text-dim">{label}</div>
+      <div className={`figure mt-1 break-words text-[21px] font-semibold leading-tight ${accent ? "text-accent" : "text-text"}`}>{value}</div>
+      {note && <div className="hint mt-1">{note}</div>}
     </div>
   );
 }
@@ -33,7 +33,7 @@ const verdictDot: Record<GateVerdict["kind"], string> = { none: "bg-mute", parti
 
 export function GateBadge({ v }: { v: GateVerdict }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[12px] font-medium ${verdictTone[v.kind]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-[14px] font-medium ${verdictTone[v.kind]}`}>
       <span aria-hidden className={`size-1.5 rounded-full ${verdictDot[v.kind]}`} />
       {v.text}
     </span>
@@ -43,7 +43,7 @@ export function GateBadge({ v }: { v: GateVerdict }) {
 export function Empty({ title, children, action }: { title?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-3 py-2">
-      {title && <p className="text-[15px] font-semibold text-text">{title}</p>}
+      {title && <p className="text-[17px] font-semibold text-text">{title}</p>}
       <div className="max-w-[60ch] leading-relaxed text-dim">{children}</div>
       {action}
     </div>
@@ -52,7 +52,7 @@ export function Empty({ title, children, action }: { title?: string; children: R
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   return (
-    <p role="alert" className="rounded-[6px] border border-loss/35 bg-loss/10 px-3 py-2 text-[13px] leading-relaxed text-loss">
+    <p role="alert" className="rounded-[6px] border border-loss/35 bg-loss-soft px-4 py-2.5 text-[15px] leading-relaxed text-loss">
       {children}
     </p>
   );
@@ -61,7 +61,7 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
 /** A short confirmation shown next to the button that caused it. Screen readers hear it once. */
 export function Saved({ children }: { children: React.ReactNode }) {
   return (
-    <span role="status" className="inline-flex items-center gap-1.5 text-[13px] text-gain">
+    <span role="status" className="inline-flex items-center gap-1.5 text-[14.5px] text-gain">
       <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4.5 10.5l3.3 3.3 7.7-7.8" />
       </svg>
@@ -74,8 +74,35 @@ export function Saved({ children }: { children: React.ReactNode }) {
 export function SectionHead({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="mb-3">
-      <h2 className="text-[15px] font-semibold">{title}</h2>
+      <h2 className="text-[19px] font-semibold">{title}</h2>
       {children && <p className="hint mt-0.5">{children}</p>}
     </div>
+  );
+}
+
+/** What a plot shows and what it cannot tell you, in plain words, right under the plot. */
+export function Note({ children }: { children: React.ReactNode }) {
+  return <p className="note max-w-none text-pretty">{children}</p>;
+}
+
+/** The one sentence a result page opens with. */
+export function Verdict({ bad, children }: { bad: boolean; children: React.ReactNode }) {
+  return <p className={`rounded-[8px] border px-4 py-3 text-[18px] font-semibold leading-snug ${bad ? "border-loss/35 bg-loss-soft text-loss" : "border-line bg-panel"}`}>{children}</p>;
+}
+
+/** Figures in a ruled grid, five to a row on a wide screen. */
+export function Metrics({ items }: { items: { label: string; value: React.ReactNode; note?: React.ReactNode }[] }) {
+  return (
+    <dl className="@container overflow-hidden rounded-[8px] border border-line bg-panel">
+      <div className="-mb-px -mr-px grid grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-5">
+        {items.map((m) => (
+          <div key={m.label} className="border-b border-r border-line px-4 py-3">
+            <dt className="text-[14.5px] text-dim">{m.label}</dt>
+            <dd className="num mt-0.5 text-[21px] font-semibold leading-tight">{m.value}</dd>
+            {m.note && <dd className="mt-1 text-[14px] leading-snug text-mute">{m.note}</dd>}
+          </div>
+        ))}
+      </div>
+    </dl>
   );
 }

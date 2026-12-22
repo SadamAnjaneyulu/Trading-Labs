@@ -30,13 +30,13 @@ function Ladder({ frame, previous }: { frame: Frame; previous?: Frame }) {
       <Kpi label="Midpoint" value={num(stats.mid,4)} note={change == null ? "Between bid and ask" : signed(change,4)+" since prior sample"} />
       <Kpi label="Spread" value={num(stats.spread,4)} note={"Microprice "+num(stats.microprice,4)} />
     </div>
-    <div className="table-wrap"><table className="table"><thead><tr>{["Cumulative bids","Bid size","Bid","Ask","Ask size","Cumulative asks"].map(k => <th key={k}>{k}</th>)}</tr></thead>
+    <div className="table-wrap"><table className="table"><thead><tr>{["Cumulative bids","Bid size","Bid","Ask","Ask size","Cumulative asks"].map(k => <th key={k} className="text-right">{k}</th>)}</tr></thead>
       <tbody>{data.bids.map((b,i) => {
         const a=data.asks[i];
         return <tr key={i}>
-          <td className="num" style={{background:`linear-gradient(to left,#22d3ee38 ${pct01(b.cumulative/max)},transparent 0)`}}>{b.cumulative}</td>
+          <td className="num" style={{background:`linear-gradient(to left,color-mix(in srgb,var(--color-bid) 18%,transparent) ${pct01(b.cumulative/max)},transparent 0)`}}>{b.cumulative}</td>
           <td className="num">{b.qty}</td><td className="num">{b.price}</td><td className="num">{a.price}</td><td className="num">{a.qty}</td>
-          <td className="num" style={{background:`linear-gradient(to right,#fb923c38 ${pct01(a.cumulative/max)},transparent 0)`}}>{a.cumulative}</td></tr>;
+          <td className="num" style={{background:`linear-gradient(to right,color-mix(in srgb,var(--color-ask) 18%,transparent) ${pct01(a.cumulative/max)},transparent 0)`}}>{a.cumulative}</td></tr>;
       })}</tbody></table></div>
     <p className="hint">Microprice weights each inside price by the opposite queue size. To investigate replenishment, match order events to actual trades at the same price.</p>
   </div>;
@@ -52,15 +52,15 @@ function Study({frames, index}: {frames: Frame[]; index: number}) {
     <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="h-24 w-full bg-desk" role="img" aria-label="Bid and ask imbalance through the selected sample">
       <line x2="1000" y1="50" y2="50" className="stroke-line-strong" />
       {points.map(({imbalance:v},i) => <rect key={i} x={i*1000/frames.length} y={50-50*Math.max(v,0)}
-        width={Math.max(.2,940/frames.length)} height={50*Math.abs(v)} fill={v>0?"#22d3ee":"#fb923c"} />)}
+        width={Math.max(.2,940/frames.length)} height={50*Math.abs(v)} className={v>0?"fill-bid":"fill-ask"} />)}
       <line x1={(index+.5)*1000/frames.length} x2={(index+.5)*1000/frames.length} y2={100} className="stroke-text" />
     </svg>
     <div className="flex flex-wrap gap-x-4 text-xs">
-      <span className="text-cyan-300">↑ More bid size</span><span className="text-orange-300">↓ More ask size</span>
+      <span className="text-bid">↑ More bid size</span><span className="text-ask">↓ More ask size</span>
       <span className="text-dim">One bar per observation</span>
     </div>
     <div className="table-wrap"><table className="table">
-      <thead><tr><th>Imbalance</th><th>Pairs</th><th>Mean next midpoint change</th></tr></thead>
+      <thead><tr><th>Imbalance</th><th className="text-right">Pairs</th><th className="text-right">Mean next midpoint change</th></tr></thead>
       <tbody>{groups.map((g,i) => <tr key={g.label}><td>{g.label} {["above +20%","±20%","below −20%"][i]}</td>
         <td className="num">{g.n}</td><td className="num">{g.n ? signed(g.total/g.n,5) : "—"}</td></tr>)}</tbody>
     </table></div>
@@ -113,7 +113,7 @@ function Tape({kind,frames,source,live=false}: {kind: Kind; frames: Frame[]; sou
     {!live && frames.length > 1 && <div className="flex flex-wrap items-center gap-3">
       <button type="button" className="btn btn-sm" onClick={() => { if (index === frames.length-1) setCursor(0); setPlaying(!playing); }}>
         {playing ? "Pause" : index === frames.length-1 ? "Replay" : "Play"}</button>
-      <input type="range" min={0} max={frames.length-1} className="min-w-24 flex-1 accent-cyan-300" value={index}
+      <input type="range" min={0} max={frames.length-1} className="min-w-24 flex-1 accent-accent" value={index}
         aria-label="Observation" onChange={e => {setPlaying(false);setCursor(Number(e.target.value));}} />
       <span className="num text-xs">{index+1} / {frames.length}</span>
       <select aria-label="Playback speed" className="rounded border border-line bg-desk p-1 text-xs" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
@@ -202,7 +202,7 @@ function Live({kind,admin}: {kind: Kind;admin:boolean}) {
           {!source && <option value="">Choose an instrument</option>}
           {sources.map(s => <option key={key(s)} value={key(s)}>{s.provider} {s.symbol}</option>)}
         </select>
-        {age != null && <span className={error || age < -2000 || age > maxAge(kind) ? "text-caution" : "text-cyan-300"}>
+        {age != null && <span className={error || age < -2000 || age > maxAge(kind) ? "text-caution" : "text-gain"}>
           {error ? "Disconnected" : age < -2000 ? "Check device clock" : age > maxAge(kind) ? "Stale" : "Receiving"} · {Math.max(0,Math.floor(age/1000))}s old
         </span>}
       </div>}
@@ -265,7 +265,7 @@ export function MarketTape({kind,admin=false,history=false}: {kind: Kind;admin?:
   const [live,setLive] = useState(!history);
   return <>
     <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-2 text-xs uppercase tracking-wider text-mute">Source</span>
+      <span className="mr-2 text-[14.5px] text-dim">Source</span>
       {["Live feed","Historical replay"].map((label,i) => <button key={label} className={live === !i ? "btn" : "btn-ghost"}
         aria-pressed={live === !i} onClick={() => setLive(!i)}>{label}</button>)}
     </div>
