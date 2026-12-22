@@ -112,7 +112,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
           {top && bottom && ` 1 day in 10 reaches ${price(top.price)} above, and 1 in 10 reaches ${price(bottom.price)} below.`}
         </p>
         {stale && <p className="text-[15px] font-medium text-caution">The stored prices end on {data.last}, {daysOld(data.last)} days ago, so this is not about the next trading day. Download newer data first.</p>}
-        {data.locked_from && <p className="text-[15px] font-medium text-caution">You hold back prices from {data.locked_from} for an out of sample test, so nothing from that date on is read here.</p>}
+        {data.locked_from && <p className="text-[15px] font-medium text-caution">You hold back prices from {data.locked_from} for an out of sample test, so nothing from that date on is read below.</p>}
       </div>
 
       <div className="space-y-3">
