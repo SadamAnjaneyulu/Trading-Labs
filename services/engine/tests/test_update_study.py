@@ -45,6 +45,7 @@ def test_a_size_that_shows_during_the_day_is_picked_up():
     d = flat_days(np.exp(np.random.default_rng(3).normal(0, 0.6, 480)))     # nothing before the open says how large
     r = us.study(d, vix_for(d))
     assert r["gain"] > 0 and r["luck"] < 0.05
+    assert all(row["said"] == row["said"] for t in r["levels"].values() for v in t.values() for row in v["rows"])
     calmer, _, hotter = r["readings"]
     assert calmer["moved_against_915"] < hotter["moved_against_915"]
 

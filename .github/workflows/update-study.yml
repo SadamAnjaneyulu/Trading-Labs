@@ -1,7 +1,8 @@
 name: Intraday update study
 
 # Does a forecast updated every 5 minutes beat keeping the 09:15 number? Reads the stored index bars and India VIX,
-# writes nothing to the lake. The rules are fixed in services/engine/engine/update_study.py.
+# writes nothing to the lake. The level table is scored once a past frequency exists.
+# The rules are fixed in services/engine/engine/update_study.py.
 
 permissions:
   contents: read

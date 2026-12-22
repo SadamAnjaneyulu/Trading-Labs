@@ -91,10 +91,11 @@ def study(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
                          "moved_against_updated": float(np.sqrt(np.mean(actual[pick] / updated[pick])))})
 
     levels = {}
+    stated = use & (np.arange(d.n) >= np.flatnonzero(use)[0] + ds.LEAST)    # once a past frequency can be stated
     for k, label in SHOWN.items():
         price = d.c[:, k - 1]
         high, low = np.nanmax(d.h[:, k:], axis=1), np.nanmin(d.l[:, k:], axis=1)
-        levels[label] = {name: ds.reach(price, high, low, s["close"], v, use)[0]
+        levels[label] = {name: ds.reach(price, high, low, s["close"], v, stated)[0]
                          for name, v in (("kept", f["model"] * ds.past_share_of_mean(
                              f["actual"][k - 1] / f["model"], np.isfinite(f["actual"][k - 1] / f["model"]))),
                              ("updated", f["raw"][k - 1]))}
