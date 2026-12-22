@@ -14,7 +14,7 @@ const REASONS: Record<string, [string, string]> = {
 
 const STATE: Record<Check["state"], [string, string]> = {
   pass: ["Pass", "text-gain"], fail: ["Fail", "text-loss"], "not run": ["Not run", "text-mute"], "first look": ["First look", "text-dim"],
-  "your call": ["Your call", "text-dim"], "no limit": ["No limit set", "text-mute"],
+  "your call": ["Your call", "text-dim"], "no limit": ["No limit set", "text-mute"], "no value": ["No value", "text-mute"],
 };
 
 function Exits({ reasons }: { reasons: Record<string, number> }) {

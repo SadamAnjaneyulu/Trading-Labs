@@ -30,6 +30,12 @@ describe("checks of one combination", () => {
     expect(r["Out of sample"]).toEqual(["Sharpe 0.20, return 2.00%", "first look"]);
     expect(r["Cost and slippage stress"]).toEqual(["", "not run"]);
   });
+  it("says walk forward ran when its ratio is undefined, not that it was not run", () => {
+    const ran = { ...validation, walk_forward: { efficiency: { wfe: null } } };
+    expect(by(checkRows(ran, 1, limits))["Walk forward efficiency at least 0.5"]).toEqual(["n/a, the chosen versions lost money or broke even on their training windows", "no value"]);
+    const noFold = { ...validation, walk_forward: { efficiency: null } };
+    expect(by(checkRows(noFold, 1, limits))["Walk forward efficiency at least 0.5"]).toEqual(["n/a, no version traded in any training window", "no value"]);
+  });
   it("fails out of sample that was looked at before, and never passes it", () => {
     expect(by(checkRows({ ...validation, oos_looks_before: 3 }, 1, limits))["Out of sample"]).toEqual(["looked at 3 times before", "fail"]);
   });

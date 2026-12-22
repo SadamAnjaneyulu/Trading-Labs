@@ -38,7 +38,7 @@ export function verdict(summary: unknown): { bad: boolean; text: string } | null
   return { bad: main.every(loses) || oos.every(loses), text: `In sample ${count(main)}. Out of sample ${second}.` };
 }
 
-export type Check = { label: string; value: string; state: "pass" | "fail" | "not run" | "first look" | "your call" | "no limit" };
+export type Check = { label: string; value: string; state: "pass" | "fail" | "not run" | "first look" | "your call" | "no limit" | "no value" };
 
 function graded(name: string, x: number | null | undefined, limit: number | null | undefined, dir: "least" | "most", unit = ""): Check {
   const label = limit == null ? name : `${name} at ${dir} ${limit}${unit}`;
@@ -56,10 +56,15 @@ export function checkRows(summary: unknown, combination: number, limits: GateThr
   const oos = row?.out_of_sample;
   const looks = s.oos_looks_before ?? 0;
   const stress = row?.cost_stress ?? [];
+  const walk = oos ? s.walk_forward : null;
+  const wfe = graded("Walk forward efficiency", walk?.efficiency?.wfe, limits.wfe, "least");
   return [
     graded("Deflated Sharpe", row?.dsr, limits.dsr, "least"),
     graded("Probability of overfitting", oos ? s.pbo?.pbo : null, limits.pbo, "most"),
-    graded("Walk forward efficiency", oos ? s.walk_forward?.efficiency?.wfe : null, limits.wfe, "least"),
+    // The engine gives no ratio when training did not make money, or no fold could be tested. It still ran.
+    walk && walk.efficiency?.wfe == null
+      ? { ...wfe, state: "no value", value: walk.efficiency ? "n/a, the chosen versions lost money or broke even on their training windows" : "n/a, no version traded in any training window" }
+      : wfe,
     graded("Null percentile", null, limits.null, "least", "%"),
     graded("Top 5 trades share", null, limits.top5, "most", "%"),
     !oos ? { label: "Out of sample", value: "", state: "not run" }
