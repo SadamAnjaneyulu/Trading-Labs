@@ -441,6 +441,7 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
         return i_[m], y[m]
 
     is_last_bar = int(last[is_sess[-1]])
+    fitted_from = n                    # the first bar any model could predict
     model_rows, per_combo, combos, ambiguous = [], [], [], []
     for cfg in configs:
         h = cfg.get("horizon_bars")
@@ -461,6 +462,7 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
                                     "note": "too few training samples, no predictions"})
                     continue
                 fm = _fit(model, cfg, X_all[li], tgt)
+                fitted_from = min(fitted_from, int(t0))
                 if len(rows):
                     score[rows] = fm.predict(X_all[rows])
                 tot = fm.importance.sum()
@@ -511,9 +513,9 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
            "features": {f: FEATURE_DOCS[f] for f in features}}
     if mode == "filter":
         # Split at the cutoff like the filtered versions, so the two are compared like for like.
-        # The filter cannot trade before its first fit, so the template without it starts on the same day.
-        began = sessions[test_chunks[0][0]]
-        out["unfiltered_trades"] = [t for t in simulate_split(template, base_p, b, ex, is_end, ({}, {}))[0] if t.day >= began]
+        # The filter cannot trade before its first fit, so the template without it starts there too.
+        entry = np.where(np.arange(n) > fitted_from, t_entry, 0).astype(np.int8)     # decided on the bar before
+        out["unfiltered_trades"] = simulate_split(template, base_p, b, ex, is_end, ({}, {}), sig=(entry, t_exit_, t_stop))[0]
     return out
 
 
