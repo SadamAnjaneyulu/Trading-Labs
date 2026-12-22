@@ -8,11 +8,11 @@ const validation = (rows: unknown[], extra: object = {}) => ({
   id: "run1", summary: { kind: "validation", rows, pbo: { pbo: 0.1 }, walk_forward: { efficiency: { wfe: 0.8 } }, deflated_sharpe: { n_trials: 7 }, oos_looks_before: 0, ...extra },
 });
 
-it("fills metrics and checks from the chosen combination of a validation run", () => {
+it("fills metrics and checks from the chosen combination, and never passes the locked out of sample gate itself", () => {
   const r = evidenceFromRun(validation([row(0.2), row(0.97)]), 2);
   expect(r).toEqual({
     backtest: { trades: 245, win: 46.1, pf: 0.62, pfInfinite: false, sharpe: -3.18, ret: -25.98, dd: 29.18, tpd: 0.94 },
-    validation: { dsr: 0.97, pbo: 0.1, wfe: 0.8, trials: 7, oos: "untouched", from: { backtest: "run1", dsr: "run1", pbo: "run1", wfe: "run1", trials: "run1", oos: "run1" } },
+    validation: { dsr: 0.97, pbo: 0.1, wfe: 0.8, trials: 7, oos: "", from: { backtest: "run1", dsr: "run1", pbo: "run1", wfe: "run1", trials: "run1" } },
   });
 });
 

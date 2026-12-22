@@ -13,8 +13,9 @@ A number on a strategy page can only come from a computation the site ran, and a
 2. **Evidence is not typed.**
    - `saveStrategy` ignores backtest metrics, forward metrics and the numeric checks.
    - A validation run is attached from its run page: it fills the in sample metrics, DSR, PBO, walk forward efficiency,
-     combinations searched and the out of sample state. With more than one combination the user picks it; none is preselected.
-   - A backtest run is attached the same way but fills the in sample metrics only. Its checks stay untested.
+     combinations searched. With more than one combination the user picks it; none is preselected. It marks out of sample
+     contaminated when the window had been looked at before, and never marks it untouched: a run cannot show it was locked.
+   - A backtest run, or a single run of AI written code, fills the metrics only. Its checks stay untested.
    - Attaching clears the checks that came from the earlier result, so a new result is never graded on old numbers.
    - A strategy with an imported trade list is refused, so its stored trades never disagree with its metrics.
    - Robustness can save PBO and the Reality Check percentile; the server recomputes them from the pasted returns.
@@ -30,4 +31,4 @@ judgement: the code defines no pass rule for cost stress, so none is invented he
 
 ## Limits
 
-One lot size per instrument: NIFTY's earlier 75 lot is not modelled. Bulk runs are not covered by the point value check.
+One lot size per instrument: NIFTY's earlier 75 lot is not modelled. Numbers typed before this change stay, labelled "no source recorded".

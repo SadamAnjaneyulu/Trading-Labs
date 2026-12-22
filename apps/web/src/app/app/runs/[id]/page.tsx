@@ -28,7 +28,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     ["Run by", summary.via ?? "unknown"],
     ["Combinations", String(run.combinations)],
     ...proof(run.dataset),
-    ...Object.entries(sources.sources ?? {}).map(([k, from]): [string, string] => [k.replaceAll("_", " "), `${sent[k]} (${from})`]),
+    ...Object.entries(sources.sources ?? {}).map(([k, from]): [string, string] => [`Setting: ${k.replaceAll("_", " ")}`, `${sent[k]} (${from})`]),
   ];
   return (
     <>

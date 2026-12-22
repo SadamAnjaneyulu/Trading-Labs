@@ -20,13 +20,13 @@ export default async function Runs({ searchParams }: { searchParams: Promise<{ p
           {total ? <Link href="/app/runs" className="underline">Back to the newest runs</Link> : <>Ask the <Link href="/app/assistant" className="underline">agent</Link> to backtest an idea.</>}
         </Empty>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
                 <th>Test</th>
                 <th>When (IST)</th>
-                <th className="text-right">Combinations</th>
+                <th className="!text-right">Combinations</th>
                 <th>Run by</th>
                 <th>Strategy</th>
               </tr>
@@ -35,7 +35,7 @@ export default async function Runs({ searchParams }: { searchParams: Promise<{ p
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td><Link href={`/app/runs/${r.id}`} className="underline">{r.label || "Stored run"}</Link></td>
-                  <td className="num whitespace-nowrap">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</td>
+                  <td className="font-mono">{r.createdAt.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}</td>
                   <td className="num">{r.combinations.toLocaleString("en-US")}</td>
                   <td>{WHO[r.via] ?? r.via}</td>
                   <td>{r.strategy ? <Link href={`/app/strategies/${r.strategy.id}`} className="underline">{r.strategy.name}</Link> : <span className="text-mute">none</span>}</td>

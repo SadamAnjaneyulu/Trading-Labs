@@ -43,9 +43,10 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     pbo: s.pbo?.pbo ?? null,
     wfe: s.walk_forward?.efficiency?.wfe ?? null,
     trials: s.deflated_sharpe?.n_trials ?? null,
-    oos: (s.oos_looks_before ? "contaminated" : "untouched") as "contaminated" | "untouched",
+    // A run can show a window was looked at before. It cannot show the window was locked, so it never passes that gate.
+    oos: (s.oos_looks_before ? "contaminated" : "") as "contaminated" | "",
   };
-  const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null).map(([k]) => k)].map((k) => [k, run.id]));
+  const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, run.id]));
   return { backtest: desk(row.in_sample), validation: { ...computed, from } };
 }
 

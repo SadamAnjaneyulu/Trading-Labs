@@ -237,7 +237,10 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
             <Value key={k} label={label} value={s.validation[k] == null ? null : String(Number(s.validation[k]!.toFixed(4)))} source={s.validation.from?.[k]} />
           ))}
         </dl>
-        <p className="hint mt-3">Attached runs and the Robustness page fill these. The three below are your own judgement.</p>
+        <p className="hint mt-3">
+          Attached runs and the Robustness page fill these. The three below are your own judgement, except that a run marks out of sample contaminated
+          when the window had been looked at before.
+        </p>
         <div className="mt-3 grid gap-3 md:grid-cols-3">
           <label className="field">
             Cost and slippage stress
