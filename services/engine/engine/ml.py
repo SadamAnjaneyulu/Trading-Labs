@@ -498,7 +498,7 @@ def run_ml(*, mode: str, model: str, model_params: dict, features: list[str], th
                         tr, _, amb = simulate("ml", e_p, b, ex, first, last, sig=sig, hold_bars=h)
                         params = {"model": model, **cfg, "threshold": thr, "direction": direction, **e_p}
                     else:
-                        s = np.r_[score[1:], np.nan]       # score at decision bar j - 1 for entry at j
+                        s = np.r_[np.nan, score[:-1]]      # s[j] is the score at decision bar j - 1, for an entry at j
                         take = np.isfinite(s) & (s >= thr)
                         entry = np.where(take, t_entry, 0).astype(np.int8)
                         tr, _, amb = simulate(template, base_p, b, ex, first, last, sig=(entry, t_exit_, t_stop))

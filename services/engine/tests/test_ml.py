@@ -145,3 +145,16 @@ def test_api_route(monkeypatch):
     assert j["combinations"] == 1 and j["models"][0]["diagnostics"]["out_of_sample"]["predictions"] > 0
     assert set(j["rows"][0]["out_of_sample"]) >= {"total_trades", "win_rate", "profit_factor", "sharpe", "return_pct",
                                                  "max_drawdown_pct", "trades_per_day"}
+
+
+def test_filter_reads_the_score_known_before_the_entry():
+    """A filter that accepts everything keeps every template trade once it has been fitted. Reading the score of any
+    other bar than the one before the entry drops most of them, or reads the future."""
+    b = Bars.from_table(bars(phi=0.2))
+    tp = {"fast": 5, "slow": 20, "direction": "both", "stop_type": "none", "stop_value": 0,
+          "target_type": "none", "target_value": 0, "intraday": False}
+    # A filter on a linear model may take a threshold below any forecast, which accepts every fitted bar.
+    r = run(b, "linear", {"l2": 0.01}, mode="filter", template="ma_cross", template_params=tp, thresholds=[-1e9])
+    kept, every = r["per_combo"][0], r["unfiltered_trades"]
+    fitted_from = min(t.day for t in kept)
+    assert [(t.ts, t.pnl) for t in kept] == [(t.ts, t.pnl) for t in every if t.day >= fitted_from]
