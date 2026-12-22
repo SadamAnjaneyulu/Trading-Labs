@@ -38,7 +38,9 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     : summary.idea ? ["this idea"]
     : ["backtest", "validation", "code_grid"].includes(summary.kind ?? "") ? (summary.rows ?? []).map((r) => (r.params && ruleLine({ template: dataset.request?.template, params: r.params as Params })) || "no parameters")
     : [];
-  const strategies = combinations.length ? (await listStrategies()).filter((s) => !s.hasTrades) : [];
+  const all = combinations.length ? await listStrategies() : [];
+  const strategies = all.filter((s) => !s.hasTrades);
+  const hidden = all.length - strategies.length;
   // A checks run's card says where it stopped, so the page does not say it a second time.
   const line = summary.kind === "checks" ? null : verdict(run.summary);
   // Charts and checks are per combination, so only for tests that list their combinations.
@@ -81,6 +83,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
             r={{ ...(card.result as ChecksView), code: summary.kind === "checks" ? dataset.request?.code : undefined }}
             action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : null}
           />
+          {hidden > 0 && <p className="hint mt-1">{hidden === 1 ? "1 strategy is" : `${hidden} strategies are`} not listed: they hold an imported trade list, and a run cannot replace it.</p>}
         </div>
       )}
       {summary.kind === "checks" && dataset.of && (

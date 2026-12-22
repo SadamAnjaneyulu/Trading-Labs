@@ -471,19 +471,6 @@ export async function runCostStress(input: { strategyId: string; capital: number
   });
 }
 
-// ---------- backup ----------
-export async function exportData() {
-  return run(async () => {
-    const userId = await requireUserId();
-    const [strategies, settings, ruleSets] = await Promise.all([
-      db.strategy.findMany({ where: { userId }, include: { ledger: true, forwardSnapshot: true } }),
-      db.settings.findUnique({ where: { userId } }),
-      db.ruleSet.findMany({ where: { userId } }),
-    ]);
-    return { version: 1, exportedAt: new Date().toISOString(), strategies, gates: settings?.gates ?? null, ruleSets };
-  });
-}
-
 // ---------- market data ----------
 /** Market data in the lake is shared by every user, so only admins (ADMIN_EMAILS) may write to it. */
 async function requireAdmin(message = "Only an admin can add market data. Set ADMIN_EMAILS on the server."): Promise<string> {

@@ -25,7 +25,7 @@ export function Ledger({ strategyId, entries }: { strategyId: string; entries: E
         <span className="num text-text">{totalCombos.toLocaleString("en-US")}</span> combinations logged. Each change tested on the same data
         raises the chance that the result is selection noise, so log every one.
       </p>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="table">
           <thead>
             <tr>

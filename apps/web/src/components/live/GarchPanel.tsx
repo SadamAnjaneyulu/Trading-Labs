@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { HeldBack } from "./HeldBackNote";
 import { afterMove, day, firstShown, garchHeadline, monthTicks, PERIODS, type GarchView } from "@/lib/live/garch";
 import { Bars3D, type Bars } from "../Bars3D";
 import { ErrorNote, Metrics, Note, Verdict } from "../ui";
@@ -58,6 +59,7 @@ function Drawn({ v }: { v: GarchView }) {
 
   return <>
     <div className="space-y-4">
+      <HeldBack last={v.last} from={v.locked_from} />
       <Verdict bad={false}>{garchHeadline(v)}</Verdict>
       <Metrics items={[
         { label: "Usual move, next session", value: `±${v.next.toFixed(2)}%`, note: `±${price((v.close * v.next) / 100)} on a close of ${price(v.close)}` },

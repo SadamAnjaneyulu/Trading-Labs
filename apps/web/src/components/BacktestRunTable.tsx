@@ -78,6 +78,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
               <th className="text-right">Win rate</th>
               <th className="text-right">Profit factor</th>
               <th className="text-right">Sharpe</th>
+              <th className="text-right" title="The chance the Sharpe is more than the best of this many random tries would show">Deflated Sharpe</th>
               <th className="text-right">Return</th>
               <th className="text-right">Max drawdown</th>
               <th className="text-right">Trades per day</th>
@@ -94,6 +95,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
                 <td className="num">{pct(x.metrics.win_rate)}</td>
                 <td className="num">{pf(x.metrics.profit_factor, x.metrics.profit_factor_infinite)}</td>
                 <td className="num">{num(x.metrics.sharpe)}</td>
+                <td className="num">{num(x.metrics.dsr, 3)}</td>
                 <td className="num">{pct(x.metrics.return_pct, 2)}</td>
                 <td className="num">{pct(x.metrics.max_drawdown_pct, 2)}</td>
                 <td className="num">{num(x.metrics.trades_per_day)}</td>

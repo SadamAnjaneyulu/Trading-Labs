@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { exportData } from "@/app/actions";
 import { useOutput } from "./Output";
 import { ErrorNote, Saved } from "./ui";
 
@@ -29,7 +28,7 @@ export function SettingsClient({ signOutAction, user }: { signOutAction: () => P
       <section className="panel">
         <h2 className="panel-title">Backup</h2>
         <p className="mb-4 leading-relaxed text-dim">
-          Download every strategy, ledger entry, gate setting and prop firm rule set as one JSON file. Keep it somewhere you trust.
+          Download your strategies with their ledgers and imported trades, test runs, saved instruments, gate settings and prop firm rule sets as one JSON file. There is no restore button yet. Keep it somewhere you trust.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -40,17 +39,18 @@ export function SettingsClient({ signOutAction, user }: { signOutAction: () => P
               start(async () => {
                 setErr(null);
                 setDone(null);
-                const r = await exportData();
-                if (!r.ok) return setErr(r.error);
+                const res = await fetch("/api/backup").catch(() => null);
+                if (!res?.ok) return setErr("The backup could not be made just now. Try again.");
+                const blob = await res.blob();
                 const name = `trading-labs-${new Date().toISOString().slice(0, 10)}.json`;
-                const url = URL.createObjectURL(new Blob([JSON.stringify(r.data, null, 2)], { type: "application/json" }));
+                const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
                 a.download = name;
                 a.click();
                 URL.revokeObjectURL(url);
                 setDone(`Downloaded ${name}`);
-                log(`Backup downloaded: ${r.data.strategies.length} ${r.data.strategies.length === 1 ? "strategy" : "strategies"} in ${name}`);
+                log(`Backup downloaded: ${name}`);
               })
             }
           >

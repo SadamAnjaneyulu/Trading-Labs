@@ -1,6 +1,6 @@
 /** The little of Markdown a model writes in an answer, split into blocks. Text still being written is fine. Pure. */
 export type Block =
-  | { kind: "heading" | "code" | "text"; text: string }
+  | { kind: "heading" | "code" | "text" | "quote"; text: string }
   | { kind: "list"; ordered: boolean; start: number; items: string[] }
   | { kind: "table"; head: string[]; rows: string[][] };
 
@@ -36,10 +36,17 @@ export function parseMarkdown(source: string): Block[] {
     const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
     if (!line.trim() || /^\s*([-*_])\1{2,}\s*$/.test(line)) flush();
     else if (heading) { flush(); out.push({ kind: "heading", text: closed(heading[1]).replace(/\*\*/g, "") }); }
-    else if (line.trim().startsWith("|") && RULE.test(lines[i + 1] ?? "")) {
+    else if (/^\s*>/.test(line)) {
+      flush();
+      const text = closed(line.replace(/^\s*>\s?/, "")), last = out.at(-1);
+      if (last?.kind === "quote" && /^\s*>/.test(lines[i - 1] ?? "")) last.text += `\n${text}`;
+      else out.push({ kind: "quote", text });
+    }
+    // A table may leave out its outer pipes; the line of dashes under the head is what makes it one.
+    else if (line.includes("|") && RULE.test(lines[i + 1] ?? "") && (lines[i + 1] ?? "").includes("|")) {
       flush();
       const head = cells(line).map(closed), rows: string[][] = [];
-      for (i += 2; i < lines.length && lines[i].trim().startsWith("|"); i++) rows.push(cells(lines[i]).map(closed));
+      for (i += 2; i < lines.length && lines[i].includes("|") && lines[i].trim(); i++) rows.push(cells(lines[i]).map(closed));
       i--;
       out.push({ kind: "table", head, rows });
     } else if (item) {

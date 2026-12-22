@@ -523,7 +523,8 @@ def read_bars_csv(path_or_buf, tz: str, session_cutover: str | None = None) -> p
             seen.add(k)
     missing = {"dt", "open", "high", "low", "close", "volume"} - seen
     if missing:
-        raise LakeError(f"CSV is missing columns: {', '.join(sorted(missing))}")
+        names = ", ".join(sorted("date/time" if c == "dt" else c for c in missing))
+        raise LakeError(f"CSV is missing columns: {names}")
     t = pa.table({rename[c]: raw[c] for c in raw.column_names if c in rename})
     cut = 0
     if session_cutover:

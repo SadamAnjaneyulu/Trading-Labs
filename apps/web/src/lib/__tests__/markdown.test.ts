@@ -9,6 +9,12 @@ describe("an answer with marks in it", () => {
     expect(b[3]).toMatchObject({ head: ["Metric", "Value"], rows: [["Sharpe", "-1.79"]] });
     expect(b[4]).toMatchObject({ ordered: true, items: ["next"] });
   });
+  it("reads quotes and tables written without outer pipes", () => {
+    const b = parseMarkdown("> careful\n> second\n\nMetric | Value\n--- | ---\nSharpe | 1.2\n\nafter");
+    expect(b.map((x) => x.kind)).toEqual(["quote", "table", "text"]);
+    expect(b[0]).toMatchObject({ text: "careful\nsecond" });
+    expect(b[1]).toMatchObject({ head: ["Metric", "Value"], rows: [["Sharpe", "1.2"]] });
+  });
   it("shows no stray stars or broken fence while it is still being written", () => {
     expect(parseMarkdown("Return **-107")).toEqual([{ kind: "text", text: "Return -107" }]);
     expect(parseMarkdown("```\nx = 1")).toEqual([{ kind: "code", text: "x = 1" }]);

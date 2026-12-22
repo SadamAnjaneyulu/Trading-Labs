@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { HeldBack } from "./HeldBackNote";
 import type { PriceMonteCarlo } from "@/lib/engine";
 import { day, shareAbove } from "@/lib/live/garch";
 import { decimals, ticks } from "@/lib/ticks";
@@ -50,6 +51,7 @@ function Drawn({ data, m }: { data: PriceMonteCarlo; m: Method }) {
   const bars = useMemo<Bars>(() => ({ values: m.density.map((d) => d.map((n) => (n ? (100 * n) / data.paths : null))), colors: ["loss", "gain"], tone: (_, j) => (mids[j] >= data.close ? 1 : 0) }), [m, data, mids]);
   return <>
     <div className="space-y-4">
+      <HeldBack last={data.last} from={data.locked_from} />
       <Verdict bad={false}>Half of the simulated paths end between {price(q(25))} and {price(q(75))} after the {when}.</Verdict>
       <Metrics items={[
         { label: "9 in 10 paths end between", value: `${price(q(5))} to ${price(q(95))}`, note: `${((100 * q(5)) / data.close - 100).toFixed(1)}% to +${((100 * q(95)) / data.close - 100).toFixed(1)}%` },
