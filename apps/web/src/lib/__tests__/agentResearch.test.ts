@@ -13,7 +13,7 @@ vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
 import { withSteps } from "../agentHistory";
-import { describeCoverage, searchSeries } from "../research/coverage";
+import { describeCoverage, describeOptions, searchSeries } from "../research/coverage";
 import { summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
@@ -57,6 +57,15 @@ describe("market data list for a model", () => {
     expect(searchSeries(lake, "nifty fut")).toHaveLength(70);
     expect(describeCoverage(lake, new Map(), "zzz")).toContain("No stored series matches");
     expect(describeCoverage([], new Map())).toContain("empty");
+  });
+  it("lists a series the engine has not counted yet, and says options cannot be tested", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ ...s, rows: null, first: null, last: null, sessions: null, bytes: 1, from_year: 2020, to_year: 2026 }],
+      options: [{ market: "nse", underlying: "NIFTY", expiry: "2024-01-25", bytes: 1 }, { market: "nse", underlying: "NIFTY", expiry: "2021-01-28", bytes: 1 }], uncounted: 1, as_of: "" }));
+    const r = await runTool(ctx, "list_market_data", {});
+    expect(r.summary).toContain("nse/NIFTY 1m: 2020 to 2026, bars not counted yet");
+    expect(r.summary).toContain("nse/NIFTY 2 expiries, 2021-01-28 to 2024-01-25");
+    expect(r.summary).toContain("no research tool can backtest them yet");
+    expect(describeOptions([])).toBe("");
   });
   it("offers published costs as suggestions when nothing is saved", async () => {
     const r = await runTool(ctx, "list_instruments", {});

@@ -4,10 +4,11 @@ import { baseCostFor } from "@/lib/baseCosts";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { Suspense, useState, useTransition } from "react";
 import { deleteInstrument, marketBars, marketIngest, marketIngestUpload, marketUploadUrl, saveInstrument, type InstrumentInput } from "@/app/actions";
-import type { BarsResult, LakeSeries } from "@/lib/engine";
+import type { BarsResult } from "@/lib/engine";
 import { useOutput } from "./Output";
+import { StoredData, type HoldingsResult } from "./StoredData";
 import { ErrorNote, Saved } from "./ui";
 
 const TF = ["1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"];
@@ -16,12 +17,12 @@ const ASSET = ["Index future", "Commodity future", "Equity", "Index option", "St
 type Instrument = { id: string; market: string; symbol: string; name: string; assetClass: string; exchange: string; currency: string; timezone: string; sessionCutover: string | null; tickSize: number | null; pointValue: number | null; lotSize: number | null; notes: string;
   costPerContract: number | null; slippagePoints: number | null; contracts: number | null; capital: number | null; intrabar: string | null; costSource: string };
 
-export function MarketDataClient({ coverage, coverageError, instruments, isAdmin, directUpload }: { coverage: LakeSeries[]; coverageError: string | null; instruments: Instrument[]; isAdmin: boolean; directUpload: boolean }) {
+export function MarketDataClient({ holdings, instruments, isAdmin, directUpload }: { holdings: Promise<HoldingsResult>; instruments: Instrument[]; isAdmin: boolean; directUpload: boolean }) {
   const router = useRouter();
   const { log } = useOutput();
   const [pending, start] = useTransition();
 
-  const [q, setQ] = useState({ market: coverage[0]?.market ?? "", symbol: coverage[0]?.symbol ?? "", timeframe: coverage[0]?.timeframe ?? "1m", start: "", end: "", resample: "" });
+  const [q, setQ] = useState({ market: "", symbol: "", timeframe: "1m", start: "", end: "", resample: "" });
   const [bars, setBars] = useState<BarsResult | null>(null);
   const [qErr, setQErr] = useState<string | null>(null);
 
@@ -40,66 +41,17 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
   return (
     <div className="space-y-5">
       <section className="panel">
-        <h2 className="panel-title">Stored series</h2>
-        {coverageError ? (
-          <ErrorNote>{coverageError}</ErrorNote>
-        ) : coverage.length === 0 ? (
-          <p className="leading-relaxed text-dim">
-            No market data stored yet. {isAdmin ? "Add bars from a CSV file in the section below." : "Market data is added by the lab's administrator and shared with every account."}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Market</th>
-                  <th>Symbol</th>
-                  <th>Timeframe</th>
-                  <th className="text-right">Bars</th>
-                  <th className="text-right">Sessions</th>
-                  <th>First bar (UTC)</th>
-                  <th>Last bar (UTC)</th>
-                  <th className="text-right">Stored</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {coverage.map((c) => (
-                  <tr key={`${c.market}/${c.symbol}/${c.timeframe}`}>
-                    <td>{c.market}</td>
-                    <td className="font-medium">{c.symbol}</td>
-                    <td>{c.timeframe}</td>
-                    <td className="num">{c.rows.toLocaleString("en-US")}</td>
-                    <td className="num">{c.sessions.toLocaleString("en-US")}</td>
-                    <td className="text-dim">{c.first.slice(0, 16)}</td>
-                    <td className="text-dim">{c.last.slice(0, 16)}</td>
-                    <td className="num">{c.bytes != null ? `${(c.bytes / 1_000_000).toFixed(1)} MB` : ""}</td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm"
-                        onClick={() => {
-                          setQ({ ...q, market: c.market, symbol: c.symbol, timeframe: c.timeframe });
-                          document.getElementById("bars")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }}
-                      >
-                        Use below
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {coverage.some((c) => c.bytes != null) && (
-              <p className="hint mt-2">
-                {(coverage.reduce((a, c) => a + (c.bytes ?? 0), 0) / 1_000_000_000).toFixed(2)} GB stored in total. Free bucket plans
-                include 10 GB.
-              </p>
-            )}
-          </div>
-        )}
+        <h2 className="panel-title">Stored data</h2>
+        <Suspense fallback={<p className="text-[14px] text-dim" role="status">Reading what is stored…</p>}>
+          <StoredData
+            holdings={holdings}
+            isAdmin={isAdmin}
+            onUse={(c) => {
+              setQ({ ...q, market: c.market, symbol: c.symbol, timeframe: c.timeframe });
+              document.getElementById("bars")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
+        </Suspense>
       </section>
 
       <section id="bars" className="panel scroll-mt-6 space-y-4">
@@ -141,7 +93,7 @@ export function MarketDataClient({ coverage, coverageError, instruments, isAdmin
         {bars && bars.rows === 0 && (
           <p className="text-[14px] text-dim">
             No {q.timeframe} bars stored for {q.market}/{q.symbol}
-            {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored series above.
+            {q.start || q.end ? " in this date range" : ""}. Check the market, symbol and timeframe against Stored data above.
           </p>
         )}
         {bars && bars.rows > 500 && (

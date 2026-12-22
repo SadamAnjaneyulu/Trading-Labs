@@ -181,7 +181,8 @@ def _client():
             # Face, MinIO) reject the newer default checksum headers.
             cfg = Config(signature_version="s3v4", s3={"addressing_style": "path"},
                          request_checksum_calculation="when_required", response_checksum_validation="when_required",
-                         retries={"max_attempts": 4, "mode": "standard"}, connect_timeout=10, read_timeout=120)
+                         retries={"max_attempts": 4, "mode": "standard"}, connect_timeout=10, read_timeout=120,
+                         max_pool_connections=20)
             _cached[sig] = boto3.session.Session().client(
                 "s3", endpoint_url=endpoint, region_name=region, aws_access_key_id=sig[2],
                 aws_secret_access_key=sig[3], config=cfg)

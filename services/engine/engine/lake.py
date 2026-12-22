@@ -24,8 +24,9 @@ import json
 import os
 import re
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .store import Store, StoreError, store_for
@@ -171,7 +172,9 @@ class Lake:
                 part = pa.concat_tables([pq.read_table(pa.BufferReader(old), schema=BARS_SCHEMA), part])
             part = _dedupe_sort(part, ["ts"])
             validate_bars(part)
-            self.store.put(key, _parquet_bytes(part))
+            data = _parquet_bytes(part)
+            self.store.put(key, data)
+            _seen_stats.pop((self.root, key, len(data)), None)
             self.store.put(key.replace("data.parquet", "stats.json"), _stats_json(part))
             written[int(y)] = part.num_rows
         return written
@@ -266,40 +269,105 @@ class Lake:
         Reads the small stats.json written next to each partition, so the cost does not grow with the
         size of the data. A partition without stats (written by an older version) is read once in full.
         """
-        series: dict[tuple[str, str, str], dict] = {}
+        return [{k: d[k] for k in ("market", "symbol", "timeframe", "rows", "first", "last", "sessions", "bytes")}
+                for d in self._series(None)[0]]
+
+    def holdings(self, seconds: float = 8) -> dict:
+        """What is stored, for the Data page: every bars series and every options expiry.
+
+        During a bulk download thousands of partitions are not in the catalog yet and each needs one small read.
+        Reads stop after `seconds`; a series that is not fully counted by then has rows, first, last and sessions
+        None, and `uncounted` says how many there are. What was read is remembered, so the next call gets further.
+        """
+        with ThreadPoolExecutor(1) as pool:
+            listed = pool.submit(self.store.list, "options/")
+            series, uncounted = self._series(seconds)
+            options = [{**m.groupdict(), "bytes": size} for key, size in listed.result() if (m := _EXPIRY_KEY.match(key))]
+        return {"series": series, "options": options, "uncounted": uncounted,
+                "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
+    def option_expiry(self, market: str, underlying: str, expiry: str) -> dict | None:
+        """The strikes of one options expiry, with bars and volume of the call and the put. None if not stored."""
+        key = (f"options/market={_check_key('market', market)}/underlying={_check_key('underlying', underlying)}"
+               f"/expiry={_check_key('expiry', expiry)}/data.parquet")
+        data = self.store.get(key)
+        if data is None:
+            return None
+        con = self._con()
+        con.register("o", pq.read_table(pa.BufferReader(data), columns=["ts", "strike", "right", "volume"]))
+        rows, first, last = con.execute("SELECT count(*), min(ts)::VARCHAR, max(ts)::VARCHAR FROM o").fetchone()
+        strikes = con.execute("""
+            SELECT strike, count(*) FILTER ("right" = 'C'), coalesce(sum(volume) FILTER ("right" = 'C'), 0),
+                   count(*) FILTER ("right" = 'P'), coalesce(sum(volume) FILTER ("right" = 'P'), 0)
+            FROM o GROUP BY strike ORDER BY strike""").fetchall()
+        names = ("strike", "call_bars", "call_volume", "put_bars", "put_volume")
+        return {"rows": rows, "first": first, "last": last, "strikes": [dict(zip(names, r)) for r in strikes]}
+
+    def _series(self, seconds: float | None) -> tuple[list[dict], int]:
+        """(series, how many are not fully counted). Without a time limit everything is counted or an error is raised."""
         saved = self.store.get(CATALOG_KEY)
         catalog = json.loads(saved) if saved else {}
         listing = self.store.list("bars/")
         stats_keys = {k for k, _ in listing if k.endswith("/stats.json")}
-        for key, size in listing:
-            m = _PART_KEY.match(key)
-            if not m:
-                continue
-            skey = key.replace("data.parquet", "stats.json")
-            st = None
+        parts = [(key, size, m) for key, size in listing if (m := _PART_KEY.match(key))]
+        stats: dict[str, dict | None] = {}
+        unread = []
+        for key, size, _ in parts:
             entry = catalog.get(key)
             if entry and entry["bytes"] == size:     # unchanged since the catalog was built
-                st = entry
-            elif skey in stats_keys:
-                raw = self.store.get(skey)
-                st = json.loads(raw) if raw else None
-            if st is None:
+                stats[key] = entry
+            elif (self.root, key, size) in _seen_stats:
+                stats[key] = _seen_stats[self.root, key, size]
+            else:
+                unread.append((key, size))
+
+        def read(key: str, size: int) -> dict | None:
+            skey = key.replace("data.parquet", "stats.json")
+            raw = self.store.get(skey) if skey in stats_keys else None
+            if raw is None:
                 data = self.store.get(key)
                 if data is None:
-                    continue
-                st = json.loads(_stats_json(pq.read_table(pa.BufferReader(data), columns=["ts", "session_date"])))
-            if not st["rows"]:
+                    return None
+                raw = _stats_json(pq.read_table(pa.BufferReader(data), columns=["ts", "session_date"]))
+            st = json.loads(raw)
+            _seen_stats[self.root, key, size] = st
+            return st
+
+        if unread:
+            pool = ThreadPoolExecutor(min(16, len(unread)))
+            try:
+                jobs = {pool.submit(read, key, size): key for key, size in unread}
+                for job in wait(jobs, timeout=seconds).done:
+                    if seconds is None or job.exception() is None:
+                        stats[jobs[job]] = job.result()
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        series: dict[tuple[str, str, str], dict] = {}
+        for key, size, m in parts:
+            st = stats.get(key)
+            if key in stats and (st is None or not st["rows"]):     # deleted meanwhile, or empty
                 continue
             k = (m["market"], m["symbol"], m["timeframe"])
-            d = series.setdefault(k, {"rows": 0, "first": None, "last": None, "sessions": 0, "bytes": 0})
-            d["rows"] += st["rows"]
+            d = series.setdefault(k, {"rows": 0, "first": None, "last": None, "sessions": 0, "bytes": 0,
+                                      "from_year": int(m["year"]), "counted": True})
             d["bytes"] += size
+            d["to_year"] = int(m["year"])       # the listing is sorted, so years ascend
+            if st is None:
+                d["counted"] = False
+                continue
+            d["rows"] += st["rows"]
             d["sessions"] += st["sessions"]   # a session lives in one year partition, so sums do not double count
             d["first"] = st["first"] if d["first"] is None else min(d["first"], st["first"])
             d["last"] = st["last"] if d["last"] is None else max(d["last"], st["last"])
-        return [{"market": mk, "symbol": sy, "timeframe": tf, "rows": d["rows"], "first": _fmt_ts(d["first"]),
-                 "last": _fmt_ts(d["last"]), "sessions": d["sessions"], "bytes": d["bytes"]}
-                for (mk, sy, tf), d in sorted(series.items())]
+        out = []
+        for (mk, sy, tf), d in sorted(series.items()):
+            known = d["counted"]
+            out.append({"market": mk, "symbol": sy, "timeframe": tf, "rows": d["rows"] if known else None,
+                        "first": _fmt_ts(d["first"]) if known else None, "last": _fmt_ts(d["last"]) if known else None,
+                        "sessions": d["sessions"] if known else None, "bytes": d["bytes"],
+                        "from_year": d["from_year"], "to_year": d["to_year"]})
+        return out, sum(d["rows"] is None for d in out)
 
     def build_catalog(self) -> int:
         """Put every partition's stats in one file, so coverage() does not read thousands of small objects.
@@ -346,7 +414,10 @@ class Lake:
 
 
 _YEAR_KEY = re.compile(r"/year=(\d{4})/data\.parquet$")
-_PART_KEY = re.compile(r"^bars/market=(?P<market>[^/]+)/symbol=(?P<symbol>[^/]+)/timeframe=(?P<timeframe>[^/]+)/year=\d{4}/data\.parquet$")
+_PART_KEY = re.compile(r"^bars/market=(?P<market>[^/]+)/symbol=(?P<symbol>[^/]+)/timeframe=(?P<timeframe>[^/]+)/year=(?P<year>\d{4})/data\.parquet$")
+_EXPIRY_KEY = re.compile(r"^options/market=(?P<market>[^/]+)/underlying=(?P<underlying>[^/]+)/expiry=(?P<expiry>\d{4}-\d{2}-\d{2})/data\.parquet$")
+# Stats read outside the catalog, by lake root, partition and size: a partition that grew is read again.
+_seen_stats: dict[tuple[str, str, int], dict] = {}
 _INBOX_KEY = re.compile(r"^inbox/[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}\.csv$")
 MAX_UPLOAD_BYTES = 100_000_000   # the CSV, its parsed table and the merged year must fit in 2 GB
 

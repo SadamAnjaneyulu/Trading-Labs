@@ -18,7 +18,7 @@ on:
         options: [check-storage, sample, plan, download, rebuild]
         default: sample
       datasets:
-        description: "all, or some of indices,futures,stocks,options"
+        description: "all, or some of indices,futures,stocks,options,other-indices,other-futures,other-options,other-stocks"
         default: "all"
 
 # The ledger has one writer, so runs wait for each other.

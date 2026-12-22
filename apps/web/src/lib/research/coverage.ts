@@ -1,15 +1,20 @@
-import type { LakeSeries } from "@/lib/engine";
+import type { OptionExpiry } from "@/lib/engine";
+
+/** Counts and dates are null until the engine has read every year of a series, which a running download delays. */
+export type ListedSeries = {
+  market: string; symbol: string; timeframe: string; rows: number | null; first: string | null; last: string | null; sessions: number | null; from_year?: number; to_year?: number;
+};
 
 /** The market data list as the agent reads it. Pure, unit tested. */
 
 const MAX_LINES = 40;
 const FUTURE = /^(.+?)_FUT_(.+)$/;
 
-const line = (s: LakeSeries, lock?: string) =>
-  `${s.market}/${s.symbol} ${s.timeframe}: ${s.rows} bars, ${s.first} to ${s.last}, ${s.sessions} sessions${lock ? `, out of sample LOCKED from ${lock}` : ""}`;
+const line = (s: ListedSeries, lock?: string) =>
+  `${s.market}/${s.symbol} ${s.timeframe}: ${s.rows === null ? `${s.from_year} to ${s.to_year}, bars not counted yet` : `${s.rows} bars, ${s.first} to ${s.last}, ${s.sessions} sessions`}${lock ? `, out of sample LOCKED from ${lock}` : ""}`;
 
 /** Every word must appear in the market, symbol or timeframe. */
-export function searchSeries(series: LakeSeries[], search?: string): LakeSeries[] {
+export function searchSeries(series: ListedSeries[], search?: string): ListedSeries[] {
   const words = (search ?? "").toLowerCase().split(/[\s/,]+/).filter(Boolean);
   if (!words.length) return series;
   const exact = series.filter((s) => words.includes(s.symbol.toLowerCase()) && words.every((w) => [s.market, s.symbol, s.timeframe].some((x) => x.toLowerCase() === w)));
@@ -21,25 +26,25 @@ export function searchSeries(series: LakeSeries[], search?: string): LakeSeries[
  * A short list is given in full. A long one is grouped, so that a thousand stocks cannot push the indices out
  * of the part a model sees: named series first, one line per futures root, then how to search for the rest.
  */
-export function describeCoverage(series: LakeSeries[], locks: Map<string, string>, search?: string): string {
-  const lockOf = (s: LakeSeries) => locks.get(`${s.market}/${s.symbol}/${s.timeframe}`);
+export function describeCoverage(series: ListedSeries[], locks: Map<string, string>, search?: string): string {
+  const lockOf = (s: ListedSeries) => locks.get(`${s.market}/${s.symbol}/${s.timeframe}`);
   if (!series.length) return "The data lake is empty. No market data has been loaded yet.";
   const found = searchSeries(series, search);
   if (!found.length) return `No stored series matches "${search}". The lake holds ${series.length} series in ${[...new Set(series.map((s) => s.market))].join(", ")}. Try a shorter search.`;
   if (found.length <= MAX_LINES) return found.map((s) => line(s, lockOf(s))).join("\n");
 
-  const futures = new Map<string, LakeSeries[]>();
-  const single: LakeSeries[] = [];
+  const futures = new Map<string, ListedSeries[]>();
+  const single: ListedSeries[] = [];
   for (const s of found) {
     const m = FUTURE.exec(s.symbol);
     if (!m) single.push(s);
     else futures.set(`${s.market}/${m[1]}_FUT_* ${s.timeframe}`, [...(futures.get(`${s.market}/${m[1]}_FUT_* ${s.timeframe}`) ?? []), s]);
   }
-  const min = (x: LakeSeries[]) => x.reduce((a, s) => (s.first < a ? s.first : a), x[0].first);
-  const max = (x: LakeSeries[]) => x.reduce((a, s) => (s.last > a ? s.last : a), x[0].last);
+  const min = (x: ListedSeries[]) => x.map((s) => s.first ?? String(s.from_year ?? "")).reduce((a, b) => (b < a ? b : a));
+  const max = (x: ListedSeries[]) => x.map((s) => s.last ?? String(s.to_year ?? "")).reduce((a, b) => (b > a ? b : a));
   const out = [`${found.length} series${search ? ` match "${search}"` : ""}, grouped. Search for exact names.`];
   for (const [k, x] of futures) out.push(`${k}: ${x.length} contracts, ${min(x)} to ${max(x)}, for example ${x[x.length - 1].symbol}`);
-  const markets = new Map<string, LakeSeries[]>();
+  const markets = new Map<string, ListedSeries[]>();
   for (const s of single) markets.set(`${s.market} ${s.timeframe}`, [...(markets.get(`${s.market} ${s.timeframe}`) ?? []), s]);
   const head = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX|INDIAVIX|INDIA_?VIX)/i;
   const room = Math.max(5, Math.floor(20 / markets.size));
@@ -55,6 +60,14 @@ export function describeCoverage(series: LakeSeries[], locks: Map<string, string
   const locked = found.filter((s) => lockOf(s));
   if (locked.length) out.push(`Out of sample LOCKED: ${locked.slice(0, 20).map((s) => `${s.market}/${s.symbol} ${s.timeframe} from ${lockOf(s)}`).join("; ")}`);
   return out.join("\n");
+}
+
+/** One line per underlying. No research tool reads option bars, so the model must not offer to backtest them. */
+export function describeOptions(options: OptionExpiry[]): string {
+  const by = new Map<string, string[]>();
+  for (const o of options) by.set(`${o.market}/${o.underlying}`, [...(by.get(`${o.market}/${o.underlying}`) ?? []), o.expiry]);
+  if (!by.size) return "";
+  return `Option chains stored (no research tool can backtest them yet): ${[...by].slice(0, 12).map(([k, e]) => `${k} ${e.length} expiries, ${e.reduce((a, b) => (b < a ? b : a))} to ${e.reduce((a, b) => (b > a ? b : a))}`).join("; ")}.`;
 }
 
 /** Stored Indian series carry rows outside the exchange session (docs/GROWW_HISTORY.md). */

@@ -14,7 +14,7 @@ import {
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
 import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
-import { describeCoverage, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
+import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkLock } from "./oosLock";
 import { tradeStats, type ListedTrade } from "./tradeStats";
@@ -274,13 +274,13 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
-      const { series } = await engine.lakeCoverage();
+      const { series, options } = await engine.lakeHoldings();
       const locks = new Map((await db.oosLock.findMany({ where: { userId: ctx.userId }, select: { series: true, oosStart: true } })).map((l) => [l.series, l.oosStart.toISOString().slice(0, 10)]));
       const cryptoLocks = [...locks].filter(([k]) => isCryptoMarket(k.split("/")[0])).map(([k, d]) => `${k} from ${d}`);
       const found = searchSeries(series, a.search);
       const india = found.some((s) => s.market === "nse" || s.market === "bse");
       return {
-        summary: `${describeCoverage(series, locks, a.search)}${india ? `\n\n${INDIA_HOURS_NOTE}` : ""}\n\n${CRYPTO_NOTE}${cryptoLocks.length ? `\nLocked crypto series: ${cryptoLocks.join("; ")}` : ""}`,
+        summary: `${describeCoverage(series, locks, a.search)}${options.length ? `\n\n${describeOptions(options)}` : ""}${india ? `\n\n${INDIA_HOURS_NOTE}` : ""}\n\n${CRYPTO_NOTE}${cryptoLocks.length ? `\nLocked crypto series: ${cryptoLocks.join("; ")}` : ""}`,
         data: found,
       };
     }
@@ -611,13 +611,15 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const crypto = isCryptoMarket(req.market) ? expectedBars({ ...req, market: req.market }) : null;
       if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Binance data needs a start date and a timeframe of 1s (spot), 1m, 3m, 5m, 15m, 30m, 1h, 4h or 1d.");
       const storedBars = async () => {
-        const { series } = await engine.lakeCoverage();
+        const { series } = await engine.lakeHoldings();
         const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);
         if (!s) throw new ToolInputError("That series is not in the data lake.");
+        if (s.rows === null || !s.first || !s.last) throw new ToolInputError("The bars of that series are not counted yet. Try again in a minute.");
+        const total = s.rows;
         const t = (d?: string, f?: string) => Date.parse(d ?? f ?? "");
         const lo = Math.max(t(req.start, s.first), t(s.first)), hi = Math.min(t(req.end, s.last), t(s.last));
         const span = t(s.last) - t(s.first);
-        return Math.round(span > 0 ? (s.rows * Math.max(0, hi - lo)) / span : s.rows);
+        return Math.round(span > 0 ? (total * Math.max(0, hi - lo)) / span : total);
       };
       const bars = crypto ?? (await storedBars());
       const limits: string[] = [];
