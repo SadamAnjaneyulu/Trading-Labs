@@ -329,3 +329,36 @@ def test_a_run_stops_when_the_bucket_fills_up_while_it_is_running(lake, api):
     runner.size_check_every = 0
     rep = runner.run([stock_job(), index_job()])
     assert rep["done"] == 1 and rep["unfinished"] == 1
+
+
+MORE = """NSE,20,SOFTSME,NSE-SOFTSME,SME,EQ,CASH,SM,INE000000020,,
+NSE,21,SOMEBOND,NSE-SOMEBOND,Bond,EQ,CASH,N1,INE000000021,,
+BSE,22,ONLYBSE,BSE-ONLYBSE,Only BSE,EQ,CASH,X,INE000000022,,
+NSE,23,NIFTYMIDCAP,NSE-NIFTYMIDCAP,Midcap,IDX,CASH,,NIFTYMIDCAP,,
+NSE,24,NIFTYIT,NSE-NIFTYIT,IT,IDX,CASH,,NIFTYIT,,
+NSE,25,NIFTYMIDCAPFUT,NSE-NIFTYMIDCAP-29Dec26-FUT,Midcap,FUT,FNO,,,NIFTYMIDCAP,2026-12-29
+"""
+
+
+@pytest.fixture
+def wide(api):
+    api._instruments = (INSTRUMENTS + MORE).encode()
+    return api
+
+
+def test_everything_else_is_every_other_share_etf_and_index_but_no_bonds_or_stock_derivatives(lake, wide, fake):
+    fake.expiries["NIFTYMIDCAP"] = ["2026-01-27"]
+    jobs = gh.plan(["other-indices", "other-futures", "other-options", "other-stocks"], lake, wide,
+                   date(2026, 1, 1), date(2026, 1, 9))
+    assert [j.key for j in jobs] == [
+        "indices/nse/NIFTYIT", "indices/nse/NIFTYMIDCAP",
+        "futures/nse/NIFTYMIDCAP_FUT_2026-01-27",
+        "options/nse/NIFTYMIDCAP/2026-01-27",
+        "stocks/nse/M_M", "stocks/nse/NIFTYBEES", "stocks/nse/RELIANCE", "stocks/nse/SMALLCO", "stocks/nse/SOFTSME",
+        "stocks/nse/TINY",
+        "stocks/bse/ONLYBSE"]
+
+
+def test_all_runs_the_main_data_before_everything_else():
+    assert gh.DATASETS == ("indices", "futures", "stocks", "options",
+                           "other-indices", "other-futures", "other-options", "other-stocks")

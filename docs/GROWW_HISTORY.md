@@ -13,6 +13,11 @@ the private Hugging Face bucket the web app, bulk backtests and backups use. It 
 4. Action `download` with datasets `indices,futures`, then `stocks`, then `options`. A run stops after 5.5 hours.
    Run it again to continue: finished parts are skipped. Later runs fetch only new days.
 
+`all` runs the main data first (the three indices, their futures, the top stocks, their options) and then everything
+else Groww has except stock futures and options: other indices and their derivatives (`other-indices`,
+`other-futures`, `other-options`) and `other-stocks`: every other NSE share including SME, ETFs, and shares only BSE
+lists. Bonds and mutual fund units are left out. A run stops when the bucket reaches 90 GB.
+
 `plan` lists the expiries and contracts and estimates the calls, without downloading bars.
 
 ## How the data is kept

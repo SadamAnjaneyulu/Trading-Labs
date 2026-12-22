@@ -64,7 +64,8 @@ CONTRACTS = "groww/contracts/"
 RAW = "raw/groww/"
 START = date(2020, 1, 1)                    # where Groww's history begins
 TOP_STOCKS = 1000
-DATASETS = ("indices", "futures", "stocks", "options")
+DATASETS = ("indices", "futures", "stocks", "options",          # the main data, fetched first
+            "other-indices", "other-futures", "other-options", "other-stocks")
 WINDOW_DAYS, DAILY_DAYS = 30, 180
 EMPTY_WINDOWS = 2                           # a contract is walked back until this many windows in a row are empty
 INDICES = {"NIFTY": ("nse", "NSE"), "BANKNIFTY": ("nse", "NSE"), "SENSEX": ("bse", "BSE")}
@@ -217,6 +218,10 @@ class _Budget(GrowwError, OutOfBudget):
 
 
 # ---------------------------------------------------------------- planning
+def _exchange(market: str) -> str:
+    return "BSE" if market == "bse" else "NSE"
+
+
 @dataclass(frozen=True)
 class Job:
     dataset: str
@@ -233,7 +238,7 @@ class Job:
 
     @property
     def exchange(self) -> str:
-        return "BSE" if self.market == "bse" else "NSE"
+        return _exchange(self.market)
 
 
 def parse_instruments(raw: bytes) -> dict[str, str]:
@@ -249,27 +254,63 @@ def parse_instruments(raw: bytes) -> dict[str, str]:
     return out
 
 
-def listed_now(raw: bytes, underlying: str) -> dict[str, list[str]]:
+def _instrument_rows(raw: bytes):
+    return csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace")))
+
+
+def other_indices(raw: bytes) -> list[tuple[str, str, str]]:
+    """(market, symbol, Groww symbol) of every index besides the three main ones."""
+    out = {("bse" if r["exchange"] == "BSE" else "nse", r["trading_symbol"], r["groww_symbol"])
+           for r in _instrument_rows(raw)
+           if r["instrument_type"] == "IDX" and r["exchange"] in ("NSE", "BSE") and r["trading_symbol"] not in INDICES}
+    return sorted(out, key=lambda x: (x[0] == "bse", x[1]))
+
+
+def index_underlyings(raw: bytes) -> dict[str, str]:
+    """{underlying: market} of the other indices that have futures or options. Stocks' derivatives are not wanted."""
+    rows = list(_instrument_rows(raw))
+    indices = {(r["exchange"], r["trading_symbol"]) for r in rows if r["instrument_type"] == "IDX"}
+    found = {(r["underlying_symbol"], "bse" if r["exchange"] == "BSE" else "nse") for r in rows
+             if r["segment"] == "FNO" and (r["exchange"], r["underlying_symbol"]) in indices
+             and r["underlying_symbol"] not in INDICES}
+    return dict(sorted(found))
+
+
+def other_shares(raw: bytes) -> list[tuple[str, str, str]]:
+    """(market, symbol, Groww symbol) of NSE company shares, SME shares and ETFs, then shares only BSE lists.
+
+    Bonds, government securities and mutual fund units are left out.
+    """
+    rows = [r for r in _instrument_rows(raw) if r["segment"] == "CASH" and r["instrument_type"] == "EQ"]
+    nse = [r for r in rows if r["exchange"] == "NSE" and r["series"] in ("EQ", "BE", "BZ", "SM", "ST")
+           and r["isin"].startswith(("INE", "INF"))]
+    listed = {r["isin"] for r in rows if r["exchange"] == "NSE"}
+    bse = [r for r in rows if r["exchange"] == "BSE" and r["isin"].startswith("INE") and r["isin"] not in listed]
+    return [(m, r["trading_symbol"], r["groww_symbol"]) for m, group in (("nse", nse), ("bse", bse))
+            for r in sorted(group, key=lambda r: r["trading_symbol"])]
+
+
+def listed_now(raw: bytes, underlying: str, exchange: str) -> dict[str, list[str]]:
     """{expiry: contracts} of the index futures and options in today's instrument list."""
-    exchange, out = INDICES[underlying][1], {}
-    for r in csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))):
+    out: dict[str, list[str]] = {}
+    for r in _instrument_rows(raw):
         if (r.get("exchange"), r.get("segment"), r.get("underlying_symbol")) == (exchange, "FNO", underlying):
             out.setdefault(r.get("expiry_date") or "", []).append(r["groww_symbol"])
     return out
 
 
-def expiries(api: GrowwApi, underlying: str, start: date, end: date) -> list[str]:
+def expiries(api: GrowwApi, underlying: str, start: date, end: date, market: str | None = None) -> list[str]:
     """Every expiry from `start`. A month that cannot be listed stops the run.
 
     Groww refuses to list the expiries of a year that has not begun, so those come from today's instrument list.
     """
-    exchange, out = INDICES[underlying][1], set()
+    exchange, out = _exchange(market or INDICES[underlying][0]), set()
     for year in range(start.year, min(end.year + 1, api.today.year) + 1):
         for month in range(1, 13):
             got = api.get("historical/expiries", {
                 "exchange": exchange, "underlying_symbol": underlying, "year": year, "month": month})
             out.update((got or {}).get("expiries") or [])
-    out.update(e for e in listed_now(api.instruments(), underlying) if e[:4] > str(api.today.year))
+    out.update(e for e in listed_now(api.instruments(), underlying, exchange) if e[:4] > str(api.today.year))
     return sorted(e for e in out if e >= str(start))
 
 
@@ -279,7 +320,8 @@ def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: s
     For an expiry that has not passed, today's instrument list is added: Groww's contract list left out the live
     futures when tried.
     """
-    live = listed_now(api.instruments(), underlying).get(expiry, []) if expiry >= str(api.today) else []
+    exchange = _exchange(market)
+    live = listed_now(api.instruments(), underlying, exchange).get(expiry, []) if expiry >= str(api.today) else []
     if expiry[:4] > str(api.today.year):
         return live
     key = f"{CONTRACTS}{market}/{underlying}/{expiry}.json"
@@ -287,7 +329,7 @@ def contracts(lake: Lake, api: GrowwApi, market: str, underlying: str, expiry: s
     if saved:
         return json.loads(saved)
     got = api.get("historical/contracts", {
-        "exchange": INDICES[underlying][1], "underlying_symbol": underlying, "expiry_date": expiry})
+        "exchange": exchange, "underlying_symbol": underlying, "expiry_date": expiry})
     out = (got or {}).get("contracts") or []
     if out and expiry < str(api.today):
         lake.store.put(key, json.dumps(out).encode())
@@ -298,29 +340,56 @@ def lake_name(symbol: str) -> str:
     return re.sub(r"[^A-Za-z0-9.\-]", "_", symbol)
 
 
+def _derivatives(datasets, prefix: str, listed: dict[str, tuple[str, list[str]]], kind: str) -> list[Job]:
+    """Future or option jobs of {underlying: (market, expiries)} when the dataset is asked for."""
+    if prefix + kind not in datasets:
+        return []
+    jobs = []
+    for u, (market, dates) in listed.items():
+        if kind == "futures":       # weekly expiries have no future; the run finds that out from the contracts
+            monthly = {e[:7]: e for e in dates}
+            jobs += [Job(kind, market, f"{lake_name(u)}_FUT_{e}", u, "FNO", e) for e in sorted(monthly.values())]
+        else:
+            jobs += [Job(kind, market, lake_name(u), u, "FNO", e) for e in dates]
+    return jobs
+
+
 def plan(datasets, lake: Lake, api: GrowwApi, start: date, end: date, stocks: dict | None = None) -> list[Job]:
+    """Jobs in the order they run: the main data first, then everything else Groww has but stock derivatives."""
+    def listed(underlyings: dict[str, str], prefix: str):
+        if not {prefix + "futures", prefix + "options"} & set(datasets):
+            return {}
+        return {u: (m, expiries(api, u, start, end, m)) for u, m in underlyings.items()}
+
+    def cash(dataset: str, rows) -> list[Job]:
+        names: dict[tuple[str, str], str] = {}
+        out = []
+        for market, symbol, groww in rows:
+            name = lake_name(symbol)
+            if names.setdefault((market, name), symbol) != symbol:
+                raise GrowwError(f"{symbol} and {names[market, name]} would share the lake name {name}")
+            out.append(Job(dataset, market, name, groww, "CASH"))
+        return out
+
+    main = listed({u: m for u, (m, _) in INDICES.items()}, "")
     jobs: list[Job] = []
-    listed = {}
-    if {"futures", "options"} & set(datasets):
-        listed = {u: expiries(api, u, start, end) for u in INDICES}
     if "indices" in datasets:
         jobs += [Job("indices", m, u, f"{ex}-{u}", "CASH") for u, (m, ex) in INDICES.items()]
-    if "futures" in datasets:       # weekly expiries have no future; the run finds that out from the contracts
-        for u, dates in listed.items():
-            monthly = {e[:7]: e for e in dates}
-            jobs += [Job("futures", INDICES[u][0], f"{u}_FUT_{e}", u, "FNO", e) for e in sorted(monthly.values())]
+    jobs += _derivatives(datasets, "", main, "futures")
     if "stocks" in datasets:
         if not stocks:
             raise GrowwError("no stocks were given")
-        names: dict[str, str] = {}
-        for s, groww in stocks.items():
-            name = lake_name(s)
-            if names.setdefault(name, s) != s:
-                raise GrowwError(f"{s} and {names[name]} would share the lake name {name}")
-            jobs.append(Job("stocks", "nse", name, groww, "CASH"))
-    if "options" in datasets:
-        for u, dates in listed.items():
-            jobs += [Job("options", INDICES[u][0], u, u, "FNO", e) for e in dates]
+        jobs += cash("stocks", [("nse", s, groww) for s, groww in stocks.items()])
+    jobs += _derivatives(datasets, "", main, "options")
+    if "other-indices" in datasets:
+        jobs += cash("indices", other_indices(api.instruments()))
+    others = {}
+    if {"other-futures", "other-options"} & set(datasets):
+        others = listed(index_underlyings(api.instruments()), "other-")
+    jobs += _derivatives(datasets, "other-", others, "futures")
+    jobs += _derivatives(datasets, "other-", others, "options")
+    if "other-stocks" in datasets:      # the ones fetched as "stocks" keep the same key, so they are not fetched twice
+        jobs += cash("stocks", other_shares(api.instruments()))
     return jobs
 
 
