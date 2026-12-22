@@ -66,3 +66,10 @@ def test_pooled_sectors_and_split(tmp_path, monkeypatch):
 def test_sector_file():
     rows = "Company Name,Industry,Symbol,Series,ISIN Code\n" + "".join(f"N{i},Chemicals,S{i},EQ,X\n" for i in range(120))
     assert universe.parse_sectors(rows.encode())["S5"] == "Chemicals"
+
+
+def test_drawdown_is_read_at_each_days_close():
+    d = date(2024, 1, 2).toordinal()
+    trades = [[d, -0.5, -0.5], [d, 0.6, 0.6], [d + 1, -0.1, -0.1]]
+    m = universe._measure(trades, 1, (date(2024, 1, 2), date(2024, 1, 3)), 1)
+    assert abs(m["max_drawdown_pct"] - 0.1 / 1.1 * 100) < 1e-9          # the loss within day one never showed

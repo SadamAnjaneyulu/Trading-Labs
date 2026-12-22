@@ -71,14 +71,14 @@ export function UniverseCard({ r }: { r: UniverseView }) {
       <p className="text-[14.5px] text-dim">
         {h.stored_stocks} stored stocks. In sample from {h.first} up to {h.cut}. Held back from {h.cut} to {h.end}. {h.rule.range_minutes} minute range, {h.rule.bar_minutes} minute close, target {h.rule.target_r} times the stop, {h.rule.fee_pct}% charges and {h.rule.slippage_pct}% slippage on each fill.
       </p>
-      {r.rereads && <p className="mt-2 text-[14.5px] font-semibold text-caution">The held back days were already read by an earlier all stocks test, so they are not independent evidence.</p>}
+      {r.rereads && <p className="mt-2 text-[14.5px] font-semibold text-caution">The held back days were already shown by an earlier test, so they are not independent evidence.</p>}
       <Table head="Group" rows={all} />
       <p className="mt-1 text-[14px] text-dim">In sample: {before(h.pooled.in_sample)}. Held back: {before(h.pooled.out_of_sample)}. Deflated Sharpe in sample {n(h.pooled.in_sample?.dsr, 3)} with {h.n_trials} {h.n_trials === 1 ? "try" : "tries"}.</p>
       <h3 className="mt-4 text-[15px] font-semibold">By sector</h3>
       <Table head="Sector" rows={h.sectors.flatMap((s) => both(s.sector, s))} />
       {r.rows && <Stocks rows={r.rows} />}
       <p className="mt-3 text-[14px] text-dim">
-        {SURVIVORS_NOTE} Return is the average stock&apos;s total with the same amount on every trade, without compounding. Sectors: {h.sector_source}. {h.skipped_days.toLocaleString("en-US")} stock days had no trade in the first {h.rule.bar_minutes} minutes and were left out.
+        {SURVIVORS_NOTE} Return is the average stock&apos;s total with the same amount on every trade, without compounding. Drawdown is measured at each day&apos;s close. Sectors: {h.sector_source}. {h.skipped_days.toLocaleString("en-US")} stock days had no trade in the first {h.rule.bar_minutes} minutes and were left out.
         {h.failed.length > 0 && ` ${h.failed.length} stocks could not be read: ${h.failed.slice(0, 5).map((f) => f.symbol).join(", ")}.`}
       </p>
     </div>

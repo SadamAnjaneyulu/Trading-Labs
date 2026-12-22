@@ -198,6 +198,13 @@ def _measure(trades: list, stocks: int, window: tuple[date, date], n_trials: int
           for i, (d, net, _) in enumerate(sorted(trades))]
     m = compute_metrics(ts, float(max(1, stocks)), 252, n_trials, window=window) if ts else None
     d = m.to_dict() if m else None
+    if d:           # many stocks are open at once, so drawdown is read at each day's close, not trade by trade
+        daily: dict[int, float] = {}
+        for day, net, _ in trades:
+            daily[day] = daily.get(day, 0.0) + net
+        equity = np.r_[0.0, np.cumsum([daily[k] for k in sorted(daily)])] + max(1, stocks)
+        peak = np.maximum.accumulate(equity)
+        d["max_drawdown_pct"] = float(((peak - equity) / peak).max()) * 100
     return ({k: (d[k] if d else (0 if k == "total_trades" else None)) for k in SEVEN}
             | {"profit_factor_infinite": bool(d and d["profit_factor_infinite"]), "stocks": stocks,
                "dsr": d["dsr"] if d else None,

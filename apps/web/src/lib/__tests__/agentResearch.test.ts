@@ -20,6 +20,7 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
+import { readUniverse } from "../research/universe";
 
 const ctx = { userId: "u", via: "agent" as const };
 const ex = { point_value: 65, contracts: 1, cost_per_contract: 0, slippage_points: 0, intrabar: "stop_first", capital: 1000 };
@@ -564,10 +565,13 @@ describe("the all stocks test", () => {
 
   it("sends the user's rule to the bulk runner on 5 minute closes, with stock charges and earlier tries", async () => {
     h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 3 }, _count: { _all: 3 } }));
+    h.db.searchRun.findMany = vi.fn(async (q: { where: { label: { startsWith: string } } }) => (q.where.label.startsWith === "Bulk: "
+      ? [{ grid: { ideas: [{ market: "nse", symbol: "SBIN", params: { a: [1, 2] } }, { market: "nse", symbol: "NIFTY", params: {} }] }, summary: { status: "done" } }] : []));
+    h.db.oosLook = { findMany: vi.fn(async () => []) };
     h.db.oosLock.findMany = vi.fn(async () => [{ series: "nse/RELIANCE/5m", oosStart: new Date("2024-06-03T00:00:00Z") }]);
     const r = await runTool({ ...ctx, words }, "test_idea", call);
     expect(h.dispatch).toHaveBeenCalledWith("run1", expect.objectContaining({
-      kind: "universe", bar_minutes: 5, range_minutes: 15, target_r: 2, direction: "both", fee_pct: 0.053, slippage_pct: 0.01, oos_share: 0.3, prior_trials: 3, locks: { RELIANCE: "2024-06-03" },
+      kind: "universe", bar_minutes: 5, range_minutes: 15, target_r: 2, direction: "both", fee_pct: 0.053, slippage_pct: 0.01, oos_share: 0.3, prior_trials: 5, locks: { RELIANCE: "2024-06-03" },
     }));
     expect(r.summary).toContain("No result yet");
     expect(r.data).toMatchObject({ kind: "universe", id: "run1" });
@@ -577,5 +581,29 @@ describe("the all stocks test", () => {
     await expect(runTool({ ...ctx, words: "moving average cross on all stocks" }, "test_idea", { market: "nse", symbol: "ALL", timeframe: "5m", template: "ma_cross", params: { fast: 5, slow: 20 }, entry: "cross", exit: "opposite cross" }))
       .rejects.toThrow(/one rule so far/);
     expect(h.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the all stocks test cannot take", () => {
+  it("is refused, not dropped", async () => {
+    const call = { market: "nse", symbol: "ALL", timeframe: "5m", template: "opening_range_breakout", params: { range_bars: 3, stop_type: "range", target_type: "r", target_value: 2, intraday: true }, start: "2023-01-01", execution: { fee_pct: 0 } };
+    await expect(runTool({ ...ctx, words: "15 minute opening range breakout on all stocks from 2023 with no costs, stop at the other side, target 2x" }, "test_idea", call))
+      .rejects.toThrow(/cannot take a start date, your own cost or size settings/);
+    expect(h.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("a finished all stocks test", () => {
+  it("is called contaminated only when earlier looks overlap its held back days", async () => {
+    const head = { kind: "universe", cut: "2025-01-01", end: "2026-12-21" };
+    h.engine.bulkResult = vi.fn(async () => ({ ...head, rows: [], rows_total: 0, offset: 0 }));
+    h.db.oosLock.upsert = vi.fn(async () => ({}));
+    const findMany = vi.fn(async (_q: { where: { oosFirst: { lte: Date }; oosLast: { gte: Date } } }) => [{ series: "nse/SBIN/5m" }]);
+    h.db.oosLook = { findMany, create: vi.fn(async () => ({})) };
+    const view = await readUniverse("u", { id: "run1", summary: { kind: "universe", status: "queued" } });
+    expect(view.rereads).toBe(true);
+    expect(findMany.mock.calls[0][0].where).toMatchObject({ oosFirst: { lte: new Date("2026-12-21T00:00:00Z") }, oosLast: { gte: new Date("2025-01-01T00:00:00Z") } });
+    findMany.mockResolvedValueOnce([{ series: "nse/NIFTY/5m" }]);          // an index is not one of the shares
+    expect((await readUniverse("u", { id: "run1", summary: { kind: "universe", status: "queued" } })).rereads).toBe(false);
   });
 });

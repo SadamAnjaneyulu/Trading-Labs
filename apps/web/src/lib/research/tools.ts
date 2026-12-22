@@ -9,7 +9,6 @@ import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
 import { CLOSED } from "@/lib/runAccess";
-import { INDICES, parseFuture } from "@/lib/holdings";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
 import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
@@ -30,13 +29,13 @@ import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
-import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes } from "./idea";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
 import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
+import { ALL_SHARES_SERIES, isShare, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
 /**
@@ -113,7 +112,9 @@ async function ledger(ctx: ToolContext, entry: { label: string; grid: unknown; c
 async function oosLook(userId: string, series: string, first: string, last: string, label: string): Promise<OosLookInfo> {
   const f = new Date(`${first}T00:00:00Z`);
   const l = new Date(`${last}T00:00:00Z`);
-  const looksBefore = await db.oosLook.count({ where: { userId, series: { startsWith: `${series.split("/").slice(0, 2).join("/")}/` }, oosFirst: { lte: l }, oosLast: { gte: f } } });
+  const [market, symbol] = series.split("/");
+  const own = { series: { startsWith: `${market}/${symbol}/` } };
+  const looksBefore = await db.oosLook.count({ where: { userId, oosFirst: { lte: l }, oosLast: { gte: f }, ...(isShare({ market, symbol }) ? { OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : own) } });
   await db.oosLook.create({ data: { userId, series, oosFirst: f, oosLast: l, label: label.slice(0, 200) } }).catch(() => null);
   return { looksBefore };
 }
@@ -137,8 +138,6 @@ export async function lockStart(userId: string, a: { market: string; symbol: str
   const l = await db.oosLock.findFirst({ where, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
   return l ? l.oosStart.toISOString().slice(0, 10) : null;
 }
-
-const isShare = (a: { market: string; symbol: string }) => a.market.toLowerCase() === "nse" && !(a.symbol.toUpperCase() in INDICES) && !parseFuture(a.symbol.toUpperCase());
 
 /** Refuses a run that would read a locked out of sample window outside a validation. */
 async function enforceLock(userId: string, a: { market: string; symbol: string; timeframe: string; end?: string; is_end?: string }) {
@@ -555,6 +554,10 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const p = params as Record<string, unknown>, bar = barMinutes(a.timeframe);
         if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180)
           throw new ToolInputError("Testing all stocks works for one rule so far: the opening range breakout on NSE, stop at the other side of the range, target a multiple of that risk, closed the same day. Other rules run on one instrument.");
+        // Dates, code and cost settings are not carried to the runners, so they are refused rather than dropped.
+        const dropped = [a.start && "a start date", a.end && "an end date", a.is_end && "your own in sample split", code && "code", a.execution && Object.keys(a.execution).length > 0 && "your own cost or size settings", a.hours && a.hours !== INDIA_HOURS && "other trading hours"].filter(Boolean);
+        if (dropped.length)
+          throw new ToolInputError(`The all stocks test cannot take ${dropped.join(", ")} yet: it uses every stored day, holds back the newest 30% and applies the published intraday charges. Nothing ran. Ask whether to run it that way.`);
         const rule = { bar_minutes: bar, range_minutes: p.range_bars * bar, direction: p.direction as "long" | "short" | "both", target_r: Number(p.target_value) };
         const run = await startUniverse(ctx.userId, ctx.via, rule).catch((e: Error) => { throw new ToolInputError(e.message); });
         return {

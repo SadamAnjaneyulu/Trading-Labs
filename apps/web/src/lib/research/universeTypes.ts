@@ -27,7 +27,7 @@ export function universeSummary(h: UniverseHead, rereads: boolean): string {
   return [
     `All stocks test ${h.run_id}: ${h.stored_stocks} stored stocks. In sample ${h.first} to the day before ${h.cut}; held back ${h.cut} to ${h.end}.`,
     `All stocks, in sample: ${line(h.pooled.in_sample)}. Deflated Sharpe ${n(h.pooled.in_sample?.dsr, 3)} with ${h.n_trials} tries.`,
-    `All stocks, held back: ${line(h.pooled.out_of_sample)}.${rereads ? " CONTAMINATED: an earlier all stocks test already read these days, so they are not independent evidence." : ""}`,
+    `All stocks, held back: ${line(h.pooled.out_of_sample)}.${rereads ? " CONTAMINATED: an earlier test already showed some of these days, so they are not independent evidence." : ""}`,
     ...h.sectors.map((s) => `${s.sector}: IS ${n(s.in_sample?.return_pct)}% PF ${n(s.in_sample?.profit_factor)}; held back ${n(s.out_of_sample?.return_pct)}% PF ${n(s.out_of_sample?.profit_factor)}`),
     SURVIVORS_NOTE,
     `Return is the average stock's total, equal amount per trade, not compounded. The full tables are on the run page.`,
