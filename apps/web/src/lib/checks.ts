@@ -86,8 +86,13 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: 
       if (s.status === "failed_to_start" || !b.ideas?.some((k) => k === series || k.startsWith(`${series}@`))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
-    // Validations are counted by the out of sample log itself.
-    if (s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
+    const own = (r.dataset ?? {}) as { is_end?: string | null };
+    // Gated tests read every session up to their own is_end, whether or not they went on to the held back days.
+    if (s.kind === "checks") return !!own.is_end && own.is_end.slice(0, 10) > isEnd;
+    // A time profile with no is_end studies every session. Validations, ML runs and profiles with an is_end are
+    // counted by the out of sample log itself.
+    const profile = s.kind === "time_profile" && !own.is_end;
+    if (!profile && s.kind !== "backtest" && s.kind !== "code" && s.kind !== "code_grid") return false;
     if (s.in_sample) return false;
     const d = (r.dataset ?? {}) as { to?: string | null; end?: string | null };
     const last = d.to ?? d.end;

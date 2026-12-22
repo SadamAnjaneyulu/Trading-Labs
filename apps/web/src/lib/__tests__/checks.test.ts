@@ -38,6 +38,12 @@ describe("what the gated tests say", () => {
     expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY/5m")).toBe(2);
   });
 
+  it("counts earlier gated tests with a later cutoff, and time profiles of every session", () => {
+    const run = (kind: string, is_end: string | null, to: string | null = null) => ({ summary: { kind }, dataset: { is_end, to } });
+    const earlier = [run("checks", "2025-09-30"), run("checks", "2025-06-30"), run("time_profile", null), run("time_profile", "2025-09-30")];
+    expect(sawAfter(earlier, "2025-06-30", "nse/NIFTY/5m")).toBe(2);
+  });
+
   it("counts a bulk search of the same series that went past the cutoff", () => {
     const bulk = (is_end: string, ideas: string[], status = "done") => ({ summary: { kind: "bulk", status }, dataset: { is_end, ideas } });
     const earlier = [

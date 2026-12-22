@@ -101,7 +101,7 @@ Steps 1 to 5 read only sessions up to `is_end`.
    picking from the grid, not the one version. No ratio because training lost money counts as a fail.
 5. **Costs doubled**: commission, exchange fee and slippage times 2, judged by the rule of step 1.
 6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
-   measured and passed. If any earlier run already showed those days, a bulk search of the same series included, the step
+   measured and passed. If any earlier run already showed those days (bulk searches and the earlier steps of another gated test included), the step
    is marked contaminated. A position open at `is_end` counts here only from the price it was marked at on `is_end`.
 
 **Carrying on after a fail.** The user may go past a failed step (`go_past`). It stays marked failed and the run can never
