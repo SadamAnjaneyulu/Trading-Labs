@@ -123,7 +123,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
             ...reach.rows.map((r) => ({ price: r.price, label: `${oneIn[String(r.chance)]} ${r.side}`, strong: true })),
             ...levels.map((l) => ({ price: l.price, label: l.name })),
           ]} />
-        <Note>Solid lines are prices the next session reaches with the odds written on them. Dashed lines are where most trade happened in the {w.name} you are looking back on. The chart shows that stretch only.</Note>
+        <Note>Solid lines are prices the next session reaches with the odds written on them. Dashed lines are where most trade happened over the last {w.name}, which is the stretch the chart shows.</Note>
         <dl className="num grid gap-x-10 text-[15px] sm:grid-cols-2 xl:grid-cols-3">
           {([
             [`Change over ${w.name}`, `${signed(w.change)}, above ${pct01(w.change_rank, 0)} of past ones`],
@@ -176,7 +176,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
           <Table head={["Signal", "Last half hour went the same way", "Average per day before costs", "What the test says"]}>
             {momentum.map((m) => (
               <tr key={m.name}>
-                <td className="wrap">{m.name}</td>
+                <td className="wrap min-w-[170px]">{m.name}</td>
                 <td className="num text-right">{share(m.p)} <span className="text-mute">{m.k} of {m.n}</span></td>
                 <td className="num text-right">{m.gain_bps == null ? "—" : `${m.gain_bps.toFixed(1)} points`}</td>
                 <td className={`wrap ${m.better ? "font-semibold" : "text-mute"}`}>{m.better ? "More often than a coin" : "Could easily be a coin"}</td>

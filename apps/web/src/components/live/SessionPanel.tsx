@@ -162,7 +162,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
       <strong className="text-[26px] font-semibold leading-none">{price(newest)}</strong>
       {!gap && <span className={`text-[16px] ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
-      <span className="ml-auto text-[14px] text-mute">{state} from {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+      <span className="ml-auto text-[14px] text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
     </div>
     <h2 className="max-w-[40ch] text-[24px] font-semibold leading-snug sm:text-[28px]">
       {delayed ? "The prices are late, so the day is not read."
@@ -194,7 +194,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
       </section>
       <section className="space-y-2 text-[15px] text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-[18px] font-semibold text-text">How this is worked out</h3>
         <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
-        {counted && <p><b className="font-semibold text-text">Usual high and low:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute. Each check uses only earlier days.</p>}
+        {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual high and low:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute. Each check uses only earlier days.</p>}
       </section>
     </div>
   </section>;

@@ -30,7 +30,7 @@ export function useChartChoice(key: string, timeframe: number, allowed: readonly
   return { ...state, setStyle: (style: ChartStyle) => save({ ...state, style }), setTf: (tf: number) => save({ ...state, tf }) };
 }
 
-const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2.5 text-[14px] ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
+const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2 text-[14px] sm:px-2.5 ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
 
 export function ChartControls({ choice, allowed = TIMEFRAMES }: { choice: ReturnType<typeof useChartChoice>; allowed?: readonly number[] }) {
   return (
@@ -151,8 +151,10 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
   useEffect(() => {
     const held = chart.current;
     if (!held) return;
+    // On a phone the names would cover the candles, so only the price is shown there. The list below names them.
+    const narrow = window.innerWidth < 640;
     const lines = levelsNow.current.map((l) => held.series.createPriceLine({
-      price: l.price, title: l.label, color: token(l.strong ? "accent" : "mute", "#777777"),
+      price: l.price, title: narrow ? "" : l.label, color: token(l.strong ? "accent" : "mute", "#777777"),
       lineStyle: l.strong ? LineStyle.Solid : LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true,
     }));
     return () => { if (chart.current === held) for (const line of lines) held.series.removePriceLine(line); };

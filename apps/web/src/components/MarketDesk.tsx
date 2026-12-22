@@ -116,7 +116,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="bg-panel lg:grid lg:min-h-[calc(100vh-57px)] lg:grid-cols-[280px_minmax(0,1fr)]">
-      <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={at} go={go} /></div></aside>
+      <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={{ ...at, label }} go={go} /></div></aside>
       <div className="min-w-0">
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
           <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : label}</h1>
@@ -134,7 +134,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
-          <div className="max-h-[60vh] overflow-y-auto pb-4"><List at={at} go={go} /></div>
+          <div className="max-h-[60vh] overflow-y-auto pb-4"><List at={{ ...at, label }} go={go} /></div>
         </details>
         <div className="md:px-4"><TabRow label="Views of this instrument" tabs={TABS.map((t) => ({ ...t, href: `${t.href}?at=${encodeURIComponent(key)}` }))} current={`${path}?at=${encodeURIComponent(key)}`} /></div>
 
