@@ -4,7 +4,7 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
-| India | Nifty 50, Bank Nifty, Sensex, Fin Nifty, Nifty Next 50, Midcap Select, Nifty India FPI 150, Bankex and BSE Focused IT. Cash indices, index futures and index options depend on listings. Stocks include six shortcuts and an NSE short code field. | Log in to ICICI Direct on [Brokers](BROKERS.md) each day. The app key suffices for market data. Breeze supplies one-minute bars and streams option quotes. Regular session runs from 09:15 to 15:30 IST. |
+| India | Nifty 50, Bank Nifty, Sensex, Fin Nifty, Nifty Next 50, Midcap Select, Nifty India FPI 150, Bankex and BSE Focused IT. Cash indices, index futures and index options depend on listings. Stocks: search any NSE share. | Log in to ICICI Direct on [Brokers](BROKERS.md) each day. The app key suffices for market data. Breeze supplies one-minute bars and streams option quotes. Regular session runs from 09:15 to 15:30 IST. |
 | Crypto | BTC, ETH, SOL, BNB, XRP and DOGE. USDT spot, USD-M perpetuals, COIN-M dated futures and European options depend on listings. | Public Binance data through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |
 | US · stored | Imported one-minute futures such as NQ, ES and YM, or equities such as Nasdaq and NYSE listings | Choose a stored series and date. The chart uses 09:30–16:00 New York time, including for futures. Overnight trading is excluded. No US live feed is connected. |
 
@@ -17,21 +17,32 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 
 The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute, to the latest close. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
-The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, custom stocks and US series have no remaining-session estimate. The chart still works without the range.
+The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
 
 ## Charts
 
-The Day view draws today's session as candles or a line, in 1, 3, 5, 15, 30 or 60 minute bars. The choice is kept in the browser. The bars are joined in the browser for drawing only.
+The Day view and Next day use TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles or a line, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week. The clock shows exchange time and how long the current bar has left. Every level has its price on the axis and in the list under the chart.
+
+Earlier bars come from `/api/live/history`: Binance for crypto, Breeze for India, the stored lake for US series. Breeze returns at most about 1,000 candles a call, so intraday timeframes reach back a limited number of sessions (about 6 for 1 minute, 36 for 5 minutes, 70 for 30 minutes and up).
+
+When the market is shut, or today has no bars yet, India shows the last session that has them.
+
+## Indian stocks
+
+The search box finds any NSE share by company name, NSE symbol or ICICI code. It reads ICICI's daily security master. A stock opens with its bars and, while the market is open, ICICI's live stream: last price, the five best bids and offers with quantities, total waiting quantities and traded volume. ICICI does not send the orders behind a price or a history of the book. Index charts update once a minute; only stocks tick from the stream. Indian exchange holidays are not known to the clock.
 
 ## Next day
 
-It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. The maths is in `services/engine/engine/outlook.py`.
+It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. Look back 1 day, 3 days, 1 week, 1 month or 3 months. The maths is in `services/engine/engine/nextday.py` and `outlook.py`.
 
-- **Levels.** Twelve kinds: last session high, low and close, the high and low of the chosen days, pivot R1 and S1, the most traded price and value area, and clusters of turning points. Indices have no volume, so their profile is time spent at each price.
-- **How each is tested.** On every past session the level is worked out from earlier sessions only. It held if, after the first touch, price moved back a quarter of a usual day's range before moving that far through. Both inside one bar counts as broke. It is compared with lines at the same distances from the open taken from other days (200 shuffles, up to 999 for a level that could still pass). It is called better only if luck gives that result less than 1 time in 240, because twelve kinds are tried.
-- **Ranges.** Past ranges scaled by how much prices were swinging at the time. The low to high bounds are widened until both sides held together that often, and each is checked walking forward.
-- **Probabilities.** Plain counts with the number of days. They are not a forecast of direction.
-- **Not included.** Option open interest, news, events and other markets. Which level wins when several sit together has not been tested.
+- **Expected move.** HAR (Corsi 2009) on each day's squared 5 minute returns plus the overnight gap, refitted daily on earlier days. Its QLIKE error is shown beside an exponential average, last month's average and yesterday. With India VIX stored, Nifty's forecast also uses it.
+- **Probability levels.** The price reached by 1 day in 2, 4 and 10 on each side, from past highs and lows measured in forecast moves. Each is checked walking forward: how often it was reached against the odds stated.
+- **Implied move.** India VIX divided by the square root of 252, with how often the close stayed inside it (Nifty, when India VIX is stored).
+- **Last half hour.** Whether the first half hour, or the day so far, predicts the last half hour, before costs (India and US).
+- **Gaps.** How often small, medium and large gaps carried on or filled.
+- **Volume profile.** Most traded price and value area over the lookback, tested against random lines. Indices have no volume, so time at each price is used. It is called better only if luck gives the result less than 1 time in 60, because three levels are tried.
+- **Ranges and probabilities.** Range for the next 5 sessions and plain counts with the number of days.
+- **Not included.** Option open interest and dealer positioning by strike, a live option implied move, scheduled events, expiry day effects and other markets.
 
 ## GARCH
 
@@ -64,6 +75,6 @@ With one expiry, the model fixes mean reversion and long-run variance because a 
 ## Operating notes
 
 - Deploy the engine with `/options/session-profile` alongside the web app. This change needs no database migration.
-- Binance access depends on the server region. Binance refuses US addresses, so `apps/web/vercel.json` runs the three live routes that call it (`binance`, `futures`, `bars`) in Mumbai (`bom1`); everything else runs in Singapore (`sin1`) next to the database. A refusal is written to the runtime logs with the region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
+- Binance access depends on the server region. Binance refuses US addresses, so `apps/web/vercel.json` runs the live routes that call it (`binance`, `futures`, `bars`, `history`) in Mumbai (`bom1`); everything else runs in Singapore (`sin1`) next to the database. A refusal is written to the runtime logs with the region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
 - Breeze requires a current daily login and market-data access. Live ICICI quotes and account balances still need a check against a real logged-in session. Compare a liquid strike and its timestamp with the broker terminal first. Exchange holidays are excluded only when the source supplies no session.
 - Press **Pause** when idle. The India options stream holds a server function open and reconnects about every five minutes. The last picture remains visible while paused.

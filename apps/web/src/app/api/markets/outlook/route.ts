@@ -4,4 +4,4 @@ import { z } from "zod";
 
 export const maxDuration = 120;
 
-export const GET = marketsRoute(z.coerce.number().int().min(2).max(30), "days", (b, days) => engine.outlook({ ...b, days }));
+export const GET = marketsRoute(z.coerce.number().int().min(1).max(63), "days", (b, days) => engine.outlook({ ...b, days }));

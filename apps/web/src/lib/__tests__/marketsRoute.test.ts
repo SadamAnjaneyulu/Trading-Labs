@@ -10,7 +10,7 @@ vi.mock("@/lib/slots", () => ({ withEngineSlot: (_: string, fn: () => unknown) =
 import { marketsRoute } from "../live/marketsRoute";
 
 const run = vi.fn(async (b: { before: string }) => ({ before: b.before }));
-const get = marketsRoute(z.coerce.number().int().min(2).max(30), "days", run);
+const get = marketsRoute(z.coerce.number().int().min(1).max(63), "days", run);
 const ask = (q: string) => get(new Request("http://x/api/markets/outlook?" + q));
 
 beforeEach(() => { session.mockReturnValue({ user: { id: "u1" } }); lock.mockResolvedValue(null); run.mockClear(); });

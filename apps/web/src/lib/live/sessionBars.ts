@@ -23,6 +23,7 @@ export class SessionBarsError extends Error {
 }
 
 const MINUTE = 60_000;
+const DAY_MS = 86_400_000;
 const IST_OFFSET = 330 * MINUTE;
 const BREEZE_HISTORY = "https://breezeapi.icicidirect.com/api/v2/historicalcharts";
 const BINANCE_SPOT = "https://data-api.binance.vision/api/v3/klines";
@@ -64,7 +65,11 @@ function number(value: unknown): number {
 }
 
 function bar(at: number, prices: unknown[], start: number, end: number): SessionBar | null {
-  if (!Number.isSafeInteger(at) || at % MINUTE !== 0 || at < start || at + MINUTE > end) return null;
+  return at % MINUTE !== 0 || at < start || at + MINUTE > end ? null : priced(at, prices);
+}
+
+function priced(at: number, prices: unknown[]): SessionBar | null {
+  if (!Number.isSafeInteger(at)) return null;
   const [open, high, low, close] = prices.map(number);
   if (![open, high, low, close].every((price) => Number.isFinite(price) && price > 0)) return null;
   if (high < Math.max(open, close) || low > Math.min(open, close)) return null;
@@ -90,17 +95,17 @@ function breezeAt(value: unknown): number {
   return Date.parse(value.replace(" ", "T") + "+05:30");
 }
 
-async function indiaBars(instrument: Extract<Instrument, { venue: "india" }>, login: BreezeLogin, now: number): Promise<Bars> {
-  const source = "ICICI Breeze";
-  const day = new Date(now + IST_OFFSET).toISOString().slice(0, 10);
-  const start = Date.parse(`${day}T09:15:00+05:30`);
-  const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
-  if (end - start < MINUTE) return { bars: [], source };
+type India = Extract<Instrument, { venue: "india" }>;
 
+const istDay = (at: number) => new Date(at + IST_OFFSET).toISOString().slice(0, 10);
+const weekend = (day: string) => [0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay());
+
+/** One call for Breeze candles between two India dates, both included. It returns at most 1,000 of them. */
+async function breezeRows(instrument: India, login: BreezeLogin, interval: string, from: string, to: string) {
   const { symbol, product } = instrument;
   const exchanges = market(symbol);
   const params = new URLSearchParams({
-    interval: "1minute", from_date: `${day}T00:00:00.000Z`, to_date: `${day}T23:59:59.000Z`, stock_code: symbol,
+    interval, from_date: `${from}T00:00:00.000Z`, to_date: `${to}T23:59:59.000Z`, stock_code: symbol,
     exch_code: product === "future" ? exchanges.options : exchanges.cash, product_type: product === "future" ? "futures" : "cash",
   });
   if (product === "future") {
@@ -118,17 +123,27 @@ async function indiaBars(instrument: Extract<Instrument, { venue: "india" }>, lo
   if ([status, code].some((item) => item === 401 || item === 403) || reason.includes("session")) {
     throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
   }
-  if (reason.includes("no data")) return { bars: [], source };
+  if (reason.includes("no data")) return [];
   if (status !== 200 || code !== 200 || reason || !Array.isArray(packet?.Success)) throw new SessionBarsError(error);
+  return packet.Success.filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
+}
 
-  const rows: SessionBar[] = [];
-  for (const row of packet.Success) {
-    if (!row || typeof row !== "object") continue;
-    const { datetime, open, high, low, close } = row;
-    const parsed = bar(breezeAt(datetime), [open, high, low, close], start, end);
-    if (parsed) rows.push(parsed);
+/** One-minute bars of today, or of the last session when today has none yet or the market is shut. */
+async function indiaBars(instrument: India, login: BreezeLogin, now: number): Promise<Bars> {
+  const source = "ICICI Breeze";
+  for (let back = 0; back < 8; back++) {
+    const day = istDay(now - back * DAY_MS);
+    const start = Date.parse(`${day}T09:15:00+05:30`);
+    const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
+    if (end - start < MINUTE || (back && weekend(day))) continue;
+    const rows: SessionBar[] = [];
+    for (const row of await breezeRows(instrument, login, "1minute", day, day)) {
+      const parsed = bar(breezeAt(row.datetime), [row.open, row.high, row.low, row.close], start, end);
+      if (parsed) rows.push(parsed);
+    }
+    if (rows.length) return { bars: sortedBars(rows), source };
   }
-  return { bars: sortedBars(rows), source };
+  return { bars: [], source };
 }
 
 function binanceContract(instrument: Extract<Instrument, { venue: "crypto" }>) {
@@ -178,7 +193,78 @@ export async function sessionBars(instrument: ProviderInstrument, login?: Breeze
   return indiaBars(instrument, login, now);
 }
 
-type LakeQuery = { market: string; symbol: string; timeframe: string; start: string; end: string; limit: number };
+// ---------------------------------------------------------------- past bars for the chart
+const BINANCE_INTERVAL: Record<number, string> = { 1: "1m", 3: "3m", 5: "5m", 15: "15m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d", 10080: "1w" };
+
+/** Calls to Breeze for one timeframe. Each stays under its 1,000 candles: a session is 375 one-minute bars. */
+function breezePlan(tf: number, now: number): { interval: string; ranges: [string, string][] } {
+  if (tf >= 1440) return { interval: "1day", ranges: [[istDay(now - 1400 * DAY_MS), istDay(now)]] };
+  const weekdays: string[] = [];
+  for (let back = 0; weekdays.length < 75; back++) if (!weekend(istDay(now - back * DAY_MS))) weekdays.push(istDay(now - back * DAY_MS));
+  const chunks = (size: number, count: number) =>
+    Array.from({ length: count }, (_, i): [string, string] => [weekdays[(i + 1) * size - 1], weekdays[i * size]]);
+  if (tf <= 3) return { interval: "1minute", ranges: chunks(2, 3) };       // 6 sessions
+  if (tf <= 15) return { interval: "5minute", ranges: chunks(12, 3) };     // 36 sessions
+  return { interval: "30minute", ranges: chunks(70, 1) };                  // 70 sessions
+}
+
+/**
+ * Past bars for drawing. Crypto comes back in the timeframe asked for, newest bar still forming; `limit`
+ * asks for only the newest few. India comes back in the finest bars Breeze holds that suit the timeframe.
+ */
+export async function historyBars(instrument: ProviderInstrument, tf: number, login?: BreezeLogin, limit = 1000, now = Date.now()): Promise<Bars> {
+  if (instrument.venue === "crypto") {
+    const { pair, endpoint, source } = binanceContract(instrument);
+    const error = "Binance could not load past bars for this instrument.";
+    const { status, body } = await json(`${endpoint}?${new URLSearchParams({ symbol: pair, interval: BINANCE_INTERVAL[tf], limit: String(limit) })}`, error);
+    if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
+    if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
+    if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
+    const rows: SessionBar[] = [];
+    for (const row of body) {
+      if (!Array.isArray(row)) continue;
+      const parsed = priced(number(row[0]), row.slice(1, 5));
+      if (parsed) rows.push(parsed);
+    }
+    return { bars: sortedBars(rows), source };
+  }
+  if (!login) throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
+  const { interval, ranges } = breezePlan(tf, now);
+  const found = await Promise.all(ranges.map(([from, to]) => breezeRows(instrument, login, interval, from, to)));
+  const rows: SessionBar[] = [];
+  for (const row of found.flat()) {
+    // A daily candle is stamped with its date; only the date is used.
+    const at = interval === "1day" ? Date.parse(`${String(row.datetime ?? "").slice(0, 10)}T00:00:00+05:30`) : breezeAt(row.datetime);
+    if (interval !== "1day") {
+      const clockNow = new Date(at + IST_OFFSET).toISOString().slice(11, 16);
+      if (!(clockNow >= "09:00" && clockNow < "15:30")) continue;
+    }
+    const parsed = priced(at, [row.open, row.high, row.low, row.close]);
+    if (parsed) rows.push(parsed);
+  }
+  return { bars: sortedBars(rows), source: "ICICI Breeze" };
+}
+
+/** Past bars of a stored US series up to and including the chosen session, regular hours only. */
+export async function storedHistory(instrument: StoredInstrument, tf: number, read: (query: LakeQuery) => Promise<BarsResult>): Promise<Bars> {
+  const { market, symbol, date } = instrument;
+  const days = tf <= 3 ? 7 : tf <= 15 ? 30 : tf < 1440 ? 120 : 400;
+  const end = Date.parse(`${date}T00:00:00Z`) + 2 * DAY_MS;
+  const { columns } = await read({
+    market, symbol, timeframe: "1m", start: new Date(end - (days + 2) * DAY_MS).toISOString(), end: new Date(end).toISOString(),
+    resample_minutes: tf < 1440 ? tf : 1440, hours: "09:30-16:00 America/New_York", limit: 20_000,
+  });
+  const { ts = [], session_date: held = [], open, high, low, close } = columns;
+  const rows: SessionBar[] = [];
+  for (const [i, stamp] of ts.entries()) {
+    if (typeof stamp !== "string" || String(held[i]) > date) continue;
+    const parsed = priced(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]]);
+    if (parsed) rows.push(parsed);
+  }
+  return { bars: sortedBars(rows), source: "Stored market data" };
+}
+
+type LakeQuery = { market: string; symbol: string; timeframe: string; start: string; end: string; limit: number; resample_minutes?: number; hours?: string };
 
 export async function storedSessionBars(instrument: StoredInstrument, read: (query: LakeQuery) => Promise<BarsResult>, now = Date.now()): Promise<Bars> {
   const { market, symbol, date } = instrument;

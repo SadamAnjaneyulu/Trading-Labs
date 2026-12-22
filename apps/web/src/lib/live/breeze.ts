@@ -39,7 +39,7 @@ export function unzip(zip: Buffer, name: (file: string) => boolean): string {
     }
     at += 46 + nameLength + skip;
   }
-  throw new BreezeFeedError("ICICI's instrument file has no options list");
+  throw new BreezeFeedError("ICICI's instrument file does not have the expected list");
 }
 
 export type Contract = { token: string; expiry: string; strike: number; right: Right };
@@ -70,8 +70,8 @@ export function readContracts(csv: string, code: string): Contract[] {
 // The list is rewritten by ICICI each morning, so one download a day serves every stream of a warm server.
 const masters = new Map<string, Promise<string>>();
 
-async function download(exchange: "NFO" | "BFO"): Promise<string> {
-  const file = exchange === "NFO" ? /(^|\/)FONSEScripMaster\.txt$/i : /(^|\/)FOBSEScripMaster\.txt$/i;
+async function download(exchange: "NFO" | "BFO" | "NSE"): Promise<string> {
+  const file = exchange === "NFO" ? /(^|\/)FONSEScripMaster\.txt$/i : exchange === "BFO" ? /(^|\/)FOBSEScripMaster\.txt$/i : /(^|\/)NSEScripMaster\.txt$/i;
   for (const url of MASTERS) {
     try {
       const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
@@ -83,8 +83,7 @@ async function download(exchange: "NFO" | "BFO"): Promise<string> {
   throw new BreezeFeedError("ICICI's instrument list could not be downloaded.");
 }
 
-async function master(code: string, now: Date) {
-  const { options } = market(code);
+async function master(options: "NFO" | "BFO" | "NSE", now: Date) {
   const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   const key = `${options}/${day}`;
   for (const old of masters.keys()) if (!old.endsWith(day)) masters.delete(old);
@@ -109,11 +108,11 @@ export function futureDates(text: string, code: string, now: Date) {
 }
 
 export async function listedFutures(code: string, now = new Date()) {
-  return futureDates(await master(code, now), code, now);
+  return futureDates(await master(market(code).options, now), code, now);
 }
 
 export async function contracts(code: string, now = new Date()): Promise<Contract[]> {
-  const found = readContracts(await master(code, now), code);
+  const found = readContracts(await master(market(code).options, now), code);
   if (!found.length) throw new BreezeFeedError(`ICICI lists no options for ${code}. Use ICICI's short code, such as NIFTY, CNXBAN or RELIND.`);
   return found;
 }
@@ -157,6 +156,60 @@ export function liveCentre(quotes: Quote[]): number | null {
 export function movedPast(list: Contract[], expiry: string, from: number, to: number, count: number): boolean {
   const lo = Math.min(from, to), hi = Math.max(from, to);
   return new Set(list.filter((c) => c.expiry === expiry && c.strike > lo && c.strike <= hi).map((c) => c.strike)).size > count;
+}
+
+// ---------------------------------------------------------------- NSE shares
+/** ICICI's short code, the NSE symbol, the company name and the stream token of one share or index. */
+export type Share = { code: string; symbol: string; name: string; token: string };
+
+const SHARE_SERIES = new Set(["EQ", "BE", "BZ", "SM", "ST"]);
+
+/** Splits one line of the master file. Company names can hold commas inside quotes. */
+const cells = (line: string) => [...line.matchAll(/\s*(?:"([^"]*)"|([^,]*))\s*(?:,|$)/g)].map((m) => (m[1] ?? m[2] ?? "").trim());
+
+export function readShares(csv: string): Share[] {
+  const [head, ...lines] = csv.split(/\r?\n/);
+  const names = cells(head ?? "");
+  const [token, code, series, name, symbol] = ["Token", "ShortName", "Series", "CompanyName", "ExchangeCode"].map((n) => names.indexOf(n));
+  if ([token, code, series, name, symbol].includes(-1)) throw new BreezeFeedError("ICICI's share list is not in the expected form.");
+  const out: Share[] = [];
+  for (const line of lines) {
+    const row = cells(line);
+    if (!SHARE_SERIES.has(row[series]) || !/^[A-Z0-9&-]{1,20}$/.test(row[code] ?? "") || !/^\d+$/.test(row[token] ?? "")) continue;
+    out.push({ token: row[token], code: row[code], name: row[name] || row[code], symbol: row[symbol] || row[code] });
+  }
+  return out;
+}
+
+/** Best matches first: the exact symbol or code, then what starts with the text, then what contains it. */
+export function searchShares(list: Share[], text: string, limit = 12): Share[] {
+  const q = text.trim().toUpperCase().replace(/\s+/g, " ");
+  if (q.length < 2) return [];
+  const bare = q.split(" ").join("");
+  const score = (s: Share) => {
+    const name = s.name.toUpperCase();
+    if (s.symbol === bare || s.code === bare) return 0;
+    if (s.symbol.startsWith(bare)) return 1;
+    if (name.startsWith(q)) return 2;
+    const parts = name.split(/[\s.&()-]+/);
+    if (q.split(" ").every((w) => parts.some((part) => part.startsWith(w)))) return 3;
+    return name.includes(q) || s.symbol.includes(bare) ? 4 : -1;
+  };
+  return list.map((s) => [score(s), s] as const).filter(([n]) => n >= 0)
+    .sort(([a, x], [b, y]) => a - b || x.name.length - y.name.length || x.symbol.localeCompare(y.symbol))
+    .slice(0, limit).map(([, s]) => s);
+}
+
+let shareList: { day: string; list: Promise<Share[]> } | undefined;
+
+export function shares(now = new Date()): Promise<Share[]> {
+  const day = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+  if (shareList?.day !== day) {
+    const list = master("NSE", now).then(readShares);
+    shareList = { day, list };
+    list.catch(() => { shareList = undefined; });
+  }
+  return shareList.list;
 }
 
 // ---------------------------------------------------------------- stream messages
@@ -203,6 +256,11 @@ export function applyMessage(quote: Quote, message: unknown[]): boolean {
   if (message.length >= 23) {
     quote.oi = size(message[12]);
     quote.volume = size(message[14]);
+  } else {
+    // A share: traded quantity, then all buyers' and all sellers' waiting quantity, as in ICICI's SDK.
+    quote.volume = size(message[12]);
+    quote.total_buy = size(message[13]);
+    quote.total_sell = size(message[14]);
   }
   return true;
 }

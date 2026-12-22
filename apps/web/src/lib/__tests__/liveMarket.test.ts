@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, streamName, unzip } from "../live/breeze";
+import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, readShares, searchShares, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
 import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
 import { atTheMoney, modelTrust, sideImbalance, surface } from "../live/view";
@@ -34,7 +34,7 @@ const csv = [
 describe("ICICI Breeze instrument list", () => {
   it("reads a file out of the zip", () => {
     expect(unzip(zipOf("FONSEScripMaster.txt", csv), (f) => f.endsWith("ScripMaster.txt"))).toBe(csv);
-    expect(() => unzip(zipOf("other.txt", "x"), () => false)).toThrow(/options list/);
+    expect(() => unzip(zipOf("other.txt", "x"), () => false)).toThrow(/expected list/);
     expect(() => unzip(Buffer.from("not a zip at all, only some text here"), () => true)).toThrow(/not a zip/);
   });
 
@@ -206,5 +206,30 @@ describe("what the page reads off an analysis", () => {
     const bad = modelTrust(analysis(2), analysis(2).slices[0]);
     expect(bad.ok).toBe(false);
     expect(bad.why).toMatch(/not mispricing/);
+  });
+});
+
+describe("searching Indian stocks in ICICI's list", () => {
+  const list = readShares([
+    '"Token", "ShortName", "Series", "CompanyName", "ExchangeCode"',
+    '"3499","TATSTE","EQ","TATA STEEL LIMITED","TATASTEEL"',
+    '"3456","TATMOT","EQ","TATA MOTORS LIMITED","TATAMOTORS"',
+    '"25","ADAENT","EQ","ADANI ENTERPRISES LIMITED","ADANIENT"',
+    '"999","SOMBND","N1","SOME BOND","SOMEBOND"',
+  ].join("\r\n"));
+  const found = (q: string) => searchShares(list, q).map((s) => s.code);
+
+  it("finds a share by company name, NSE symbol or ICICI code, and leaves bonds out", () => {
+    expect(list).toHaveLength(3);
+    expect(found("tata steel")).toEqual(["TATSTE"]);
+    expect(found("TATASTEEL")).toEqual(["TATSTE"]);
+    expect(found("tatste")).toEqual(["TATSTE"]);
+    expect(found("adani")).toEqual(["ADAENT"]);
+    expect(found("tata").sort()).toEqual(["TATMOT", "TATSTE"]);
+    expect(found("a")).toEqual([]);
+  });
+
+  it("refuses a list whose columns are not the ones expected", () => {
+    expect(() => readShares("a,b\n1,2")).toThrow(/expected form/);
   });
 });

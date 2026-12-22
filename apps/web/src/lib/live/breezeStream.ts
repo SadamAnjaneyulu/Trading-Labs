@@ -102,3 +102,9 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
     close: () => { socket.close(); },
   };
 }
+
+/** A live price and five level book of one NSE share or index, on a stream of its own. */
+export async function openShare(token: string, sessionToken: string, connect = io) {
+  const feed = await openStream("NFO", [{ contract: { token, expiry: "1970-01-01", strike: 0, right: "C" }, depth: true }], sessionToken, connect);
+  return { state: () => { const s = feed.state(); return { quote: s.chain.slices[0]?.quotes[0] ?? null, at: s.last, connected: s.connected }; }, close: feed.close };
+}
