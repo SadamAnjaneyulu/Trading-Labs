@@ -405,6 +405,25 @@ const robustnessSchema = z.object({
   periods_per_year: z.number().int().min(1).max(366).optional(),
 });
 
+/**
+ * Adds one computed check to whatever the strategy holds now, not to what it held before the engine ran.
+ * Refuses if the backtest was replaced meanwhile, because attaching one resets the checks.
+ */
+async function addCheck(userId: string, id: string, backtestRun: string | undefined, result: { key: "pbo" | "null"; value: number }, runId: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = await db.strategy.findFirst({ where: { id, userId }, select: { validation: true, updatedAt: true } });
+    if (!now) throw new EngineError("Strategy not found");
+    const v = (now.validation ?? {}) as Validation;
+    if (v.from?.backtest !== backtestRun) throw new EngineError("The strategy's backtest changed while the test ran, so nothing was written to it. The test is in Runs. Save it again if it still applies.");
+    const written = await db.strategy.updateMany({
+      where: { id, userId, updatedAt: now.updatedAt },
+      data: { validation: { ...v, [result.key]: result.value, from: { ...v.from, [result.key]: runId } } },
+    });
+    if (written.count) return;
+  }
+  throw new EngineError("The strategy kept changing while saving. The test is in Runs. Try again.");
+}
+
 /** Runs the test again on the server, keeps it in the ledger and writes its result to the strategy's check. */
 export async function saveRobustness(input: z.input<typeof robustnessSchema>) {
   return run(async () => {
@@ -431,8 +450,7 @@ export async function saveRobustness(input: z.input<typeof robustnessSchema>) {
       },
       select: { id: true },
     });
-    const v = (s.validation ?? {}) as Validation;
-    await db.strategy.update({ where: { id: d.strategyId }, data: { validation: { ...v, [result.key]: result.value, from: { ...v.from, [result.key]: saved.id } } } });
+    await addCheck(userId, d.strategyId, ((s.validation ?? {}) as Validation).from?.backtest, result, saved.id);
     revalidatePath("/app", "layout");
     return { name: s.name, value: result.value, runId: saved.id };
   });

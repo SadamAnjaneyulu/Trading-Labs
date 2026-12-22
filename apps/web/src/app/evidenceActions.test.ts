@@ -57,11 +57,29 @@ it("attaches only the signed in user's run and strategy, and not over an importe
 
 it("saves the robustness number the server computed, with the run it came from", async () => {
   const csv = Array.from({ length: 12 }, (_, i) => `${i / 1000},${-i / 1000}`).join("\n");
-  mock.strategy.findFirst.mockResolvedValue({ name: "A", validation: { cost: "pass" } });
+  const stored = { name: "A", validation: { cost: "pass", from: { backtest: "bt1" } }, updatedAt: new Date(1) };
+  // Something else was saved on the strategy while the engine was busy.
+  mock.strategy.findFirst.mockResolvedValueOnce(stored).mockResolvedValue({ ...stored, validation: { cost: "fail", from: { backtest: "bt1" } }, updatedAt: new Date(2) });
+  mock.strategy.updateMany.mockResolvedValue({ count: 1 });
   mock.pbo.mockResolvedValue({ pbo: 0.4, logits: [1, 2], n_splits: 2 });
   mock.searchRun.create.mockResolvedValue({ id: "run9" });
   expect(await saveRobustness({ strategyId, test: "pbo", csv })).toEqual({ ok: true, data: { name: "A", value: 0.4, runId: "run9" } });
   expect(mock.searchRun.create.mock.calls[0][0].data).toMatchObject({ userId: "owner", strategyId, combinations: 2 });
   expect(mock.searchRun.create.mock.calls[0][0].data.summary).not.toHaveProperty("logits");
-  expect(mock.strategy.update).toHaveBeenCalledWith({ where: { id: strategyId }, data: { validation: { cost: "pass", pbo: 0.4, from: { pbo: "run9" } } } });
+  expect(mock.strategy.updateMany).toHaveBeenCalledWith({
+    where: { id: strategyId, userId: "owner", updatedAt: new Date(2) },
+    data: { validation: { cost: "fail", pbo: 0.4, from: { backtest: "bt1", pbo: "run9" } } },
+  });
+});
+
+it("does not write a check onto a backtest that was replaced while the test ran", async () => {
+  const csv = Array.from({ length: 12 }, (_, i) => `${i / 1000},${-i / 1000}`).join("\n");
+  mock.strategy.findFirst
+    .mockResolvedValueOnce({ name: "A", validation: { from: { backtest: "bt1" } }, updatedAt: new Date(1) })
+    .mockResolvedValue({ name: "A", validation: { from: { backtest: "bt2" } }, updatedAt: new Date(2) });
+  mock.pbo.mockResolvedValue({ pbo: 0.4, logits: [], n_splits: 2 });
+  mock.searchRun.create.mockResolvedValue({ id: "run9" });
+  const r = await saveRobustness({ strategyId, test: "pbo", csv });
+  expect(r).toMatchObject({ ok: false, error: expect.stringMatching(/changed while the test ran/) });
+  expect(mock.strategy.updateMany).not.toHaveBeenCalled();
 });

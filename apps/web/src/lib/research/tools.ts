@@ -732,6 +732,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
       const stored = (r.summary ?? {}) as Record<string, unknown>;
       const old = ds.fingerprint as RunFingerprint | undefined;
       if (!old || ds.request === undefined) throw new ToolInputError("This run was saved before reruns were recorded, so its exact request is not on file.");
+      // The stored request may predate the lot size check, so it goes through it like a new one.
+      ctx.sources = await checkSettings(ctx.userId, ds.request);
       let fresh: { engine?: EngineFingerprint; result: unknown; code?: string; compare: [unknown, unknown] };
       switch (stored.kind) {
         case "backtest": {
