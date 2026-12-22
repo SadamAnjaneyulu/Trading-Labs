@@ -79,6 +79,24 @@ export function lotWarning(symbol: unknown, execution: unknown): string | null {
  */
 export const EXCHANGE_FEE_PCT: Record<string, number> = { binance: 0.1, "binance-perp": 0.05 };
 
+/**
+ * Indian charges as a percentage of each fill, for series with no fixed cost of their own. Read 22 Dec 2026 from the
+ * Zerodha charges page and NSE's levies page: half of the round trip, so buy and sell add up to the real total.
+ * Delivery: STT 0.1% each side, NSE 0.00307% each side, stamp 0.015%, SEBI, GST; the flat depository fee is not included.
+ * Intraday: STT 0.025% on the sale, brokerage 0.03% each side (its cap of Rs 20 an order is ignored, which is the dearer case).
+ * Index: the futures round trip used for NIFTYFUT above, Rs 990 on Rs 16.67 lakh.
+ */
+export const INDIA_FEE_PCT = { delivery: 0.111, intraday: 0.053, index: 0.03 };
+
+const INDIA_INDEX = /^(NIFTY|BANKNIFTY|FINNIFTY|MIDCPNIFTY|SENSEX|BANKEX)|_FUT_|FUT$/i;
+
+/** The published charge per fill for an Indian series, or null when the market is not Indian. */
+export function indiaFee(market: string, symbol: string, overnight: boolean): { pct: number; what: string } | null {
+  if (!/^(nse|bse)$/i.test(market)) return null;
+  if (INDIA_INDEX.test(symbol)) return { pct: INDIA_FEE_PCT.index, what: "index futures" };
+  return overnight ? { pct: INDIA_FEE_PCT.delivery, what: "share delivery" } : { pct: INDIA_FEE_PCT.intraday, what: "intraday share" };
+}
+
 type Priced = { market?: unknown; execution?: unknown };
 
 /** The request with the published fee filled in where a crypto market was given none. A given fee, 0 included, is kept. */

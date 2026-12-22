@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const h = vi.hoisted(() => ({
-  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake,
+  engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake, jobs: null as unknown as Fake,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: h.db }));
 vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
 vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
-vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonGrid: vi.fn(), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
+vi.mock("@/lib/codeRunner", () => ({ runPythonCheck: (...a: unknown[]) => h.check(...a), runPythonJobs: (...a: unknown[]) => h.jobs(...a), runPythonGrid: vi.fn(), runPythonStrategy: (...a: unknown[]) => h.python(...a) }));
 vi.mock("@/lib/bulk", () => ({ dispatchBulk: (...a: unknown[]) => h.dispatch(...a), bulkRunState: vi.fn() }));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
 
@@ -29,7 +29,7 @@ const cuts = (cut: string[]) => cut.map((c) => ({ cut: c, last_ts: `${c}T00:00:0
 
 beforeEach(() => {
   for (const o of [h.engine, h.db]) for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k];
-  h.db.oosLock = { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) };
+  h.db.oosLock = { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})), findMany: vi.fn(async () => []) };
   h.db.searchRun = {
     create: vi.fn(async () => ({ id: "run1" })), update: vi.fn(), findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []),
     aggregate: vi.fn(async () => ({ _sum: { combinations: 0 }, _count: { _all: 0 } })),
@@ -92,7 +92,7 @@ describe("a long time profile", () => {
 });
 
 describe("out of sample lock", () => {
-  beforeEach(() => { h.db.oosLock.findUnique = vi.fn(async () => ({ oosStart: new Date("2025-01-01T00:00:00Z") })); });
+  beforeEach(() => { h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-01-01T00:00:00Z") })); });
   const idea = { ...s, template: "gap", params: { gap_pct: [1, 2] }, execution: ex };
 
   it("stops a bulk run whose in sample reaches into the locked window, and starts one that does not", async () => {
@@ -120,7 +120,7 @@ describe("search size", () => {
     h.db.searchRun.findMany = vi.fn(async () => [run("done", ["NIFTY", [1, 2, 3]])]);
     h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
     const r = await runTool(ctx, "run_backtest", { ...s, hours: "09:15-15:30 Asia/Kolkata", template: "gap", params: { gap_pct: 1 }, execution: ex });
-    expect(r.summary).toContain("Search size on nse/NIFTY/1m: 7 combinations over 2 runs");
+    expect(r.summary).toContain("Search size on nse/NIFTY, every bar size: 7 combinations over 2 runs");
     expect(h.engine.backtest.mock.calls[0][0]).toMatchObject({ hours: "09:15-15:30 Asia/Kolkata" });
   });
 });
@@ -285,13 +285,12 @@ describe("the gated tests", () => {
     expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("seen before");
   });
 
-  it("counts a held back window seen at another bar size of the same stored series", async () => {
+  it("counts a held back window seen on any bar size of the instrument", async () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, dataset: { ...stored.dataset, request: { ...request, resample_minutes: 15 } } }));
     h.engine.checks = vi.fn(async () => result(true));
     await runTool(ctx, "run_checks", { id: "src" });
-    const base = `${s.market}/${s.symbol}/${s.timeframe}`;
-    expect(h.db.oosLook.count.mock.calls[0][0].where.OR).toEqual([{ series: base }, { series: { startsWith: `${base}@` } }]);
-    expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe(`${base}@15m`);
+    expect(h.db.oosLook.count.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe("nse/NIFTY/1m@15m");
   });
 
   it("carries on past a failed step when asked, but leaves the held back days to the user", async () => {
@@ -307,7 +306,120 @@ describe("the gated tests", () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, combinations: 2, summary: { kind: "backtest", rows: [{}, {}] } }));
     await expect(runTool(ctx, "run_checks", { id: "src" })).rejects.toThrow(/Say which one/);
     h.db.searchRun.findFirst = vi.fn(async () => stored);
-    h.db.oosLock.findUnique = vi.fn(async () => ({ oosStart: new Date("2024-03-01T00:00:00Z") }));
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-03-01T00:00:00Z") }));
     await expect(runTool(ctx, "run_checks", { id: "src" })).rejects.toThrow(/locked from 2024-03-01/);
+  });
+});
+
+describe("test_idea", () => {
+  const w = {
+    available: { first: "2020-01-01", last: "2026-12-21", sessions: 1700, bars: 42000 }, start: "2020-01-01T03:45:00+00:00", end: null, is_end: "2024-11-29", hold_from: "2024-12-02",
+    in_sample_end: "2024-12-02T03:45:00+00:00", in_sample: { first: "2020-01-01", last: "2024-11-29", sessions: 1190 }, held_back: { first: "2024-12-02", last: "2026-12-21", sessions: 510 },
+    bars: 42000, first_price: 12000, lowest_price: 7600,
+  };
+  const keys = ["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"];
+  const result = (extra = {}) => ({
+    combination: 1, combinations: 1, params: {}, in_sample: w.in_sample, held_back: w.held_back, execution: { capital: 1 },
+    report: { metrics: { total_trades: 5, win_rate: 60, profit_factor: 2, sharpe: 1, return_pct: 3, max_drawdown_pct: 1, trades_per_day: 0.1, net_pnl: 30 }, dsr: 0.5, n_trials: 1, prior_trials: 0, pbo: null, pbo_note: "n/a", regimes: null },
+    stress_multiple: 2, opened_held_back: false, curve: [], steps: keys.map((key) => ({ key, status: key === "backtest" ? "fail" : "not_run", checks: [], note: null })), ...extra,
+  });
+  const idea = { market: "nse", symbol: "NIFTY", timeframe: "15m", template: "ma_cross", params: { fast: 5, slow: 20, direction: "both", stop_type: "none", stop_value: 0, target_type: "none", target_value: 0, intraday: true } };
+  const rule = { market: "nse", symbol: "NIFTY", timeframe: "15m", code };
+
+  beforeEach(() => {
+    h.db.settings = { findUnique: vi.fn(async () => null) };
+    h.db.oosLook = { count: vi.fn(async () => 0), create: vi.fn(async () => ({})) };
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ ...s, rows: 1, first: "", last: "", sessions: 1 }], options: [] }));
+    h.engine.window = vi.fn(async () => w);
+    h.engine.checks = vi.fn(async () => result());
+  });
+
+  it("needs only the instrument, the bar size and the rule, and says what it filled in", async () => {
+    const r = await runTool(ctx, "test_idea", idea);
+    expect(h.engine.window.mock.calls[0][0]).toMatchObject({ timeframe: "1m", resample_minutes: 15, hours: "09:15-15:30 Asia/Kolkata", share: 0.7 });
+    expect(h.engine.checks.mock.calls[0][0]).toMatchObject({
+      start: w.start, is_end: w.is_end, prior_trials: 0, combination: 1,
+      execution: { point_value: 65, contracts: 1, cost_per_contract: 990, slippage_points: 0.1, intrabar: "stop_first", capital: 780000, fee_pct: 0, days_per_year: 252 },
+    });
+    expect(r.summary).toContain("Try 1 on nse/NIFTY");
+    expect(r.summary).toContain("capital 780000 (default)");
+    expect(r.summary).toContain("Held back 2024-12-02 to 2026-12-21");
+    expect(r.summary.length).toBeLessThan(4000);
+  });
+
+  it("fixes the split with the first idea and gives every later one the same held back days", async () => {
+    await runTool(ctx, "test_idea", idea);
+    expect(h.db.oosLock.create.mock.calls[0][0].data).toMatchObject({ series: "nse/NIFTY/1m", oosStart: new Date("2024-12-02T00:00:00Z") });
+    h.db.oosLock.create.mockClear();
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-12-02T00:00:00Z") }));
+    await runTool(ctx, "test_idea", { ...idea, timeframe: "5m" });
+    expect(h.db.oosLock.findFirst.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.engine.window.mock.calls[1][0].hold_from).toBe("2024-12-02");
+    expect(h.db.oosLock.create).not.toHaveBeenCalled();
+    await expect(runTool(ctx, "test_idea", { ...idea, is_end: "2025-06-30" })).rejects.toThrow(/locked from 2024-12-02/);
+  });
+
+  it("counts everything tried on the instrument before, whatever the bar size", async () => {
+    h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 41 }, _count: { _all: 9 } }));
+    const r = await runTool(ctx, "test_idea", idea);
+    expect(h.engine.checks.mock.calls[0][0].prior_trials).toBe(41);
+    expect(r.summary).toContain("Try 42 on nse/NIFTY");
+    expect(JSON.stringify(h.db.searchRun.aggregate.mock.calls[0][0].where)).not.toContain("timeframe");
+    expect(h.db.searchRun.create.mock.calls[0][0].data.summary).toMatchObject({ kind: "checks", is_idea: true });
+  });
+
+  it("refuses a grid, a wrong lot size and an unknown instrument", async () => {
+    await expect(runTool(ctx, "test_idea", { ...idea, params: { ...idea.params, fast: [5, 10] } })).rejects.toThrow(/one version/);
+    await expect(runTool(ctx, "test_idea", { ...idea, execution: { point_value: 50 } })).rejects.toThrow(/point value is 65/);
+    await expect(runTool(ctx, "test_idea", { ...idea, symbol: "NIFT" })).rejects.toThrow(/Close names: nse\/NIFTY/);
+    expect(h.engine.checks).not.toHaveBeenCalled();
+  });
+
+  const trades = (pnl: number) => ({ trades: [["2024-01-02T04:00:00+00:00", pnl], ["2024-01-05T04:00:00+00:00", pnl]], last_ts: "2024-01-08T04:00:00+00:00" });
+  /** A sandbox whose strategy pays the costs it is given, or does not. */
+  const sandbox = (pays: boolean) => vi.fn(async (_c: string, _b: string, _e: unknown, _p: unknown, jobs: { name: string; cut?: string }[]) => ({
+    ok: true, runs: Object.fromEntries(jobs.map((j) => [j.name, trades(pays && ["cost", "slippage", "fee", "stressed"].includes(j.name) ? 50 : 100)])),
+  }));
+
+  it("gives coded rules the in sample bars only, and the rest once every earlier step passed", async () => {
+    h.jobs = sandbox(true);
+    h.engine.codeChecks = vi.fn(async (b: { held_csv?: string }) => (b.held_csv === undefined
+      ? result({ held_back_due: true, steps: keys.map((key) => ({ key, status: key === "held_back" ? "not_run" : "pass", checks: [], note: null })) })
+      : result({ opened_held_back: true, steps: keys.map((key) => ({ key, status: "pass", checks: [], note: null })) })));
+    const r = await runTool(ctx, "test_idea", rule);
+    expect(h.engine.lakeBars.mock.calls.map((c) => c[0].end)).toEqual([w.in_sample_end, undefined]);
+    expect(h.engine.codeChecks.mock.calls[0][0]).toMatchObject({ lookahead_changed: 0, is_end: w.is_end });
+    expect(h.jobs.mock.calls[1][4]).toEqual([{ name: "base" }]);
+    expect(h.jobs.mock.calls[0][4].at(-1)).toEqual({ name: "futures", futures: 10 });
+    expect(h.db.oosLook.create).toHaveBeenCalledOnce();
+    expect(r.summary).toContain("Passed all six steps");
+  });
+
+  it("sends back code that leaves out costs, without a result or a count", async () => {
+    h.jobs = sandbox(false);
+    h.engine.codeChecks = vi.fn();
+    await expect(runTool(ctx, "test_idea", rule)).rejects.toThrow(/leaves out costs/);
+    expect(h.engine.codeChecks).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+  });
+
+  it("carries on with a stopped idea on the same days, and does not count it as a new try", async () => {
+    await runTool(ctx, "test_idea", idea);
+    const saved = h.db.searchRun.create.mock.calls[0][0].data;
+    h.db.searchRun.findFirst = vi.fn(async () => ({ id: "i1", ...saved }));
+    h.db.searchRun.aggregate = vi.fn(async () => ({ _sum: { combinations: 5 }, _count: { _all: 5 } }));
+    await runTool({ ...ctx, via: "app" }, "run_checks", { id: "i1", go_past: ["backtest"] });
+    expect(h.engine.checks.mock.calls[1][0]).toMatchObject({ is_end: w.is_end, prior_trials: 4, go_past: ["backtest"], execution: { capital: 780000 } });
+    expect(h.db.searchRun.create.mock.calls[1][0].data.summary.is_idea).toBeUndefined();
+    expect(h.db.searchRun.create.mock.calls[1][0].data.summary.idea).toMatchObject({ rule: { name: idea.template }, tries: 5, new_split: false });
+  });
+
+  it("fills missing settings for the agent's other tools, and leaves them required for outside callers", async () => {
+    h.engine.lakeBars = vi.fn(async () => ({ rows: 1, truncated: true, columns: { open: [12000] } }));
+    h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
+    const ask = { ...s, template: "gap", params: { gap_pct: 1 } };
+    await runTool(ctx, "run_backtest", ask);
+    expect(h.engine.backtest.mock.calls[0][0].execution).toMatchObject({ point_value: 65, capital: 780000 });
+    await expect(runTool({ userId: "u", via: "mcp" }, "run_backtest", ask)).rejects.toThrow(/execution/);
   });
 });

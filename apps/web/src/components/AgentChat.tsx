@@ -142,6 +142,8 @@ function LotWarning({ args }: { args: unknown }) {
 const STEP_NAMES: Record<string, string> = {
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
+  test_idea: "Tested your idea",
+  run_checks: "Ran the tests in order",
   run_backtest: "Ran a backtest grid",
   validate_strategy: "Validated in and out of sample",
   time_of_day_profile: "Ran a time profile study",
@@ -182,7 +184,7 @@ const STEP_NAMES: Record<string, string> = {
 export const STARTERS = [
   "What market data is in the lake right now?",
   "Is there an intraday bias on BTCUSDT? Take the 5 minute return for every 5 minute slot over the past year.",
-  "Backtest a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the opposite side of the range, targets 1, 1.5 and 2 times risk.",
+  "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.",
 ];
 
 /** The conversation and the message box. compact fits the side panel. */
@@ -245,7 +247,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     {st.ok ? "" : `: ${st.error}`}
                   </p>
                   {st.ok && <LotWarning args={st.args} />}
-                  {st.ok ? <ToolResultView tool={st.tool} result={st.result} /> : null}
+                  {st.ok ? <ToolResultView tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
                     <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
@@ -308,7 +310,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           }}
           rows={compact ? 3 : ideaExample ? 6 : 4}
           aria-label="Message to the research agent"
-          placeholder={ideaExample ? "Describe the idea, instrument, bar timeframe, date range and in-sample split." : "Paste an idea: instrument, timeframe and what to test"}
+          placeholder={ideaExample ? "Say the instrument, the bar size and the rule. The agent works out the dates, the split and the costs." : "Say the instrument, the bar size and the rule to test"}
           className="input"
         />
         <div className="flex flex-wrap items-center gap-3">

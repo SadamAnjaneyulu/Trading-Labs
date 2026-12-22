@@ -5,6 +5,7 @@ import validate from "./fixtures/validate.json";
 import profile from "./fixtures/profile.json";
 
 let path = "/app/strategies";
+vi.mock("@/app/runActions", () => ({ runAllChecks: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => path }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 

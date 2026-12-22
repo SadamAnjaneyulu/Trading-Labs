@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const { saveStrategy, replace } = vi.hoisted(() => ({ saveStrategy: vi.fn(), replace: vi.fn() }));
+vi.mock("@/app/runActions", () => ({ runAllChecks: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/app/strategies/s1", useRouter: () => ({ replace, refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("@/app/actions", () => ({ saveStrategy, deleteStrategy: vi.fn() }));

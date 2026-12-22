@@ -1,5 +1,5 @@
 /** The gated tests: the pass mark of the first step, and what a stored result says in words. Pure. */
-import type { ChecksResult, CheckRow, CheckStep } from "@/lib/engine";
+import type { ChecksResult, CheckRow, CheckStep, DataWindow } from "@/lib/engine";
 
 /** What a backtest must show before the harder tests run. The user chose "profit after costs" on 22 Dec 2026. */
 export const BACKTEST_RULE = [
@@ -26,7 +26,7 @@ export const CHECK_STYLE: Record<CheckStep["status"], string> = {
 
 const CHECK_NAMES: Record<string, string> = {
   total_trades: "Trades", win_rate: "Win rate %", profit_factor: "Profit factor", sharpe: "Sharpe", return_pct: "Return %",
-  max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", changed_trades: "Trades that changed when later bars were cut off",
+  max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", changed_trades: "Trades that changed when later bars were cut off or changed",
   dsr: "Deflated Sharpe", pbo: "Probability of overfitting", top5: "Share of profit from the 5 best trades %", null: "Beats luck in % of resamples",
   wfe: "Walk forward efficiency",
 };
@@ -77,13 +77,13 @@ export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: Che
 }
 
 /** Sessions after is_end that an earlier run already showed: they can no longer count as unseen. */
-export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, series: string): number {
+export function sawAfter(runs: { dataset: unknown; summary: unknown }[], isEnd: string, instrument: string): number {
   return runs.filter((r) => {
     const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown; status?: string };
     // A bulk run searches every session up to its own is_end, and lists its series under ideas.
     if (s.kind === "bulk") {
       const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
-      if (s.status === "failed_to_start" || !b.ideas?.some((k) => k === series || k.startsWith(`${series}@`))) return false;
+      if (s.status === "failed_to_start" || !b.ideas?.some((k) => k.startsWith(`${instrument}/`))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
     const own = (r.dataset ?? {}) as { is_end?: string | null };
@@ -114,4 +114,29 @@ Version ${r.combination} of ${r.combinations}, ${r.in_sample.first} to ${r.in_sa
 Metrics: ${metrics}
 Regimes: ${regimes || "not enough sessions"}
 ${steps.join("\n")}`;
+}
+
+export type IdeaInfo = {
+  /** What ran, as the engine got it, and which values the idea did not mention. */
+  rule: { name: string; params: Record<string, unknown>; filled: string[] };
+  instrument: string; bars: string; hours: string | null; window: DataWindow; new_split: boolean; tries: number; warnings: string[];
+  settings: { name: string; value: unknown; from: string }[];
+};
+
+/** What the desk worked out by itself for an idea, in the words both the model and the card use. */
+export function ideaLines(i: IdeaInfo): string[] {
+  const values = Object.entries(i.rule.params).filter(([k, v]) => !(v === 0 && /^(stop|target)_value$/.test(k)))
+    .map(([k, v]) => `${k.replaceAll("_", " ")} ${v}${i.rule.filled.includes(k) ? " (not in the request)" : ""}`);
+  const w = i.window, used = w.in_sample.sessions + w.held_back.sessions;
+  return [
+    `Rule tested: ${i.rule.name.replaceAll("_", " ")}${values.length ? `, ${values.join(", ")}` : ""}.`,
+    `Data: ${w.available.first} to ${w.available.last}, ${w.available.sessions} sessions of ${i.instrument}, ${i.bars} bars${i.hours ? `, ${i.hours}` : ""}.${used < w.available.sessions ? ` ${used} of them are used, the most this test can read around the split.` : ""}`,
+    `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`,
+    `Try ${i.tries} on ${i.instrument}, counting every bar size. The deflated Sharpe gets stricter with each try.`,
+  ];
+}
+
+export function summariseIdea(i: IdeaInfo): string {
+  const settings = i.settings.map((s) => `${s.name.replaceAll("_", " ")} ${s.value} (${s.from})`).join(", ");
+  return [...ideaLines(i), `Settings: ${settings}.`, ...(i.warnings.length ? [`Code warnings: ${i.warnings.join("; ")}`] : [])].join("\n");
 }

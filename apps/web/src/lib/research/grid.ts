@@ -3,13 +3,13 @@ type Scalar = string | number | boolean;
 
 export const MAX_CODE_COMBOS = 200;
 
-/** Bulk run combinations tested on one series, from the ledger's stored grids. Runs that never started do not count. */
-export function bulkCombinations(runs: { grid: unknown; summary: unknown }[], series: { market: string; symbol: string; timeframe: string }) {
+/** Bulk run combinations tested on one instrument, from the ledger's stored grids. Runs that never started do not count. */
+export function bulkCombinations(runs: { grid: unknown; summary: unknown }[], series: { market: string; symbol: string }) {
   let combinations = 0, count = 0;
   for (const r of runs) {
     if ((r.summary as { status?: string } | null)?.status === "failed_to_start") continue;
     const ideas = (r.grid as { ideas?: { market: string; symbol: string; timeframe: string; params: Record<string, unknown> }[] } | null)?.ideas ?? [];
-    const mine = ideas.filter((i) => i.market === series.market && i.symbol === series.symbol && i.timeframe === series.timeframe);
+    const mine = ideas.filter((i) => i.market === series.market && i.symbol === series.symbol);
     if (!mine.length) continue;
     count++;
     combinations += mine.reduce((n, i) => n + gridSize(i.params), 0);

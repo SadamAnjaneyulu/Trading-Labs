@@ -12,6 +12,8 @@ type Row = { params: Record<string, unknown>; metrics?: Seven; in_sample?: Seven
 type Summary = {
   kind?: string; rows?: Row[]; score?: { all?: Seven; in_sample?: Seven } | null; pbo?: { pbo?: number } | null; walk_forward?: { efficiency?: { wfe: number | null } | null } | null;
   deflated_sharpe?: { n_trials?: number }; oos_looks_before?: number;
+  is_idea?: boolean; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
+  steps?: { key: string; status: string; checks: { name: string; value: number | null }[] }[];
 };
 
 export type RunEvidence = { backtest: DeskMetrics; validation: Validation };
@@ -31,23 +33,35 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     if (!m) return { error: "This run produced no trades." };
     return (combination ?? 1) === 1 ? { backtest: desk(m), validation: { from: { backtest: run.id } } } : bad;
   }
-  if (s.kind !== "backtest" && s.kind !== "validation" && s.kind !== "code_grid") return { error: "Only a backtest or validation run can fill a strategy." };
+  // A tested idea is one version whose steps hold the checks.
+  if (s.kind === "checks" && s.is_idea && s.report) {
+    if ((combination ?? 1) !== 1) return bad;
+    const find = (name: string) => s.steps?.flatMap((x) => x.checks).find((c) => c.name === name)?.value ?? null;
+    return computedEvidence(run.id, s.report.metrics, {
+      dsr: s.report.dsr, pbo: s.report.pbo, wfe: find("wfe"), trials: s.report.n_trials,
+      oos: s.steps?.at(-1)?.status === "contaminated" ? "contaminated" : "",
+    });
+  }
+  if (s.kind !== "backtest" && s.kind !== "validation" && s.kind !== "code_grid") return { error: "Only a tested idea, backtest or validation run can fill a strategy." };
   if (!s.rows?.length) return { error: "This run was stored without its rows. Run it again with fewer combinations." };
   if (combination === undefined && s.rows.length > 1) return { error: `This run has ${s.rows.length} combinations. Choose which one the strategy is.` };
   const row = s.rows[(combination ?? 1) - 1];
   // A validation row is split in two periods; a backtest row is not.
   if (row?.metrics) return { backtest: desk(row.metrics), validation: { from: { backtest: run.id } } };
   if (!row?.in_sample) return bad;
-  const computed = {
+  return computedEvidence(run.id, row.in_sample, {
     dsr: row.dsr ?? null,
     pbo: s.pbo?.pbo ?? null,
     wfe: s.walk_forward?.efficiency?.wfe ?? null,
     trials: s.deflated_sharpe?.n_trials ?? null,
     // A run can show a window was looked at before. It cannot show the window was locked, so it never passes that gate.
-    oos: (s.oos_looks_before ? "contaminated" : "") as "contaminated" | "",
-  };
-  const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, run.id]));
-  return { backtest: desk(row.in_sample), validation: { ...computed, from } };
+    oos: s.oos_looks_before ? "contaminated" : "",
+  });
+}
+
+function computedEvidence(id: string, m: Seven, computed: { dsr: number | null; pbo: number | null; wfe: number | null; trials: number | null; oos: "contaminated" | "" }): RunEvidence {
+  const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, id]));
+  return { backtest: desk(m), validation: { ...computed, from } };
 }
 
 /**

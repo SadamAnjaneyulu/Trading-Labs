@@ -14,7 +14,7 @@ const FIELDS = [
   ["slippage_points", "slippagePoints"], ["intrabar", "intrabar"], ["capital", "capital"],
 ] as const;
 
-export type SettingSource = "saved instrument" | "published base cost" | "published exchange fee" | "given in the request";
+export type SettingSource = "saved instrument" | "published base cost" | "published exchange fee" | "published Indian charges" | "given in the request" | "default" | "no published cost, so before costs";
 
 export function checkExecution(symbol: string, sent: Record<string, unknown>, saved: SavedExecution | null): { error: string } | { sources: Record<string, SettingSource> } {
   const published = baseCostFor(symbol);

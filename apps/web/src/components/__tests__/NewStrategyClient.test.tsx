@@ -7,6 +7,7 @@ import { NewStrategyClient } from "../NewStrategyClient";
 
 const { saveStrategy, replace, log } = vi.hoisted(() => ({ saveStrategy: vi.fn(), replace: vi.fn(), log: vi.fn() }));
 let path = "/app/strategies/new";
+vi.mock("@/app/runActions", () => ({ runAllChecks: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => path, useRouter: () => ({ replace }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, onNavigate }: { href: string; children: React.ReactNode; onNavigate?: () => void }) => (

@@ -32,7 +32,7 @@ it("takes only metrics from a plain backtest", () => {
 });
 
 it("refuses runs that are not strategy tests or lost their rows", () => {
-  expect(evidenceFromRun({ id: "x", summary: { kind: "time_profile" } })).toEqual({ error: "Only a backtest or validation run can fill a strategy." });
+  expect(evidenceFromRun({ id: "x", summary: { kind: "time_profile" } })).toEqual({ error: "Only a tested idea, backtest or validation run can fill a strategy." });
   expect(evidenceFromRun({ id: "x", summary: { kind: "validation" } })).toEqual({ error: "This run was stored without its rows. Run it again with fewer combinations." });
 });
 
@@ -52,4 +52,12 @@ describe("runs of AI written code", () => {
     expect(evidenceFromRun({ id: "g", summary: { kind: "code_grid", rows: [{ params: {}, metrics: m }] } })).toMatchObject({ validation: {} });
     expect(evidenceFromRun({ id: "g", summary: { kind: "code_grid", rows: [{ params: {}, in_sample: m, dsr: 0.5 }], deflated_sharpe: { n_trials: 1 } } })).toMatchObject({ validation: { dsr: 0.5, trials: 1, from: { dsr: "g" } } });
   });
+});
+
+it("fills a strategy from a tested idea, with the numbers of its own steps", () => {
+  const metrics = { total_trades: 40, win_rate: 55, profit_factor: 1.4, sharpe: 1.1, return_pct: 9, max_drawdown_pct: 4, trades_per_day: 0.2 };
+  const summary = { kind: "checks", is_idea: true, report: { metrics, dsr: 0.7, pbo: null, n_trials: 12 }, steps: [{ key: "walk_forward", status: "pass", checks: [{ name: "wfe", value: 0.6 }] }, { key: "held_back", status: "contaminated", checks: [] }] };
+  const r = evidenceFromRun({ id: "i", summary });
+  expect(r).toMatchObject({ backtest: { trades: 40, sharpe: 1.1 }, validation: { dsr: 0.7, pbo: null, wfe: 0.6, trials: 12, oos: "contaminated", from: { backtest: "i", dsr: "i", wfe: "i", trials: "i", oos: "i" } } });
+  expect(evidenceFromRun({ id: "x", summary: { ...summary, is_idea: undefined } })).toHaveProperty("error");
 });

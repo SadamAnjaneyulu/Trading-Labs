@@ -22,10 +22,14 @@ import numpy as np
 
 from .backtest import MAX_WORK, BacktestError, Bars, Execution, expand_grid, simulate
 from .metrics import expected_max_sharpe, probabilistic_sharpe
-from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, daily_matrix, session_regimes
+from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, code_trades, daily_matrix, session_regimes
+from .trades import Trade
 from .validation import null_best_sharpes, pbo_cscv
 
 STEPS = ("backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back")
+
+
+MAX_CURVE = 5000      # trades listed for the charts
 
 
 def _head(b: Bars, sessions: int) -> Bars:
@@ -97,10 +101,17 @@ def _last_ts(b: Bars) -> str:
     return datetime.fromtimestamp(b.ts[-1] / 1e6, tz=timezone.utc).isoformat()
 
 
+def _split(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
+    is_s = [d for d in b.session_date if d <= is_end]
+    held = [d for d in b.session_date if d > is_end]
+    if len(is_s) < MIN_SESSIONS or len(held) < MIN_SESSIONS:
+        raise BacktestError(f"is_end must leave at least {MIN_SESSIONS} sessions on each side of it.")
+    return is_s, held
+
+
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
-               rule: list[dict], rule_mode: str = "all", limits: dict, prior_trials: int = 0, folds: int = 5,
-               regime_lookback: int = 20, stress_multiple: float = 2.0, pbo_blocks: int = 16, n_boot: int = 2000,
-               seed: int = 0, go_past: tuple[str, ...] = ()) -> dict:
+               rule: list[dict], stress_multiple: float = 2.0, **kw) -> dict:
+    """One version of a template grid through the tests."""
     if ex.intrabar not in ("stop_first", "target_first", "skip"):
         raise BacktestError("intrabar must be stop_first, target_first or skip")
     combos = expand_grid(template, params)
@@ -108,19 +119,58 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         raise BacktestError(f"combination must be 1 to {len(combos)}")
     if len(combos) * b.n > MAX_WORK:
         raise BacktestError(f"{len(combos)} combinations x {b.n:,} bars is too much for one run. Narrow the dates or the grid.")
-    if not rule:
-        raise BacktestError("Say what a backtest must show before the other tests run.")
-    is_s = [d for d in b.session_date if d <= is_end]
-    held = [d for d in b.session_date if d > is_end]
-    if len(is_s) < MIN_SESSIONS or len(held) < MIN_SESSIONS:
-        raise BacktestError(f"is_end must leave at least {MIN_SESSIONS} sessions on each side of it.")
+    is_s, held = _split(b, is_end)
     dev = _head(b, len(is_s))
-    window = (is_s[0], is_s[-1])
-
     cache: dict = {}
     every = [_trades(template, p, dev, ex, cache) for p in combos]
-    per_combo = [[t for t, _ in tr] for tr in every]
     chosen, p = every[combination - 1], combos[combination - 1]
+
+    def held_trades():
+        # A position open at the cutoff was already closed at that price for steps 1 to 5. Only the rest of its
+        # result belongs to the held back days, or the earlier part would count twice.
+        counted = {d["entry_ts"]: t.pnl for t, d in chosen if d["reason"] == "data_end"}
+        full = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted)
+                for t, d in _trades(template, p, b, ex) if t.day > is_end]
+        return [t for t, _ in full], any(c for _, c in full)
+
+    return _gates(
+        combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
+        lookahead=lambda: _lookahead(template, p, dev, ex, chosen),
+        stressed=lambda hard: [t for t, _ in _trades(template, p, dev, hard)], held_trades=held_trades, **kw)
+
+
+def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: int | None, compared: int, b: Bars, ex: Execution,
+                    is_end: date, *, held_csv: str | None = None, rule: list[dict], **kw) -> dict:
+    """The same tests for AI written code. The sandbox ran it on the in sample bars only: as is, with costs multiplied,
+    and cut short for the look ahead test. held_csv is its run on every bar, sent only once the held back days may open."""
+    is_s, held = _split(b, is_end)
+    dev = _head(b, len(is_s))
+    trades = code_trades(trades_csv, dev)
+
+    def held_trades():
+        full = code_trades(held_csv, b)
+        # What the in sample run closed at the cutoff differs from the full run by the part of a position already counted.
+        carried = sum(t.pnl for t in trades) - sum(t.pnl for t in full if t.day <= is_end)
+        after = [t for t in full if t.day > is_end]
+        carried = 0.0 if abs(carried) < 1e-6 else carried
+        if carried and after:
+            after[0] = replace(after[0], pnl=after[0].pnl - carried)
+        return after, bool(carried and after)
+
+    note = f"{compared} trade comparisons made." if compared else "No trade closed before a cut, so nothing could be compared."
+    look = [_check("changed_trades", changed if compared or changed else None, "<=", 0)], note
+    return _gates([params], [trades], b, dev, ex, is_s, held, 1, rule=rule, lookahead=lambda: look,
+                  stressed=lambda _hard: code_trades(stressed_csv, dev), held_trades=held_trades if held_csv is not None else None, **kw)
+
+
+def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars, ex: Execution, is_s: list[date], held: list[date],
+           combination: int, *, lookahead, stressed, held_trades, rule: list[dict], rule_mode: str = "all", limits: dict,
+           prior_trials: int = 0, folds: int = 5, regime_lookback: int = 20, stress_multiple: float = 2.0, pbo_blocks: int = 16,
+           n_boot: int = 2000, seed: int = 0, go_past: tuple[str, ...] = ()) -> dict:
+    if not rule:
+        raise BacktestError("Say what a backtest must show before the other tests run.")
+    p = combos[combination - 1]
+    window = (is_s[0], is_s[-1])
     trades = per_combo[combination - 1]
     m = _metrics(trades, ex, window)
     metrics = _seven(m)
@@ -161,7 +211,7 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         return checks, _rule_status(checks, rule_mode), None
 
     def lookahead_step():
-        checks, note = _lookahead(template, p, dev, ex, chosen)
+        checks, note = lookahead()
         return checks, _step_status(checks), note
 
     def overfitting_step():
@@ -202,27 +252,27 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
     def stress_step():
         hard = replace(ex, cost_per_contract=ex.cost_per_contract * stress_multiple,
                        slippage_points=ex.slippage_points * stress_multiple, fee_pct=ex.fee_pct * stress_multiple)
-        sm = _seven(_metrics([t for t, _ in _trades(template, p, dev, hard)], hard, window))
+        sm = _seven(_metrics(stressed(hard), hard, window))
         checks = _rule_checks(sm, rule)
         note = f"Costs, fees and slippage multiplied by {stress_multiple:g}."
         return checks, _rule_status(checks, rule_mode), note
 
     def held_back_step():
-        # A position open at the cutoff was already closed at that price for steps 1 to 5. Only the rest of its
-        # result belongs to the held back days, or the earlier part would count twice.
-        counted = {d["entry_ts"]: t.pnl for t, d in _trades(template, p, dev, ex) if d["reason"] == "data_end"}
-        full = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted)
-                for t, d in _trades(template, p, b, ex) if t.day > is_end]
-        hm = _seven(_metrics([t for t, _ in full], ex, (held[0], held[-1])))
+        after, carried = held_trades()
+        hm = _seven(_metrics(after, ex, (held[0], held[-1])))
         checks = _rule_checks(hm, rule)
         steps[-1]["metrics"] = hm
-        note = "A position open at the cutoff counts here only from its cutoff price." if any(c for _, c in full) else None
+        note = "A position open at the cutoff counts here only from its cutoff price." if carried else None
         return checks, _rule_status(checks, rule_mode), note
 
+    held_back_due = False
     runners = (backtest_step, lookahead_step, overfitting_step, walk_forward_step, stress_step, held_back_step)
     for step, run in zip(steps, runners):
         if step["key"] == "held_back" and "held_back" not in go_past and any(s["status"] != "pass" for s in steps[:-1]):
             step["note"] = "Stays closed until every step before it is measured and passes."
+            break
+        if step["key"] == "held_back" and held_trades is None:
+            held_back_due = True
             break
         step["checks"], step["status"], step["note"] = run()
         if step["status"] == "fail" and step["key"] not in go_past:
@@ -239,5 +289,42 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         "walk_forward": wf_folds,
         "steps": steps,
         "go_past": [k for k in STEPS if k in go_past],
-        "opened_held_back": steps[-1]["status"] != "not_run",
+        "opened_held_back": steps[-1]["status"] != "not_run", "held_back_due": held_back_due,
+        "curve": [{"exit_ts": t.ts, "pnl": t.pnl} for t in trades[:MAX_CURVE]],
+    }
+
+
+def plan_window(b: Bars, *, share: float, max_bars: int, hold_from: date | None = None) -> dict:
+    """Which sessions an idea is built on and which are held back.
+
+    With hold_from (the instrument's lock) the split is already fixed. Without it, the newest sessions that fit in
+    max_bars are split so that `share` of them come first. Only bar counts and dates decide it, never a result.
+    """
+    counts = np.bincount(b.session, minlength=len(b.session_date))
+    days = b.session_date
+
+    def fit(idx: list[int], room: float) -> int:
+        """How many of these sessions, taken in order, fit in `room` bars."""
+        return int(np.searchsorted(np.cumsum(counts[idx]), room, side="right")) if idx else 0
+
+    if hold_from is None:
+        kept = fit(list(range(len(days)))[::-1], max_bars)
+        lo, hi = len(days) - kept, len(days)
+        cut = lo + int(kept * share)
+    else:
+        cut = sum(d < hold_from for d in days)
+        lo = cut - fit(list(range(cut))[::-1], max_bars * share)
+        hi = cut + fit(list(range(cut, len(days))), max_bars * (1 - share))
+    if cut - lo < MIN_SESSIONS or hi - cut < MIN_SESSIONS:
+        where = f" before {hold_from} and from it on" if hold_from else ""
+        raise BacktestError(f"Not enough data to keep at least {MIN_SESSIONS} sessions in sample and {MIN_SESSIONS} held back{where}.")
+    first = np.r_[0, np.cumsum(counts)]
+    iso = lambda i: datetime.fromtimestamp(b.ts[i] / 1e6, tz=timezone.utc).isoformat()
+    return {
+        "available": {"first": days[0].isoformat(), "last": days[-1].isoformat(), "sessions": len(days), "bars": b.n},
+        "start": iso(first[lo]), "end": iso(first[hi]) if hi < len(days) else None, "is_end": days[cut - 1].isoformat(),
+        "hold_from": days[cut].isoformat(), "in_sample_end": iso(first[cut]),
+        "in_sample": {"first": days[lo].isoformat(), "last": days[cut - 1].isoformat(), "sessions": cut - lo},
+        "held_back": {"first": days[cut].isoformat(), "last": days[hi - 1].isoformat(), "sessions": hi - cut},
+        "bars": int(first[hi] - first[lo]), "first_price": float(b.o[first[lo]]), "lowest_price": float(b.l[first[lo]:first[cut]].min()),
     }

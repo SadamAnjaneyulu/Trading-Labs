@@ -83,7 +83,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, discovery runs (`run_backtest`, time profiles and code runs without `is_end`, whatever the resampling) must set `end` before it, and validations (`validate_strategy`, code grids, time profiles and ML with `is_end`) must set `is_end` before it, so no in sample ever contains locked data. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market, symbol and timeframe (backtests, validations, code runs and ML runs from the ledger; code checks, reruns and time profiles are not trials). The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe uses this run's combinations unless `count_prior_trials` is true, when N = earlier combinations + this run's. The prior count used is stored on the run, so a rerun uses the same N.
 
 **Out of sample contamination.** The web app logs each OOS window looked at (series, first and last day). A later look at an overlapping window on the same series (at any resampled bar size; a separately stored timeframe counts as its own series) reports how many looks came before and labels the window contaminated. Pasted trade lists are not tracked.
 
@@ -114,7 +114,36 @@ with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
 
 **Exchange fee.** A backtest on `binance` or `binance-perp` that gives no `fee_pct` is charged the published regular
 user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
-run_python_strategy does not apply `fee_pct`.
+run_python_strategy pays `fee_pct` only if the code subtracts it, as every worked example does.
+
+## One idea, start to finish (test_idea)
+
+Takes an instrument, a bar size and a rule (a template with one value per parameter, or Python code), then:
+
+1. **Data**: finds the stored series and builds the asked bar size from the largest stored size that fits. Indian series
+   use 09:15 to 15:30. Limits: the newest 500,000 bars for a template and 200,000 for code.
+2. **Split**: unless the user gave one, the oldest 70% of sessions build the idea and the newest 30% are held back. The
+   split uses dates and bar counts only, never prices. The first idea locks it for the instrument, on every bar size, so
+   later ideas cannot move it.
+3. **Settings**: each one comes from the request, else the saved instrument, else a published cost, else a default, and
+   the result names the source. Defaults: one contract, slippage 0.01% of price per fill, capital equal to the value of
+   the position (so a return is the move without leverage), the stop first when one bar touches both. An exit the idea
+   did not mention is none, and is marked as not in the request.
+4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
+   delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
+5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
+
+**Code** gets the in sample bars only. The held back bars are sent in a second run, after steps 1 to 5 passed. Two extra
+checks apply, because code works out its own profit:
+
+- **Costs**: rerun with a higher cost, slippage and fee. If the total does not fall by what the trades should pay, the run
+  is refused and nothing is recorded.
+- **Look ahead**: besides the two cuts, up to 10 entries spread over the test. For each, every price after that entry bar
+  is replaced by c^3 / p^2 (c is the last close, so each later move is turned around and doubled) and volume is doubled.
+  Entries up to that bar, and the profit of trades closed before it, must not change. This catches use of the same day's
+  close, the next day, or an average of the whole test. It cannot catch code that uses the entry bar's own high, low or
+  close before filling at its open, or prices that a language model remembers from the past. Only paper trading rules
+  those out. `check_strategy_code` makes the cuts only.
 
 ## Deeper statistics (get_run_trades, series_stats)
 

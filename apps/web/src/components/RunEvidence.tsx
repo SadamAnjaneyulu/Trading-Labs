@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { runCharts, type RunCharts } from "@/app/runActions";
 import type { Check } from "@/lib/runView";
 import { monthlyReturns } from "@/lib/runView";
-import { EquityCharts } from "./ResultCharts";
+import { EquityCharts, Months } from "./ResultCharts";
 import { ErrorNote } from "./ui";
 
 const REASONS: Record<string, [string, string]> = {
@@ -28,26 +28,6 @@ function Exits({ reasons }: { reasons: Record<string, number> }) {
         {parts.map(([k, n]) => <div key={k} className={REASONS[k]?.[1] ?? "bg-mute"} style={{ width: `${(n / total) * 100}%` }} />)}
       </div>
       <p className="num text-xs text-dim">{parts.map(([k, n]) => `${REASONS[k]?.[0] ?? k} ${n}`).join(" · ")}</p>
-    </figure>
-  );
-}
-
-function Months({ data }: { data: { month: string; pct: number }[] }) {
-  const top = Math.max(...data.map((d) => Math.abs(d.pct)), 1e-9);
-  const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${(Math.abs(d.pct) / top) * 100}%` : "0");
-  return (
-    <figure className="space-y-1.5">
-      <figcaption className="font-medium">Monthly returns (%)</figcaption>
-      <div className="flex gap-px overflow-x-auto">
-        {data.map((d) => (
-          <div key={d.month} className="min-w-9 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
-            <div className="flex h-14 items-end"><div className="w-full bg-gain" style={{ height: half(d, true) }} /></div>
-            <div className="flex h-14 items-start border-t border-line"><div className="w-full bg-loss" style={{ height: half(d, false) }} /></div>
-            <div className="num text-[11px] text-text">{d.pct.toFixed(1)}</div>
-            <div className="num text-[10px] text-mute">{d.month.slice(2)}</div>
-          </div>
-        ))}
-      </div>
     </figure>
   );
 }

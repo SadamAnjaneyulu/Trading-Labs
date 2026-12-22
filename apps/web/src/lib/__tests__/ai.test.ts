@@ -297,7 +297,7 @@ describe("loading tools", () => {
     };
     const r = await runAgent(q, GROQ, noTools, f);
     expect(offered[0]).not.toContain("save_strategy");
-    expect(offered[1]).toEqual(expect.arrayContaining(["save_strategy", "list_strategies", "run_backtest"]));
+    expect(offered[1]).toEqual(expect.arrayContaining(["save_strategy", "list_strategies", "test_idea"]));
     expect(r).toMatchObject({ ok: true, steps: [] });
   });
 
@@ -323,15 +323,15 @@ describe("loading tools", () => {
 });
 
 describe("agent tool list", () => {
-  it("keeps every argument and required field of the full schemas", () => {
+  it("keeps every argument and required field of the full schemas, except the settings the desk fills in", () => {
     for (const t of TOOLS) {
       const full = toolJsonSchema(t.function.name) as { properties?: object; required?: string[] };
       const mine = t.function.parameters as { properties?: object; required?: string[] };
       const left = Object.keys(full.properties ?? {});
       expect(Object.keys(mine.properties ?? {})).toEqual(left);
-      expect(mine.required).toEqual(full.required);
+      expect(mine.required).toEqual(full.required?.filter((k) => k !== "execution"));
     }
-    const bt = TOOLS.find((t) => t.function.name === "run_backtest")!.function.parameters as { properties: { execution: { required: string[] } } };
-    expect(bt.properties.execution.required).toContain("cost_per_contract");
+    const bt = TOOLS.find((t) => t.function.name === "run_backtest")!.function.parameters as { properties: { execution: { required?: string[] } } };
+    expect(bt.properties.execution.required).toBeUndefined();
   });
 });

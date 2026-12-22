@@ -310,6 +310,18 @@ export type ChecksResult = {
     regimes: { lookback_sessions: number; rows: Record<string, { total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; net_pnl: number }> } | null;
   };
   stress_multiple: number; steps: CheckStep[]; go_past?: CheckStep["key"][]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
+  /** Steps 1 to 5 allow the held back days, but the trades on them were not sent yet. AI written code only. */
+  held_back_due?: boolean;
+  /** In sample trades, for the charts. Runs stored before 22 Dec 2026 have none. */
+  curve?: { exit_ts: string; pnl: number }[];
+};
+
+/** How much data a series has and where it is split, from dates and bar counts alone. */
+export type DataWindow = {
+  available: { first: string; last: string; sessions: number; bars: number };
+  start: string; end: string | null; is_end: string; hold_from: string; in_sample_end: string;
+  in_sample: { first: string; last: string; sessions: number }; held_back: { first: string; last: string; sessions: number };
+  bars: number; first_price: number; lowest_price: number;
 };
 
 export const engine = {
@@ -326,6 +338,8 @@ export const engine = {
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
   checks: (b: unknown) => post<ChecksResult>("/research/checks", b),
+  codeChecks: (b: unknown) => post<ChecksResult>("/research/code-checks", b),
+  window: (b: unknown) => post<DataWindow>("/research/window", b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),

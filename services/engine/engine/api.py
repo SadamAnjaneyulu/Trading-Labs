@@ -29,7 +29,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import MAX_COMBOS, TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .checks import run_checks
+from .checks import plan_window, run_checks, run_code_checks
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
@@ -627,6 +627,66 @@ def research_checks(body: ChecksIn):
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class CodeChecksIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    params: dict[str, float | int | str | bool] = Field(default_factory=dict, max_length=40)
+    trades_csv: str = Field(max_length=20_000_000)
+    stressed_csv: str = Field(max_length=20_000_000)
+    held_csv: str | None = Field(None, max_length=20_000_000)
+    lookahead_changed: int | None = Field(None, ge=0)
+    lookahead_compared: int = Field(ge=0)
+    execution: ExecutionIn
+    is_end: date
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    limits: LimitsIn
+    prior_trials: int = Field(0, ge=0, le=10**7)
+    stress_multiple: float = Field(2.0, ge=1, le=10)
+    go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
+
+
+@app.post("/research/code-checks")
+def research_code_checks(body: CodeChecksIn):
+    """The gated tests for AI written code, from the trade lists the sandbox produced."""
+    t = _load_bars(body)
+    try:
+        r = run_code_checks(
+            body.params, body.trades_csv, body.stressed_csv, body.lookahead_changed, body.lookahead_compared, Bars.from_table(t),
+            Execution(**body.execution.model_dump()), body.is_end, held_csv=body.held_csv, rule=[x.model_dump() for x in body.rule],
+            limits=body.limits.model_dump(), prior_trials=body.prior_trials, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class WindowIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    share: float = Field(0.7, ge=0.5, le=0.9)
+    max_bars: int = Field(200_000, ge=100, le=2_000_000)
+    hold_from: date | None = None
+
+
+@app.post("/research/window")
+def research_window(body: WindowIn):
+    """How much data a series has, and where to split it. Returns dates and one price level, no returns."""
+    t = _load_bars(body)
+    try:
+        return plan_window(Bars.from_table(t), share=body.share, max_bars=body.max_bars, hold_from=body.hold_from)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
 
 
 class SeriesStatsIn(Strict):
