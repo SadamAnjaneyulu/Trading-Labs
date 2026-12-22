@@ -1,4 +1,4 @@
-/** The menu: five sections, each with its pages as tabs, and Settings under the account. Pure. */
+/** The menu: six sections, each with its pages as tabs, and Settings under the account. Pure. */
 import type { IconName } from "@/components/Icon";
 
 export type Tab = { href: string; label: string; admin?: boolean };
@@ -25,6 +25,7 @@ export const SECTIONS: Section[] = [
       { href: "/app/charts", label: "Research charts" },
     ],
   },
+  { label: "Brokers", icon: "brokers", tabs: [{ href: "/app/brokers", label: "Brokers" }] },
   { label: "Runs", icon: "pipeline", tabs: [{ href: "/app/runs", label: "Runs" }] },
   { label: "Prop", icon: "prop", tabs: [{ href: "/app/prop", label: "Prop desk" }, { href: "/app/funded", label: "Prop sim" }] },
   {

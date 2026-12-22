@@ -34,6 +34,7 @@ model User {
   groww         GrowwConnection?
   recordings    GrowwRecording[]
   chats         ChatSession[]
+  brokers       BrokerConnection[]
 }
 
 model Account {
@@ -443,6 +444,26 @@ model GrowwRecording {
 
   @@index([userId, kind, first])
   @@index([userId, savedAt])
+}
+
+/// A user's own broker account, used to read their portfolio. Keys and the day's session are encrypted.
+/// Portfolio data itself is never stored.
+model BrokerConnection {
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// zerodha, upstox, dhan, groww or icici
+  broker      String
+  /// Sealed { key?, secret? }
+  keys        String
+  /// Sealed session for today's login
+  session     String?
+  sessionEnds DateTime? @db.Timestamptz(3)
+  masked      String
+  /// The broker's client id, when it tells us
+  account     String    @default("")
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@id([userId, broker])
 }
 
 /// One conversation with the research agent. The browser picks the id, so a chat can be found again if the connection drops.
