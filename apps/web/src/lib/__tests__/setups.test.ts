@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { droppedExit, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
+import { droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
 import { NUDGE, runAgent } from "../ai";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
@@ -96,5 +96,12 @@ describe("a model that asks although the message holds the whole strategy", () =
     const r = await runAgent([{ role: "user", content: ASKED }], { GROQ_API_KEY: "k" }, run, fetcher, undefined, undefined, async () => pressed);
     expect(fetcher).toHaveBeenCalledOnce();
     expect(r).toMatchObject({ ok: false, error: "Stopped at your request.", steps: [{ tool: "test_idea", ok: true }] });
+  });
+});
+
+describe("settings the model put in the wrong place", () => {
+  it("reach the test, as the real model sent them three times before it got through", () => {
+    const sent = { template: "opening_range_breakout", params: { range_bars: 3 }, stop_type: "range", stop_value: "1", intraday: "True", execution: { intrabar: "stop_first", target_type: "r", target_value: 2 } };
+    expect((liftParams(sent) as { params: unknown }).params).toEqual({ range_bars: 3, stop_type: "range", stop_value: 1, intraday: true, target_type: "r", target_value: 2 });
   });
 });
