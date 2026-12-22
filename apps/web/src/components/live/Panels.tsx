@@ -228,6 +228,7 @@ export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis,
             <Kpi label="Correlation ρ" value={num(fit.params.rho)} />
             <Kpi label="Fit error" value={num(fit.rmse_vol_points) + " pts"} note={`${fit.quotes} quotes, ${fit.expiries} expir${fit.expiries === 1 ? "y" : "ies"}`} />
           </div>
+          {Math.abs(fit.params.rho) >= 0.1 && <p className="hint">ρ is {fit.params.rho < 0 ? "negative: these prices expect volatility to rise when the price falls." : "positive: these prices expect volatility to rise when the price rises."}</p>}
           {fit.at_bound.length > 0 && <p className="hint text-caution">{fit.at_bound.join(", ")} hit the edge of the allowed range, so read the parameters as a curve fit, not as facts about the market.</p>}
           {fit.expiries === 1 && <p className="hint">For one expiry, the fit holds κ at 3 and θ at the square of ATM volatility. One smile tells us little about long-term variance.</p>}
         </>
@@ -286,6 +287,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
               </div>
               <div className="num flex justify-between text-xs text-mute"><span>{price(edges[0])}</span><span>{price(edges.at(-1))}</span></div>
               <p className="num text-xs text-dim">5% {price(m.percentiles["5"])} · middle {price(m.percentiles["50"])} · 95% {price(m.percentiles["95"])}</p>
+              <p className="text-sm">9 in 10 simulated paths finish between {price(m.percentiles["5"])} and {price(m.percentiles["95"])} at expiry.</p>
             </figure>
           );
         })}

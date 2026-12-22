@@ -6,6 +6,9 @@
     "iad1"
   ],
   "functions": {
+    "src/app/api/live/binance/route.ts": { "regions": ["bom1"] },
+    "src/app/api/live/futures/route.ts": { "regions": ["bom1"] },
+    "src/app/api/live/bars/route.ts": { "regions": ["bom1"] },
     "src/app/api/queues/groww/route.ts": {
       "experimentalTriggers": [
         {
