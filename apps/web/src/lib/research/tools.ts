@@ -609,8 +609,8 @@ async function dispatch(ctx: ToolContext, name: string, args: unknown): Promise<
       return {
         summary: `${r.label}, combination ${a.combination} ${JSON.stringify(row.params)}${stored.kind === "validation" ? `, in sample only (to ${isEnd})` : ""}.\n${summariseDeep(x)}\nTrade stats: ${JSON.stringify(stats)}\n${lines.join("\n")}${more}${x.total_trades > trades.length && !isEnd ? `\nThe engine lists the first 5,000 of ${x.total_trades} trades; the statistics use all of them.` : ""}`,
         data: { kind: "run_trades", label: r.label, combination: a.combination, params: row.params, in_sample_to: isEnd, metrics: x.metrics, deep: x.deep, stats, trades: shown, total: trades.length, offset: page.offset,
-          // Every trade, for the charts in chat. In sample listings are never cut short by the engine's cap.
-          curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: isEnd ? trades.length : x.total_trades },
+          // Every listed trade, for the charts in chat. The engine caps the list, so the full count goes with it.
+          curve: trades.map(({ exit_ts, pnl }) => ({ exit_ts, pnl })), capital: req.execution.capital, all: x.total_trades },
       };
     }
     case "series_stats": {

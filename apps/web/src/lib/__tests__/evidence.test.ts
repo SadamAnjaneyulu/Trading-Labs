@@ -13,6 +13,9 @@ describe("what stands behind an answer", () => {
     expect(evidence([step("get_research_run")])).toEqual({ kind: "untested" });
     expect(evidence([step("start_bulk_backtest")])).toEqual({ kind: "queued" });
     expect(evidence(undefined)).toEqual({ kind: "untested" });
+    const job = (tool: string) => ({ ...step("get_job", true, "r3"), result: { tool, status: "done" } });
+    expect(evidence([job("check_strategy_code")])).toEqual({ kind: "untested" });
+    expect(evidence([job("run_backtest")])).toEqual({ kind: "tested", runIds: ["r3"] });
   });
   it("says a single backtest is in sample", () => {
     expect(notChecked("run_backtest", {})).toMatch(/In sample only/);

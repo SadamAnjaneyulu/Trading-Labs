@@ -3,7 +3,7 @@ import type { AgentStep } from "@/lib/ai";
 /** Tools that compute something new from market or trade data. A code check is not a test of an idea. */
 const TESTS = new Set([
   "run_backtest", "validate_strategy", "time_of_day_profile", "order_book_study", "run_python_strategy", "train_ml_model",
-  "series_stats", "score_trades", "run_funded_lab", "rerun_research_run", "get_run_trades", "get_job",
+  "series_stats", "score_trades", "run_funded_lab", "rerun_research_run", "get_run_trades",
 ]);
 const QUEUED = new Set(["start_bulk_backtest", "submit_job"]);
 
@@ -15,7 +15,8 @@ export type Evidence =
 /** What stands behind an answer, decided from the steps that ran and never from what the model wrote. */
 export function evidence(steps: AgentStep[] = []): Evidence {
   const ok = steps.filter((s) => s.ok);
-  const ran = ok.filter((s) => TESTS.has(s.tool) && (s.tool !== "get_job" || s.runId));
+  // A finished background job counts as whatever tool it ran, and only once it has a saved run.
+  const ran = ok.filter((s) => TESTS.has(s.tool) || (s.tool === "get_job" && s.runId && TESTS.has((s.result as { tool?: string } | null)?.tool ?? "")));
   if (ran.length) return { kind: "tested", runIds: [...new Set(ran.flatMap((s) => (s.runId ? [s.runId] : [])))] };
   return ok.some((s) => QUEUED.has(s.tool)) ? { kind: "queued" } : { kind: "untested" };
 }
