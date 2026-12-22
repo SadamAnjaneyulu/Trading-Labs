@@ -10,7 +10,7 @@ import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note } from "../ui";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
-import { ChainTable, ForecastPanel, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
+import { ChainTable, ForecastPanel, GarchAgainstIv, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
 const ANALYZE_EVERY_MS = 3_000;
 const FORECAST_EVERY_MS = 60_000;
@@ -88,7 +88,8 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
 const ABOUT: Record<Exclude<View, "Day">, string> = {
   Pricing: "Live bid and ask at each strike beside the Heston model value, with Greeks.",
   Volatility: "Implied volatility by strike and expiry, the smile against the Heston line, and a plain reading of both.",
-  Forecast: "A volatility forecast from past daily closes, simulated prices at expiry, and model option values beside the market price.",
+  Garch: "The volatility GARCH expects until expiry beside the one option prices imply.",
+  MonteCarlo: "Simulated prices at expiry, and model option values beside the market price.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
 
@@ -252,12 +253,12 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             </section>
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
           </>}
-          {shown === "Forecast" && <>
+          {(shown === "Garch" || shown === "MonteCarlo") && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
             {sameExpiry && feed.closes
               ? <><p className="hint">Prices as they stood at {new Date(sameExpiry.at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })} IST. The simulation does not move with the live feed.</p>
-                <Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note>
-                <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} /></>
+                {shown === "Garch" ? <><GarchAgainstIv forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} /><Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note></>
+                  : <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} />}</>
               : !forecastError && <p className="panel hint">{feed.closes ? "Running the GARCH forecast…" : "Daily prices are unavailable. GARCH needs at least 251 closes."}</p>}
           </>}
           <Snapshot data={{ chain: analysis!.chain, analysis: data, forecast }} name="live-options" />

@@ -58,7 +58,7 @@ export function surface(analysis: Analysis) {
 /** What `LiveOptions` can show, with the label each has in the monitor. "Day" also shows without a chain. */
 export const VIEWS = {
   Day: "Day view", Pricing: "Option chain", Volatility: "Volatility surface",
-  Forecast: "GARCH and Monte Carlo", Depth: "Order book",
+  Garch: "GARCH", MonteCarlo: "Monte Carlo", Depth: "Order book",
 } as const;
 export type View = keyof typeof VIEWS;
 
