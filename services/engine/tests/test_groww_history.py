@@ -310,3 +310,22 @@ def test_a_live_future_comes_from_the_instrument_list_because_the_contract_list_
     api._instruments = (INSTRUMENTS + "NSE,11,NIFTY26DECFUT,NSE-NIFTY-29Dec26-FUT,Nifty,FUT,FNO,,,NIFTY,2026-12-29\n").encode()
     assert gh.contracts(lake, api, "nse", "NIFTY", "2026-12-29") == [
         "NSE-NIFTY-29Dec26-24000-CE", "NSE-NIFTY-29Dec26-FUT"]
+
+
+def test_the_pace_recovers_after_a_rate_limit(fake):
+    api = gh.GrowwApi("key", "secret", send=fake, per_second=10, sleep=lambda s: None)
+    params = {"underlying_symbol": "NIFTY", "year": 2026, "month": 1}
+    fake.fail = [(429, {}, b"")] * 3
+    api.get("historical/expiries", params)
+    assert api.gap > 0.19 and api.rate_limited == 3
+    for _ in range(300):
+        api.get("historical/expiries", params)
+    assert api.gap == pytest.approx(0.1)
+
+
+def test_a_run_stops_when_the_bucket_fills_up_while_it_is_running(lake, api):
+    runner = gh.GrowwRunner(lake, api, date(2026, 1, 1), date(2026, 1, 9), workers=1, max_bytes=100,
+                            log=lambda *_: None)
+    runner.size_check_every = 0
+    rep = runner.run([stock_job(), index_job()])
+    assert rep["done"] == 1 and rep["unfinished"] == 1

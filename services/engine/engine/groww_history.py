@@ -110,6 +110,7 @@ class GrowwApi:
                  max_minutes: float | None = None, sleep=time.sleep):
         self._key, self._secret, self._send, self._sleep = key, secret, send, sleep
         self.gap, self._next = 1.0 / per_second, 0.0
+        self._base, self.rate_limited = self.gap, 0
         self._lock, self._login = threading.Lock(), threading.Lock()
         self._deadline = time.monotonic() + max_minutes * 60 if max_minutes else None
         self.token: str | None = None
@@ -162,7 +163,12 @@ class GrowwApi:
 
     def _slow_down(self) -> None:
         with self._lock:
+            self.rate_limited += 1
             self.gap = min(2.0, self.gap * 1.3)
+
+    def _speed_up(self) -> None:
+        with self._lock:
+            self.gap = max(self._base, self.gap * 0.98)
 
     def get(self, path: str, params: dict) -> dict | None:
         """The payload, or None when Groww says there is no such thing."""
@@ -188,6 +194,7 @@ class GrowwApi:
                 if code == "GA004":
                     return None
                 if status == 200 and out.get("status") == "SUCCESS":
+                    self._speed_up()
                     return out.get("payload") or {}
                 if not (status == 429 or status >= 500 or status == 200 or code in ("GA000", "GA003")):
                     message = str((out.get("error") or {}).get("message") or "")[:200]
@@ -482,6 +489,25 @@ class Clean:
 # ---------------------------------------------------------------- running
 class GrowwRunner(Runner):
     ledger_key = LEDGER_KEY
+    size_check_every = 900                  # seconds: a run is long enough to fill the bucket on its own
+    _sized = None
+
+    def _guard(self, job: Job) -> None:
+        now = time.monotonic()
+        with self._lock:
+            due = self._sized is not None and now - self._sized >= self.size_check_every
+            if due or self._sized is None:
+                self._sized = now
+        if due:
+            used = sum(s for _, s in self.lake.store.list(""))
+            if used > self.max_bytes:
+                if not self._stop.is_set():
+                    self.log(f"stopping: {used / 1e9:.1f} GB stored, the limit is {self.max_bytes / 1e9:.0f} GB")
+                self._stop.set()
+        super()._guard(job)
+
+    def report(self) -> dict:
+        return {**super().report(), "rate_limited": self.api.rate_limited}
 
     def _one(self, job: Job) -> tuple[str, str]:
         start = self.start
