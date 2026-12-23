@@ -875,11 +875,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     case "honesty_checks": {
       const a = parse(name, args);
       if (a.confirm_start > a.is_end) throw new ToolInputError("confirm_start must be on or before is_end: both eras are inside the in sample days.");
-      // Only the in sample days are read, so the lock is checked at is_end and no bar after it is asked for.
-      const cap = nextDay(a.is_end);
-      const end = a.end && a.end < cap ? a.end : cap;
+      // Only the in sample days are read (the engine caps the read at is_end as an instant), so the lock is checked at is_end.
       await openDaysOnly(ctx, { ...a, end: a.is_end });
-      const r: HonestyResult = await slot(() => engine.honesty({ ...a, end }));
+      const r: HonestyResult = await slot(() => engine.honesty(a));
       const runId = await ledger(ctx, {
         label: `Honesty: ${a.template} on ${a.symbol} ${a.timeframe}`, grid: a.params, combinations: 1,
         dataset: dataset(a, { from: r.in_sample.first, to: r.in_sample.last, is_end: a.is_end, execution: r.execution, request: a,

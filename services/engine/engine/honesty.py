@@ -128,7 +128,10 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
         j, k = _bar_index(b, d["entry_ts"]), _bar_index(b, d["exit_ts"])
         side = 1 if d["side"] == "long" else -1
         exit_slip = 0.0 if d["reason"] == "target" else slip
-        at_open = d["reason"] in ("signal", "time") or math.isclose(d["exit"], b.o[k] - side * exit_slip, rel_tol=1e-9, abs_tol=1e-6)
+        # Signal and time exits fill at an open, session and data end exits at a close; a stop or target fills at
+        # the open only when the bar opened through it.
+        at_open = d["reason"] in ("signal", "time") or (
+            d["reason"] in ("stop", "target") and math.isclose(d["exit"], b.o[k] - side * exit_slip, rel_tol=1e-9, abs_tol=1e-6))
         kind = "open" if at_open else "close"
         if j < cut <= k:
             mark = b.c[cut - 1]
