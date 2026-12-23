@@ -132,7 +132,7 @@ describe("settings that are not what the user typed", () => {
     for (const words of [
       "buy the breakout and sell only at the close", "the price closes above yesterday's session close", "use intraday charges", "only short term moves matter",
       "not long only", "stop after 2 losses", "a swing high breakout", "break of the previous intraday high",
-      "go long only when RSI is under 30, short only when it is over 70", "long only above VWAP\nshort only below VWAP", "only short period average matters",
+      "go long only when RSI is under 30, short only when it is over 70", "long only above VWAP\nshort only below VWAP", "only short period average matters", "break of swing structure",
     ]) expect(statedSettings(words)).toEqual({});
     expect(statedSettings("don't hold overnight")).toEqual({ intraday: true });
     expect(contradicted({ ...p, stop_type: "range", stop_value: 0, target_type: "points", target_value: 50 }, "target 50 points stop at the other side of the range")).toBeNull();
@@ -148,7 +148,7 @@ describe("an option trade", () => {
   });
 
   it("is not read into a rule that has none", () => {
-    for (const words of ["give me some options for the exit", "my strike rate is 60%", "buy the breakout and put a stop 30 points away", "test the opening range breakout on the NIFTY index", "sell when price closes below the call auction high"])
+    for (const words of ["give me some options for the exit", "my strike rate is 60%", "buy the breakout and put a stop 30 points away", "test the opening range breakout on the NIFTY index", "sell when price closes below the call auction high", "buy the call auction breakout", "exit when price strikes the upper band"])
       expect(optionsAsked(words), words).toBe(false);
   });
 

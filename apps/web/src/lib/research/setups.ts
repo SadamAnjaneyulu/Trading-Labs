@@ -98,7 +98,7 @@ function lastSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T
 
 const DIRECTION = /(?:\b(longs?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?longs?(?![\s-]*term)|buy[\s-]+side[\s-]+only|only[\s-]+buy[\s-]+side)\b|\b(shorts?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?shorts?(?![\s-]*term)|sell[\s-]+side[\s-]+only|only[\s-]+sell[\s-]+side)\b|\b(both[\s-]+(?:directions?|sides?|ways)|long[\s-]+(?:and|&)[\s-]+short|either[\s-]+(?:way|side|direction))\b)(?![\s-]*(?:when|if|once|after|while|where|unless|above|below|over|under|term|period|window|moves?|time|frame|sma|ema|ma|average)\b)/gi;
 // Both readings of holding in one pattern, so the last one said wins.
-const HOLDING = /(\bno[\s-]+overnight|\b(?:don'?t|do not|never)\s+(?:hold|carry)[^.,;\n]{0,15}over[\s-]?night|\bintra[\s-]?day\b(?![\s-]+(?:charges|costs?|chart|data|bars?|candles?|high|low|range|levels?))|\bsquare(?:d)?[\s-]*off\b|\b(?:close|closed|exit|exited)\b[^.,;\n]{0,15}\b(?:at|by|on|before)\s+(?:the\s+)?(?:end of (?:the\s+)?(?:day|session)|(?:day|session)(?:['’]s)?[\s-]+(?:end|close))|\beod\b)|(\b(?:swing|positional)\b(?![\s-]+(?:high|low|point))|\b(?:hold|held|carry|carried|keep|kept)\b[^.,;\n]{0,20}\b(?:over[\s-]?night|next day|for \d+ (?:days|sessions|weeks))|\bcarry[\s-]*forward\b|\bnrml\b)/gi;
+const HOLDING = /(\bno[\s-]+overnight|\b(?:don'?t|do not|never)\s+(?:hold|carry)[^.,;\n]{0,15}over[\s-]?night|\bintra[\s-]?day\b(?![\s-]+(?:charges|costs?|chart|data|bars?|candles?|high|low|range|levels?))|\bsquare(?:d)?[\s-]*off\b|\b(?:close|closed|exit|exited)\b[^.,;\n]{0,15}\b(?:at|by|on|before)\s+(?:the\s+)?(?:end of (?:the\s+)?(?:day|session)|(?:day|session)(?:['’]s)?[\s-]+(?:end|close))|\beod\b)|(\b(?:swing|positional)\b(?![\s-]+(?:high|low|point|level|structure|pivot|failure|range))|\b(?:hold|held|carry|carried|keep|kept)\b[^.,;\n]{0,20}\b(?:over[\s-]?night|next day|for \d+ (?:days|sessions|weeks))|\bcarry[\s-]*forward\b|\bnrml\b)/gi;
 
 /** The setting in the latest line that names one. A line that says two things, "long when ..., short when ...", sets nothing. */
 function settingSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T): T | undefined {
@@ -161,8 +161,8 @@ export function contradicted(params: Record<string, unknown>, words: string): st
   return bad.length ? `Nothing ran. These settings are not the user's rule: ${bad.join("; ")}. Fix them and call test_idea again. If you think the user meant something else, ask them.` : null;
 }
 
-// "strike rate" is how Indian traders say win rate, so it is not a strike.
-const OPTION_TRADE = /\b(?:straddles?|strangles?|iron[\s-]*(?:condor|fly)|butterfly[\s-]+spread|(?:call|put|credit|debit|calendar|ratio)[\s-]+spreads?|(?:call|put|nifty|banknifty|bank[\s-]nifty|sensex|index|weekly)[\s-]+options?|options?[\s-]+(?:buying|selling|writing|buyer|seller|strategy|premium|chain)|(?:buy|sell|short|write)(?:ing|s)?[\s-]+(?:(?:a|the)[\s-]+)?(?:(?:atm|otm|itm)[\s-]+)?(?:calls?|puts?|ce|pe)|\d{4,6}[\s-]*(?:ce|pe)|atm|otm|itm|strikes?(?![\s-]*rate)|theta[\s-]+decay)\b/i;
+// "strike" alone is not enough: "strike rate" is how Indian traders say win rate, and price "strikes" a band.
+const OPTION_TRADE = /\b(?:straddles?|strangles?|iron[\s-]*(?:condor|fly)|butterfly[\s-]+spread|(?:call|put|credit|debit|calendar|ratio)[\s-]+spreads?|(?:call|put|nifty|banknifty|bank[\s-]nifty|sensex|index|weekly)[\s-]+options?|options?[\s-]+(?:buying|selling|writing|buyer|seller|strategy|premium|chain)|(?:buy|sell|short|write)(?:ing|s)?[\s-]+(?:(?:a|the)[\s-]+)?(?:(?:atm|otm|itm)[\s-]+)?(?:calls?(?![\s-]+auction)|puts?|ce|pe)|\d{4,6}[\s-]*(?:ce|pe|strikes?)|atm|otm|itm|strike[\s-]+(?:price|selection)|(?:nearest|same)[\s-]+strikes?|theta[\s-]+decay)\b/i;
 const ON_THE_INDEX = /\b(?:on|just|only|use|test)\b[^.\n]{0,30}\b(?:spot|index|underlying|futures?)\b/i;
 
 /** Whether the latest thing the user asked for is an option trade, and not a later "test it on the index". */
