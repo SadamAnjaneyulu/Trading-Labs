@@ -6,8 +6,8 @@
 
 A setting is one index, bar size, rule, set of parameter values and mix of conditions (engine.conditions). It is run
 once: its result is kept in the lake, so a later run only does what is new. If the bars up to is_end, the hours, the
-costs or the conditions' days change, the kept results no longer answer the question and are run again. Every setting
-ever run counts as a try, once.
+costs, the conditions' days or the engine code that trades and scores them change, the kept results no longer answer
+the question and are run again. Every setting ever run counts as a try, once.
 
 A setting passes only if, in this order, it makes money after costs (the site's rule), its deflated Sharpe with
 every try so far reaches the limit, it passes the look ahead, overfitting, walk forward and cost stress checks,
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import io
 import json
 import math
@@ -37,6 +38,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from . import backtest, checks, conditions, market, metrics, research, robustness, trades, validation
 from .backtest import MAX_COMBOS, MAX_WORK, MIN_TRIAL_SD, SEVEN, BacktestError, Bars, Execution, expand_grid, head_bars, simulate
 from .checks import run_checks
 from .conditions import Days, Filter, days_of, label, mixes, states
@@ -48,6 +50,9 @@ PER_YEAR = 252
 KEPT = (*SEVEN, "days", "skew", "kurtosis")
 ORDER = ["profit_after_costs", "deflated_sharpe", "backtest", "lookahead", "overfitting", "walk_forward", "stress",
          "nearby_settings", "other_indices", "could_not_check", "not_checked_yet"]
+# The engine code a kept answer depends on. A change to any of it, such as how an order is filled, makes it old.
+RESULT_CODE = (backtest, conditions, market, trades)
+CHECK_CODE = (checks, robustness, research, validation, metrics)
 
 
 # ------------------------------------------------------------------ the list
@@ -144,9 +149,14 @@ def filter_for(plan: dict, lake: Lake, name: str) -> Filter:
     return Filter(dates, flags, condition_mixes(plan))
 
 
+def _code(modules) -> str:
+    return _key(*(inspect.getsource(m) for m in modules))
+
+
 def fingerprints(plan: dict, lake: Lake) -> dict[int, str]:
     """For each bar size, a mark that changes when anything its kept results depend on changes: the in sample bars of
-    every index (the other indices check reads them all), the hours, the costs or the conditions' days."""
+    every index (the other indices check reads them all), the hours, the costs, the conditions' days or the code
+    that trades and scores them."""
     days = []
     if plan.get("conditions"):
         for m in plan["markets"]:
@@ -167,7 +177,7 @@ def fingerprints(plan: dict, lake: Lake) -> dict[int, str]:
             for x in (d.ts, d.session, d.o, d.h, d.l, d.c):
                 bars.update(np.ascontiguousarray(x).tobytes())
             seen.append([m["name"], bars.hexdigest(), asdict(ex)])
-        out[minutes] = _key(plan["is_end"], plan["hours"], seen, days)
+        out[minutes] = _key(plan["is_end"], plan["hours"], seen, days, _code(RESULT_CODE))
     return out
 
 
@@ -329,7 +339,7 @@ def report(plan: dict, lake: Lake, max_minutes: float = 660, now=time.monotonic)
     sharpes = sharpes[np.isfinite(sharpes)].astype(float)
     spread = max(MIN_TRIAL_SD, float(sharpes.std(ddof=1))) if len(sharpes) >= 2 else MIN_TRIAL_SD
     luck: dict[str, float] = {}
-    how = _key(plan["rule"], plan["limits"], plan["stress_multiple"])
+    how = _key(plan["rule"], plan["limits"], plan["stress_multiple"], _code(CHECK_CODE))
     failed_at: dict[str, int] = {}
     passed = []
     schema = pa.schema([("market", pa.string()), ("minutes", pa.int32()), ("template", pa.string()),

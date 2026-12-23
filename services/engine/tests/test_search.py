@@ -1,4 +1,5 @@
 """The daily search: every setting once, in sample only, survivors attacked, tries counted."""
+import inspect
 import io
 import json
 from datetime import date, datetime, timedelta, timezone
@@ -9,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from engine import search
+from engine import backtest, checks, search
 from engine.backtest import SEVEN, expand_grid
 from engine.lake import BARS_SCHEMA, Lake
 
@@ -184,6 +185,34 @@ def test_new_costs_run_the_settings_again_without_counting_new_tries(tmp_path, m
     assert search.run(dearer, lake) == {"ran": 16, "left": 0}
     r = search.report(dearer, lake)
     assert r["settings_run"] == 16 and r["tries"] == 20
+
+
+def changed(monkeypatch, module):
+    """As if this engine module had been edited since the last run."""
+    source = inspect.getsource
+    monkeypatch.setattr(inspect, "getsource", lambda m: source(m) + ("# edited" if m is module else ""))
+
+
+def test_a_change_to_the_fill_code_runs_the_settings_again_without_counting_new_tries(tmp_path, monkeypatch):
+    t = minutes_table(1, 0.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    changed(monkeypatch, backtest)
+    assert search.run(p, lake) == {"ran": 16, "left": 0}
+    r = search.report(p, lake)
+    assert r["settings_run"] == 16 and r["tries"] == 20
+
+
+def test_a_change_to_the_checks_code_checks_the_survivors_again_without_running_them(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    search.report(p, lake)
+    before = len(lake.store.list("search/t/checks/"))
+    changed(monkeypatch, checks)
+    assert search.run(p, lake) == {"ran": 0, "left": 0}
+    search.report(p, lake)
+    assert before and len(lake.store.list("search/t/checks/")) == 2 * before
 
 
 def test_another_bar_size_runs_only_its_own_settings(tmp_path, monkeypatch):
