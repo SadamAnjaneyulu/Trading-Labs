@@ -724,7 +724,13 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
         const wrongLot = checkExecution(found.symbol, a.execution ?? {}, saved);
         if ("error" in wrongLot) throw new ToolInputError(wrongLot.error);
-        const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
+        // The clock of a time of day rule is the exchange's own.
+      if (template === "time_slot" && !(params as Record<string, unknown>).tz) {
+        const tz = isCryptoMarket(found.market) ? "UTC" : /^(nse|bse)$/.test(found.market) ? "Asia/Kolkata" : null;
+        if (!tz) throw new ToolInputError(`Give params.tz, the time zone entry_time is read in for ${found.market}.`, RETRYING);
+        params = { ...params, tz } as typeof params;
+      }
+      const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
         ctx.sources = sources;
 
         const request: IdeaRequest = {

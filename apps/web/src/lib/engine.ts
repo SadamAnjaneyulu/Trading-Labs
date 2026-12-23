@@ -203,7 +203,7 @@ export type BacktestExecution = {
 };
 export type BacktestRequest = {
   market: string; symbol: string; timeframe: string; start?: string; end?: string; resample_minutes?: number; hours?: string;
-  template: "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion";
+  template: "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot";
   params: Record<string, string | number | boolean | (string | number | boolean)[]>;
   execution: BacktestExecution;
 };

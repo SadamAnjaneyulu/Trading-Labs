@@ -3,11 +3,12 @@ import { after } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
-import { runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
+import { readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
 import { STOPPED } from "@/lib/chatView";
+import { MAX_PAPER_CHARS } from "@/lib/researchPaper";
 
 // Model and research tool calls share the function runtime.
 export const maxDuration = 300;
@@ -15,6 +16,8 @@ export const maxDuration = 300;
 const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max(60_000), page: z.string().max(60).optional(),
   /** An earlier question the user edited. It and what followed are replaced. */
   replace: z.number().int().positive().optional(),
+  /** The text of an attached paper, read in the browser. It is used once and not stored. */
+  paper: z.object({ name: z.string().trim().min(1).max(200), text: z.string().max(MAX_PAPER_CHARS), note: z.string().max(2_000) }).optional(),
   /** The page reads the answer while it is written, one JSON object per line. */
   stream: z.boolean().optional() });
 
@@ -27,13 +30,16 @@ export async function POST(req: Request) {
   if (!isAdminEmail(session.user?.email)) return Response.json({ ok: false, error: "The assistant is only open to the desk's admins." }, { status: 403 });
   const parsed = Body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ ok: false, error: "That message could not be read." }, { status: 400 });
-  const { chatId, page, replace } = parsed.data;
+  const { chatId, page, replace, paper } = parsed.data;
   const started = await startAnswer(userId, chatId, parsed.data.question.replaceAll("\0", ""), replace);
   if (!started.ok) return Response.json({ ok: false, error: started.error }, { status: started.status });
   const { turn } = started;
 
   const answer = async (live?: AgentLive) => {
-    const reply = await runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live).catch((e): AgentReply => {
+    const work = paper
+      ? readPaper(paper, paper.note, agentEnv()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
+      : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live);
+    const reply = await work.catch((e): AgentReply => {
       console.error("agent failed", e);
       return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
     });

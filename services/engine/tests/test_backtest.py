@@ -130,3 +130,25 @@ def test_trades_carry_mae_and_mfe():
     t = run_backtest("opening_range_breakout", orb(), bars([S1]), EX)["trades"][0]
     assert t["mae"] == -1.0 and t["mfe"] == 8.0
     assert t["session"] == "2025-01-06"       # the exit's session date, which validations split on
+
+
+def test_time_slot_trades_the_bar_at_that_local_time_and_leaves_after_the_hold():
+    def day(d, closes):
+        # 03:45 UTC is 09:15 in India: five minute bars.
+        ts = [datetime(2024, 1, d, 3, 45, tzinfo=timezone.utc) + timedelta(minutes=5 * i) for i in range(len(closes))]
+        return [(t, date(2024, 1, d), c, c + 0.5, c - 0.5, c) for t, c in zip(ts, closes)]
+    rows = day(1, [100, 101, 102, 103, 104]) + day(2, [200, 201])
+    opens = np.array([r[2] for r in rows], float)
+    b = Bars(np.array([int(r[0].timestamp() * 1_000_000) for r in rows]), np.array([0] * 5 + [1] * 2, np.int32), [date(2024, 1, 1), date(2024, 1, 2)],
+             opens, np.array([r[3] for r in rows], float), np.array([r[4] for r in rows], float), np.array([r[5] for r in rows], float))
+    p = {"entry_time": "09:25", "tz": "Asia/Kolkata", "hold_bars": 1, "direction": "short",
+         "stop_type": "none", "stop_value": 0.0, "target_type": "none", "target_value": 0.0, "intraday": True}
+    ex = Execution(1.0, 1.0, 0.0, 0.0, "stop_first", 100_000.0)
+    r = run_backtest("time_slot", p, b, ex)
+    row = r["rows"][0]
+    assert row["metrics"]["total_trades"] == 1           # the second day has no 09:25 bar
+    assert row["metrics"]["net_pnl"] == pytest.approx(-1.0)  # sold at 102, bought back at 103
+    with pytest.raises(BacktestError):
+        expand_grid("time_slot", {**p, "direction": "both"})
+    with pytest.raises(BacktestError):
+        expand_grid("time_slot", {**p, "entry_time": "25:00"})

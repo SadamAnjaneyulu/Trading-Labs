@@ -122,6 +122,19 @@ describe("runAgent", () => {
     expect(r).toEqual({ ok: true, text: SCOPE_REPLY, providers: ["groq"], steps: [] });
   });
 
+  it("asks again when a model calls a question that names the market out of scope", async () => {
+    const sent: string[] = [];
+    const f: typeof fetch = async (_u, init) => {
+      sent.push(String(init?.body));
+      return reply({ content: sent.length === 1 ? "OUT_OF_SCOPE" : "I can study how Nifty stocks move with the index." });
+    };
+    const r = await runAgent([{ role: "user", content: "Find any predictability in the Nifty 50 stocks that correlate with nifty50" }], GROQ,
+      async () => ({ forModel: "" }), f);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain("so it is in scope");
+    expect(r).toMatchObject({ ok: true, text: "I can study how Nifty stocks move with the index." });
+  });
+
   it("preserves completed tool calls across Groq quota fallback to NVIDIA NIM", async () => {
     const urls: string[] = [];
     const f: typeof fetch = async (url, init) => {

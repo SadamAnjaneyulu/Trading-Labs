@@ -9,6 +9,7 @@ import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, type WireMessage } from "./agentTokens";
 import { allStocksCall, readyToRun, wantsAllStocks, type AllStocksCall } from "./research/setups";
 import { STOPPED } from "./chatView";
+import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type { Provider } from "./agentProviders";
@@ -37,6 +38,10 @@ export const NUDGE = "[App note, not from the user. The message names a standard
 
 /** Said to a model that answered a request for every stock without running anything. */
 export const NUDGE_ALL = "[App note, not from the user. test_idea runs the opening range breakout on every stock in one call: market nse, symbol ALL. Call it now. Never say one stock at a time. If some other rule was asked, say only the opening range breakout runs across all stocks.]";
+
+/** Said once to a model that called a market question out of scope. */
+export const NUDGE_SCOPE = "[App note, not from the user. This message is about markets, so it is in scope. Answer it with your tools. If no tool can measure what is asked, say so plainly and offer the closest study you can run.]";
+const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|stocks?|btc|bitcoin|backtest)\b/i;
 
 /** The all stocks test started from the user's words, without a model. Its answer is written here, not by a model. */
 async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply> {
@@ -282,6 +287,8 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
   if (res.status === 400) {
     // Groq refuses a tool call the model wrote badly. Asking again usually gives a valid one.
     const body = await res.text().catch(() => "");
+    // Kept in the server log: without the refused reply the cause cannot be found.
+    console.warn(`[agent] ${t.provider} refused the request: ${body.slice(0, 1_000)}`);
     throw new ProviderError("could not form a valid tool call", badToolCall(body) ? "retry" : onText ? "broken" : "dead");
   }
   if (!res.ok) throw new ProviderError(`error ${res.status}`);
@@ -391,6 +398,32 @@ function parseArgs(raw: string): unknown {
   }
 }
 
+/** Reads an attached paper into versions to test. No tools: the paper's text can make nothing happen. */
+export async function readPaper(paper: { name: string; text: string }, note: string, env: Env, fetcher: typeof fetch = fetch, wait: typeof pause = pause): Promise<AgentReply> {
+  const fail = (error: string): AgentReply => ({ ok: false, error, steps: [] });
+  const ts = targets(env);
+  if (!ts.length) return fail("Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.");
+  const cut = excerpt(paper.text);
+  if (cut.total < 500) return fail("That file has almost no readable text. A scanned PDF is pictures of pages, which cannot be read yet.");
+  const messages: WireMessage[] = [
+    { role: "system", content: READ_PROMPT },
+    { role: "user", content: `${note ? `What I want from it: ${note.slice(0, 1_000)}\n\n` : ""}Paper "${paper.name}":\n${cut.text}` },
+  ];
+  const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
+  const deadline = Date.now() + AI_SETTINGS.questionBudgetMs;
+  // A reply that is not the asked for JSON is asked for once more.
+  for (let tries = 0; tries < 2; tries++) {
+    const got = await callAny(ts, health, messages, null, fetcher, deadline, wait);
+    if (!got) break;
+    const reading = parseReading(got.reply.content);
+    if (!reading) continue;
+    const result: PaperReading = { ...reading, name: paper.name, read: cut.read, total: cut.total };
+    return { ok: true, text: readingText(result), providers: [got.provider], steps: [{ tool: "read_paper", args: { name: paper.name }, ok: true, result }] };
+  }
+  const status = [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ");
+  return fail(status ? `${status}. Wait a minute and attach it again.` : "The paper could not be turned into rules. Attach it again, or paste the method section as your message.");
+}
+
 /** Ask the agent. It may call tools for up to maxSteps model calls, then must answer in words. */
 export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRunner, fetcher: typeof fetch = fetch, page?: string, wait: typeof pause = pause,
   /** True once the user pressed Stop: nothing more is asked of the model and no further tool starts. */
@@ -425,7 +458,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
 
   // A queued job only starts once this answer has been sent, so waiting for it here would never end.
   let waiting = false;
-  let nudged = false;
+  let nudged = false, rescoped = false;
   const halted = (): AgentReply => ({ ok: false, error: STOPPED, steps });
 
   for (let step = 0; step < AI_SETTINGS.maxSteps; step++) {
@@ -449,7 +482,15 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     }
     providers.push(got.provider);
     const { content, toolCalls } = got.reply;
-    if (content.trim() === "OUT_OF_SCOPE") return { ok: true, text: SCOPE_REPLY, providers, steps };
+    if (content.trim() === "OUT_OF_SCOPE") {
+      // A small model sometimes refuses a market question. One that plainly names the market is asked again.
+      if (!rescoped && !last && MARKET_WORDS.test(asked)) {
+        rescoped = true;
+        messages.push({ role: "assistant", content }, { role: "user", content: NUDGE_SCOPE });
+        continue;
+      }
+      return { ok: true, text: SCOPE_REPLY, providers, steps };
+    }
     if (!toolCalls.length && mayNudge && (everyStock || content.includes("?"))) {
       nudged = true;
       messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });

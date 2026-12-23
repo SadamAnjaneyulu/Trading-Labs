@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 from bisect import bisect_right
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 
@@ -52,6 +54,10 @@ TEMPLATES: dict[str, dict] = {
     "rsi_reversion": {
         "doc": "Wilder RSI of close. Cross below lower is long, cross above upper is short; enter next bar open. Exit when RSI crosses back through exit_level.",
         "params": {"period": int, "lower": float, "upper": float, "exit_level": float, "direction": str},
+    },
+    "time_slot": {
+        "doc": "Enter at the open of the bar starting at entry_time (local time in tz), leave after hold_bars bars or at the session end. One trade per session.",
+        "params": {"entry_time": str, "tz": str, "hold_bars": int, "direction": str},
     },
 }
 COMMON = {"stop_type": str, "stop_value": float, "target_type": str, "target_value": float, "intraday": bool}
@@ -187,11 +193,42 @@ def _check(template: str, p: dict) -> None:
             raise BacktestError("gap_pct must be 0 or more")
     if template == "ma_cross" and not (1 <= p["fast"] < p["slow"] <= 5000):
         raise BacktestError("need 1 <= fast < slow <= 5000")
+    if template == "time_slot":
+        _clock(p["entry_time"])
+        _zone(p["tz"])
+        if p["direction"] == "both":
+            raise BacktestError("time_slot needs direction long or short")
+        if not 1 <= p["hold_bars"] <= 5000:
+            raise BacktestError("hold_bars must be 1 to 5000")
+        if not p["intraday"]:
+            raise BacktestError("time_slot trades are closed by the session end: intraday must be true")
     if template == "rsi_reversion":
         if not 2 <= p["period"] <= 500:
             raise BacktestError("period must be 2 to 500")
         if not 0 < p["lower"] < p["exit_level"] < p["upper"] < 100:
             raise BacktestError("need 0 < lower < exit_level < upper < 100")
+
+
+def _clock(text: str) -> int:
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", text)
+    if not m:
+        raise BacktestError("entry_time must be a clock time such as 15:10")
+    return int(m[1]) * 60 + int(m[2])
+
+
+def _zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise BacktestError(f"Unknown time zone {name}") from None
+
+
+def _local_minutes(ts: np.ndarray, tz: str) -> np.ndarray:
+    """Minute of the local day of each bar's open. Offsets and clock changes fall on quarter hours, so read once per one."""
+    zone = _zone(tz)
+    quarters, at = np.unique(ts // 900_000_000, return_inverse=True)
+    off = np.array([int(datetime.fromtimestamp(q * 900, zone).utcoffset().total_seconds()) // 60 for q in quarters.tolist()], dtype=np.int64)
+    return (ts // 60_000_000 + off[at]) % 1440
 
 
 # ------------------------------------------------------------------ signals
@@ -233,6 +270,22 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
                 j, side, sl = a + k + idn + 1, -1, rh
             entry[j] = side
             stop_level[j] = sl
+
+    elif template == "time_slot":
+        side = 1 if d == "long" else -1
+        if "clock" not in cache:
+            cache["clock"] = {}
+        if p["tz"] not in cache["clock"]:
+            cache["clock"][p["tz"]] = _local_minutes(b.ts, p["tz"])
+        at = _clock(p["entry_time"])
+        for a, z in zip(first, last):
+            hit = np.flatnonzero(cache["clock"][p["tz"]][a:z + 1] == at)
+            if not len(hit):                # no bar starts then on this day, so no trade
+                continue
+            j = a + hit[0]
+            entry[j] = side
+            if j + p["hold_bars"] <= z:     # otherwise the session end closes it
+                exit_[j + p["hold_bars"]] = -side
 
     elif template == "gap":
         thr = p["gap_pct"]
