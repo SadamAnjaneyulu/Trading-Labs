@@ -34,6 +34,8 @@ from .events import event_study
 from .deepstats import deep_backtest, series_stats
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
+from .honesty import MAX_RUNS, MIN_RUNS, honesty_pack
+from .expiry import ERAS, expiry_dates, index_of, span_audit
 from .orderbook import order_book_study
 from .fingerprint import ENGINE_COMMIT, run_fingerprint
 
@@ -630,6 +632,68 @@ def research_checks(body: ChecksIn):
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class HonestyIn(BacktestIn):
+    is_end: date
+    confirm_start: date
+    runs: int = Field(200, ge=MIN_RUNS, le=MAX_RUNS)
+    seed: int = Field(0, ge=0, le=2**31 - 1)
+    alpha: float = Field(0.05, gt=0, lt=1)
+
+
+@app.post("/research/honesty")
+def research_honesty(body: HonestyIn):
+    """The honesty pack for one version: fill convention stress, era split with a random rule, month by month
+    stability and, for NIFTY and SENSEX, the expiry era audit. Reads only sessions up to is_end."""
+    t = _load_bars(body)
+    try:
+        r = honesty_pack(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()),
+                         body.is_end, body.confirm_start, symbol=body.symbol, runs=body.runs, seed=body.seed, alpha=body.alpha)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class ExpiryAuditIn(Strict):
+    index: Literal["NIFTY", "SENSEX"] | None = None
+    symbol: str | None = Field(None, max_length=64)
+    start: date
+    end: date
+    weekday: Literal["monday", "tuesday", "wednesday", "thursday", "friday"] | None = None
+    sessions: list[date] | None = Field(None, max_length=20_000)
+    market: str | None = Field(None, max_length=64)
+    timeframe: str | None = Field(None, max_length=16)
+
+
+@app.post("/research/expiry-audit")
+def research_expiry_audit(body: ExpiryAuditIn):
+    """Expiry eras a date span covers, whether a weekday used as "expiry day" keeps its meaning across them, and,
+    when sessions are given, the real weekly and monthly expiry sessions among them."""
+    idx = body.index or index_of(body.symbol or "")
+    if idx is None:
+        raise HTTPException(422, f"Give index ({', '.join(ERAS)}) or a NIFTY or SENSEX symbol.")
+    if body.end < body.start:
+        raise HTTPException(422, "end is before start")
+    out = span_audit(idx, body.start, body.end, body.weekday)
+    days = list(body.sessions or [])
+    if body.market and body.timeframe and body.symbol and not days:
+        # The series' own sessions, a year at a time, so holidays and data gaps place the real expiry dates.
+        lake = Lake.from_env()
+        try:
+            for y in lake.years(body.market, body.symbol, body.timeframe) or [None]:
+                if y is not None and not body.start.year <= y <= body.end.year:
+                    continue
+                t = lake.read_bars(body.market, body.symbol, body.timeframe, body.start.isoformat(), None, None, None, y)
+                days += t["session_date"].to_pylist()
+        except LakeError as err:
+            raise HTTPException(422, str(err))
+    if days:
+        days = sorted({d for d in days if body.start <= d <= body.end})
+        ex = expiry_dates(idx, days)
+        out["expiries"] = {"weekly": [d.isoformat() for d in ex["weekly"]], "monthly": [d.isoformat() for d in ex["monthly"]],
+                           "moved": ex["moved"], "unplaced": ex["unplaced"]}
+    return out
 
 
 class CodeChecksIn(Strict):

@@ -255,6 +255,28 @@ export type MlResult = Omit<ValidateResult, "template"> & {
   models: MlModelRow[]; unfiltered?: { in_sample: Seven; out_of_sample: Seven };
 };
 export type BucketStats = { n: number; mean_bps: number | null; sd_bps: number | null; t_stat: number | null; p_value: number | null; hit_rate: number | null; q_value?: number };
+export type HonestyEra = {
+  era: "development" | "confirmation"; first: string; last: string; sessions: number; metrics: Seven; t_stat: number | null;
+  random: { runs: number; t_median: number | null; t_95th: number | null; t_min: number | null; t_max: number | null; p_value: number | null } | null;
+};
+export type ExpiryEra = { name: string; first: string; last: string | null; weekly_expiry: string; monthly_expiry: string };
+export type ExpiryAudit = {
+  index: "NIFTY" | "SENSEX"; first: string; last: string; eras: ExpiryEra[]; not_covered: { first: string; last: string }[];
+  mixed_weekdays: boolean; weekday?: string; status: "pass" | "warn" | "refused"; reason: string;
+  expiries?: { weekly: string[]; monthly: string[]; moved: { nominal: string; session: string }[]; unplaced: string[] };
+};
+export type HonestyResult = {
+  template: string; params: Record<string, unknown>; held_back_read: false;
+  in_sample: { first: string; last: string; sessions: number; is_end: string };
+  metrics: Seven;
+  fill_stress: { trigger_fill: Seven; next_open_fill: Seven; stop_exits: number; return_change_pct: number | null; profit_factor_change: number | null; return_kept: number | null; note: string };
+  era_split: { confirm_start: string; runs: number; seed: number; alpha: number; eras: HonestyEra[]; status: "pass" | "fail" | "not_measured"; reason: string; random_rule: string };
+  month_stability: { months: { month: string; trades: number; pnl: number; win_rate: number | null }[]; months_traded: number; positive_months_pct: number | null; longest_losing_run_months: number; note: string };
+  expiry_audit: ExpiryAudit | null;
+  execution: Record<string, unknown>;
+  fingerprint: EngineFingerprint;
+};
+
 export type TimeProfileResult = {
   group: "time_of_day" | "weekday"; bucket_minutes: number | null; tz: string; return_kind: string; fdr_alpha: number; tests: number;
   sessions: number; first_session: string; last_session: string; is_end: string | null;
@@ -446,6 +468,8 @@ export const engine = {
   window: (b: unknown) => post<DataWindow>("/research/window", b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
+  honesty: (b: unknown) => post<HonestyResult>("/research/honesty", b),
+  expiryAudit: (b: unknown) => post<ExpiryAudit>("/research/expiry-audit", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
   events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),

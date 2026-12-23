@@ -2,7 +2,7 @@
  * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
-import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestResult, DeepStatsResult, ExpiryAudit, HonestyResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
 import { withinDay, type CutComparison } from "./lookahead";
 import type { FutureTest } from "@/lib/codeRunner";
 
@@ -267,4 +267,35 @@ export function summariseFunded(runs: FundedRun[]): string {
   const rows = fundedRows(runs);
   const columns = Object.keys(rows.find((r) => !("error" in r)) ?? rows[0] ?? {});
   return [columns.join(" | "), ...rows.map((r) => ("error" in r ? `${r.name} | error: ${r.error}` : columns.map((c) => r[c] ?? "n/a").join(" | ")))].join("\n");
+}
+
+export function summariseExpiry(r: ExpiryAudit): string {
+  const eras = r.eras.map((e) => `${e.name}: weekly ${e.weekly_expiry}, monthly ${e.monthly_expiry}, ${e.first} to ${e.last ?? "now"}`);
+  const lines = [`${r.index} expiry eras ${r.first} to ${r.last}: ${r.status}. ${r.reason}`, ...eras];
+  if (r.not_covered.length) lines.push(`No listed rule for: ${r.not_covered.map((g) => `${g.first} to ${g.last}`).join(", ")}.`);
+  if (r.expiries) {
+    const x = r.expiries;
+    lines.push(`Expiry sessions in the data: ${x.weekly.length} weekly, ${x.monthly.length} monthly.${x.moved.length ? ` Moved to the session before (holiday or data gap): ${x.moved.map((m) => `${m.nominal} to ${m.session}`).join(", ")}.` : ""}${x.unplaced.length ? ` No session that week: ${x.unplaced.join(", ")}.` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+export function summariseHonesty(r: HonestyResult, runId?: string): string {
+  const f = r.fill_stress;
+  const e = r.era_split;
+  const m = r.month_stability;
+  const era = (x: HonestyResult["era_split"]["eras"][number]) =>
+    `${x.era} ${x.first} to ${x.last} (${x.sessions} sessions): ${seven(x.metrics)} | t ${na(x.t_stat)}` +
+    (x.random ? ` | random rule t median ${na(x.random.t_median)}, 95th ${na(x.random.t_95th)}, range ${na(x.random.t_min)} to ${na(x.random.t_max)}, p ${na(x.random.p_value)}` : " | random rule not measured");
+  const lines = [
+    `Honesty pack: ${r.template} ${JSON.stringify(r.params)}, in sample ${r.in_sample.first} to ${r.in_sample.last}. Held back days not read.${runId ? ` Run id ${runId}.` : ""}`,
+    `All in sample: ${seven(r.metrics)}`,
+    `1. Fill stress (${f.stop_exits} stop exits): stop price ${seven(f.trigger_fill)}; next open ${seven(f.next_open_fill)}. Return change ${na(f.return_change_pct, "%")}, profit factor change ${na(f.profit_factor_change)}${f.return_kept !== null ? `, return kept ${na(f.return_kept * 100, "%")}` : ""}.`,
+    `2. Era split at ${e.confirm_start}, ${e.runs} random runs, alpha ${e.alpha}: ${e.status}. ${e.reason}`,
+    ...e.eras.map(era),
+    `3. Months: ${m.months_traded} traded, ${na(m.positive_months_pct, "%")} positive, longest losing run ${m.longest_losing_run_months} months. month | trades | pnl | win%`,
+    ...m.months.map((x) => `${x.month} | ${x.trades} | ${na(x.pnl)} | ${na(x.win_rate)}`),
+  ];
+  if (r.expiry_audit) lines.push(`4. ${summariseExpiry(r.expiry_audit)}`);
+  return lines.join("\n");
 }

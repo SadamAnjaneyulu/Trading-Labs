@@ -11,7 +11,7 @@ import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult, type HonestyResult } from "@/lib/engine";
 import { runPythonCondition, runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
@@ -19,7 +19,7 @@ import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseHonesty, summariseExpiry, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -489,7 +489,7 @@ const savedInstrument = (userId: string, market: string, symbol: string) =>
     select: { pointValue: true, costPerContract: true, slippagePoints: true, contracts: true, capital: true, intrabar: true },
   });
 
-const FILLED = new Set<ToolName>(["run_backtest", "validate_strategy", "check_strategy_code", "run_python_strategy", "train_ml_model"]);
+const FILLED = new Set<ToolName>(["run_backtest", "validate_strategy", "honesty_checks", "check_strategy_code", "run_python_strategy", "train_ml_model"]);
 const NEEDED = ["point_value", "contracts", "cost_per_contract", "slippage_points", "intrabar", "capital"];
 
 /** The in app agent may leave execution settings out: a trader testing an idea has not chosen capital or lots yet. */
@@ -871,6 +871,27 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           throw new ToolInputError(`There are no sessions after ${isEnd} to hold back. Give an earlier is_end. Because the first backtest already showed those days, the last step will be marked as seen.`);
         throw e;
       }
+    }
+    case "honesty_checks": {
+      const a = parse(name, args);
+      if (a.confirm_start > a.is_end) throw new ToolInputError("confirm_start must be on or before is_end: both eras are inside the in sample days.");
+      // Only the in sample days are read, so the lock is checked at is_end and no bar after it is asked for.
+      const cap = nextDay(a.is_end);
+      const end = a.end && a.end < cap ? a.end : cap;
+      await openDaysOnly(ctx, { ...a, end: a.is_end });
+      const r: HonestyResult = await slot(() => engine.honesty({ ...a, end }));
+      const runId = await ledger(ctx, {
+        label: `Honesty: ${a.template} on ${a.symbol} ${a.timeframe}`, grid: a.params, combinations: 1,
+        dataset: dataset(a, { from: r.in_sample.first, to: r.in_sample.last, is_end: a.is_end, execution: r.execution, request: a,
+          fingerprint: makeFingerprint({ engine: r.fingerprint, request: a, result: r }) }),
+        summary: { kind: "honesty", ...r },
+      });
+      return { summary: summariseHonesty(r, runId), data: r, runId };
+    }
+    case "expiry_audit": {
+      const a = parse(name, args);
+      const r = await engine.expiryAudit(a);
+      return { summary: summariseExpiry(r), data: r };
     }
     case "time_of_day_profile": {
       let stops: string | undefined;

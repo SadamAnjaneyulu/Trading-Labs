@@ -25,6 +25,8 @@ Rules that keep the stages honest:
 | --- | --- | --- |
 | Is there a bias at certain times of day, for example every 5 minutes? | `time_of_day_profile`, group `time_of_day` | Flagged buckets (false discovery rate across all buckets), then whether each kept its sign out of sample |
 | Does a weekday behave differently? | `time_of_day_profile`, group `weekday` | Same as above |
+| Is this candidate's result real or an artifact of how it was measured? | `honesty_checks`, before `run_checks` opens the held back days | Return kept under next open stop fills, whether the confirmation era beats the random rule, share of positive months |
+| Does anything happen on NIFTY or SENSEX expiry days? | `expiry_audit` first, then the study per era | Whether the expiry weekday changed inside the span |
 | What does price do after a setup (a gap, a big bar, a level)? | `study_condition` | Difference from normal, the chance it is luck after every try on the instrument, and whether both halves and each year agree |
 | Does a rule based idea make money over a grid? | `run_backtest` (in sample dates only) | Seven desk metrics for every combination; look for broad regions, not single peaks |
 | Is the best of my grid real or luck from searching? | `validate_strategy` | Deflated Sharpe per row (null best Sharpe from the grid's own spread), PBO |

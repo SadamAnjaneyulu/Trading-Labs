@@ -87,7 +87,31 @@ export const ideaSchema = z.object({
   execution: executionSchema.partial().optional().describe("Only settings the user gave"),
 });
 
-export const validateSchema = z.object({
+/** One frozen version through the honesty pack. Reads only the sessions up to is_end. */
+export const honestySchema = z.object({
+  ...series,
+  template,
+  params: z.record(z.string(), scalar).describe("One value for each parameter: one version, not a grid"),
+  execution: executionSchema,
+  is_end: isEnd.describe("Last in sample session. Nothing after it is read, so the held back days stay unseen"),
+  confirm_start: day.describe("First session of the confirmation era inside the in sample days. The user decides this split; never guess it"),
+  runs: z.number().int().min(20).max(2000).optional().describe("Runs of the random rule, 200 when left out"),
+  seed: z.number().int().min(0).optional().describe("Seed of the random rule, 0 when left out"),
+  alpha: z.number().gt(0).lt(1).optional().describe("One sided level for beating the random rule in the confirmation era, 0.05 when left out"),
+});
+
+export const expiryAuditSchema = z.object({
+  index: z.enum(["NIFTY", "SENSEX"]).optional().describe("Index, or give symbol"),
+  symbol: z.string().max(64).optional().describe("A NIFTY or SENSEX symbol, in place of index"),
+  start: day,
+  end: day,
+  weekday: z.enum(["monday", "tuesday", "wednesday", "thursday", "friday"]).optional()
+    .describe("The weekday a study treats as expiry day, if it uses one. Refused when that weekday is not the expiry day in every era of the span"),
+  market: z.string().max(64).optional().describe("With timeframe: lake series whose sessions place the real expiry dates (moved for holidays)"),
+  timeframe: z.string().max(16).optional(),
+});
+
+export const validateSchema = z.object({export const validateSchema = z.object({
   ...series,
   template,
   params,
@@ -348,6 +372,26 @@ export const TOOL_SPECS = {
         .describe("Only when the user asks to carry on after a fail: the failed steps to go past. Opening the held back days after a fail is the user's own button, not yours"),
     }),
     readOnly: false,
+  },
+  honesty_checks: {
+    title: "Honesty pack on one frozen version",
+    description:
+      "Four checks on whether a result is real or an artifact of how it was measured, on the in sample days only (nothing after is_end is read). " +
+      "(1) Fill stress: stops touched inside a bar filled at the next bar's open instead of the stop price, seven metrics both ways and the change in return and profit factor. " +
+      "(2) Era split: the in sample days cut at confirm_start into development and confirmation, seven metrics and a t stat of trade P&L per era, against a random rule with the same trade count, sides and holding " +
+      "times run many times through the same split; it passes only when both eras are positive and the confirmation era beats the random rule at alpha. " +
+      "(3) Month by month P&L and win rate, share of positive months, longest losing run of months. (4) For NIFTY and SENSEX, the expiry eras the days cover and a warning when the expiry weekday changes. " +
+      "Use it on candidates that came out of discovery, before run_checks opens the held back days.",
+    input: honestySchema,
+    readOnly: false,
+  },
+  expiry_audit: {
+    title: "Expiry eras for NIFTY and SENSEX",
+    description:
+      "Which expiry eras a date span covers (weekly and monthly expiry weekday, from the NSE and BSE changes of 2023, 2025 and Sep 2025) and whether a weekday used as 'expiry day' keeps its meaning. " +
+      "A study that calls a fixed weekday expiry day across eras with different weekdays is refused: split it by era or use the real expiry dates. With market and timeframe, also lists the real expiry sessions, moved to the session before when the day is missing.",
+    input: expiryAuditSchema,
+    readOnly: true,
   },
   time_of_day_profile: {
     title: "Time of day or weekday return profile",
@@ -641,6 +685,7 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
 - AI written code can contain look ahead the checks miss; say so and show the code.
+- A study of NIFTY or SENSEX expiry days defines them per era (expiry_audit): the expiry weekday changed in 2025, so a fixed weekday means different days in different years.
 - A series may have a locked out of sample window (list_market_data shows it). Discovery must end before it and validation must set is_end before it; never move a lock unless the user asks, and say a moved lock contaminates the old window.
 - Every run reports the search size on its instrument so far, over all bar sizes. Do not keep changing an idea until it passes: every try makes a lucky pass more likely. Tell the user that number next to the deflated Sharpe.
 - Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;

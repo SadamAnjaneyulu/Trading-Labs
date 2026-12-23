@@ -396,10 +396,16 @@ def _levels(p, side, entry_px, tmpl_stop):
 
 
 def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache: dict | None = None, *,
-             sig: tuple | None = None, hold_bars: int | None = None):
+             sig: tuple | None = None, hold_bars: int | None = None, stop_fill: str = "trigger"):
     """sig: precomputed (entry, exit, stop_level) arrays in place of the template's signals (used by ML models).
     hold_bars: close every trade at the open of entry bar + hold_bars (reason "time") unless a stop, target,
-    signal or session end comes first."""
+    signal or session end comes first.
+    stop_fill: "trigger" fills a stop touched inside a bar at the stop price (the normal rule). "next_open" fills it
+    at the open of the next bar instead, a harder test of the fill assumption (engine.honesty). With intraday on, a
+    stop touched in the last bar of a session fills at that bar's close; at the end of the data, at the last close.
+    A bar that opens through the stop fills at that open either way."""
+    if stop_fill not in ("trigger", "next_open"):
+        raise BacktestError("stop_fill must be trigger or next_open")
     entry, exit_, stop_level = sig if sig is not None else signals(template, p, b, first, last, cache)
     entries = np.flatnonzero(entry)
     exits_close_long = np.flatnonzero(exit_ == -1)
@@ -461,8 +467,20 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
                 px_out, why = tgt, "target"
             next_j = k + 1
             mae_hi, mae_lo = b.h[j:k + 1].copy(), b.l[j:k + 1].copy()
+            late = stop_fill == "next_open" and why == "stop" and not beyond_stop
+            if late:
+                # The stop was touched inside bar k: fill at the next price that can be traded after it.
+                if (p["intraday"] and k == last_of_session[k]) or k + 1 >= n:
+                    px_out = b.c[k] - side * slip
+                else:
+                    k += 1
+                    px_out = b.o[k] - side * slip
+                    next_j = k                     # a new entry may fill at this same open
+                    mae_hi, mae_lo = np.r_[mae_hi, b.o[k]], np.r_[mae_lo, b.o[k]]
             # The trade is closed inside this bar, so what the bar did beyond the fill is not the trade's excursion.
-            if beyond_stop or (why == "target" and beyond_tgt and i > 0):
+            if late:
+                pass
+            elif beyond_stop or (why == "target" and beyond_tgt and i > 0):
                 mae_hi[-1] = mae_lo[-1] = o_k
             elif why == "stop":
                 if side > 0:
