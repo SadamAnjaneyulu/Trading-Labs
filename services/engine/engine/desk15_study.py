@@ -125,6 +125,36 @@ def usual(x: np.ndarray, full: np.ndarray) -> np.ndarray:
     return ds.past_share_of_mean(np.where(full & np.isfinite(x), x, 0), full & np.isfinite(x))
 
 
+def size_inputs(d: ds.Days, morning: dict, known_days: np.ndarray | None = None) -> dict:
+    """For every day and time: PRICE_SIZE, the size that followed, what the two rivals lean on and the move itself.
+    Only known_days (all full days unless given) are averaged over."""
+    s = ds.shape(d)
+    full = d.bars == ds.BARS_A_DAY
+    past = full if known_days is None else full & known_days
+    price = np.column_stack([s["open"], d.c])
+    park = parkinson(d)
+    shape = (d.n, len(nx.TIMES))
+    X = np.full(shape + (len(PRICE_SIZE) + 1,), np.nan)
+    v, recent, today = (np.full(shape, np.nan) for _ in range(3))
+    tiny = 1e-12
+    for i, k in enumerate(nx.TIMES):
+        after = park[:, k:k + nx.AHEAD].sum(axis=1)
+        v[:, i] = np.where(full, np.maximum(after, tiny), np.nan)
+        u = usual(after, past)
+        last15 = park[:, k - 3:k].sum(axis=1)
+        so_far = park[:, :k].sum(axis=1)
+        recent[:, i] = last15 / usual(last15, past)
+        today[:, i] = so_far / usual(so_far, past)
+        X[:, i] = np.column_stack([
+            np.ones(d.n), np.log(u), np.log(3 * park[:, k - 1] + tiny), np.log(last15 + tiny),
+            np.log(3 * park[:, max(k - 12, 0):k].mean(axis=1) + tiny), np.log(3 * so_far / k + tiny),
+            np.log(morning["model"]), np.log(morning["vix"]), np.full(d.n, k / ds.BARS_A_DAY),
+            np.full(d.n, (k / ds.BARS_A_DAY) ** 2)])
+    X[~full] = np.nan
+    return {"X": X, "v": v, "usual": np.exp(X[:, :, 1]), "recent": recent, "today": today,
+            "ahead": np.log(price[:, [k + nx.AHEAD for k in nx.TIMES]] / price[:, list(nx.TIMES)])}
+
+
 def desk_table(d: ds.Days, vix_by_day: dict, fut: dict, vix: np.ndarray, other: ds.Days) -> dict:
     """The desk inputs for calls and for size, the size outcome, and the two rival size forecasts."""
     s = ds.shape(d)
@@ -140,9 +170,7 @@ def desk_table(d: ds.Days, vix_by_day: dict, fut: dict, vix: np.ndarray, other: 
     before = ds.lag(s["close"])
     shape = (d.n, len(nx.TIMES))
     calls = np.full(shape + (len(DESK),), np.nan)
-    X = np.full(shape + (len(PRICE_SIZE) + 1,), np.nan)
     Z = np.full(shape + (len(DESK_SIZE),), np.nan)
-    v, recent, today = (np.full(shape, np.nan) for _ in range(3))
     tiny = 1e-12
     for i, k in enumerate(nx.TIMES):
         a = max(k - 4, 0)                                        # the bar that closed 15 minutes before the last one
@@ -166,29 +194,20 @@ def desk_table(d: ds.Days, vix_by_day: dict, fut: dict, vix: np.ndarray, other: 
                 (their15 - own15) / usual15, 100 * vix15, 100 * np.log(vix[:, k - 1] / vix[:, 0]), since,
                 since * (k >= 66)])
 
-            after = park[:, k:k + nx.AHEAD].sum(axis=1)
-            v[:, i] = np.where(full, np.maximum(after, tiny), np.nan)
-            u = usual(after, full)
-            last15 = park[:, k - 3:k].sum(axis=1)
-            so_far = park[:, :k].sum(axis=1)
-            recent[:, i] = last15 / usual(last15, full)
-            today[:, i] = so_far / usual(so_far, full)
-            X[:, i] = np.column_stack([
-                np.ones(d.n), np.log(u), np.log(3 * park[:, k - 1] + tiny), np.log(last15 + tiny),
-                np.log(3 * park[:, max(k - 12, 0):k].mean(axis=1) + tiny), np.log(3 * so_far / k + tiny),
-                np.log(m["model"]), np.log(m["vix"]), np.full(d.n, k / ds.BARS_A_DAY),
-                np.full(d.n, (k / ds.BARS_A_DAY) ** 2)])
             Z[:, i] = np.column_stack([
                 np.log(volume15 / usual_volume15), np.abs(flow15), 100 * np.abs(vix15),
                 np.log(their_park[:, k - 3:k].sum(axis=1) + tiny), np.abs(dbasis15), 100 * np.abs(oi15)])
     calls[~full] = np.nan
-    X[~full] = np.nan
-    sizes = {"v": v, "usual": np.exp(X[:, :, 1]), "recent": recent, "today": today,
-             "ahead": np.log(price[:, [k + nx.AHEAD for k in nx.TIMES]] / price[:, list(nx.TIMES)])}
-    return {"calls": np.clip(calls, -CLIP, CLIP), "X": X, "Z": np.clip(Z, -30, 30)} | sizes
+    return {"calls": np.clip(calls, -CLIP, CLIP), "Z": np.clip(Z, -30, 30)} | size_inputs(d, m)
 
 
 # ------------------------------------------------------------------ forecasts and scores
+def fit_line(A: np.ndarray, b: np.ndarray) -> tuple[np.ndarray, float]:
+    """The line's weights and the variance it leaves over."""
+    beta = np.linalg.lstsq(A, b, rcond=None)[0]
+    return beta, float(np.var(b - A @ beta))
+
+
 def walk_line(X: np.ndarray, y: np.ndarray) -> np.ndarray:
     """exp of a line in logs fitted on earlier days, refitted every REFIT days."""
     out = np.full(y.shape, np.nan)
@@ -200,9 +219,7 @@ def walk_line(X: np.ndarray, y: np.ndarray) -> np.ndarray:
         if days_before[t] < ds.FIT_VARIANCE:
             continue
         if fitted is None or t % ds.REFIT == 0:
-            A, b = X[:t][use[:t]], y[:t][use[:t]]
-            beta = np.linalg.lstsq(A, b, rcond=None)[0]
-            fitted = beta, float(np.var(b - A @ beta))
+            fitted = fit_line(X[:t][use[:t]], y[:t][use[:t]])
         beta, spread = fitted
         out[t, ok[t]] = np.exp(X[t, ok[t]] @ beta + spread / 2)
     return out

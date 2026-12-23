@@ -366,6 +366,13 @@ export type Intraday = {
   sd: number; sd_points: number;
   levels: Morning["levels"]; closes: Morning["closes"];
 };
+export type Next15 = {
+  date: string; as_at: string; until: string; final: boolean; price: number; data_to: string; stale: boolean;
+  fitted_to: string; counted_from: string; locked_from?: string | null;
+  up: { chance: number; usually: number; days: number; high: { said: number; happened: number }; low: { said: number; happened: number } };
+  sd: number; sd_points: number; against_usual: number;
+  ranges: { sd: number; low: number; high: number; inside: number; of: number }[];
+};
 export type Outlook = {
   forecast: {
     model: string; move: number; annual: number; usual: number; rank: number; rank_of: number; scored: number; error: number;
@@ -439,6 +446,8 @@ export const engine = {
   morning: (b: { today: string; frozen_before: string; open: number }) => post<Morning>("/markets/morning", b),
   intraday: (b: { today: string; frozen_before: string; bars: { at: number; open: number; high: number; low: number; close: number }[] }) =>
     post<Intraday>("/markets/intraday", b),
+  next15: (b: { today: string; frozen_before: string; bars: { at: number; open: number; high: number; low: number; close: number }[] }) =>
+    post<Next15>("/markets/next15", b),
   garch: (b: { market: string; symbol: string; before: string; ahead: number }) => post<import("./live/garch").GarchView>("/markets/garch", b),
   priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
