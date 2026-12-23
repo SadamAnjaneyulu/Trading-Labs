@@ -471,6 +471,8 @@ describe("test_idea", () => {
     const made = await runTool(talk, "test_idea", { ...idea, because: "Option dealers hedge their gamma exposure aggressively" });
     expect(made.summary).toContain("No reason was given");
     expect(made.summary).not.toContain("dealers");
+    const padded = await runTool(talk, "test_idea", { ...idea, because: "The fast average crosses up because funds are forced to rebalance" });
+    expect(padded.summary).toContain("No reason was given");
     expect((await runTool(ctx, "test_idea", idea)).summary).toContain("No reason was given");
   });
 

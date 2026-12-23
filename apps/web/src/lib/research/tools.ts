@@ -559,10 +559,10 @@ function withFundingNote(r: ToolResult): ToolResult {
   };
 }
 
-/** A reason is the user's or none: one the model wrote would make a pattern look explained. Half its longer words must be theirs. */
+/** A reason is the user's or none: it must be a passage of what they wrote. One the model wrote would make a pattern look explained. */
 function theirReason(reason: string, words: string) {
-  const said = words.toLowerCase(), key = reason.toLowerCase().match(/\p{L}{4,}/gu) ?? [];
-  return key.length > 0 && key.filter((w) => said.includes(w)).length * 2 >= key.length;
+  const plain = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  return plain(reason).trim() !== "" && plain(words).includes(plain(reason));
 }
 
 /**
