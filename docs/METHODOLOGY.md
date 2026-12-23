@@ -63,7 +63,7 @@ Markets > Positioning (`apps/web/src/lib/live/positioning.ts`), from the live IC
 
 - Templates: opening range breakout, gap (follow or fade), moving average cross, RSI reversion. Every parameter is required; nothing is defaulted.
 - Entries fill at the open of the bar after the signal bar closes (the gap template trades the session's first open). No look ahead.
-- One position at a time. Market fills (entry, stop, signal exit, session end) pay the slippage you set; targets are limit orders with no slippage, filled at the target or at a better open.
+- One position at a time. Market fills (entry, stop, signal exit, session end) pay the slippage you set. Targets are limit orders with no slippage, and fill only when price trades past the target (a bare touch does not count), at the target or at a better open.
 - A bar that opens through the stop fills at that open. Stops and targets are checked from the entry bar.
 - When one bar touches both stop and target, the rule you choose decides: stop first, target first, or skip the trade. The count of such bars is reported.
 - Intraday runs close at the last bar of the session.

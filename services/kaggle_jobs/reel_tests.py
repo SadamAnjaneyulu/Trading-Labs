@@ -1,0 +1,31 @@
+"""The reel idea tests as one Kaggle run. The rules are in services/engine/engine/reel_study.py.
+
+Paste this whole file into one cell of a PRIVATE Kaggle notebook with Internet on, attach the secrets named in
+SECRETS (the same four the daily search uses) and run it once. It reads the stored bars only and prints each try as
+it finishes, then the verdicts. The full result is saved as reel_results.json in the notebook's output.
+"""
+import os
+import subprocess
+import sys
+
+from kaggle_secrets import UserSecretsClient
+
+REPO = "https://github.com/SadamAnjaneyulu/Trading-Labs.git"
+SECRETS = ("HF_NAMESPACE", "HF_BUCKET", "HF_S3_ACCESS_KEY_ID", "HF_S3_SECRET_ACCESS_KEY")
+CODE = "/tmp/trading-labs-reels"
+OUT = "/kaggle/working/reel_results.json"
+
+client = UserSecretsClient()
+s = {name: client.get_secret(name).strip() for name in SECRETS}
+
+if not os.path.isdir(CODE):
+    subprocess.run(["git", "clone", "--depth", "1", REPO, CODE], check=True)
+engine = f"{CODE}/services/engine"
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", f"{engine}/requirements.txt"], check=True)
+
+env = dict(os.environ, PYTHONPATH=engine, PYTHONUNBUFFERED="1",
+           LAKE_ROOT=f"s3://{s['HF_BUCKET']}/lake", S3_ENDPOINT=f"https://{s['HF_NAMESPACE']}.s3.hf.co",
+           S3_REGION="us-east-1", S3_ACCESS_KEY_ID=s["HF_S3_ACCESS_KEY_ID"],
+           S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"])
+
+subprocess.run([sys.executable, "-m", "engine.reel_study", OUT], cwd=engine, env=env, check=True)

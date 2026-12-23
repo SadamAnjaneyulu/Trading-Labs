@@ -6,8 +6,10 @@ Execution rules, the same for every template (stated here so results can be read
   open for the gap template, which trades the session open itself). No look ahead.
 * One position at a time. Entries that arrive while a position is open are ignored.
 * Market fills (entry, stop, signal exit, session end exit, data end exit) pay `slippage_points`
-  against the trade. Targets are limit orders: filled at the target price, or at the bar's open
-  when the bar opens beyond the target, with no slippage.
+  against the trade.
+* Targets are limit orders, with no slippage. One fills only when a bar trades past the target price:
+  a bar that only touches it may leave the order in the queue. It fills at the target, or at the bar's
+  open when the bar opens beyond it.
 * A bar that opens beyond the stop fills the stop at that open (gap through the stop).
 * Stops and targets are checked from the entry bar itself, because the entry is at that bar's open.
 * When one bar touches both stop and target the order inside the bar is unknown. `intrabar` decides:
@@ -37,6 +39,7 @@ from .trades import Trade
 MAX_COMBOS = 500
 MAX_WORK = 150_000_000          # combos x bars
 MAX_TRADES_RETURNED = 5000
+PAST_TARGET = 1e-9              # as a share of the price: closer than this to a target is a touch, not a fill
 
 TEMPLATES: dict[str, dict] = {
     "opening_range_breakout": {
@@ -427,12 +430,14 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
         k_end = last_of_session[j] if p["intraday"] else n - 1
         w_end = min(k_sig - 1, k_end)          # bars whose range is checked for stop and target
         hi, lo, op = b.h[j:w_end + 1], b.l[j:w_end + 1], b.o[j:w_end + 1]
+        # The price a bar has to go beyond for the limit order to fill.
+        past = None if tgt is None else tgt + side * abs(tgt) * PAST_TARGET
         if side > 0:
             s_hit = lo <= stop if stop is not None else np.zeros(len(lo), bool)
-            t_hit = hi >= tgt if tgt is not None else np.zeros(len(hi), bool)
+            t_hit = hi > past if tgt is not None else np.zeros(len(hi), bool)
         else:
             s_hit = hi >= stop if stop is not None else np.zeros(len(hi), bool)
-            t_hit = lo <= tgt if tgt is not None else np.zeros(len(lo), bool)
+            t_hit = lo < past if tgt is not None else np.zeros(len(lo), bool)
         any_hit = np.flatnonzero(s_hit | t_hit)
 
         skip = False
@@ -441,7 +446,7 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             k = j + i
             o_k = op[i]
             beyond_stop = stop is not None and (o_k <= stop if side > 0 else o_k >= stop)
-            beyond_tgt = tgt is not None and (o_k >= tgt if side > 0 else o_k <= tgt)
+            beyond_tgt = tgt is not None and (o_k > past if side > 0 else o_k < past)
             if beyond_stop:                       # opened through the stop (also covers the entry bar)
                 px_out, why = o_k - side * slip, "stop"
             elif beyond_tgt and i > 0:            # opened through the target after entry
