@@ -158,6 +158,19 @@ with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
 user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
 run_python_strategy pays `fee_pct` only if the code subtracts it, as every worked example does.
 
+## Two checks for the daily edge search (engine.robustness)
+
+Not yet part of the gated tests on the site. Both read sessions up to the split only, and "makes money" means net
+P&L above 0 after costs and slippage.
+
+- **Nearby settings.** Every number the rule uses is moved one step down and one step up, one at a time. In a searched
+  grid a step is the next listed value; for a version tested alone it is a tenth of the value (whole numbers at least
+  1, a clock time one bar). Every neighbour must make money.
+- **Other indices.** The same rule, unchanged, on each other index, with that index's own costs. Every one must make
+  money. Stops and targets given in points are not scaled to the index level, and the result says so.
+
+A check that could not be measured is not a pass.
+
 ## Edge research or a strategy test
 
 The agent first decides which one a message asks for:
