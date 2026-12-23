@@ -209,17 +209,27 @@ const ONLY_ALL = /^\s*(please\s+)?((run|do|test|backtest)\s+(it\s+)?)?((the\s+)?
  * Every word a message may hold and still be started without a model. A list of allowed words, not of banned ones:
  * another market, a filter, an exit time or anything else not thought of sends the message to the model instead.
  */
-const RULE_WORDS = new Set(("i you we me it s a an the to of in on for across and also is be will with at by that this then them do can could would like need let get " +
+const RULE_WORDS = new Set(("i you we me s a an the to of in on for across and also is be will with at by that this then them do can could would like need let get " +
   "want wanna mean think have please find edge work test testing backtest run check try use using give show report results result wise separately separate " +
-  "indian nse stocks stock shares all every each sectors sector dived divided into sample out data year years " +
+  "indian nse stocks stock shares all every each dived divided into sample out data " +
   "opening range breakout break orb strategy stratergy rule entry enter exit target stop loss sl opposite oppsite other side outside risk reward times x " +
-  "min mins minute minutes m close closes closed candle bar first open long short only both directions direction same day intraday end session square off").split(" "));
-/** The only numbers that may stay in such a message are the range, the candle, the target, a stock count and the years of data held. */
+  "min mins minute minutes m close closes closed candle bar first open long short both directions direction same day intraday end session square off").split(" "));
+/**
+ * A number, "only" and "sectors" pass only inside a phrase that says what they are. Alone they could be a data window
+ * ("test for 5 years") or a narrower universe ("only the IT sector") that happens to reuse the rule's words.
+ */
 function onlyRuleWords(words: string, minutes: number, candle: number, target: number): boolean {
-  const left = words.toLowerCase()
-    .replace(/\b\d{3,4}(?=\s+(indian\s+|nse\s+)?(stocks?|shares?)\b)/g, " ")
-    .replace(/\b(have\s+)\d+(?=\s*years?\s+(of\s+)?data\b)/g, "$1")
-    .replace(/\d+(\.\d+)?/g, (n) => ([minutes, candle, target].includes(Number(n)) ? " " : n));
+  const min = "[\\s-]*(?:m|min|mins|minute|minutes)\\b", range = "(?:opening[\\s-]+range|orb|break[\\s-]?out)";
+  const phrases = [
+    `\\b${minutes}${min}[\\s-]+${range}`, `${range}[\\s-]+(?:of[\\s-]+)?(?:the[\\s-]+)?(?:first[\\s-]+)?${minutes}${min}`, `\\bfirst[\\s-]+${minutes}${min}`,
+    `\\b${candle}${min}[\\s-]+(?:candle|bar|close|chart)s?`,
+    `\\btarget[\\s:=]*(?:of\\s+|is\\s+|at\\s+)?${target}\\s*(?:x|r|times)\\b`, `\\b${target}\\s*(?:x|r|times)\\s+(?:of\\s+)?(?:the\\s+)?(?:sl|stop|risk)\\b`,
+    "\\b\\d{3,4}(?=\\s+(?:indian\\s+|nse\\s+)?(?:stocks?|shares?)\\b)",
+    "\\bhave\\s+\\d+\\s*years?\\s+of\\s+data\\b",
+    "\\b(?:into|by)\\s+sectors?\\b", "\\bsector[\\s-]?wise\\b",
+    "\\b(?:long|short)[\\s-]+only\\b", "\\bonly[\\s-]+(?:long|short)s?\\b",
+  ];
+  const left = phrases.reduce((w, p) => w.replace(new RegExp(p, "g"), " "), words.toLowerCase());
   return !/[\d%]/.test(left) && (left.match(/[a-z]+/g) ?? []).every((w) => RULE_WORDS.has(w));
 }
 const NOT_A_REQUEST = /^\s*(what|why|how|did|does|is|are|was|were|explain|show)\b|\b(do not|don'?t|never)\s+(run|test|backtest)/i;
