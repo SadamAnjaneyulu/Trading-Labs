@@ -23,6 +23,8 @@ class QuoteIn(Strict):
     ask_size: Size | None = None
     ltp: Price | None = None
     oi: Size | None = None
+    oi_change: float | None = Field(None, ge=-1e13, le=1e13)
+    prev: Price | None = None          # the previous close
     volume: Size | None = None
     depth: list[Annotated[list[Size], Field(min_length=4, max_length=4)]] | None = Field(None, max_length=5)
 
@@ -47,13 +49,15 @@ class AnalyzeIn(Strict):
     heston: bool = True
     start: HestonIn | None = None
     fit: list[Stamp] | None = Field(None, max_length=6)
+    prev_at: Stamp | None = None      # when the previous closes were struck
 
 
 @app.post("/options/analyze")
 def options_analyze(body: AnalyzeIn):
     try:
         return analyze_chain([s.model_dump(exclude_none=True) for s in body.slices], body.now, body.rate,
-                             heston=body.heston, start=body.start.model_dump() if body.start else None, fit=body.fit)
+                             heston=body.heston, start=body.start.model_dump() if body.start else None, fit=body.fit,
+                             prev_at=body.prev_at)
     except OptionsError as e:
         raise HTTPException(422, str(e))
     except ValueError as e:                                  # an unreadable timestamp

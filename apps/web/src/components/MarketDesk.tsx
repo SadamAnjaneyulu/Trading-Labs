@@ -25,7 +25,7 @@ import { TabRow } from "./SectionTabs";
 const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
 const HOME = "/app/markets", PAST = "/app/markets/past", NEXT = "/app/markets/next", GARCH = "/app/markets/garch", MONTE = "/app/markets/montecarlo";
 const OPTION_VIEWS: Record<string, View> = {
-  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth",
+  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth", "/app/markets/positioning": "Positioning",
 };
 const KEY = "tl-instrument";
 const FIRST = WATCH[0].items[0];

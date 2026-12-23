@@ -10,6 +10,7 @@ import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note } from "../ui";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
+import { Positioning } from "./Positioning";
 import { ChainTable, ForecastPanel, GarchAgainstIv, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
 const ANALYZE_EVERY_MS = 3_000;
@@ -48,6 +49,8 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
           const data = await post<Analysis>("/api/live/analyze", {
             now: chain.at, rate: rate / 100, slices: chain.slices, heston: true, start: warm,
             fit: fitAll ? undefined : [expiry],
+            // ICICI's previous close belongs to the last day in the daily closes it sends.
+            prev_at: daysPerYear === 252 && closes?.last ? `${closes.last}T15:30:00+05:30` : undefined,
           });
           if (stopped) return;
           setAnalysis({ data, chain });
@@ -90,6 +93,7 @@ const ABOUT: Record<Exclude<View, "Day">, string> = {
   Volatility: "Implied volatility by strike and expiry, the smile against the Heston line, and a plain reading of both.",
   Garch: "The volatility GARCH expects until expiry beside the one option prices imply.",
   MonteCarlo: "Simulated prices at expiry, and model option values beside the market price.",
+  Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
 
@@ -247,6 +251,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
               <Note>{smileNote(slice)}</Note>
             </section>
           </>}
+          {shown === "Positioning" && <Positioning slice={quoted!} since={where === "india" ? feed.closes?.last : undefined} />}
           {shown === "Depth" && <>
             <section className="panel min-w-0 space-y-3"><ImbalanceBars slice={quoted!} />
               <Note>{depthNote(calls?.value, puts?.value)}</Note>

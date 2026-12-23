@@ -265,7 +265,8 @@ def _side(q: dict | None) -> tuple[float, dict]:
         return math.nan, {}
     bid, ask = q.get("bid"), q.get("ask")
     mid = (bid + ask) / 2 if bid and ask and bid > 0 and ask >= bid else math.nan
-    out = {k: q.get(k) for k in ("bid", "ask", "bid_size", "ask_size", "ltp", "oi", "volume") if q.get(k) is not None}
+    out = {k: q.get(k) for k in ("bid", "ask", "bid_size", "ask_size", "ltp", "oi", "oi_change", "prev", "volume")
+           if q.get(k) is not None}
     imb = _imbalance(q.get("depth"))
     if imb is None and q.get("bid_size") is not None and q.get("ask_size") is not None:
         total = q["bid_size"] + q["ask_size"]
@@ -275,7 +276,21 @@ def _side(q: dict | None) -> tuple[float, dict]:
     return mid, out
 
 
-def _slice(raw: dict, now: datetime, r: float) -> dict:
+def _prev_vols(by: dict, K: np.ndarray, expiry: datetime, prev_at: datetime, r: float) -> dict:
+    """Implied volatility of each contract at the previous close, from the previous closing prices and the
+    forward those prices imply. Empty when the closes do not give a forward."""
+    T = (expiry - prev_at).total_seconds() / SECONDS_PER_YEAR
+    closes = {right: np.array([float((by[k].get(right) or {}).get("prev") or math.nan) for k in K]) for right in "CP"}
+    try:
+        F, _ = implied_forward(K, closes["C"], closes["P"], T, r)
+    except OptionsError:
+        return {}
+    if not (math.isfinite(F) and F > 0):
+        return {}
+    return {right: implied_vol(closes[right], F, K, T, r, right == "C") for right in "CP"}
+
+
+def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) -> dict:
     expiry = _moment(raw["expiry"])
     T = (expiry - now).total_seconds() / SECONDS_PER_YEAR
     if T < MIN_T:
@@ -294,6 +309,7 @@ def _slice(raw: dict, now: datetime, r: float) -> dict:
         iv = implied_vol(mids[right], F, K, T, r, call)
         ivs[right] = iv
         gk[right] = greeks(F, K, T, np.where(np.isfinite(iv), iv, 1.0), r, call)
+    before = _prev_vols(by, K, expiry, prev_at, r) if prev_at and prev_at < now else {}
     otm_call = K >= F
     otm_mid = np.where(otm_call, mids["C"], mids["P"])
     otm_iv = np.where(otm_call, ivs["C"], ivs["P"])
@@ -309,6 +325,8 @@ def _slice(raw: dict, now: datetime, r: float) -> dict:
             out |= {"mid": _clean(mid), "iv": _clean(iv)}
             if math.isfinite(iv):
                 out |= {g: _clean(v[i]) for g, v in gk[right].items()}
+            if before:
+                out["iv_prev"] = _clean(before[right][i])
             row[name] = out
         rows.append(row)
     fit = np.isfinite(otm_iv)
@@ -322,7 +340,7 @@ def _slice(raw: dict, now: datetime, r: float) -> dict:
 
 
 def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = True,
-                  start: dict | None = None, fit: list[str] | None = None) -> dict:
+                  start: dict | None = None, fit: list[str] | None = None, prev_at: str | None = None) -> dict:
     """One snapshot of one underlying. `rate` is the annual risk free rate as a fraction.
 
     slices: [{"expiry": ISO time with zone, "quotes": [{"strike", "right": "C"|"P", "bid", "ask",
@@ -331,10 +349,11 @@ def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = T
     Heston is calibrated on the expiries listed in `fit`, or on all of them; model prices are given for all.
     """
     at = _moment(now)
+    last = _moment(prev_at) if prev_at else None
     done, skipped = [], []
     for raw in slices:
         try:
-            done.append(_slice(raw, at, rate))
+            done.append(_slice(raw, at, rate, last))
         except OptionsError as e:
             skipped.append({"expiry": raw.get("expiry"), "why": str(e)})
     if not done:

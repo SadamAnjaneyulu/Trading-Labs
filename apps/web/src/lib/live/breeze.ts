@@ -219,6 +219,7 @@ export const streamName = (exchange: "NFO" | "BFO", kind: "quote" | "depth", tok
 
 const positive = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : undefined; };
 const size = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : undefined; };
+const change = (v: unknown) => { const n = Number(v); return v !== "" && v != null && Number.isFinite(n) ? n : undefined; };
 
 /** Applies one stream message to the quote it belongs to. False when it is not in a shape we know. */
 export function applyMessage(quote: Quote, message: unknown[]): boolean {
@@ -254,8 +255,11 @@ export function applyMessage(quote: Quote, message: unknown[]): boolean {
   quote.ask = positive(message[8]);
   quote.ask_size = size(message[9]);
   if (message.length >= 23) {
+    // Positions as ICICI's SDK names them: OI, CHNGOI, ttq, and last of all the previous close.
     quote.oi = size(message[12]);
+    quote.oi_change = change(message[13]);
     quote.volume = size(message[14]);
+    quote.prev = positive(message[22]);
   } else {
     // A share: traded quantity, then all buyers' and all sellers' waiting quantity, as in ICICI's SDK.
     quote.volume = size(message[12]);

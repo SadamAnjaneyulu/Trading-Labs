@@ -45,6 +45,17 @@ Markets > Volatility surface, Nifty 50 (`engine/implied_realized.py`).
 - The thirds of VIX are cut on the whole period shown. They describe it and are not a trading rule.
 - Only days before a held back window are read. This is not the profit of selling options.
 
+## Positioning
+
+Markets > Positioning (`apps/web/src/lib/live/positioning.ts`), from the live ICICI chain of one expiry.
+
+- Change in open interest and the previous close are ICICI's own fields. The previous close's implied volatility uses the forward implied by the previous closes, at 15:30 on the last day of ICICI's daily closes.
+- Each strike's volatility change is read on its out of the money side. Calls and puts at a strike therefore share one reading.
+- Contracts up and volatility down: new selling. Up and up: new buying. Down and volatility up: sellers closing. Down and down: buyers closing. A change under 0.25 volatility points is not read.
+- "Most open calls" are the three strikes at or above the forward with the most call open interest, and puts at or below it.
+- Gamma share: gamma × (call + put open interest) at each strike over the same sum for the expiry. It says where hedging would be largest, not which way, because open interest does not show who is short.
+- None of these readings has been tested against what the index did next.
+
 ## Template backtests (AI agent)
 
 `services/engine/engine/backtest.py` turns lake bars plus a template's rules into trades, then scores them with the desk metrics above. The research agent on the AI assistant page calls it; you can read every rule here without the code.
