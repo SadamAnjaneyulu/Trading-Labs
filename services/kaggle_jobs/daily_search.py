@@ -4,6 +4,7 @@ Paste this whole file into one cell of a PRIVATE Kaggle notebook with Internet o
 SECRETS, and schedule it daily. It reads the stored bars only: no broker login and nothing to approve.
 """
 import os
+import shutil
 import subprocess
 import sys
 
@@ -18,8 +19,8 @@ CODE = "/tmp/trading-labs"      # outside /kaggle/working, which Kaggle keeps as
 client = UserSecretsClient()
 s = {name: client.get_secret(name).strip() for name in SECRETS}
 
-if not os.path.isdir(CODE):
-    subprocess.run(["git", "clone", "--depth", "1", REPO, CODE], check=True)
+shutil.rmtree(CODE, ignore_errors=True)    # a copy left by an earlier run in this session would be old code
+subprocess.run(["git", "clone", "--depth", "1", REPO, CODE], check=True)
 engine = f"{CODE}/services/engine"
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", f"{engine}/requirements.txt"], check=True)
 
