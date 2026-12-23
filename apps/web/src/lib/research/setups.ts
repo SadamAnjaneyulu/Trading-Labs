@@ -83,13 +83,15 @@ export function droppedExit(params: Record<string, unknown>, words: string): str
 
 type Said<T> = { at: number; value: T };
 
-/** The last place the user said a thing, skipping "not long only" and the like. A later message replaces an earlier one. */
+/** "not long only" and "exit long only at 3pm" do not say the thing. */
+const negated = (words: string, at: number) =>
+  /\b(no|not|no longer|don'?t|do not|never|instead of|rather than|than|without|exit|close)\s+(be\s+|make it\s+|the\s+)?$/i.test(words.slice(Math.max(0, at - 14), at));
+
+/** The last place the user said a thing. A later message replaces an earlier one. */
 function lastSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T | null): Said<T> | null {
   let found: Said<T> | null = null;
   for (const m of words.matchAll(re)) {
-    const before = words.slice(Math.max(0, m.index - 14), m.index);
-    // "not long only" and "exit long only at 3pm" are not the setting.
-    if (/\b(no|not|no longer|don'?t|do not|never|instead of|rather than|than|without|exit|close)\s+(be\s+|make it\s+|the\s+)?$/i.test(before)) continue;
+    if (negated(words, m.index ?? 0)) continue;
     const value = read(m);
     if (value !== null) found = { at: m.index ?? 0, value };
   }
@@ -98,16 +100,13 @@ function lastSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T
 
 const DIRECTION = /(?:\b(longs?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?longs?(?![\s-]*term)|buy[\s-]+side[\s-]+only|only[\s-]+buy[\s-]+side)\b|\b(shorts?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?shorts?(?![\s-]*term)|sell[\s-]+side[\s-]+only|only[\s-]+sell[\s-]+side)\b|\b(both[\s-]+(?:directions?|sides?|ways)|long[\s-]+(?:and|&)[\s-]+short|either[\s-]+(?:way|side|direction))\b)(?![\s-]*(?:when|if|once|after|while|where|unless|above|below|over|under|term|period|window|moves?|time|frame|sma|ema|ma|average)\b)/gi;
 // Both readings of holding in one pattern, so the last one said wins.
-const HOLDING = /(\bno[\s-]+overnight|\b(?:don'?t|do not|never)\s+(?:hold|carry)[^.,;\n]{0,15}over[\s-]?night|\bintra[\s-]?day\b(?![\s-]+(?:charges|costs?|chart|data|bars?|candles?|high|low|range|levels?))|\bsquare(?:d)?[\s-]*off\b|\b(?:close|closed|exit|exited)\b[^.,;\n]{0,15}\b(?:at|by|on|before)\s+(?:the\s+)?(?:end of (?:the\s+)?(?:day|session)|(?:day|session)(?:['’]s)?[\s-]+(?:end|close))|\beod\b)|(\b(?:swing|positional)\b(?![\s-]+(?:high|low|point|level|structure|pivot|failure|range))|\b(?:hold|held|carry|carried|keep|kept)\b[^.,;\n]{0,20}\b(?:over[\s-]?night|next day|for \d+ (?:days|sessions|weeks))|\bcarry[\s-]*forward\b|\bnrml\b)/gi;
+const HOLDING = /(\bno[\s-]+overnight|\b(?:don'?t|do not|never)\s+(?:hold|carry)[^.,;\n]{0,15}over[\s-]?night|\bintra[\s-]?day\b(?![\s-]+(?:charges|costs?|chart|data|bars?|candles?|high|low|range|levels?))|(?<=\b(?:(?:day|session)(?:['’]?s)?[\s-]*(?:end|close)|eod|intraday)[\s,:-]{0,3})\bsquare(?:d)?[\s-]*off\b|\bsquare(?:d)?[\s-]*off\b(?=[^.,;\n]{0,30}\b(?:end of (?:the )?(?:day|session)|(?:same|that)[\s-]+day|(?:day|session)(?:['’]s)?[\s-]+(?:end|close)|eod|daily|market[\s-]+close|\d{1,2}:\d{2}|\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm))\b)|\b(?:close|closed|exit|exited)\b[^.,;\n]{0,15}\b(?:at|by|on|before)\s+(?:the\s+)?(?:end of (?:the\s+)?(?:day|session)|(?:day|session)(?:['’]s)?[\s-]+(?:end|close))|\beod\b)|(\b(?:swing|positional)\b(?![\s-]+(?:high|low|point|level|structure|pivot|failure|range))|\b(?:hold|held|carry|carried|keep|kept)\b[^.,;\n]{0,20}\b(?:over[\s-]?night|next day|for \d+ (?:days|sessions|weeks))|\bcarry[\s-]*forward\b|\bnrml\b)/gi;
 
 /** The setting in the latest line that names one. A line that says two things, "long when ..., short when ...", sets nothing. */
 function settingSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T): T | undefined {
   for (const line of words.split("\n").reverse()) {
     const said = new Set<T>();
-    for (const m of line.matchAll(re)) {
-      const one = lastSaid(line.slice(0, (m.index ?? 0) + m[0].length + 12), re, read);
-      if (one && one.at === (m.index ?? 0)) said.add(one.value);
-    }
+    for (const m of line.matchAll(re)) if (!negated(line, m.index ?? 0)) said.add(read(m));
     if (said.size) return said.size === 1 ? [...said][0] : undefined;
   }
 }

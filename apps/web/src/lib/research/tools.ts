@@ -63,7 +63,7 @@ export class ToolInputError extends Error {
 const ASKING = "Not run yet: a rule was still missing.";
 const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
 /** Tools whose result the user would read as their own trade. An option trade run on the index is another trade. */
-const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy"]);
+const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
 const NO_OPTIONS = 'Nothing ran. The user asked about an option trade, and no tool can price or backtest options yet. Say so. If their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
@@ -522,13 +522,18 @@ async function checkSettings(userId: string, args: unknown): Promise<Record<stri
   return sources;
 }
 
+/** Arguments as the tool expects them: saved code looked up, loose rule settings in place and hours with a zone. */
+async function shaped(userId: string, name: string, args: unknown): Promise<unknown> {
+  if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(userId, args);
+  if (name === "test_idea") args = liftParams(args);
+  const raw = args as { hours?: unknown; market?: unknown } | null;
+  return typeof raw?.hours === "string" ? { ...raw, hours: normalHours(raw.hours, String(raw.market ?? "")) } : args;
+}
+
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
-  if (name === "check_strategy_code" || name === "run_python_strategy" || name === "test_idea") args = await resolveCode(ctx.userId, args);
-  if (name === "test_idea") args = liftParams(args);
-  const raw = args as { hours?: unknown; market?: unknown } | null;
-  if (typeof raw?.hours === "string") args = { ...raw, hours: normalHours(raw.hours, String(raw.market ?? "")) };
+  args = await shaped(ctx.userId, name, args);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
@@ -554,8 +559,39 @@ function withFundingNote(r: ToolResult): ToolResult {
   };
 }
 
+/**
+ * What only the user's own words can settle or refuse for test_idea: a range length, a side or holding rule the model
+ * left out, and a setting that says something else. A queued job runs without the words, so this also runs on queuing.
+ */
+function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"]["input"]>) {
+  const { template } = a;
+  if (!words) return;
+  // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
+  if (ALL_STOCKS.test(a.symbol) && template === "opening_range_breakout" && !/\d+\s*-?\s*m(in(ute)?s?)?\s*(candle|bar|close|chart|time\s?frame)/i.test(words)) a.timeframe = "5m";
+  if (!template) return;
+  if (template === "opening_range_breakout") {
+    // "A 15 minute range on 5 minute bars" is 3 bars: worked out here, so it is never asked for or miscounted.
+    const range = rangeBars(words, barMinutes(a.timeframe) ?? 0);
+    if (range && "error" in range) throw new ToolInputError(range.error);
+    if (range) a.params = { ...a.params, range_bars: range.bars };
+  }
+  // What the user plainly said is applied when the model leaves it out, so it is never filled in as a default.
+  const said = statedSettings(words);
+  if (said.direction && a.params?.direction === undefined) a.params = { ...a.params, direction: said.direction };
+  if (said.intraday !== undefined && a.overnight === undefined && a.params?.intraday === undefined) a.overnight = !said.intraday;
+  const setup = setupRules(template, fillTemplate(template, a.params ?? {}, a.overnight).params, words);
+  a.entry ||= setup?.entry;
+  a.exit ||= setup?.exit ?? undefined;
+  // Before the question of missing rules: a stop the user gave and the model left out is not missing.
+  const dropped = droppedExit(a.params ?? {}, words);
+  if (dropped) throw new ToolInputError(dropped, RETRYING);
+  const wrong = contradicted(fillTemplate(template, a.params ?? {}, a.overnight).params, words);
+  if (wrong) throw new ToolInputError(wrong, RETRYING);
+}
+
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
-  if (ctx.via === "agent" && TESTS_A_RULE.has(name) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
+  const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
+  if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -628,28 +664,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const a = parse(name, args);
       const { template, code } = a;
       const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
-      // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
-      if (words && ALL_STOCKS.test(a.symbol) && template === "opening_range_breakout" && !/\d+\s*-?\s*m(in(ute)?s?)?\s*(candle|bar|close|chart|time\s?frame)/i.test(words)) a.timeframe = "5m";
-      if (words && template === "opening_range_breakout") {
-        // "A 15 minute range on 5 minute bars" is 3 bars: worked out here, so it is never asked for or miscounted.
-        const range = rangeBars(words, barMinutes(a.timeframe) ?? 0);
-        if (range && "error" in range) throw new ToolInputError(range.error);
-        if (range) a.params = { ...a.params, range_bars: range.bars };
-      }
-      if (words && template) {
-        // What the user plainly said is applied when the model leaves it out, so it is never filled in as a default.
-        const said = statedSettings(words);
-        if (said.direction && a.params?.direction === undefined) a.params = { ...a.params, direction: said.direction };
-        if (said.intraday !== undefined && a.overnight === undefined && a.params?.intraday === undefined) a.overnight = !said.intraday;
-      }
-      const setup = words && template ? setupRules(template, fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
-      a.entry ||= setup?.entry;
-      a.exit ||= setup?.exit ?? undefined;
-      // Before the question of missing rules: a stop the user gave and the model left out is not missing.
-      const dropped = words && template ? droppedExit(a.params ?? {}, words) : null;
-      if (dropped) throw new ToolInputError(dropped, RETRYING);
-      const wrong = words && template ? contradicted(fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
-      if (wrong) throw new ToolInputError(wrong, RETRYING);
+      holdToWords(words, a);
       const missing = missingRules(a);
       if (ctx.via === "agent" && missing) throw new ToolInputError(missing, ASKING);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.", RETRYING);
@@ -950,7 +965,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       // Every earlier bulk combination that ran counts toward this run's deflated Sharpe (runs GitHub refused are left
       // out), and so does everything else already tried on the instruments it searches.
       const prior = await db.searchRun.aggregate({ where: { userId: ctx.userId, label: { startsWith: "Bulk: " }, NOT: { summary: { path: ["status"], equals: "failed_to_start" } } }, _sum: { combinations: true } });
-      const instruments = [...new Map(a.ideas.map((i) => [instrument(i), i])).values()];
+      // One count per set of prices: ownTries already takes in the spot, perpetual and futures that share them.
+      const instruments = [...new Map(a.ideas.map((i) => [underlying(i), i])).values()];
       const own = await Promise.all(instruments.map((i) => ownTries(ctx.userId, i)));
       const priorTrials = own.reduce((n, x) => n + x.combinations, prior._sum.combinations ?? 0);
       const row = await db.searchRun.create({
@@ -1184,10 +1200,16 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "submit_job": {
       const a = parse(name, args);
-      parse(a.tool, a.args); // refuse bad arguments now, not minutes later
+      // Refuse bad arguments now, not minutes later. The job runs without the user's words, so they are applied here.
+      let queuedArgs = a.args as object;
+      if (a.tool === "test_idea") {
+        const idea = parse("test_idea", await shaped(ctx.userId, a.tool, a.args));
+        holdToWords(ctx.via === "agent" ? (ctx.words ?? "") : "", idea);
+        queuedArgs = idea;
+      } else parse(a.tool, a.args);
       const queued = await db.job.count({ where: { userId: ctx.userId, status: { in: ["queued", "running"] } } });
       if (queued >= 20) throw new ToolInputError("20 jobs are already queued or running. Wait for some to finish.");
-      const job = await db.job.create({ data: { userId: ctx.userId, tool: a.tool, args: a.args as object, via: ctx.via }, select: { id: true } });
+      const job = await db.job.create({ data: { userId: ctx.userId, tool: a.tool, args: queuedArgs, via: ctx.via }, select: { id: true } });
       scheduleDrain(ctx.userId, runTool);
       return { summary: `Queued ${a.tool} as job ${job.id}, ${queued} ahead of it. Read it with get_job in about a minute.`, data: { id: job.id, status: "queued", ahead: queued } };
     }
