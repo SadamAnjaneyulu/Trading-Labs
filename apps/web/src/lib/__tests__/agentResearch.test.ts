@@ -628,6 +628,12 @@ describe("the user's own opening range message", () => {
   it("refuses to run without the stop the user gave", async () => {
     await expect(runTool({ ...ctx, words }, "test_idea", { ...sent, params: {} })).rejects.toThrow(/stop_type/);
   });
+
+  it("refuses a rule other than the one typed, before any data is read", async () => {
+    const other = { ...sent, params: { stop_type: "range", target_type: "points", target_value: 2, direction: "both" } };
+    await expect(runTool({ ...ctx, words: `${words} Long only.` }, "test_idea", other)).rejects.toThrow(/long only.*target_type to r and target_value to 2/);
+    expect(h.engine.window).not.toHaveBeenCalled();
+  });
 });
 
 describe("the all stocks test", () => {

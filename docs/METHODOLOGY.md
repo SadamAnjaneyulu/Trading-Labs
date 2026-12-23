@@ -169,6 +169,11 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
    the position (so a return is the move without leverage), the stop first when one bar touches both. An exit the idea
    did not mention is none, and is marked as not in the request. With nothing said about holding, an opening range or
    gap trade closes at the end of its session, and a moving average or RSI trade is held until its own exit signal.
+   **What you typed wins.** Where your words plainly name a side (long only, short only, both), whether a trade may be
+   held overnight, or a stop or target with its unit, the settings must say the same. A side or holding rule the model
+   leaves out is taken from your words; one it gets wrong, or a stop or target that differs, refuses the run before any
+   data is read. The check reads common phrasings only. A rule worded another way is not checked, so read the settings
+   on the result card.
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
 5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.

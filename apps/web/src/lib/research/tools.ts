@@ -32,7 +32,7 @@ import { checkLock, dayBefore } from "./oosLock";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
+import { contradicted, droppedExit, liftParams, normalHours, rangeBars, setupRules, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -613,12 +613,20 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         if (range && "error" in range) throw new ToolInputError(range.error);
         if (range) a.params = { ...a.params, range_bars: range.bars };
       }
+      if (words && template) {
+        // What the user plainly said is applied when the model leaves it out, so it is never filled in as a default.
+        const said = statedSettings(words);
+        if (said.direction && a.params?.direction === undefined) a.params = { ...a.params, direction: said.direction };
+        if (said.intraday !== undefined && a.overnight === undefined && a.params?.intraday === undefined) a.overnight = !said.intraday;
+      }
       const setup = words && template ? setupRules(template, fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
       a.entry ||= setup?.entry;
       a.exit ||= setup?.exit ?? undefined;
       // Before the question of missing rules: a stop the user gave and the model left out is not missing.
       const dropped = words && template ? droppedExit(a.params ?? {}, words) : null;
       if (dropped) throw new ToolInputError(dropped, RETRYING);
+      const wrong = words && template ? contradicted(fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
+      if (wrong) throw new ToolInputError(wrong, RETRYING);
       const missing = missingRules(a);
       if (ctx.via === "agent" && missing) throw new ToolInputError(missing, ASKING);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.", RETRYING);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
+import { contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
 import { NUDGE, runAgent } from "../ai";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
@@ -103,5 +103,40 @@ describe("settings the model put in the wrong place", () => {
   it("reach the test, as the real model sent them three times before it got through", () => {
     const sent = { template: "opening_range_breakout", params: { range_bars: 3 }, stop_type: "range", stop_value: "1", intraday: "True", execution: { intrabar: "stop_first", target_type: "r", target_value: 2 } };
     expect((liftParams(sent) as { params: unknown }).params).toEqual({ range_bars: 3, stop_type: "range", stop_value: 1, intraday: true, target_type: "r", target_value: 2 });
+  });
+});
+
+describe("settings that are not what the user typed", () => {
+  const p = { direction: "long", stop_type: "points", stop_value: 30, target_type: "none", target_value: 0, intraday: true };
+
+  it("refuses another side, holding rule, stop or target", () => {
+    const words = "20/50 moving average cross on NIFTY 5m, long only, intraday, square off at day end, stop 30 points";
+    expect(contradicted(p, words)).toBeNull();
+    expect(contradicted({ ...p, direction: "both", intraday: false, stop_value: 3 }, words)).toMatch(/long only.*overnight to false.*stop_value to 30/);
+    expect(contradicted({ ...p, target_type: "points", target_value: 2 }, "long only, target 2 times the risk")).toMatch(/target_type to r and target_value to 2/);
+    expect(contradicted(p, "short only")).toMatch(/short only/);
+    expect(contradicted({ ...p, stop_type: "pct", stop_value: 1 }, "1% stop")).toBeNull();
+    expect(contradicted(p, "stop at the other side of the range")).toMatch(/stop_type to range/);
+    expect(contradicted(p, "stop at the other side, target 2x")).toMatch(/stop_type to range.*target_type to r/);
+    expect(contradicted({ ...p, intraday: false }, "hold it overnight as a swing trade")).toBeNull();
+    expect(contradicted({ ...p, target_type: "points", target_value: 100 }, "risk reward 1:2")).toMatch(/target_type to r/);
+  });
+
+  it("lets a later message change the rule", () => {
+    expect(contradicted({ ...p, stop_value: 40 }, "stop 30 points\nchange the stop to 40 points")).toBeNull();
+    expect(contradicted({ ...p, direction: "both" }, "long only\nactually test both directions")).toBeNull();
+    expect(contradicted({ ...p, stop_type: "none", stop_value: 0 }, "stop 30 points\nnow remove the stop")).toBeNull();
+  });
+
+  it("does not read a rule into words that are not one", () => {
+    for (const words of [
+      "buy the breakout and sell only at the close", "the price closes above yesterday's session close", "use intraday charges", "only short term moves matter",
+      "not long only", "stop after 2 losses", "a swing high breakout", "break of the previous intraday high",
+      "go long only when RSI is under 30, short only when it is over 70", "long only above VWAP\nshort only below VWAP", "only short period average matters",
+    ]) expect(statedSettings(words)).toEqual({});
+    expect(statedSettings("don't hold overnight")).toEqual({ intraday: true });
+    expect(contradicted({ ...p, stop_type: "range", stop_value: 0, target_type: "points", target_value: 50 }, "target 50 points stop at the other side of the range")).toBeNull();
+    expect(contradicted({ ...p, stop_value: 20, target_type: "points", target_value: 50 }, "target 50 points stop 20 points")).toBeNull();
+    expect(contradicted({ ...p, stop_value: 30 }, "stop 30 points, move the stop to 5 points after 20 points of profit")).toBeNull();
   });
 });
