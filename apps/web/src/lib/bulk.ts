@@ -10,11 +10,17 @@ const WORKFLOW = "bulk-backtest.yml";
 
 export class BulkSetupError extends Error {}
 
+/** What is wrong is named, never the values. A pasted repository link or a stray space is read as meant. */
 function cfg() {
-  const token = process.env.GITHUB_ACTIONS_TOKEN ?? "";
-  const repo = process.env.GITHUB_REPO ?? "";
-  if (!token || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))
-    throw new BulkSetupError("Bulk runs need GITHUB_ACTIONS_TOKEN and GITHUB_REPO on the web project (see docs/BULK.md).");
+  const token = (process.env.GITHUB_ACTIONS_TOKEN ?? "").trim();
+  const given = (process.env.GITHUB_REPO ?? "").trim();
+  const repo = given.replace(/^(https?:\/\/)?(www\.)?github\.com\/|^git@github\.com:/i, "").replace(/\/+$/, "").replace(/\.git$/i, "");
+  const wrong = [
+    !token && "GITHUB_ACTIONS_TOKEN is empty or not set",
+    !given && "GITHUB_REPO is empty or not set",
+    given && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && "GITHUB_REPO is not in the form owner/name",
+  ].filter(Boolean);
+  if (wrong.length) throw new BulkSetupError(`Bulk runs cannot start: ${wrong.join(", and ")}. Fix it on the web project and redeploy (see docs/BULK.md).`);
   return { token, repo };
 }
 
