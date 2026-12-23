@@ -21,16 +21,18 @@ export function Snapshot({ data, name }: { data: unknown; name: string }) {
 const TONE = { accent: "var(--color-accent)", second: "var(--color-second)" };
 
 /** One series over time. `area` fills to zero, `shadeFrom` tints everything from that point on. */
-export function LinePlot({ title, labels, values, percent, hint, tone = "accent", area, shadeFrom, shadeLabel, band }: {
+export function LinePlot({ title, labels, values, percent, hint, tone = "accent", area, shadeFrom, shadeLabel, band, other }: {
   title: string; labels: string[]; values: (number | null)[]; percent?: boolean; hint?: string;
   tone?: keyof typeof TONE; area?: boolean; shadeFrom?: number; shadeLabel?: string;
   /** A range around each value, shaded behind the line. Same length as values, no gaps. */
   band?: { low: number[]; high: number[] };
+  /** A second series on the same scale. With it, `name` says which line `values` is. */
+  other?: { name: string; other: string; values: number[] };
 }) {
   const [focus, setFocus] = useState<number | null>(null);
   const valid = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (!valid.length) return <p className="hint">{title} needs more observations or nonzero variation.</p>;
-  const reach = [...valid, ...(area || band ? [0] : []), ...(band?.low ?? []), ...(band?.high ?? [])];
+  const reach = [...valid, ...(area || band ? [0] : []), ...(band?.low ?? []), ...(band?.high ?? []), ...(other?.values ?? [])];
   const max = Math.max(...reach), min = Math.min(...reach);
   const x = (i: number) => 1000*i / Math.max(1, values.length-1);
   const y = (v: number) => max === min ? 50 : 96 - 92*(v-min)/(max-min);
@@ -44,7 +46,7 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
   const dates = [0, .25, .5, .75, 1].map((t) => Math.round(t * (labels.length - 1))).filter((n, i, all) => all.indexOf(n) === i);
   return <figure className="min-w-0 space-y-3 rounded-[4px] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-4 has-[input:focus-visible]:outline-accent">
     <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <span className="text-[17px] font-semibold">{title}</span><span className="num text-[14.5px] text-dim">{labels[k]} · {fmt(values[k])}</span>
+      <span className="text-[17px] font-semibold">{title}</span><span className="num text-[14.5px] text-dim">{labels[k]} · {other ? `${other.name} ${fmt(values[k])} · ${other.other} ${fmt(other.values[k])}` : fmt(values[k])}</span>
     </figcaption>
     <div className="flex gap-3">
       <svg className="h-52 min-w-0 grow cursor-crosshair overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none"
@@ -57,12 +59,16 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
         {band && <path d={`${band.high.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} ${band.low.map((v, i) => `L${x(i)},${y(v)}`).reverse().join(" ")}Z`} fill={TONE[tone]} fillOpacity=".16" />}
         {area && valid.length === values.length && <path d={`${path} L1000,${y(0)} L0,${y(0)}Z`} fill={TONE[tone]} fillOpacity=".14" />}
         <path d={path} stroke={TONE[tone]} strokeWidth="2" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />
+        {other && <path d={other.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} stroke={TONE.second} strokeWidth="2" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />}
         {focus != null && <line x1={x(k)} x2={x(k)} y2="100" className="stroke-mute" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
         {values[k] != null && <line x1={x(k)} x2={x(k)} y1={y(values[k])} y2={y(values[k])} stroke={TONE[tone]} strokeWidth="8" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
       </svg>
       <div className="num relative w-[4.5rem] flex-none text-[13px] text-mute">{marks.map(v => <span key={v} className="absolute left-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{mark(v)}</span>)}</div>
     </div>
     <div className="num flex justify-between pr-[5.25rem] text-[13px] text-mute">{dates.map((n, i) => <span key={n} className={i % 2 ? "hidden sm:inline" : ""}>{labels[n]}</span>)}</div>
+    {other && <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-dim">
+      {[[other.name, TONE[tone]], [other.other, TONE.second]].map(([label, colour]) => <span key={label} className="flex items-center gap-2"><span aria-hidden className="h-0.5 w-4" style={{ background: colour }} />{label}</span>)}
+    </p>}
     {shadeFrom != null && shadeLabel && shadeFrom < values.length && <p className="flex items-center gap-2 text-[14px] text-dim"><span aria-hidden className="size-3.5 rounded-[2px] border border-line bg-raise" />{shadeLabel}</p>}
     <input type="range" className="sr-only" aria-label={"Inspect " + title} min={0} max={values.length-1} value={k} onChange={e => setFocus(Number(e.target.value))} />
     {hint && <Note>{hint}</Note>}

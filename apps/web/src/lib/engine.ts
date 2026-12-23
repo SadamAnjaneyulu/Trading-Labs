@@ -377,6 +377,17 @@ export type Next15 = {
   sd: number; sd_points: number; against_usual: number;
   ranges: { sd: number; low: number; high: number; inside: number; of: number }[];
 };
+export type VixPart = {
+  name: string; days: number; from_vix: number | null; to_vix: number | null; vix: number | null; realised: number | null;
+  higher: number; inside: number;
+};
+export type VixRealised = {
+  horizon: number; from: string; to: string; separate: number; skipped: number;
+  gap: number; gap_low: number | null; gap_high: number | null;
+  all: VixPart; levels: VixPart[];
+  worst: { date: string; vix: number; realised: number };
+  series: { dates: string[]; vix: number[]; realised: number[] };
+};
 export type Outlook = {
   forecast: {
     model: string; move: number; annual: number; usual: number; rank: number; rank_of: number; scored: number; error: number;
@@ -447,6 +458,7 @@ export const engine = {
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
   outlook: (b: { market: string; symbol: string; before: string; days: number }) => post<Outlook>("/markets/outlook", b),
+  vixRealised: (b: { market: string; symbol: string; before: string; horizon: number }) => post<VixRealised>("/markets/vix", b),
   morning: (b: { today: string; frozen_before: string; open: number }) => post<Morning>("/markets/morning", b),
   intraday: (b: { today: string; frozen_before: string; bars: { at: number; open: number; high: number; low: number; close: number }[] }) =>
     post<Intraday>("/markets/intraday", b),
