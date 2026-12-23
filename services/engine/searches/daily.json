@@ -316,5 +316,6 @@
  "conditions": {
   "at_once": 2,
   "vix": "INDIAVIX"
- }
+ },
+ "spread": "noise"
 }

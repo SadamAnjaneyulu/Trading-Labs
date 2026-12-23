@@ -48,11 +48,12 @@ In this order, on sessions up to 17 November 2024:
 4. The settings one step either side also make money, under the same conditions.
 5. The same rule and conditions, unchanged, make money on the other two indices.
 
-**How wide luck is assumed to be.** The deflated Sharpe needs the spread of Sharpe across tries. With
-`"spread": "all"` in the plan (the default, and what the site does across a grid) it is the spread of every result.
-With millions of results, many losing steadily to costs, that spread is wide: on made up data with no edge it asked
-for a Sharpe above 8.5, when the best luck reached was 2.6. With `"spread": "noise"` it is the spread luck alone
-gives over that many days, never under 0.5. Results are kept either way, so changing it only needs a new report.
+**How wide luck is assumed to be.** The deflated Sharpe needs the spread of Sharpe across tries. The plan says
+`"spread": "noise"`: the spread luck alone gives over that many days, never under 0.5. This was chosen over the
+site's way (`"spread": "all"`, the spread of every result). With millions of results, many losing steadily to costs,
+that spread is wide: on made up data with no edge it asked for a Sharpe above 8.5, when the best luck reached was
+2.6. A setting then needs a Sharpe of about 3.4 on Nifty and Bank Nifty and about 5.1 on Sensex, which has less
+history. Results are kept either way, so changing this only needs a new report.
 
 Costs are the site's defaults and are written in the plan file. Slippage of 0.1 points on Nifty and Sensex is the
 site's assumption and is optimistic.

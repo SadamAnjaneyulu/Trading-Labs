@@ -158,6 +158,7 @@ def test_the_first_list_is_valid_and_every_grid_is_small_enough():
     ids = [search._setting(i, q) for i in grids for q in expand_grid(i["template"], i["grid"])]
     assert len(ids) == len(set(ids)) == 45_765
     assert p["is_end"] < "2024-11-18"          # the site's Nifty lock
+    assert p["spread"] == "noise"              # luck is measured by chance alone, as chosen
     assert search.listed(p) == 8_100_405
 
 
