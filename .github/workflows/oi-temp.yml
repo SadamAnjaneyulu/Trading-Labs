@@ -31,7 +31,7 @@ jobs:
           import engine.api  # noqa: F401  (import order)
           from engine.lake import Lake
           from engine.straddle_study import minute_of_day
-          lake, E = Lake(), date(1970, 1, 1)
+          lake, E = Lake.from_env(), date(1970, 1, 1)
           prefix = "options/market=nse/underlying=NIFTY/expiry="
           expiries = sorted(date.fromisoformat(k[len(prefix):].split("/")[0])
                             for k, _ in lake.store.list(prefix[:-7]) if k.startswith(prefix))
