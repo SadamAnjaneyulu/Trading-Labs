@@ -440,3 +440,10 @@ def test_india_vix_can_be_fetched_on_its_own_and_runs_first(lake, fake):
 
     assert jobs[0].key == "indices/nse/INDIAVIX" and jobs[0].groww == "NSE-INDIAVIX"
     assert all(j.dataset == "options" for j in jobs[1:])
+
+
+def test_india_vix_is_planned_once_when_the_other_indices_are_asked_for_too(lake, wide):
+    jobs = gh.plan(["vix", "other-indices"], lake, wide, date(2026, 1, 1), date(2026, 1, 9))
+    keys = [j.key for j in jobs]
+    assert len(keys) == len(set(keys))
+    assert [j.symbol for j in jobs].count("INDIAVIX") == 1 and jobs[0].symbol == "INDIAVIX"

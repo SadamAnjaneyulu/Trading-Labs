@@ -393,7 +393,8 @@ def plan(datasets, lake: Lake, api: GrowwApi, start: date, end: date, stocks: di
         jobs += cash("stocks", [("nse", s, groww) for s, groww in stocks.items()])
     jobs += _derivatives(datasets, "", main, "options", api.today)
     if "other-indices" in datasets:
-        jobs += cash("indices", other_indices(api.instruments()))
+        taken = {j.key for j in jobs}                # "vix" may have put India VIX there already
+        jobs += [j for j in cash("indices", other_indices(api.instruments())) if j.key not in taken]
     others = {}
     if {"other-futures", "other-options"} & set(datasets):
         others = listed(index_underlyings(api.instruments()), "other-")
