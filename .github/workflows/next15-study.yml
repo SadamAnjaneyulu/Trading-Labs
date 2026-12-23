@@ -1,9 +1,14 @@
-name: Temporary next 15 minutes study
+name: Next 15 minutes study
+
+# Can the next 15 minutes be called up or down, one way or range? Reads the stored index bars and India VIX, writes
+# nothing to the lake. The rules are fixed in services/engine/engine/next15_study.py.
+
 permissions:
   contents: read
+
 on:
-  push:
-    branches: [claude/project-thread-0mtvot]
+  workflow_dispatch:
+
 jobs:
   study:
     runs-on: ubuntu-latest
