@@ -122,11 +122,6 @@ def summary(net: np.ndarray) -> dict:
             "trades_a_week": 1.0}
 
 
-def forward_fill(x: np.ndarray) -> np.ndarray:
-    seen = np.maximum.accumulate(np.where(np.isfinite(x), np.arange(len(x)), 0))
-    return x[seen]
-
-
 def weeks(lake: Lake, first: date, last: date) -> tuple[list[dict], dict]:
     under = "options/market=nse/underlying=NIFTY/"
     prefix = under + "expiry="
@@ -156,22 +151,35 @@ def weeks(lake: Lake, first: date, last: date) -> tuple[list[dict], dict]:
             continue
         data = lake.store.get(f"{prefix}{expiry.isoformat()}/data.parquet")
         t = pq.read_table(io.BytesIO(data), columns=["ts", "strike", "right", "open", "close"])
+        if missing_first_day(t, a, int(day[rows[0]])):
+            dropped["no Nifty prices"] += 1
+            continue
         legs = price_legs(t, seconds[rows], open_[rows[0]])
         if legs is None:
             dropped["no option prices"] += 1
             continue
         strike, call, put, sold = legs
         ends = datetime.combine(expiry, datetime.min.time(), timezone.utc) + timedelta(hours=10)   # 15:30 IST
-        # Each bar is stamped with its start; its close is a minute later. The entry is at the first bar's open.
-        at = seconds[rows] + 60
+        # Each bar is stamped with its start; its close is a minute later. The path starts at the sale itself,
+        # the first bar's open, so the hedge is on from that moment.
+        at = np.r_[seconds[rows[0]], seconds[rows] + 60]
         out.append({"expiry": expiry.isoformat(), "sessions": int(len(np.unique(day[rows]))), "strike": strike} |
-                   week(at, day[rows], minute[rows], close[rows], call, put, strike, ends.timestamp(), sold))
+                   week(at, np.r_[day[rows[0]], day[rows]], np.r_[minute[rows[0]], minute[rows]],
+                        np.r_[open_[rows[0]], close[rows]], call, put, strike, ends.timestamp(), sold))
     return out, dropped
 
 
+def missing_first_day(t: pa.Table, before: int, entry: int) -> bool:
+    """True when the options traded on a day between the previous expiry and the entry day: the index bars then
+    lack the week's first session, and the week would be sold late."""
+    day, minute = minute_of_day(t["ts"])
+    return bool(((day > before) & (day < entry) & (minute >= 0) & (minute <= EXIT)).any())
+
+
 def price_legs(t: pa.Table, seconds: np.ndarray, spot: float) -> tuple[float, np.ndarray, np.ndarray, float] | None:
-    """The strike nearest `spot` that traded on both sides in the first minute, each leg's close at every bar of
-    `seconds` (the last trade carried forward), and what the two sold for at that first open."""
+    """The strike nearest `spot` that traded on both sides in the first minute. Each leg comes as its price at the
+    sale (that minute's open) followed by its latest trade as of every bar of `seconds`, whenever that trade was.
+    Last, what the two sold for."""
     when = np.asarray(t["ts"].cast(pa.timestamp("s", tz="UTC"), safe=False).cast(pa.int64()).to_numpy(zero_copy_only=False))
     strike = np.asarray(t["strike"].to_numpy(zero_copy_only=False), dtype=float)
     call = np.array([r == "C" for r in t["right"].to_pylist()])
@@ -183,17 +191,15 @@ def price_legs(t: pa.Table, seconds: np.ndarray, spot: float) -> tuple[float, np
     chosen = float(both[np.argmin(np.abs(both - spot))])
     prices, sold = [], 0.0
     for side in (call, ~call):
-        mine = np.flatnonzero((strike == chosen) & side)
+        mine = np.flatnonzero((strike == chosen) & side & np.isfinite(close))
         mine = mine[np.argsort(when[mine], kind="stable")]
-        series = np.full(len(seconds), np.nan)
-        at = np.searchsorted(seconds, when[mine])
-        inside = (at < len(seconds)) & (seconds[np.minimum(at, len(seconds) - 1)] == when[mine])
-        series[at[inside]] = close[mine][inside]
+        if not (when[mine] == seconds[0]).any():
+            return None
         entry = mine[when[mine] == seconds[0]][0]
-        sold += float(open_[entry] if np.isfinite(open_[entry]) else close[entry])
-        prices.append(forward_fill(series))
-    if not (np.isfinite(prices[0]).all() and np.isfinite(prices[1]).all()):
-        return None
+        price = float(open_[entry] if np.isfinite(open_[entry]) else close[entry])
+        latest = np.searchsorted(when[mine], seconds, side="right") - 1
+        sold += price
+        prices.append(np.r_[price, close[mine][latest]])
     return chosen, prices[0], prices[1], sold
 
 

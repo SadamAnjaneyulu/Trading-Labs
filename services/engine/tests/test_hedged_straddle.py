@@ -79,10 +79,26 @@ def test_summary_and_legs():
     out = hs.summary(np.array([10.0, -5.0, 20.0, -15.0]))
     assert out["trades"] == 4 and out["win_rate"] == 0.5 and out["profit_factor"] == 1.5
     assert out["return_points"] == 10 and out["max_drawdown_points"] == 15
-    seconds = np.array([100, 160, 220])
-    ts = pa.array([100, 100, 100, 220, 160], pa.timestamp("s", tz="UTC"))
-    t = pa.table({"ts": ts, "strike": [100.0, 100.0, 150.0, 100.0, 100.0], "right": ["C", "P", "C", "C", "P"],
-                  "open": [5.0, 4.0, 1.0, 6.0, 3.5], "close": [5.5, 4.5, 1.0, 6.5, 3.0]})
-    strike, call, put, sold = hs.price_legs(t, seconds, 120.0)
+
+
+def table(when, strikes, rights, opens, closes):
+    return pa.table({"ts": pa.array(when, pa.timestamp("s", tz="UTC")), "strike": strikes, "right": rights,
+                     "open": opens, "close": closes})
+
+
+def test_legs_start_at_the_sale_and_then_take_the_latest_trade():
+    t = table([100, 100, 100, 220, 160], [100.0, 100.0, 150.0, 100.0, 100.0], ["C", "P", "C", "C", "P"],
+              [5.0, 4.0, 1.0, 6.0, 3.5], [5.5, 4.5, 1.0, 6.5, 3.0])
+    strike, call, put, sold = hs.price_legs(t, np.array([100, 160, 220]), 120.0)
     assert strike == 100 and sold == 9.0
-    assert call.tolist() == [5.5, 5.5, 6.5] and put.tolist() == [4.5, 3.0, 3.0]
+    assert call.tolist() == [5.0, 5.5, 5.5, 6.5] and put.tolist() == [4.0, 4.5, 3.0, 3.0]
+    # A trade at a minute that has no index bar still counts from the next bar on.
+    later = hs.price_legs(table([100, 100, 150], [100.0] * 3, ["C", "P", "C"], [5.0, 4.0, 9.0], [5.5, 4.5, 9.5]),
+                          np.array([100, 220]), 100.0)
+    assert later[1].tolist() == [5.0, 5.5, 9.5]
+
+
+def test_a_week_whose_first_session_has_no_index_bars_is_seen():
+    open_ist = 3 * 3600 + 45 * 60
+    t = table([86400 * 11 + open_ist, 86400 * 12 + open_ist], [100.0, 100.0], ["C", "C"], [1.0, 1.0], [1.0, 1.0])
+    assert hs.missing_first_day(t, 10, 12) and not hs.missing_first_day(t, 10, 11)
