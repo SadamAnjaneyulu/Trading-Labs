@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, readShares, searchShares, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
 import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
-import { atTheMoney, modelTrust, sideImbalance, surface } from "../live/view";
+import { atTheMoney, mergeChain, modelTrust, sideImbalance, surface, withQuotes } from "../live/view";
 import type { Analysis, AnalyzedSlice, Quote, Row } from "../live/types";
 
 /** A one file zip, deflated, as small as the format allows. */
@@ -98,6 +98,25 @@ describe("ICICI Breeze stream messages", () => {
     expect(readCloses(rows, new Date("2026-12-22T06:00:00Z"))).toEqual({ closes: [9, 10], first: "2026-12-18", last: "2026-12-21" });
   });
 
+  it("hands over only what spoke since the last ask, and times ICICI's books", async () => {
+    const handlers = new Map<string, (arg?: unknown) => void>();
+    const socket = {
+      connected: true,
+      on: (e: string, f: (arg?: unknown) => void) => handlers.set(e, f),
+      once: (e: string, f: () => void) => { if (e === "connect") queueMicrotask(f); },
+      emit: () => {}, connect: () => {}, close: () => {},
+    };
+    const feed = await openStream("NFO", [{ contract: { token: "101", expiry: "2026-12-24", strike: 24000, right: "C" }, depth: true }],
+      Buffer.from("USER1:abc123").toString("base64"), (() => socket) as never);
+    handlers.get("stock")!(quoteMessage("4.1!101"));
+    expect(feed.changes().slices[0].quotes).toHaveLength(1);
+    expect(feed.changes().slices).toEqual([]);
+    handlers.get("stock")!(["4.2!101", Date.now() / 1000 - 3, [[100, 75, 1, 0, 101, 50, 1, 0]]]);
+    expect(feed.changes().slices[0].quotes[0].depth).toEqual([[100, 75, 101, 50]]);
+    expect(feed.state().lag).toBeGreaterThan(2.5);
+    expect(feed.state().lag).toBeLessThan(4);
+  });
+
   it("joins every stream and reports what has been heard", async () => {
     const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [], left: string[] = [];
     const socket = {
@@ -119,7 +138,7 @@ describe("ICICI Breeze stream messages", () => {
     handlers.get("stock")!(quoteMessage("4.1!101"));
     handlers.get("stock")!(quoteMessage("4.1!999"));
     const state = feed.state();
-    expect(state).toMatchObject({ heard: 1, contracts: 2, messages: 1, unknown: 0 });
+    expect(state).toMatchObject({ heard: 1, contracts: 2, messages: 1, unknown: 0, lag: null });
     expect(state.chain.slices[0].expiry).toBe("2026-12-24T15:30:00+05:30");
     expect(state.chain.slices[0].quotes).toHaveLength(1);
 
@@ -231,5 +250,26 @@ describe("searching Indian stocks in ICICI's list", () => {
 
   it("refuses a list whose columns are not the ones expected", () => {
     expect(() => readShares("a,b\n1,2")).toThrow(/expected form/);
+  });
+});
+
+describe("quotes that arrive between model runs", () => {
+  const q = (strike: number, right: "C" | "P", bid: number): Quote => ({ strike, right, bid, ask: bid + 2, bid_size: 30, ask_size: 10 });
+
+  it("replaces the contracts that spoke and keeps the rest", () => {
+    const chain = { at: "1", slices: [{ expiry: "e", quotes: [q(100, "C", 5), q(100, "P", 6)] }] };
+    const merged = mergeChain(chain, { at: "2", slices: [{ expiry: "e", quotes: [q(100, "P", 7), q(150, "C", 1)] }, { expiry: "f", quotes: [q(100, "C", 9)] }] });
+    expect(merged.at).toBe("2");
+    expect(merged.slices.map((s) => [s.expiry, s.quotes.map((x) => x.bid)])).toEqual([["e", [5, 7, 1]], ["f", [9]]]);
+    expect(chain.slices[0].quotes[1].bid).toBe(6);
+  });
+
+  it("moves prices and book imbalance and leaves the model alone", () => {
+    const slice = { expiry: "e", rows: [{ strike: 100, iv: 0.2, otm: "C", call: { bid: 1, ask: 2, mid: 1.5, iv: 0.2, delta: 0.5, oi: 900 }, put: null, model: { price: 1.4, mispricing: 0.1 } }] } as unknown as AnalyzedSlice;
+    const [row] = withQuotes(slice, [{ strike: 100, right: "C", bid: 3, ask: 4, depth: [[3, 75, 4, 25]] }]).rows;
+    expect(row.call).toMatchObject({ bid: 3, ask: 4, mid: 3.5, iv: 0.2, delta: 0.5, oi: 900, imbalance: 0.5, levels: 1 });
+    expect(row.model).toEqual({ price: 1.4, mispricing: 0.1 });
+    // A side that lost its bid must not keep the old one.
+    expect(withQuotes(slice, [{ strike: 100, right: "C", ask: 4 }]).rows[0].call).toMatchObject({ bid: undefined, mid: null });
   });
 });

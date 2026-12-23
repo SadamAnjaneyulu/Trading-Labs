@@ -1,5 +1,55 @@
 /** Numbers the live page reads off an analysis. Pure. */
-import type { Analysis, AnalyzedSlice, Forecast, Row } from "./types";
+import type { Analysis, AnalyzedSlice, Chain, Forecast, Quote, Row, Side } from "./types";
+
+const contract = (q: Quote) => `${q.strike}${q.right}`;
+
+/** The last picture with the quotes that have changed since. */
+export function mergeChain(chain: Chain, delta: Chain): Chain {
+  const changed = new Map(delta.slices.map((s) => [s.expiry, new Map(s.quotes.map((q) => [contract(q), q]))]));
+  const slices = chain.slices.map((s) => {
+    const by = changed.get(s.expiry);
+    if (!by) return s;
+    changed.delete(s.expiry);
+    const quotes = s.quotes.map((q) => {
+      const next = by.get(contract(q));
+      by.delete(contract(q));
+      return next ?? q;
+    });
+    return { ...s, quotes: [...quotes, ...by.values()] };
+  });
+  return { at: delta.at, slices: [...slices, ...delta.slices.filter((s) => changed.has(s.expiry))] };
+}
+
+/** Mid and book imbalance, worked out as the engine does (options.py `_side`), with the quote they come from. */
+function priced(q: Quote, before: Side | null): Side {
+  const bids = q.depth?.reduce((sum, level) => sum + level[1], 0) ?? 0;
+  const asks = q.depth?.reduce((sum, level) => sum + level[3], 0) ?? 0;
+  const book = bids + asks > 0;
+  const top = q.bid_size !== undefined && q.ask_size !== undefined ? q.bid_size + q.ask_size : 0;
+  return {
+    ...before, iv: before?.iv ?? null,
+    bid: q.bid, ask: q.ask, bid_size: q.bid_size, ask_size: q.ask_size,
+    ltp: q.ltp ?? before?.ltp, oi: q.oi ?? before?.oi, volume: q.volume ?? before?.volume,
+    mid: q.bid && q.ask && q.ask >= q.bid ? (q.bid + q.ask) / 2 : null,
+    imbalance: book ? (bids - asks) / (bids + asks) : top > 0 ? (q.bid_size! - q.ask_size!) / top : null,
+    levels: book ? q.depth!.length : top > 0 ? 1 : undefined,
+  };
+}
+
+/**
+ * An analysed expiry with the newest quotes laid over it, so prices move as they arrive while IV, Greeks
+ * and the model wait for their next run.
+ */
+export function withQuotes(slice: AnalyzedSlice, quotes: Quote[]): AnalyzedSlice {
+  const by = new Map(quotes.map((q) => [contract(q), q]));
+  return {
+    ...slice,
+    rows: slice.rows.map((row) => {
+      const call = by.get(`${row.strike}C`), put = by.get(`${row.strike}P`);
+      return call || put ? { ...row, call: call ? priced(call, row.call) : row.call, put: put ? priced(put, row.put) : row.put } : row;
+    }),
+  };
+}
 
 /** The row whose strike is closest to the forward. */
 export function atTheMoney(slice: AnalyzedSlice): Row | undefined {

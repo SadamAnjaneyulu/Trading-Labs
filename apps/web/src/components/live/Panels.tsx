@@ -45,8 +45,9 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
   const pricingRow = (r: Row) => {
     const q = r.otm === "C" ? r.call : r.put;
-    const mid = q?.mid, diff = r.model?.mispricing, spread = q?.bid != null && q.ask != null ? q.ask - q.bid : null;
-    const inside = diff != null && spread != null && Math.abs(diff) <= spread / 2;
+    // The gap and its reading come from one model run. Bid, ask and mid may be newer than that.
+    const mid = q?.mid, diff = r.model?.mispricing;
+    const inside = diff != null && r.model?.beyond_spread === false;
     const assessment = !actionable ? "Model read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : diff > 0 ? "Market above model" : "Market below model";
     return <tr key={r.strike} ref={r.strike === atm ? middle : undefined} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
       <td className="whitespace-nowrap">{r.otm === "C" ? "Call" : "Put"}</td>
@@ -61,7 +62,7 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded border border-line bg-panel">
       <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded px-2 py-1 text-xs ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
       <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
-        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Mid − model", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
+        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Gap at model run", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
         <thead>
           <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
           <tr>
