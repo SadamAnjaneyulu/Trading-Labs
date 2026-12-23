@@ -559,6 +559,12 @@ function withFundingNote(r: ToolResult): ToolResult {
   };
 }
 
+/** A reason is the user's or none: one the model wrote would make a pattern look explained. Half its longer words must be theirs. */
+function theirReason(reason: string, words: string) {
+  const said = words.toLowerCase(), key = reason.toLowerCase().match(/\p{L}{4,}/gu) ?? [];
+  return key.length > 0 && key.filter((w) => said.includes(w)).length * 2 >= key.length;
+}
+
 /**
  * What only the user's own words can settle or refuse for test_idea: a range length, a side or holding rule the model
  * left out, and a setting that says something else. A queued job runs without the words, so this also runs on queuing.
@@ -566,6 +572,7 @@ function withFundingNote(r: ToolResult): ToolResult {
 function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"]["input"]>) {
   const { template } = a;
   if (!words) return;
+  if (a.because && !theirReason(a.because, words)) delete a.because;
   // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
   if (ALL_STOCKS.test(a.symbol) && template === "opening_range_breakout" && !/\d+\s*-?\s*m(in(ute)?s?)?\s*(candle|bar|close|chart|time\s?frame)/i.test(words)) a.timeframe = "5m";
   if (!template) return;
@@ -742,6 +749,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
           rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock || w.hold_from < lock, tries: before.combinations + 1, warnings, ...(a.is_end && lock && w.held_back.first < lock ? { own_split: lock } : {}),
           ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
+          ...(a.because ? { because: a.because } : {}),
           settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
         };
         const on = `${template ?? "own rule"} on ${found.symbol} ${barSize(found)}`;

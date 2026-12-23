@@ -158,6 +158,8 @@ export type IdeaInfo = {
   own_split?: string;
   /** The entry and exit as the user put them, so a rule that was misread shows at once. */
   said?: { entry: string; exit: string };
+  /** Why the user thinks it happens: who has to trade. */
+  because?: string;
 };
 
 const isSpotIndex = (instrument: string) => {
@@ -177,6 +179,7 @@ export function ideaLines(i: IdeaInfo): string[] {
   const w = i.window, used = w.in_sample.sessions + w.held_back.sessions;
   return [
     ...(i.said ? [`Understood as: in when ${i.said.entry}; out when ${i.said.exit}.`] : []),
+    i.because ? `Why it should happen: ${i.because.replace(/\.$/, "")}.` : "No reason was given for why this should happen. Without one, a pass can be a pattern that does not repeat.",
     `Rule tested: ${i.rule.name.replaceAll("_", " ")}${values.length ? `, ${values.join(", ")}` : ""}.`,
     `Data: ${w.available.first} to ${w.available.last}, ${w.available.sessions} sessions of ${i.instrument}, ${i.bars} bars${i.hours ? `, ${i.hours}` : ""}.${used < w.available.sessions ? ` ${used} of them are used, the most this test can read around the split.` : ""}`,
     `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.own_split ? `A split given for this test only; other ideas on ${i.instrument} are held back from ${i.own_split}.` : `${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`}`,

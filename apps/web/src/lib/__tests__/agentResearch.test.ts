@@ -464,6 +464,16 @@ describe("test_idea", () => {
     await runTool({ ...ctx, via: "api" }, "test_idea", open);
   });
 
+  it("shows the user's reason for an idea, and never one the model wrote", async () => {
+    const talk = { ...ctx, words: "buy when the fast average crosses up, because funds have to rebalance into the close" };
+    const because = "Funds have to rebalance into the close";
+    expect((await runTool(talk, "test_idea", { ...idea, because })).summary).toContain(`Why it should happen: ${because}.`);
+    const made = await runTool(talk, "test_idea", { ...idea, because: "Option dealers hedge their gamma exposure aggressively" });
+    expect(made.summary).toContain("No reason was given");
+    expect(made.summary).not.toContain("dealers");
+    expect((await runTool(ctx, "test_idea", idea)).summary).toContain("No reason was given");
+  });
+
   it("fixes the split with the first idea and gives every later one the same held back days", async () => {
     await runTool(ctx, "test_idea", idea);
     expect(h.db.oosLock.create.mock.calls[0][0].data).toMatchObject({ series: "nse/NIFTY/1m", oosStart: new Date("2024-12-02T00:00:00Z") });
