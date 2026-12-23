@@ -13,6 +13,8 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
   const { chatId, list, listMore, listErr, unread, loadList, newChat, open, remove } = useAgentChat();
   const [asking, setAsking] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** Hidden at once, before the server answers. */
+  const [gone, setGone] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [take, setTake] = useState(STEP);
 
@@ -32,7 +34,7 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
       {list?.length === 0 && <p className="hint">{q ? "No chat matches." : "Your chats are kept here."}</p>}
       <ul className="flex flex-col gap-0.5">
         {list?.map((c) => (
-          <li key={c.id}>
+          <li key={c.id} hidden={c.id === gone}>
             <div className={`group flex items-center rounded-[6px] transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}>
               <button
                 type="button"
@@ -62,7 +64,7 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
                 <p className="text-[14px] text-dim">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
                 {failed === c.id && <ErrorNote>It could not be deleted. Try again.</ErrorNote>}
                 <div className="mt-2 flex gap-2">
-                  <button type="button" onClick={async () => { if (await remove(c.id)) setAsking(null); else setFailed(c.id); }} className="btn btn-sm text-loss">Delete</button>
+                  <button type="button" onClick={async () => { setGone(c.id); if (await remove(c.id)) return setAsking(null); setGone(null); setFailed(c.id); }} className="btn btn-sm text-loss">Delete</button>
                   <button type="button" onClick={() => setAsking(null)} className="btn btn-sm">Keep</button>
                 </div>
               </div>

@@ -9,8 +9,12 @@ import { setRunDeleted } from "@/app/runActions";
 export function RowActions({ kind, id, name, deleted = false, editable = true }: { kind: "run" | "strategy"; id: string; name: string; deleted?: boolean; editable?: boolean }) {
   const [sure, setSure] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The row leaves its table at once (globals.css hides it) and comes back if the server says no. */
+  const [gone, setGone] = useState(false);
   const [pending, start] = useTransition();
-  const act = (fn: () => Promise<{ ok: boolean; error?: string }>) =>
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>) => {
+    // Outside the transition, or it would not show until the server had answered.
+    setGone(true);
     start(async () => {
       setError(null);
       try {
@@ -20,18 +24,20 @@ export function RowActions({ kind, id, name, deleted = false, editable = true }:
       } catch {
         setError("The app did not answer. Try again.");
       }
+      setGone(false);
       setSure(false);
     });
+  };
   if (deleted)
     return (
-      <span className="inline-flex items-center gap-2">
+      <span className="inline-flex items-center gap-2" data-gone={gone || undefined}>
         <button type="button" className="btn btn-sm" disabled={pending} aria-label={`Put back ${name}`} onClick={() => act(() => setRunDeleted(id, false))}>{pending ? "Putting back" : "Put back"}</button>
         {error && <span role="alert" className="text-[14px] text-loss">{error}</span>}
       </span>
     );
   if (sure)
     return (
-      <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      <span className="inline-flex flex-wrap items-center justify-end gap-2" data-gone={gone || undefined}>
         <span className="text-[14px] text-caution" role="status">
           {kind === "run" ? "Delete? It still counts as a try." : "Delete with its trades and paper record? This cannot be undone."}
         </span>

@@ -1,18 +1,19 @@
 "use client";
 
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
-import { ToolResultView } from "./ResearchResults";
+import { loadResults, Result } from "./LazyResult";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
 import { openRequest } from "@/lib/runAccess";
 import { followAnswer } from "@/lib/answerStream";
 import { ErrorNote } from "./ui";
-import { MAX_PAPER_CHARS, testRequest, type PaperReading } from "@/lib/researchPaper";
+import { MAX_PAPER_CHARS, testRequest } from "@/lib/paperRequest";
+import type { PaperReading } from "@/lib/researchPaper";
 import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
 
@@ -69,9 +70,6 @@ type Chat = Live & {
 };
 
 const Ctx = createContext<Chat | null>(null);
-/** Tables and charts are not redrawn for every few words of the answer above them. */
-const Result = memo(ToolResultView);
-
 /** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
 const AGENT_MAX_STEPS = 10;
 
@@ -446,6 +444,9 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
   const [edit, setEdit] = useState<{ chat: string; id: number; text: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLDivElement>(null);
+
+  // Fetched as soon as a chat is on screen, so it is there before an answer needs it. A failure is shown by the answer itself.
+  useEffect(() => { loadResults().catch(() => {}); }, []);
 
   useEffect(() => {
     if (!busy && msgs.at(-1)?.role === "assistant") latest.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });

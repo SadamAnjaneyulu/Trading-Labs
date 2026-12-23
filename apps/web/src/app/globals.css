@@ -237,3 +237,7 @@ textarea.input {
 .input[aria-invalid="true"] {
   border-color: color-mix(in srgb, var(--color-loss) 70%, transparent);
 }
+/* a row being deleted or put back is hidden before the server answers (RowActions) */
+tr:has([data-gone]) {
+  display: none;
+}

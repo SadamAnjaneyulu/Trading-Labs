@@ -127,4 +127,19 @@ describe("saved chats", () => {
     expect(gone).toEqual([`/api/chats/${old.id}`]);
     expect(screen.queryByText("It failed.")).toBeNull();
   });
+
+  it("takes a deleted chat off the list at once, and brings it back if it could not be deleted", async () => {
+    let answer: (r: Response) => void = () => {};
+    const online = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => (init?.method === "DELETE" ? new Promise<Response>((ok) => { answer = ok; }) : online(url, init))));
+    start();
+    await list().findByText(old.title);
+    const item = () => list().getByText(old.title).closest("li")!;
+    fireEvent.click(list().getByRole("button", { name: "Delete this chat" }));
+    fireEvent.click(list().getByRole("button", { name: "Delete" }));
+    expect(item().hidden).toBe(true);
+    answer(json({}, 500));
+    await waitFor(() => expect(item().hidden).toBe(false));
+    expect(within(item()).getByText(/could not be deleted/)).toBeTruthy();
+  });
 });

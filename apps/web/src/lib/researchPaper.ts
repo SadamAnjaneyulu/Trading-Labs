@@ -4,10 +4,10 @@
  * the user picks a version, and only then does it count as a try. Pure.
  */
 import { z } from "zod";
+export { MAX_PAPER_CHARS, testRequest } from "./paperRequest";
 
 /** About 4,000 tokens: the free plan allows under 8,000 for the whole request, the answer included. */
 export const EXCERPT_CHARS = 13_000;
-export const MAX_PAPER_CHARS = 400_000;
 const HEAD_CHARS = 4_000;
 const CHUNK = 900;
 const METHOD = /\b(strateg|signal|entry|exit|buy|sell|long|short|momentum|revers|breakout|return|predict|intraday|overnight|minute|daily|holding|formation|sharpe|transaction cost|out[- ]of[- ]sample|we (form|construct|define|find|show))/gi;
@@ -65,10 +65,6 @@ export function parseReading(reply: string): z.infer<typeof Reading> | null {
     return null;
   }
 }
-
-/** The rule in full, sent as the user's own message when they pick a version. */
-export const testRequest = (paper: string, v: PaperVersion) =>
-  `Test this rule from the paper "${paper}": ${v.market}, ${v.bar} bars. Entry: ${v.entry}. Exit: ${v.exit}.`;
 
 /** The answer as written in the chat, so it can be read, copied and referred back to by number. */
 export function readingText(r: PaperReading): string {
