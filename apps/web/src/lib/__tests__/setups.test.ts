@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
+import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
 import { NUDGE, runAgent } from "../ai";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
@@ -138,5 +138,23 @@ describe("settings that are not what the user typed", () => {
     expect(contradicted({ ...p, stop_type: "range", stop_value: 0, target_type: "points", target_value: 50 }, "target 50 points stop at the other side of the range")).toBeNull();
     expect(contradicted({ ...p, stop_value: 20, target_type: "points", target_value: 50 }, "target 50 points stop 20 points")).toBeNull();
     expect(contradicted({ ...p, stop_value: 30 }, "stop 30 points, move the stop to 5 points after 20 points of profit")).toBeNull();
+  });
+});
+
+describe("an option trade", () => {
+  it("is seen in the words traders use for one", () => {
+    for (const words of ["sell an ATM straddle on NIFTY at 9:20", "buy 22500 CE on a breakout", "banknifty option selling strategy", "short strangle, weekly", "buy a put when RSI crosses 70", "iron condor on expiry day"])
+      expect(optionsAsked(words), words).toBe(true);
+  });
+
+  it("is not read into a rule that has none", () => {
+    for (const words of ["give me some options for the exit", "my strike rate is 60%", "buy the breakout and put a stop 30 points away", "test the opening range breakout on the NIFTY index", "sell when price closes below the call auction high"])
+      expect(optionsAsked(words), words).toBe(false);
+  });
+
+  it("lets the user move on to the index", () => {
+    expect(optionsAsked("sell a straddle on NIFTY\nok test it on the index instead: 15 minute breakout")).toBe(false);
+    expect(optionsAsked("test it on the index\nno, sell a straddle")).toBe(true);
+    expect(optionsAsked("backtest index options buying on a breakout")).toBe(true);
   });
 });

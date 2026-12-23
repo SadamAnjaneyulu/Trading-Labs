@@ -161,6 +161,19 @@ export function contradicted(params: Record<string, unknown>, words: string): st
   return bad.length ? `Nothing ran. These settings are not the user's rule: ${bad.join("; ")}. Fix them and call test_idea again. If you think the user meant something else, ask them.` : null;
 }
 
+// "strike rate" is how Indian traders say win rate, so it is not a strike.
+const OPTION_TRADE = /\b(?:straddles?|strangles?|iron[\s-]*(?:condor|fly)|butterfly[\s-]+spread|(?:call|put|credit|debit|calendar|ratio)[\s-]+spreads?|(?:call|put|nifty|banknifty|bank[\s-]nifty|sensex|index|weekly)[\s-]+options?|options?[\s-]+(?:buying|selling|writing|buyer|seller|strategy|premium|chain)|(?:buy|sell|short|write)(?:ing|s)?[\s-]+(?:(?:a|the)[\s-]+)?(?:(?:atm|otm|itm)[\s-]+)?(?:calls?|puts?|ce|pe)|\d{4,6}[\s-]*(?:ce|pe)|atm|otm|itm|strikes?(?![\s-]*rate)|theta[\s-]+decay)\b/i;
+const ON_THE_INDEX = /\b(?:on|just|only|use|test)\b[^.\n]{0,30}\b(?:spot|index|underlying|futures?)\b/i;
+
+/** Whether the latest thing the user asked for is an option trade, and not a later "test it on the index". */
+export function optionsAsked(words: string): boolean {
+  for (const line of words.split("\n").reverse()) {
+    if (OPTION_TRADE.test(line)) return true;
+    if (ON_THE_INDEX.test(line)) return false;
+  }
+  return false;
+}
+
 const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday"];
 const plain = (v: unknown) => (typeof v !== "string" ? v : /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
 

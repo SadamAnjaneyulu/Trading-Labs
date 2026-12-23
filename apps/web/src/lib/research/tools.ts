@@ -33,7 +33,7 @@ import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { contradicted, droppedExit, liftParams, normalHours, rangeBars, setupRules, statedSettings } from "./setups";
+import { contradicted, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -62,6 +62,9 @@ export class ToolInputError extends Error {
 }
 const ASKING = "Not run yet: a rule was still missing.";
 const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
+/** Tools whose result the user would read as their own trade. An option trade run on the index is another trade. */
+const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy"]);
+const NO_OPTIONS = 'Nothing ran. The user asked about an option trade, and no tool can price or backtest options yet. Say so. If their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
   constructor(readonly run: { id: string; label: string }) {
@@ -552,6 +555,7 @@ function withFundingNote(r: ToolResult): ToolResult {
 }
 
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
+  if (ctx.via === "agent" && TESTS_A_RULE.has(name) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);

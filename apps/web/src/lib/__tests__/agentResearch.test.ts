@@ -637,6 +637,11 @@ describe("the user's own opening range message", () => {
     await expect(runTool({ ...ctx, words }, "test_idea", { ...sent, params: {} })).rejects.toThrow(/stop_type/);
   });
 
+  it("never runs an option trade as if it were the index", async () => {
+    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY when the range breaks" }, "test_idea", sent)).rejects.toMatchObject({ say: "Not run: options cannot be backtested yet." });
+    expect(h.engine.window).not.toHaveBeenCalled();
+  });
+
   it("refuses a rule other than the one typed, before any data is read", async () => {
     const other = { ...sent, params: { stop_type: "range", target_type: "points", target_value: 2, direction: "both" } };
     await expect(runTool({ ...ctx, words: `${words} Long only.` }, "test_idea", other)).rejects.toThrow(/long only.*target_type to r and target_value to 2/);

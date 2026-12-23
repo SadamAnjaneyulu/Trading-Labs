@@ -176,6 +176,9 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
    leaves out is taken from your words; one it gets wrong, or a stop or target that differs, refuses the run before any
    data is read. The check reads common phrasings only. A rule worded another way is not checked, so read the settings
    on the result card.
+   **Options.** No tool prices or backtests them. When your latest request names an option trade (a straddle, a CE or
+   PE, a strike), the agent's test tools refuse to run it, and you can ask for the same rule "on the index" instead. A
+   test on NIFTY, Bank Nifty or Sensex uses the index itself, which cannot be traded: the card says so.
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
 5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
