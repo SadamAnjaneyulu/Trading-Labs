@@ -117,10 +117,10 @@ def strategy(bars, ex):
                     continue
                 exit_px, exit_ts = c[-1] - side * slip, ts[-1]
                 for j in range(1, len(s)):
-                    if j > 1 and (o[j] - target) * side >= 0:
+                    if j > 1 and (o[j] - target) * side > 0:
                         exit_px, exit_ts = o[j], ts[j]
                         break
-                    hit = l[j] <= target if side < 0 else h[j] >= target
+                    hit = l[j] < target if side < 0 else h[j] > target   # a touch may not fill a limit order
                     if hit:
                         exit_px, exit_ts = target, ts[j]
                         break
@@ -176,13 +176,13 @@ def strategy(bars, ex):
                 exit_px, exit_time = o[24] - side * slip, ts[24]
                 for j in range(i + 1, 24):
                     stop_hit = l[j] <= stop if side > 0 else h[j] >= stop
-                    target_hit = h[j] >= target if side > 0 else l[j] <= target
+                    target_hit = h[j] > target if side > 0 else l[j] < target   # a touch may not fill
                     if not (stop_hit or target_hit):
                         continue
                     exit_time = ts[j]
                     if (o[j] - stop) * side <= 0:
                         exit_px = o[j] - side * slip
-                    elif (o[j] - target) * side >= 0:
+                    elif (o[j] - target) * side > 0:
                         exit_px = o[j]
                     elif stop_hit and target_hit and ex["intrabar"] == "skip":
                         exit_px = None

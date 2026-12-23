@@ -21,7 +21,8 @@ def table(rows):
 SPEC = {"run_id": "u1", "direction": "both", "bar_minutes": 5, "range_minutes": 15, "target_r": 2.0, "fee_pct": 0.0, "slippage_pct": 0.0,
         "oos_share": 0.3, "intrabar": "stop_first", "prior_trials": 0, "locks": {}}
 # range 99..101 in the first 15 minutes, a 5 minute close above it at 09:30, entry 102 at 09:35, stop 99, target 108
-WIN = [(0, 99.0), (5, 101.0), (10, 100.0), (15, 102.0), (20, 102.0), (25, 108.0), (30, 100.0)]
+# (the 09:40 bar trades past the target, which is what fills it; a touch would not)
+WIN = [(0, 99.0), (5, 101.0), (10, 100.0), (15, 102.0), (20, 102.0), (25, 108.0), (26, 108.5), (30, 100.0)]
 
 
 def test_range_is_by_the_clock_and_entry_is_the_next_bar():

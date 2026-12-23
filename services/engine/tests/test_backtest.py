@@ -63,6 +63,30 @@ def test_both_hit_in_one_bar_follows_intrabar_rule():
     assert r["trades"] == [] and r["rows"][0]["ambiguous_bars"] == 1
 
 
+def test_target_only_fills_when_price_trades_past_it():
+    # stop at range low 99, risk 4, 0.5R target = 105. A bar that only reaches 105 does not fill the limit order.
+    head = [(100, 101, 99, 100), (100, 102, 99, 101), (101, 103, 100, 103)]
+    p = orb(stop_type="range", target_type="r", target_value=0.5)
+    touched = head + [(103, 105, 102.5, 104), (104, 104.5, 103, 104)]
+    t = run_backtest("opening_range_breakout", p, bars([touched]), EX)["trades"][0]
+    assert t["reason"] == "session_end" and t["exit"] == 104
+    through = head + [(103, 105.05, 102.5, 104), (104, 104.5, 103, 104)]
+    t = run_backtest("opening_range_breakout", p, bars([through]), EX)["trades"][0]
+    assert t["reason"] == "target" and t["exit"] == 105
+    short = [(100, 101, 99, 100), (100, 101, 98, 99), (99, 99, 97, 97),          # close 97 < 98: breakout short
+             (97, 97.5, 95, 96), (96, 97, 95.5, 96)]                              # target 97 - 0.5 x 4 = 95, touched only
+    t = run_backtest("opening_range_breakout", p, bars([short]), EX)["trades"][0]
+    assert t["side"] == "short" and t["reason"] == "session_end"
+
+
+def test_a_touch_that_rounding_leaves_a_hair_below_is_still_only_a_touch():
+    # 100.1 + 0.2 is 100.3 on the screen and 100.29999999999998 in floating point.
+    day = [(100, 100.05, 99.95, 100), (100, 100.05, 99.95, 100), (100, 100.1, 100, 100.1),
+           (100.1, 100.3, 100.05, 100.2), (100.2, 100.25, 100.1, 100.2)]
+    p = orb(target_type="points", target_value=0.2)
+    assert run_backtest("opening_range_breakout", p, bars([day]), EX)["trades"][0]["reason"] == "session_end"
+
+
 def test_gap_through_stop_fills_at_open_with_slippage_and_costs():
     s = [(100, 101, 99, 100), (100, 102, 99, 101), (101, 103, 100, 103),
          (103, 104, 102, 103), (97, 98, 96, 97)]          # opens at 97, below stop 99
