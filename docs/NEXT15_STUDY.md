@@ -36,4 +36,46 @@ So it rarely says anything far from a coin flip, and its "down" is barely below 
 - Spot prices only. No futures, costs or option prices, and no trade was tested.
 - Nothing from 18 November 2024 on has been tested.
 
-It is not on the site.
+## Round 2: how far it can move, and what a desk would add
+
+Rules and code: `services/engine/engine/desk15_study.py`, committed before the first run on real data, with one
+change made after that run stopped (an index with no scored day is left out; NIFTY never is). Run:
+https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51252567742
+
+**Size of the next 15 minutes: passed clearly.** The model reads the recent bars, the day so far, the 09:15
+forecast, India VIX and the time of day. Its rivals were the usual size at that time, leaned towards recent
+movement or towards today's. QLIKE, lower is better.
+
+| Index | Days | Recent rule | Today rule | Model | Ended inside 1 SD | Inside 2 SD |
+| --- | --- | --- | --- | --- | --- | --- |
+| NIFTY | 921 | 0.2353 | 0.2353 | 0.1938 | 73% | 95% |
+| BANKNIFTY | 920 | 0.2438 | 0.2417 | 0.2005 | 74% | 95% |
+| SENSEX | 252 | 0.2988 | 0.2941 | 0.2519 | 76% | 95% |
+
+**Desk inputs: nothing proven.** Signed futures volume, futures volume, basis, open interest, the other index's
+lead and VIX changes, from front month futures. The bar was a chance of luck below 1%.
+
+| Added to price alone | NIFTY chance of luck | BANKNIFTY |
+| --- | --- | --- |
+| Size | 5.9%, and worse in the second half | 7.2% |
+| Up or down | 20% | 35% |
+| Up or down, 5 minutes later | worse than price alone | worse than price alone |
+
+Range against directional still failed (NIFTY, desk inputs over the bar: 25%). SENSEX futures start too late for
+any desk fit.
+
+Limits:
+
+- The two rivals each lean on one number. A simple rule combining several was not tried, so the gain is not
+  proof that the regression's form matters.
+- Order book flow, dealer gamma from option open interest and the index's own shares were not tested: the first is
+  not stored, option history is too short, and shares need membership history.
+- The size is where the price ends 15 minutes later, not the high or low touched on the way.
+- Nothing from 18 November 2024 on has been tested.
+
+## On the site
+
+Markets, Next day, Nifty, "Next 15 minutes" (`services/engine/engine/next15.py`): the price only up or down
+chance from round 1, and the size from round 2, each with how it did on the days before the held back date.
+Those days alone are fitted and counted. Range against directional is not shown. It reads ICICI's bars and has not
+been run with a live login.

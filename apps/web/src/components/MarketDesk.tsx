@@ -12,6 +12,7 @@ import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
 import { DuringDay } from "./live/DuringDay";
 import { MorningCard } from "./live/MorningCard";
+import { Next15 } from "./live/Next15";
 import { NextSession } from "./live/NextSession";
 import { GarchPanel } from "./live/GarchPanel";
 import { PriceSimulation } from "./live/PriceSimulation";
@@ -164,7 +165,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
 
         <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
           {children}
-          {ready && path === NEXT && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <><MorningCard /><DuringDay /></>}
+          {ready && path === NEXT && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <><MorningCard /><Next15 /><DuringDay /></>}
           {ready && path === NEXT && (at.venue === "us" ? <StoredNext key={at.symbol} product={at.symbol} />
             : sessions ? <NextSession key={series} {...sessions} name={label} india={at.venue === "india"} />
             : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}

@@ -1,45 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Intraday } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { ErrorNote, Note } from "../ui";
 import { ExpiryWarning, Levels, share } from "./MorningCard";
 import { price } from "./PriceChart";
+import { useReading } from "./useReading";
 
 const HEADLINE = { calmer: "Today is running calmer than expected", usual: "Today is running about as expected", hotter: "Today is running hotter than expected" };
-const STEP = 5 * 60_000;
-
-/** Reads once, then again just after each 5 minute bar closes. An older reading stays on screen if one read fails. */
-function useReading(on: boolean) {
-  const [state, set] = useState<{ data?: Intraday; error?: string }>({});
-  useEffect(() => {
-    if (!on) return;
-    const ctrl = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function read() {
-      let again = true;
-      try {
-        const r = await fetch("/api/markets/morning/now", { signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(115_000)]) });
-        const data = await r.json();
-        if (ctrl.signal.aborted) return;
-        if (r.ok) { set({ data }); again = !data.final; }
-        else {
-          set((old) => ({ data: old.data, error: data.error || "No reading returned." }));
-          again = r.status !== 401;
-        }
-      } catch {
-        if (!ctrl.signal.aborted) set((old) => ({ data: old.data, error: "The reading did not finish. It will be tried again." }));
-      }
-      // Indian clock time is a whole number of 5 minute steps from UTC, so the next close is the next step.
-      if (again && !ctrl.signal.aborted) timer = setTimeout(read, STEP - (Date.now() % STEP) + 15_000);
-    }
-    void read();
-    return () => { ctrl.abort(); clearTimeout(timer); };
-  }, [on]);
-  return state;
-}
-
 function Answer({ data: d }: { data: Intraday }) {
   return (
     <div className="space-y-3">
@@ -63,7 +32,7 @@ function Answer({ data: d }: { data: Intraday }) {
 /** The forecast during the session, from today's bars. It asks ICICI, so it starts only when asked to. */
 export function DuringDay() {
   const [on, setOn] = useState(false);
-  const { data, error } = useReading(on);
+  const { data, error } = useReading<Intraday>("/api/markets/morning/now", on);
   return (
     <section className="panel space-y-4" aria-label="During the day">
       <h2 className="panel-title">During the day</h2>
