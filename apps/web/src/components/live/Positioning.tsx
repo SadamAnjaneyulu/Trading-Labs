@@ -55,7 +55,8 @@ function LevelTable({ title, rows }: { title: string; rows: Level[] }) {
 export function headline(c: Change): string {
   const what = `${at(c.strike)} ${c.right === "call" ? "calls" : "puts"}`;
   const moved = `${what}: ${whole(Math.abs(c.change))} ${c.change > 0 ? "added" : "closed"} since the last close`;
-  if (!c.action || c.action === "unclear") return `The biggest change is in the ${moved}. Volatility barely moved there, so it does not show who pushed.`;
+  if (!c.action) return `The biggest change is in the ${moved}. Volatility there cannot be compared with the last close, so who pushed is unknown.`;
+  if (c.action === "unclear") return `The biggest change is in the ${moved}. Volatility barely moved there, so it does not show who pushed.`;
   const reads = { written: "fell, which reads as new selling", bought: "rose, which reads as new buying", writers_out: "rose, which reads as sellers getting out", buyers_out: "fell, which reads as buyers getting out" }[c.action];
   return `The biggest change is in the ${moved}. Volatility at that strike ${reads}.`;
 }
@@ -68,14 +69,17 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
   const centre = slice.rows.findIndex((r) => r.strike === atTheMoney(slice)?.strike);
   const shown = slice.rows.slice(Math.max(0, centre - AROUND), centre + AROUND + 1);
   const share = new Map(shares.map((s) => [s.strike, s.share]));
+  // The desk streams only the strikes around the price, so every figure here is about those and no others.
+  const read = slice.rows.length ? `the ${slice.rows.length} strikes being read, ${at(slice.rows[0].strike)} to ${at(slice.rows.at(-1)!.strike)}` : "no strikes yet";
   return (
     <section className="space-y-6" aria-label="Positioning">
       <div className="space-y-2">
         <h3 className="max-w-[60ch] text-[20px] font-semibold leading-snug">
           {calls[0] && puts[0] ? `Most open calls sit at ${at(calls[0].strike)} and most open puts at ${at(puts[0].strike)}, with the price at ${at(Math.round(slice.forward))}.` : "Waiting for open interest."}
         </h3>
+        <p className="max-w-[75ch] text-[15.5px] text-dim">Everything below counts {read}. Positions outside them are not seen.</p>
         {list[0] && <p className="max-w-[75ch] text-[15.5px]">{headline(list[0])}</p>}
-        {sums && <p className="text-[15.5px] text-dim">Since {since ? `the close of ${since}` : "the last close"}, open calls changed by <b className="num">{signedWhole(sums.call)}</b> and open puts by <b className="num">{signedWhole(sums.put)}</b>, in the units ICICI reports.</p>}
+        {sums && <p className="text-[15.5px] text-dim">Since {since ? `the close of ${since}` : "the last close"}, across those strikes open calls changed by <b className="num">{signedWhole(sums.call)}</b> and open puts by <b className="num">{signedWhole(sums.put)}</b>, in the units ICICI reports.</p>}
         {!sums && <p className="hint">This feed does not send the change in open interest, so only where the positions sit is shown.</p>}
       </div>
 
@@ -83,7 +87,7 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
         <LevelTable title="Calls above the price" rows={calls} />
         <LevelTable title="Puts below the price" rows={puts} />
       </div>
-      <Note>These strikes hold the most contracts on this expiry. Traders often call them resistance and support. Whether the price respects them has not been tested here.</Note>
+      <Note>Of the strikes read, these hold the most contracts on this expiry. Traders often call them resistance and support. Whether the price respects them has not been tested here.</Note>
 
       <Bars title="Open interest by strike (calls left and red, puts right and green)" rows={shown.map((r) => ({ strike: r.strike, values: [
         { v: r.call?.oi ?? 0, label: `calls ${whole(r.call?.oi ?? 0)}`, className: "fill-ask" },
@@ -118,7 +122,7 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
         { v: share.get(r.strike) ?? 0, label: `${((share.get(r.strike) ?? 0) * 100).toFixed(1)}% of the total`, className: "fill-accent" },
       ] }))} />
       <p className="hint max-w-[90ch]">
-        {shares.length ? `${Math.round(nearShare(slice, shares) * 100)}% of it sits within 1% of the price. ` : ""}
+        {shares.length ? `${Math.round(nearShare(slice, shares) * 100)}% of the total across the strikes read sits within 1% of the price. ` : ""}
         A hedger of these contracts has to trade most when the price moves near the tallest bars. Which way they trade depends on who sold them, which open interest does not show.
         A 2025 study of Indian retail traders found they mostly hold bought options; where their sellers hedge, that would make them buy rises and sell falls, adding to a move. That is a reading, not a test.
       </p>
