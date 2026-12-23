@@ -13,9 +13,9 @@ const EXPIRY_MOVED = "2025-09-01";   // Nifty's weekly expiry went from Thursday
 export const share = (k: number, n: number) => (n ? pct01(k / n, 0) : "—");
 
 /** The forecast still carries the old Thursday expiry, so it is weakest on the two days that matter most to a seller. */
-export function ExpiryWarning({ date, fittedTo }: { date: string; fittedTo: string }) {
+export function ExpiryWarning({ date }: { date: string }) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  if (fittedTo >= EXPIRY_MOVED || (day !== 2 && day !== 4)) return null;
+  if (day !== 2 && day !== 4) return null;                  // the model marks Thursdays whatever days it learned on
   return (
     <p className="text-[15px] font-medium text-caution">
       {day === 2 ? "Tuesday is now Nifty's expiry day, and the forecast gives nothing extra for it." : "The forecast still treats Thursday as expiry day. Expiry is now Tuesday."} How far off this makes it has not been tested.
@@ -51,7 +51,7 @@ function Answer({ data: d }: { data: Morning }) {
     <div className="space-y-3">
       <p className="text-[22px] font-semibold leading-snug">{HEADLINE[d.size.label]}. From open to close, one standard deviation is {price(d.sd_points)} points ({pct01(d.sd, 2)}).</p>
       {d.stale && <p className="text-[15px] font-medium text-caution">The stored data ends on {d.data_to}. If NSE traded after that, download it first, or the gap and yesterday&apos;s move are wrong.</p>}
-      <ExpiryWarning date={d.date} fittedTo={d.fitted_to} />
+      <ExpiryWarning date={d.date} />
       <p className="text-[15px] text-dim">For {d.date}. Open {price(d.open)}, a gap of {d.gap > 0 ? "+" : ""}{pct01(d.gap, 2)} from {price(d.last_close)} on {d.data_to}. India VIX closed at <span className="num">{d.vix.toFixed(2)}</span>.</p>
       <Levels levels={d.levels} at={d.open} name="Open" />
       <p className="text-[15.5px]">No option prices were compared. A calm or wild day may already be in the premium, so this alone does not say sell or buy.</p>

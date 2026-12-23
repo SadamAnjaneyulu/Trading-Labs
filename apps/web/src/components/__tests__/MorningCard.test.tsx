@@ -30,7 +30,7 @@ describe("the 9:15 card", () => {
   });
   it("reads again on a second press and warns on the old and new expiry days", async () => {
     let date = "2026-12-29";                                  // a Tuesday
-    const fetch = vi.fn(async () => Response.json({ ...card, date }));
+    const fetch = vi.fn(async () => Response.json({ ...card, date, fitted_to: "2026-12-22" }));    // learned on new days too: still warns
     vi.stubGlobal("fetch", fetch);
     render(<MorningCard />);
     fireEvent.change(screen.getByLabelText(/Nifty open/), { target: { value: "24000" } });

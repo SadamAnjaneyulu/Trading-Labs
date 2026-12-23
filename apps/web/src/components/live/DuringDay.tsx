@@ -45,7 +45,7 @@ function Answer({ data: d }: { data: Intraday }) {
     <div className="space-y-3">
       <p className="text-[22px] font-semibold leading-snug">{HEADLINE[d.label]}. From here, one standard deviation to the close is {price(d.sd_points)} points ({pct01(d.sd, 2)}).</p>
       {d.stale && <p className="text-[15px] font-medium text-caution">The stored data ends on {d.data_to}. If NSE traded after that, download it first, or this reading is wrong.</p>}
-      <ExpiryWarning date={d.date} fittedTo={d.fitted_to} />
+      <ExpiryWarning date={d.date} />
       <p className="text-[15px] text-dim">As at {d.as_at} IST on {d.date}: Nifty {price(d.price)}, from an open of {price(d.open)}.</p>
       <p className="text-[15.5px]">The rest of the day is expected to move <b className="num">{d.reading.toFixed(2)}×</b> what 9:15 expected. After readings like this, it moved <b className="num">{d.followed.moved.toFixed(2)}×</b> over {d.followed.days} past days.</p>
       <Levels levels={d.levels} at={d.price} name="Now" />
