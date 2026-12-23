@@ -21,6 +21,8 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from . import day_study as ds
+from . import reel_study as rs
+from . import touch_odds
 from . import update_study as us
 from .api import Strict, app
 from .lake import Lake, LakeError
@@ -99,7 +101,8 @@ def _counted(price: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.nda
             "levels": levels, "closes": closes, "known": known}
 
 
-def card(d: ds.Days, vix_by_day: dict[date, float], today: date, open_: float, frozen_before: date) -> dict:
+def card(d: ds.Days, vix_by_day: dict[date, float], today: date, open_: float, frozen_before: date,
+         minutes: rs.Days | None = None) -> dict:
     p = _prepare(d, vix_by_day, today, open_, frozen_before)
     d, s, var, k, last = p["d"], p["s"], p["var"], p["k"], p["last"]
     out = _counted(s["open"][:k], s["high"][:k], s["low"][:k], s["close"][:k], var[:k], open_, var[-1])
@@ -119,7 +122,18 @@ def card(d: ds.Days, vix_by_day: dict[date, float], today: date, open_: float, f
         "fitted_to": d.dates[k - 1].isoformat(), "counted_from": d.dates[int(np.flatnonzero(known)[0])].isoformat(),
         "size": {"label": SIZES[mine], "days": int(len(days)), "range": float(np.median(width)),
                  "over_1_percent": int((moved > 0.01).sum())},
-    } | out
+    } | out | _touch(minutes, d.dates[:k], var, k)
+
+
+def _touch(minutes: rs.Days | None, counted: list, var: np.ndarray, k: int) -> dict:
+    """The touch odds from the same counted days, or why there are none. It never stops the card."""
+    if minutes is None:
+        return {}
+    known = dict(zip(counted, (float(x) for x in var[:k])))
+    try:
+        return {"touch": touch_odds.table(minutes.take(np.array([x in known for x in minutes.dates], bool)), known, float(var[-1]))}
+    except ValueError as err:
+        return {"touch_error": str(err)}
 
 
 def today_slots(minutes: list[tuple[int, float, float, float, float]]) -> tuple[float, np.ndarray]:
@@ -187,6 +201,7 @@ def during(d: ds.Days, vix_by_day: dict[date, float], today: date, minutes: list
 
 
 _READ: dict[date, tuple[float, ds.Days, dict]] = {}
+_BARS: dict[date, object] = {}          # the 1 minute bars behind it, for the touch odds
 KEEP_SECONDS = 600                  # the stored days are read once, then reused for this long
 
 
@@ -205,6 +220,8 @@ def _stored(today: date) -> tuple[ds.Days, dict]:
     v = read("INDIAVIX")
     vix = {d: float(c) for d, c in zip(v["session_date"].to_pylist(), v["close"].to_pylist()) if c and c > 0}
     days = ds.to_days(bars)
+    _BARS.clear()
+    _BARS[today] = bars
     if days.n and days.dates[-1] in vix:          # keep only a complete read, so a new download shows at once
         _READ.clear()
         _READ[today] = (monotonic(), days, vix)
@@ -221,7 +238,8 @@ class MorningIn(Strict):
 def markets_morning(body: MorningIn):
     try:
         days, vix = _stored(body.today)
-        return card(days, vix, body.today, body.open, body.frozen_before)
+        minutes = rs.to_days(_BARS[body.today]) if body.today in _BARS else None
+        return card(days, vix, body.today, body.open, body.frozen_before, minutes)
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
 

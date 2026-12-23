@@ -176,21 +176,27 @@ HORIZONS = {"within 60 minutes": 60, "by 15:30": MINUTES}
 _phi = lambda z: 0.5 * (1 + math.erf(z / math.sqrt(2)))
 
 
+def touch_scaled(d: Days, v: np.ndarray, profile: np.ndarray, span: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """From each of TOUCH_TIMES, over `span` minutes: how far price went up and down, that day's expected move then
+    (v: its 09:15 variance), and the first in units of the second. The first day has no past, so no expected move."""
+    move = np.full((d.n, len(TOUCH_TIMES), 2), np.nan)
+    sigma = np.full((d.n, len(TOUCH_TIMES)), np.nan)
+    for j, m in enumerate(TOUCH_TIMES):
+        z = min(m + span, MINUTES)
+        move[:, j, 0] = np.log(d.h[:, m:z].max(axis=1) / d.o[:, m])
+        move[:, j, 1] = np.log(d.o[:, m] / d.l[:, m:z].min(axis=1))
+        sigma[:, j] = np.sqrt(v * profile[:, m:z].sum(axis=1))
+    sigma[0] = np.nan
+    return move, sigma, move / sigma[:, :, None]
+
+
 def touch(d: Days, var: dict, symbol: str) -> list[dict]:
     profile = past_profile(d)
     v = np.array([var.get(x, math.nan) for x in d.dates])
     known = np.isfinite(v)
     out = []
     for label, span in HORIZONS.items():
-        move = np.full((d.n, len(TOUCH_TIMES), 2), np.nan)       # how far price went, up and down
-        sigma = np.full((d.n, len(TOUCH_TIMES)), np.nan)
-        for j, m in enumerate(TOUCH_TIMES):
-            z = min(m + span, MINUTES)
-            move[:, j, 0] = np.log(d.h[:, m:z].max(axis=1) / d.o[:, m])
-            move[:, j, 1] = np.log(d.o[:, m] / d.l[:, m:z].min(axis=1))
-            sigma[:, j] = np.sqrt(v * profile[:, m:z].sum(axis=1))
-        sigma[0] = np.nan
-        scaled = move / sigma[:, :, None]
+        move, sigma, scaled = touch_scaled(d, v, profile, span)
         brier = {k: np.full(d.n, np.nan) for k in ("formula", "past days", "rival")}
         seen = {"formula": [], "past days": []}
         for t in range(d.n):
