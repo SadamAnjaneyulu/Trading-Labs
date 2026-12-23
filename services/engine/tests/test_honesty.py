@@ -280,3 +280,21 @@ def test_carried_part_and_its_random_counterpart_pay_the_same_costs():
         trades = era["metrics"]["total_trades"]
         assert trades > 0
         assert era["metrics"]["net_pnl"] == pytest.approx(-2 * trades + (2 if era["era"] == "confirmation" else 0))
+
+
+def test_random_runs_with_no_spread_still_count():
+    # Prices move only in the bar the rule trades; a random run that never hits it makes 0 on every trade.
+    days = weekdays(date(2023, 1, 2), 26)
+    rng = np.random.default_rng(1)
+    rows = []
+    for _ in days:
+        r, px = [], 100.0
+        for m in range(12):
+            cl = px + (1 + rng.normal(0, 0.1) if m == 1 else 0)
+            r.append((px, max(px, cl), min(px, cl), cl))
+            px = cl
+        rows.append(r)
+    b = make(days, rows)
+    r = era_split("time_slot", EDGE, b, EX, b.session_date[23], runs=50)
+    rnd = r["eras"][1]["random"]
+    assert rnd["runs"] == 50 and rnd["no_spread_runs"] > 0

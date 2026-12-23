@@ -181,14 +181,17 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
             rand_pnl[:, cols] = v
         if ok and len(mine) >= 2:
             m, sd = rand_pnl.mean(axis=1), rand_pnl.std(axis=1, ddof=1)
+            # A run whose trades all made the same amount has no spread: its t is taken as +inf above zero, -inf below
+            # and 0 at zero, so it still counts in the tail instead of being dropped.
             with np.errstate(divide="ignore", invalid="ignore"):
-                rt = np.where(sd > 0, m / (sd / math.sqrt(len(mine))), np.nan)
-            rt = rt[np.isfinite(rt)]
+                rt = np.where(sd > 0, m / (sd / math.sqrt(len(mine))), np.sign(m) * np.inf)
+            rt = np.nan_to_num(rt, nan=0.0, posinf=np.inf, neginf=-np.inf)
             real = row["t_stat"]
             row["random"] = {
                 "runs": int(len(rt)),
-                "t_median": _round(float(np.median(rt)), 3) if len(rt) else None,
-                "t_95th": _round(float(np.quantile(rt, 0.95)), 3) if len(rt) else None,
+                "no_spread_runs": int((sd <= 0).sum()),
+                "t_median": _round(float(np.quantile(rt, 0.5, method="higher")), 3) if len(rt) else None,
+                "t_95th": _round(float(np.quantile(rt, 0.95, method="higher")), 3) if len(rt) else None,
                 "t_min": _round(float(rt.min()), 3) if len(rt) else None,
                 "t_max": _round(float(rt.max()), 3) if len(rt) else None,
                 # one sided: how often the random rule does at least as well as the real one

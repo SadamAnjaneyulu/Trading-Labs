@@ -102,7 +102,8 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unkn
     }
     const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
     // Gated tests read every session up to their own is_end, whether or not they went on to the held back days.
-    if (s.kind === "checks" || s.kind === "events") return !!own.is_end && own.is_end.slice(0, 10) > isEnd;
+    // The honesty pack reads the same way, every session up to its is_end and none after.
+    if (s.kind === "checks" || s.kind === "events" || s.kind === "honesty") return !!own.is_end && own.is_end.slice(0, 10) > isEnd;
     // A validation, ML run or profile was built on every session up to its own cutoff. The log has only what came after
     // that, so when the held back days end by then, nothing else would count it.
     const cutoff = (own.is_end ?? own.request?.is_end)?.slice(0, 10);

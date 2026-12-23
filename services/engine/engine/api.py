@@ -648,9 +648,9 @@ class HonestyIn(BacktestIn):
 def research_honesty(body: HonestyIn):
     """The honesty pack for one version: fill convention stress, era split with a random rule, month by month
     stability and, for NIFTY and SENSEX, the expiry era audit. Reads only sessions up to is_end."""
-    # Nothing after is_end is loaded or fingerprinted: the cap keeps the read small and the filter drops any
-    # bar of a later session that opened before midnight UTC.
-    cap = datetime.combine(body.is_end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+    # Nothing after is_end is fingerprinted or used. The read stops two UTC days later, so an is_end session that runs
+    # past midnight UTC keeps its last bars, and the filter on session_date drops every bar of a later session.
+    cap = datetime.combine(body.is_end + timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc)
     end = body.end if body.end is None or body.end.tzinfo else body.end.replace(tzinfo=timezone.utc)
     t = _load_bars(body.model_copy(update={"end": min(end, cap) if end else cap}))
     t = t.filter(pc.less_equal(t["session_date"], pa.scalar(body.is_end, t.schema.field("session_date").type)))

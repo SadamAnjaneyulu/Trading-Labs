@@ -257,7 +257,7 @@ export type MlResult = Omit<ValidateResult, "template"> & {
 export type BucketStats = { n: number; mean_bps: number | null; sd_bps: number | null; t_stat: number | null; p_value: number | null; hit_rate: number | null; q_value?: number };
 export type HonestyEra = {
   era: "development" | "confirmation"; first: string; last: string; sessions: number; metrics: Seven; t_stat: number | null;
-  random: { runs: number; t_median: number | null; t_95th: number | null; t_min: number | null; t_max: number | null; p_value: number | null } | null;
+  random: { runs: number; no_spread_runs?: number; t_median: number | null; t_95th: number | null; t_min: number | null; t_max: number | null; p_value: number | null } | null;
 };
 export type ExpiryEra = { name: string; first: string; last: string | null; weekly_expiry: string; monthly_expiry: string };
 export type ExpiryAudit = {
