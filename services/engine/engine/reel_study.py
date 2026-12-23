@@ -561,6 +561,8 @@ def ranking(calendar: list, o: np.ndarray, c: np.ndarray, value: np.ndarray,
         design = np.column_stack([np.ones(len(r)), common])
         left = r - design @ np.linalg.lstsq(design, r, rcond=None)[0]
         live = np.isfinite(o[first, names])          # one with no opening price next week cannot be bought
+        if live.sum() < min(pick, 2 * hold):         # too few could be bought to compare anything
+            continue
         later = held_return(o[:, names[live]], c[:, names[live]], first, last)
         week_reversal = -r[-5:, live].sum(axis=0)
         long_momentum = np.prod(1 + r[-60:, live], axis=0) - 1

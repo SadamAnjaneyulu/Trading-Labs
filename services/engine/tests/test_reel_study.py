@@ -193,3 +193,17 @@ def test_stock_picks_do_not_change_with_the_week_they_are_held(monkeypatch):
         rs.ranking(calendar, o, closes, c * 1000, pick=50, hold=5)
         out.append(list(seen))
     assert out[0] == out[1] and out[0]
+
+
+def test_a_week_in_which_nothing_can_be_bought_is_left_out():
+    calendar = weekdays(date(2020, 1, 1), 600)
+    rng = np.random.default_rng(3)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, (600, 60)), axis=0))
+    o = c * (1 + rng.normal(0, 0.002, c.shape))
+    whole = rs.ranking(calendar, o, c, c * 1000, pick=50, hold=5)
+    last = calendar[-1].isocalendar()[:2]
+    first = next(i for i, d in enumerate(calendar) if d.isocalendar()[:2] == last)
+    o[first] = np.nan                                                 # no opening prices at the start of the last week
+    cut = rs.ranking(calendar, o, c, c * 1000, pick=50, hold=5)
+    assert [r["Weeks"] for r in cut] == [r["Weeks"] - 1 for r in whole]
+    assert all(math.isfinite(r["Rank score over 1 week reversal"]) for r in cut)
