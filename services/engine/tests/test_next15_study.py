@@ -56,3 +56,10 @@ def test_a_pass_needs_every_index_and_both_halves():
     assert not nx.passes(result | {"SENSEX": {"up": good | {"gain": -0.01}}}, "up")
     assert not nx.passes(result | {"NIFTY": {"up": good | {"luck": 0.04}}}, "up")
     assert not nx.passes(result | {"NIFTY": {"up": good | {"first_half": -0.01}}}, "up")
+
+
+def test_a_later_start_moves_the_outcome_and_not_what_was_known(data):
+    d, vix, t = data
+    late = nx.table(d, vix, delay=1)
+    np.testing.assert_allclose(late["X"], t["X"], rtol=1e-12)
+    np.testing.assert_array_equal(late["y"]["up"][:, 0], t["y"]["up"][:, 1])

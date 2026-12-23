@@ -39,8 +39,9 @@ NAMES = ("last 5 minutes' move", "last 15 minutes' move", "last hour's move", "m
          "gap", "India VIX", "yesterday's move")
 
 
-def table(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
-    """For every day and time: what was known, what then happened, and how often it had happened before."""
+def table(d: ds.Days, vix_by_day: dict[date, float], delay: int = 0) -> dict:
+    """For every day and time: what was known, what then happened, and how often it had happened before.
+    `delay` starts the 15 minutes that many bars after what was known."""
     s = ds.shape(d)
     vix = np.array([vix_by_day.get(x, np.nan) for x in d.dates])
     m = ds.morning(d, s, vix)
@@ -70,10 +71,11 @@ def table(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
             np.full(d.n, k / ds.BARS_A_DAY), np.full(d.n, (k / ds.BARS_A_DAY) ** 2), m["gap"] / sigma,
             np.log(m["vix"]), yesterday / sigma])
 
-        end = price[:, k + AHEAD]
-        hi, lo = d.h[:, k:k + AHEAD].max(axis=1), d.l[:, k:k + AHEAD].min(axis=1)
-        y["up"][:, i] = np.where(full & (end != now), end > now, np.nan)
-        y["directional"][:, i] = np.where(full, np.abs(end - now) / np.maximum(hi - lo, 1e-9) >= ds.TREND, np.nan)
+        start, after = price[:, k + delay], k + delay
+        end = price[:, after + AHEAD]
+        hi, lo = d.h[:, after:after + AHEAD].max(axis=1), d.l[:, after:after + AHEAD].min(axis=1)
+        y["up"][:, i] = np.where(full & (end != start), end > start, np.nan)
+        y["directional"][:, i] = np.where(full, np.abs(end - start) / np.maximum(hi - lo, 1e-9) >= ds.TREND, np.nan)
         for q in QUESTIONS:
             known = np.isfinite(y[q][:, i])
             base[q][:, i] = ds.past_share_of_mean(np.where(known, y[q][:, i], 0), known)
@@ -118,8 +120,8 @@ def score(p: np.ndarray, y: np.ndarray, base: np.ndarray) -> dict:
             "highest_tenth": {"said": float(P[P >= high].mean()), "happened": float(Y[P >= high].mean())}}
 
 
-def study(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
-    t = table(d, vix_by_day)
+def study(d: ds.Days, vix_by_day: dict[date, float], delay: int = 0) -> dict:
+    t = table(d, vix_by_day, delay)
     return {q: score(walk(t["X"], t["y"][q]), t["y"][q], t["base"][q]) for q in QUESTIONS}
 
 
@@ -137,6 +139,13 @@ def run(lake: Lake) -> dict:
         print(f"{symbol}: {json.dumps(_clean(out[symbol]))}", flush=True)
     out["passes"] = {q: passes(out, q) for q in QUESTIONS}
     print("Passes:", out["passes"], flush=True)
+    if out["passes"]["up"]:                                   # the check the rules ask for before it is believed
+        late = {symbol: study(ds.load(lake, market, symbol), vix, delay=1)
+                for market, symbol in (("nse", "NIFTY"), ("nse", "BANKNIFTY"), ("bse", "SENSEX"))}
+        for symbol, r in late.items():
+            print(f"LATE {symbol}: {json.dumps(_clean(r['up']))}", flush=True)
+        out["late"] = late | {"passes": passes(late, "up")}
+        print("Up still passes started 5 minutes later:", out["late"]["passes"], flush=True)
     return out
 
 
