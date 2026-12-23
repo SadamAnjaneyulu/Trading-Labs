@@ -10,8 +10,7 @@ export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies r
 
 export const TOOL_GROUPS = {
   backtest: ["run_backtest", "time_of_day_profile", "list_instruments"],
-  validate: ["validate_strategy", "run_checks"],
-  honesty: ["honesty_checks", "expiry_audit"],
+  validate: ["validate_strategy", "run_checks", "honesty_checks", "expiry_audit"],
   code: ["check_strategy_code", "run_python_strategy", "get_example_code"],
   code_files: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
   study: ["study_condition", "order_book_study", "series_stats", "list_templates"],
@@ -37,7 +36,7 @@ const LOAD_TOOLS = {
   type: "function" as const,
   function: {
     name: "load_tools",
-    description: `Get more tools, then call them. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
+    description: `Get more tools to call. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
     parameters: { type: "object", properties: { group: { type: "string", enum: GROUP_NAMES } }, required: ["group"] } as Record<string, unknown>,
   },
 };
