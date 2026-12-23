@@ -62,3 +62,17 @@ missing. It also rebuilds the catalog, which a cancelled download does not. It n
 The flags of [DHAN_HISTORY.md](DHAN_HISTORY.md#reading-a-quality-report), plus `no_price`. Market hours are 09:15 to
 15:30 IST, and for futures and options 15:40 from 3 August 2026 and 15:45 from 7 December 2026. Stocks in the closing
 auction between August and December 2026 can show about 15 `missing_minutes` a day.
+
+## Running on Kaggle
+
+`services/kaggle_jobs/groww_download.py` runs the same download as a daily Kaggle notebook, up to 11.5 hours a day.
+Kaggle allows personal, non-commercial use only, and its Acceptable Use Policy (kaggle.com/aup) bans "activity
+unrelated to ML data science". A market data download for your own research is a grey area under that rule.
+
+1. Kaggle account, phone verified (needed for internet access). Keep the notebook private.
+2. Add-ons, then Secrets: `HF_NAMESPACE`, `HF_BUCKET`, `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY`,
+   `GROWW_API_KEY`, `GROWW_API_SECRET`. Tick each one for the notebook.
+3. Paste the file into one cell, switch Internet on, Save Version with "Save & Run All", then set it to run daily.
+4. Approve the Groww key after 06:00 IST, before the run starts.
+
+The ledger has one writer: do not run the download on GitHub and Kaggle at the same time.
