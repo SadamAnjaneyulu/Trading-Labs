@@ -40,6 +40,8 @@ describe("docked research agent", () => {
     const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
     expect(body.page).toBe("strategy registry");
     expect(body.question).toBe("Is there a 15 minute bias on MNQ?");
+    // The tables and charts are fetched apart from the page, so they follow the words.
+    await waitFor(() => expect(within(panel).getByText(/Every bucket/)).toBeTruthy());
     // Time profile: one bar per bucket, the table, the out of sample check.
     expect(panel.querySelectorAll("svg[role=img] rect").length).toBe(profile.buckets.length);
     expect(within(panel).getByText(/Every bucket/)).toBeTruthy();
