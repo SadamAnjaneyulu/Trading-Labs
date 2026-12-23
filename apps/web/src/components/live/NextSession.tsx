@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Count, LevelRow, Outlook, Reach, RangeSpan } from "@/lib/engine";
 import { group, tfName, type ChartVenue } from "@/lib/live/candles";
 import { pct01 } from "@/lib/format";
+import { lotsFor } from "@/lib/live/size";
 import { ErrorNote, Note } from "../ui";
 import { ChartControls, price, PriceChart, useChartChoice } from "./PriceChart";
 import { useSeries } from "./useSeries";
@@ -36,6 +37,34 @@ function Part({ title, how, children }: { title: string; how: React.ReactNode; c
       {children}
       <p className="hint max-w-[90ch]">{how}</p>
     </section>
+  );
+}
+
+const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+/** The lot size is typed by the user: exchanges change it, so none is filled in. */
+function LotSize({ move }: { move: number }) {
+  const [risk, setRisk] = useState("");
+  const [lot, setLot] = useState("");
+  const out = lotsFor(Number(risk), move, Number(lot));
+  return (
+    <Part title="How many lots that move allows" how="Lots = rupees you can risk ÷ (expected move × lot size), rounded down. It is for futures: an option's price does not move point for point. The expected move is a typical size, not the most: price often goes further, so it is not a stop. Sizing this way keeps the risk steady. It does not create profit.">
+      <div className="flex flex-wrap gap-3">
+        <label className="field">
+          <span>Rupees you can risk</span>
+          <input className="input num" inputMode="numeric" value={risk} onChange={(e) => setRisk(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Lot size of the contract</span>
+          <input className="input num" inputMode="numeric" value={lot} onChange={(e) => setLot(e.target.value)} />
+        </label>
+      </div>
+      <p className="text-[16px]" role="status">
+        {!out ? "Type both to see the number of lots."
+          : out.lots ? <><b className="num">{out.lots}</b> {out.lots === 1 ? "lot" : "lots"}. A move of {price(move)} points against you loses {rupees(out.perLot)} a lot, {rupees(out.lots * out.perLot)} in all.</>
+          : <>None. One lot already loses {rupees(out.perLot)} on a move of {price(move)} points, more than you allowed.</>}
+      </p>
+    </Part>
   );
 }
 
@@ -136,6 +165,8 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
         </dl>
         <p className="hint">{w.from} to {w.to}, ranked against {w.runs} earlier stretches of the same length, which overlap. Straightness is the net move divided by the sum of the daily moves.</p>
       </div>
+
+      {india && <LotSize move={data.close * f.move} />}
 
       <Part title="Levels from probability" how={<>Each past day&apos;s high and low are measured from the close before it, in units of that day&apos;s forecast move. The level for 1 in 10 is the point only a tenth of days went beyond, scaled by tomorrow&apos;s forecast. The check repeats this day by day using earlier days only, over {reach.rows[0]?.of ?? 0} days. &quot;Matched&quot; means the stated odds lie inside the 95% interval of what happened.</>}>
         <Table head={["Reached by the next session", "Price", "From last close", "What happened on past days", "Check"]}>

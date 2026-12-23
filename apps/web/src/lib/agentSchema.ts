@@ -41,6 +41,8 @@ const SHORT: Partial<Record<ToolName, string>> = {
 
 /** Shorter wording for argument descriptions, found by how the full one starts. */
 const SHORT_FIELD: [string, string][] = [
+  ["Bar size of the idea", "Bar size, for example 5m, 15m or 1h"],
+  ["Python for a rule no template has", "A rule no template has"],
   ["Lake market key", "nse, bse, cme, binance (spot) or binance-perp"],
   ["Lake symbol key", "For example MNQ, NIFTY or BTCUSDT"],
   ["Keep only bars that open inside these exchange hours", "Exchange hours, for example 09:15-15:30 Asia/Kolkata"],
