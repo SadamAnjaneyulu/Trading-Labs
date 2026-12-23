@@ -95,7 +95,7 @@ describe("a bulk search", () => {
   const grid = { ideas: [idea("AAA", [1, 2, 3]), idea("BBB", [1, 2])], is_end: "2024-12-31", gates: [], gate_rule: "all", max_minutes: 10 };
 
   it("counts every earlier try on its instruments, next to every bulk run", async () => {
-    h.db.searchRun.aggregate = vi.fn(async ({ where }) => ({ _sum: { combinations: where.label ? 100 : where.AND[1].dataset.equals === "AAA" ? 7 : 20 }, _count: { _all: 1 } }));
+    h.db.searchRun.aggregate = vi.fn(async ({ where }) => ({ _sum: { combinations: where.label ? 100 : where.AND[0].OR[0].AND[1].dataset.equals === "AAA" ? 7 : 20 }, _count: { _all: 1 } }));
     await runTool(ctx, "start_bulk_backtest", { ...grid, ideas: [...grid.ideas, idea("AAA", [9])] });
     expect(h.dispatch.mock.calls[0][1]).toMatchObject({ prior_trials: 127 });
   });

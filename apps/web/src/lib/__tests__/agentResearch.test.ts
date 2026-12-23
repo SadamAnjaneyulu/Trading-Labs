@@ -300,7 +300,7 @@ describe("the gated tests", () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, dataset: { ...stored.dataset, request: { ...request, resample_minutes: 15 } } }));
     h.engine.checks = vi.fn(async () => result(true));
     await runTool(ctx, "run_checks", { id: "src" });
-    expect(h.db.oosLook.count.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.db.oosLook.count.mock.calls[0][0].where.OR).toContainEqual({ series: { startsWith: "nse/NIFTY/" } });
     expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe("nse/NIFTY/1m@15m");
   });
 
@@ -469,10 +469,18 @@ describe("test_idea", () => {
     h.db.oosLock.create.mockClear();
     h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-12-02T00:00:00Z") }));
     await runTool(ctx, "test_idea", { ...idea, timeframe: "5m" });
-    expect(h.db.oosLock.findFirst.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.db.oosLock.findFirst.mock.calls[0][0].where.OR).toContainEqual({ series: { startsWith: "nse/NIFTY/" } });
     expect(h.engine.window.mock.calls[1][0].hold_from).toBe("2024-12-02");
     expect(h.db.oosLock.create).not.toHaveBeenCalled();
     await expect(runTool(ctx, "test_idea", { ...idea, is_end: "2025-06-30" })).rejects.toThrow(/locked from 2024-12-02/);
+  });
+
+  it("never lets a related instrument's later lock push its own split later", async () => {
+    // Only a future is locked, and late: the exact series has no lock of its own.
+    h.db.oosLock.findFirst = vi.fn(async ({ where }: { where: { OR: unknown[] } }) => (where.OR.length > 1 ? { oosStart: new Date("2026-06-01T00:00:00Z") } : null));
+    await runTool(ctx, "test_idea", idea);
+    expect(h.engine.window.mock.calls.map((c) => c[0].hold_from)).toEqual([undefined, "2024-12-02"]);
+    expect(h.db.oosLock.create.mock.calls[0][0].data).toMatchObject({ series: "nse/NIFTY/1m", oosStart: new Date("2024-12-02T00:00:00Z") });
   });
 
   it("counts everything tried on the instrument before, whatever the bar size", async () => {

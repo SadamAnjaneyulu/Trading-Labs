@@ -5,6 +5,7 @@ import { INDICES, parseFuture } from "@/lib/holdings";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { engine } from "@/lib/engine";
 import { gridSize } from "./grid";
+import { underlying } from "./underlying";
 import type { UniverseHead, UniverseRow, UniverseView } from "./universeTypes";
 
 export const UNIVERSE_LABEL = "All stocks: ";
@@ -53,7 +54,7 @@ export async function startUniverse(userId: string, via: string, rule: UniverseR
   const perStock: Record<string, string> = {};
   let holdFrom: string | undefined;
   for (const l of locks) {
-    const symbol = l.series.split("/")[1], day = l.oosStart.toISOString().slice(0, 10);
+    const [market, raw] = l.series.split("/"), symbol = raw === "*" ? raw : underlying({ market, symbol: raw }).split("/")[1], day = l.oosStart.toISOString().slice(0, 10);
     if (symbol === "*") holdFrom = !holdFrom || day < holdFrom ? day : holdFrom;
     else if (!perStock[symbol] || day < perStock[symbol]) perStock[symbol] = day;
   }
@@ -84,7 +85,7 @@ async function alreadyShown(userId: string, runId: string, first: string, last: 
     where: { userId, series: { startsWith: "nse/" }, oosFirst: { lte: new Date(`${last}T00:00:00Z`) }, oosLast: { gte: new Date(`${first}T00:00:00Z`) }, NOT: { label: `All stocks test ${runId}` } },
     select: { series: true },
   });
-  return looks.some((l) => { const symbol = l.series.split("/")[1]; return symbol === "*" || isShare({ market: "nse", symbol }); });
+  return looks.some((l) => { const raw = l.series.split("/")[1], symbol = raw === "*" ? raw : underlying({ market: "nse", symbol: raw }).split("/")[1]; return symbol === "*" || isShare({ market: "nse", symbol }); });
 }
 
 type Result = { head: UniverseHead; rows: UniverseRow[] };

@@ -1,5 +1,6 @@
 /** The gated tests: the pass mark of the first step, and what a stored result says in words. Pure. */
 import type { ChecksResult, CheckRow, CheckStep, DataWindow } from "@/lib/engine";
+import { underlying } from "@/lib/research/underlying";
 
 /** What a backtest must show before the harder tests run. The user chose "profit after costs" on 22 Dec 2026. */
 export const BACKTEST_RULE = [
@@ -85,6 +86,7 @@ const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", 
  */
 export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
   const startsLater = (from?: string | null) => Boolean(from && from.slice(0, 10) > heldLast);
+  const of = (series: string) => { const [market, symbol = ""] = series.split("/"); return underlying({ market, symbol }); };
   return runs.filter((r) => {
     // A run that starts after the held back days never saw them. An unknown start counts as seen.
     const span = (r.dataset ?? {}) as { from?: string | null; start?: string | null };
@@ -94,7 +96,7 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unkn
     if (s.kind === "bulk") {
       const asked = (r.grid as { ideas?: { start?: string }[] } | null | undefined)?.ideas ?? [];
       const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
-      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => k.startsWith(`${instrument}/`) && !startsLater(asked[i]?.start))) return false;
+      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => of(k) === of(instrument) && !startsLater(asked[i]?.start))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
     const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
