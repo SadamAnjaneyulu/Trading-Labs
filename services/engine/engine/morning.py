@@ -252,3 +252,15 @@ def markets_intraday(body: IntradayIn):
         return during(days, vix, body.today, minutes, body.frozen_before)
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
+
+
+@app.post("/markets/next15")
+def markets_next15(body: IntradayIn):
+    from . import next15                      # here, because next15 builds on this module
+    try:
+        opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
+        minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
+        days, vix = _stored(body.today)
+        return next15.reading(days, vix, body.today, minutes, body.frozen_before)
+    except (ValueError, OverflowError, LakeError) as err:
+        raise HTTPException(422, str(err))
