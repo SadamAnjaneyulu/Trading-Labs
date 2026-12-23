@@ -7,7 +7,7 @@ import { BASE_TOOLS, groupOf, isToolGroup, offeredTools, startingGroups, TOOL_GR
 import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, type WireMessage } from "./agentTokens";
-import { readyToRun } from "./research/setups";
+import { allStocksCall, readyToRun, wantsAllStocks, type AllStocksCall } from "./research/setups";
 import { STOPPED } from "./chatView";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -34,6 +34,28 @@ export type AgentReply =
 
 /** Said to a model that asked questions when the message already held a whole strategy. Once per question. */
 export const NUDGE = "[App note, not from the user. The message names a standard setup and its exit, so nothing about the rule is missing. Call test_idea now. Ask only if the instrument or bar size is missing, or a rule truly means two things.]";
+
+/** Said to a model that answered a request for every stock without running anything. */
+export const NUDGE_ALL = "[App note, not from the user. test_idea runs the opening range breakout on every stock in one call: market nse, symbol ALL. Call it now. Never say one stock at a time. If some other rule was asked, say only the opening range breakout runs across all stocks.]";
+
+/** The all stocks test started from the user's words, without a model. Its answer is written here, not by a model. */
+async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply> {
+  const p = call.params;
+  const side = p.direction === "both" ? "long or short" : `${p.direction} only`;
+  const open = 9 * 60 + 15, end = open + p.range_bars * Number.parseInt(call.timeframe, 10);
+  const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const rule = `Understood: opening range breakout on every stored NSE stock.\n\n- Range: ${clock(open)} to ${clock(end)}\n- Entry: next bar's open after the first ${call.timeframe.replace("m", " minute")} close outside the range, ${side}, once a day\n- Exit: stop at the other side of the range, target ${p.target_value} times the risk, closed the same day\n- Data: all stored days, newest 30% held back`;
+  try {
+    const out = await runTool("test_idea", call);
+    record({ tool: "test_idea", args: call, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+    const running = out.forModel.startsWith("This test is already running") ? "This test is already running." : "The test has started.";
+    return { ok: true, text: `${rule}\n\n${running} It takes about 15 to 30 minutes. No result yet. The run page shows in sample results by sector first.`, providers: [], steps };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "it failed";
+    record({ tool: "test_idea", args: call, ok: false, error: msg });
+    return { ok: true, text: `${rule}\n\n**The test did not start.** ${msg}`, providers: [], steps };
+  }
+}
 
 /** Pinned settings. Change them only on purpose, since they decide how the agent behaves. */
 export const AI_SETTINGS = {
@@ -380,6 +402,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const record = (s: AgentStep) => { steps.push(s); live?.step(s); };
   if (!chat.length || chat[chat.length - 1].role !== "user") return { ok: false, error: "Type a question first.", steps };
 
+  const all = allStocksCall(chat.filter((m) => m.role === "user").map((m) => m.content));
+  if (all) return await stopped() ? { ok: false, error: STOPPED, steps } : runAllStocks(all, runTool, record, steps);
+
   const ts = targets(env);
   if (!ts.length) return { ok: false, error: "Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.", steps };
 
@@ -408,7 +433,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     const last = waiting || step === AI_SETTINGS.maxSteps - 1 || deadline - Date.now() < AI_SETTINGS.wrapUpMs;
     const tools = last ? null : offeredTools(loaded, checked);
     // A reply that may be replaced by the nudge below is not shown until it is known to stand.
-    const mayNudge = !last && !nudged && !steps.length && readyToRun(chat[chat.length - 1].content);
+    const asked = chat[chat.length - 1].content;
+    const everyStock = wantsAllStocks(asked);
+    const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked));
     const words = live && !mayNudge ? gate(live) : undefined;
     const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words);
     if (!got) {
@@ -423,9 +450,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     providers.push(got.provider);
     const { content, toolCalls } = got.reply;
     if (content.trim() === "OUT_OF_SCOPE") return { ok: true, text: SCOPE_REPLY, providers, steps };
-    if (!toolCalls.length && mayNudge && content.includes("?")) {
+    if (!toolCalls.length && mayNudge && (everyStock || content.includes("?"))) {
       nudged = true;
-      messages.push({ role: "assistant", content }, { role: "user", content: NUDGE });
+      messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });
       continue;
     }
     if (!toolCalls.length || last) {
