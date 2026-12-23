@@ -642,6 +642,16 @@ describe("the user's own opening range message", () => {
     expect(h.engine.window).not.toHaveBeenCalled();
   });
 
+  it("holds a queued test to the words too, since the job runs without them", async () => {
+    h.db.job = { count: vi.fn(async () => 0), create: vi.fn(async () => ({ id: "job1" })) };
+    const queued = { tool: "test_idea", args: sent };
+    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY" }, "submit_job", queued)).rejects.toMatchObject({ say: "Not run: options cannot be backtested yet." });
+    await expect(runTool({ ...ctx, words: `${words} Long only.` }, "submit_job", { tool: "test_idea", args: { ...sent, params: { ...sent.params, direction: "both" } } })).rejects.toThrow(/long only/);
+    expect(h.db.job.create).not.toHaveBeenCalled();
+    await runTool({ ...ctx, words: `${words} Long only.` }, "submit_job", queued);
+    expect(h.db.job.create.mock.calls[0][0].data.args).toMatchObject({ params: { direction: "long", range_bars: 3 }, entry: expect.any(String), exit: expect.any(String) });
+  });
+
   it("refuses a rule other than the one typed, before any data is read", async () => {
     const other = { ...sent, params: { stop_type: "range", target_type: "points", target_value: 2, direction: "both" } };
     await expect(runTool({ ...ctx, words: `${words} Long only.` }, "test_idea", other)).rejects.toThrow(/long only.*target_type to r and target_value to 2/);

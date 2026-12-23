@@ -187,17 +187,25 @@ def other_future(when, entry_bar):
     return f
 
 def one_way(when, k):
-    """Every price from this bar's open on jumps (k above 1) or collapses. The open itself, the fill, stays."""
+    """Every price from this bar's open on is above it (k above 1) or below it. The open itself, the fill, stays.
+
+    Nothing later comes back across the fill, so a side chosen before it can win on one of the two paths at most.
+    """
     f = bars.copy()
-    cols = [c for c in ("open", "high", "low", "close", "volume") if c in f]
+    cols = [c for c in ("open", "high", "low", "close") if c in f]
     for c in cols:
         f[c] = f[c].astype(float)
     later, here = f["ts"] > when, f["ts"] == when
+    fill = float(f.loc[here, "open"].iloc[0])
+    far, further = fill * k, fill * (2 * k - 1)
     for c in cols:
-        f.loc[later, c] *= k if c != "volume" else 10.0 if k > 1 else 0.1
-    far = float(f.loc[here, "open"].iloc[0]) * k
+        # Later bars sit past this bar's close, keeping only a little of their own shape.
+        f.loc[later, c] = further * (f.loc[later, c] / fill).clip(lower=0.01) ** 0.05
     f.loc[here, "close"] = far
-    f.loc[here, "high" if k > 1 else "low"] = far
+    f.loc[here, "high"], f.loc[here, "low"] = max(fill, far), min(fill, far)
+    if "volume" in f:
+        f["volume"] = f["volume"].astype(float)
+        f.loc[f["ts"] >= when, "volume"] *= 10.0 if k > 1 else 0.1
     return f
 
 def futures(base, n):
