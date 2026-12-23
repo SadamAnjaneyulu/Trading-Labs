@@ -111,7 +111,7 @@ export const expiryAuditSchema = z.object({
   timeframe: z.string().max(16).optional(),
 });
 
-export const validateSchema = z.object({export const validateSchema = z.object({
+export const validateSchema = z.object({
   ...series,
   template,
   params,
