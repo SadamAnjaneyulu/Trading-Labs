@@ -85,7 +85,7 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
       </div>
       <Note>These strikes hold the most contracts on this expiry. Traders often call them resistance and support. Whether the price respects them has not been tested here.</Note>
 
-      <Bars title="Open contracts by strike (calls left, puts right)" rows={shown.map((r) => ({ strike: r.strike, values: [
+      <Bars title="Open interest by strike (calls left and red, puts right and green)" rows={shown.map((r) => ({ strike: r.strike, values: [
         { v: r.call?.oi ?? 0, label: `calls ${whole(r.call?.oi ?? 0)}`, className: "fill-ask" },
         { v: r.put?.oi ?? 0, label: `puts ${whole(r.put?.oi ?? 0)}`, className: "fill-bid" },
       ] }))} />
@@ -96,14 +96,14 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
         ] }))} />
         <div className="table-wrap">
           <table className="table">
-            <thead><tr>{["Biggest changes", "Contracts", "Volatility there", "Reads as"].map((h, i) => <th key={h} className={i === 1 || i === 2 ? "text-right" : ""}>{h}</th>)}</tr></thead>
+            <thead><tr>{["Biggest changes", "Open interest", "Volatility there", "Reads as"].map((h, i) => <th key={h} className={i === 1 || i === 2 ? "text-right" : ""}>{h}</th>)}</tr></thead>
             <tbody>
               {list.map((c) => (
                 <tr key={`${c.strike}${c.right}`}>
                   <td className="num">{at(c.strike)} {c.right}</td>
                   <td className="num text-right">{signedWhole(c.change)}</td>
                   <td className="num text-right">{c.vol == null ? "—" : `${c.vol > 0 ? "+" : ""}${(c.vol * 100).toFixed(2)} pts`}</td>
-                  <td className="wrap">{c.action ? ACTION[c.action] : "—"}</td>
+                  <td className="wrap min-w-[150px]">{c.action ? ACTION[c.action] : "—"}</td>
                 </tr>
               ))}
               {!list.length && <tr><td colSpan={4} className="text-mute">No change in open interest yet.</td></tr>}
