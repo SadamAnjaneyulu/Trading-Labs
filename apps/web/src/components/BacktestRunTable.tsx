@@ -1,7 +1,7 @@
 import { LinePlot, ParameterPlot } from "./Plots";
 import { EquityCharts } from "./ResultCharts";
 import type { BacktestResult } from "@/lib/engine";
-import { num, pct, pf } from "@/lib/format";
+import { alphaNote, num, pct, pf } from "@/lib/format";
 import { TEMPLATE_NAMES } from "@/lib/runView";
 
 export const LABELS: Record<string, string> = {
@@ -82,6 +82,8 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
               <th className="text-right">Return</th>
               <th className="text-right">Max drawdown</th>
               <th className="text-right">Trades per day</th>
+              <th className="text-right" title="Return a year left over after what holding the instrument explains">Alpha a year</th>
+              <th className="text-right" title="1 moves like holding the instrument, 0 ignores it">Beta</th>
             </tr>
           </thead>
           <tbody>
@@ -99,6 +101,8 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
                 <td className="num">{pct(x.metrics.return_pct, 2)}</td>
                 <td className="num">{pct(x.metrics.max_drawdown_pct, 2)}</td>
                 <td className="num">{num(x.metrics.trades_per_day)}</td>
+                <td className="num" title={alphaNote(x.market)}>{pct(x.market?.alpha_pct)}{x.market?.alpha_t != null && <span className="text-mute"> (t {num(x.market.alpha_t, 1)})</span>}</td>
+                <td className="num">{num(x.market?.beta)}</td>
               </tr>
             ))}
           </tbody>

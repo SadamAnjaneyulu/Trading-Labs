@@ -1,6 +1,6 @@
 import { CHECK_STYLE, checkText, checksVerdict, ideaLines, lossNote, STATUS_NAMES, STEP_NAMES, type IdeaInfo } from "@/lib/checks";
 import type { ChecksResult } from "@/lib/engine";
-import { num, pct, pf } from "@/lib/format";
+import { alphaNote, num, pct, pf } from "@/lib/format";
 import { monthlyReturns } from "@/lib/runView";
 import { Icon } from "./Icon";
 import { EquityCharts, Months } from "./ResultCharts";
@@ -33,6 +33,11 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
   ];
   const curve = r.curve ?? [];
   const capital = Number(r.execution?.capital);
+  const fit = r.report.market, after = r.steps.at(-1)?.market;
+  if (fit !== undefined) metrics.push(
+    { label: "Alpha a year", value: pct(fit?.alpha_pct), note: `${alphaNote(fit)}${after ? `. Held back days: ${pct(after.alpha_pct)}, ${alphaNote(after)}` : ""}` },
+    { label: "Beta", value: num(fit?.beta), note: `1 moves like holding the instrument, 0 ignores it${after ? `. Held back days: ${num(after.beta)}` : ""}` },
+  );
   const regimes = Object.entries(r.report.regimes?.rows ?? {});
   return (
     <div className="mt-3 space-y-6">

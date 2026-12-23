@@ -229,7 +229,7 @@ export function summariseDeep(x: Pick<DeepStatsResult, "metrics" | "deep">): str
   return `${seven}
 Deeper: Sortino ${n2(d.sortino)}; daily skew ${n2(d.daily_skew)}, excess kurtosis ${n2(d.daily_excess_kurtosis)}; trade skew ${n2(d.trade_skew)}, excess kurtosis ${n2(d.trade_excess_kurtosis)}; worst day ${d.worst_day_pct == null ? "n/a" : `${n2(d.worst_day_pct)}%`}, best day ${d.best_day_pct == null ? "n/a" : `${n2(d.best_day_pct)}%`}.
 Kelly: win/loss ${n2(d.kelly_win_loss, 3)} of capital at risk per trade, continuous ${n2(d.kelly_leverage, 1)} times the current size (full Kelly on past data; the live edge is unknown).
-Beta to the instrument ${n2(d.beta, 3)}, correlation ${n2(d.correlation, 3)}, over ${d.beta_sessions ?? 0} sessions.`;
+Alpha ${d.alpha_pct == null ? "n/a" : `${n2(d.alpha_pct)}%`} a year (t ${n2(d.alpha_t, 1)}; under 2 could be luck). Beta to the instrument ${n2(d.beta, 3)}, correlation ${n2(d.correlation, 3)}, over ${d.beta_sessions ?? 0} sessions.`;
 }
 
 /** Market tests in words, with what each number points to. Pure. */

@@ -21,14 +21,17 @@ export function Snapshot({ data, name }: { data: unknown; name: string }) {
 const TONE = { accent: "var(--color-accent)", second: "var(--color-second)" };
 
 /** One series over time. `area` fills to zero, `shadeFrom` tints everything from that point on. */
-export function LinePlot({ title, labels, values, percent, hint, tone = "accent", area, shadeFrom, shadeLabel }: {
+export function LinePlot({ title, labels, values, percent, hint, tone = "accent", area, shadeFrom, shadeLabel, band }: {
   title: string; labels: string[]; values: (number | null)[]; percent?: boolean; hint?: string;
   tone?: keyof typeof TONE; area?: boolean; shadeFrom?: number; shadeLabel?: string;
+  /** A range around each value, shaded behind the line. Same length as values, no gaps. */
+  band?: { low: number[]; high: number[] };
 }) {
   const [focus, setFocus] = useState<number | null>(null);
   const valid = values.filter((v): v is number => v != null && Number.isFinite(v));
   if (!valid.length) return <p className="hint">{title} needs more observations or nonzero variation.</p>;
-  const max = Math.max(...valid, ...(area ? [0] : [])), min = Math.min(...valid, ...(area ? [0] : []));
+  const reach = [...valid, ...(area || band ? [0] : []), ...(band?.low ?? []), ...(band?.high ?? [])];
+  const max = Math.max(...reach), min = Math.min(...reach);
   const x = (i: number) => 1000*i / Math.max(1, values.length-1);
   const y = (v: number) => max === min ? 50 : 96 - 92*(v-min)/(max-min);
   const path = values.map((v, i) => v == null ? "" : `${values[i-1] == null ? "M" : "L"}${x(i)},${y(v)}`).join(" ");
@@ -51,6 +54,7 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
         }}>
         {shadeFrom != null && shadeFrom < values.length && <rect x={x(shadeFrom)} width={1000 - x(shadeFrom)} height="100" className="fill-raise" />}
         {marks.map(v => <line key={v} y1={y(v)} y2={y(v)} x2="1000" className={v === 0 && min < 0 ? "stroke-line-strong" : "stroke-line"} vectorEffect="non-scaling-stroke" />)}
+        {band && <path d={`${band.high.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} ${band.low.map((v, i) => `L${x(i)},${y(v)}`).reverse().join(" ")}Z`} fill={TONE[tone]} fillOpacity=".16" />}
         {area && valid.length === values.length && <path d={`${path} L1000,${y(0)} L0,${y(0)}Z`} fill={TONE[tone]} fillOpacity=".14" />}
         <path d={path} stroke={TONE[tone]} strokeWidth="2" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />
         {focus != null && <line x1={x(k)} x2={x(k)} y2="100" className="stroke-mute" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}

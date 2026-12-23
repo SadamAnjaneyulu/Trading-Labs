@@ -26,6 +26,7 @@ from datetime import date
 import numpy as np
 
 from .backtest import SEVEN, BacktestError, Bars, Execution, expand_grid, head_bars, simulate, MAX_WORK
+from .market import market_fit, session_closes
 from .metrics import compute_metrics
 from .trades import Trade, daily_map, daily_series, date_range
 
@@ -44,11 +45,6 @@ def _moments(x: np.ndarray) -> tuple[float | None, float | None]:
         return None, None
     z = (x - x.mean()) / sd
     return _f((z ** 3).mean()), _f((z ** 4).mean() - 3.0)
-
-
-def session_closes(b: Bars) -> tuple[list[date], np.ndarray]:
-    _, last = b.session_bounds()
-    return list(b.session_date), b.c[last].astype(float)
 
 
 def strategy_stats(trades: list[Trade], b: Bars, capital: float, days_per_year: int) -> dict:
@@ -71,22 +67,7 @@ def strategy_stats(trades: list[Trade], b: Bars, capital: float, days_per_year: 
     var = r.var(ddof=1) if len(r) > 1 else 0.0
     kelly_lev = r.mean() / var if var > 0 else None
 
-    days, closes = session_closes(b)
-    idx = {d: i for i, d in enumerate(days)}
-    lo, hi = idx.get(start), idx.get(end)
-    beta = corr = None
-    n_beta = 0
-    if lo is not None and hi is not None and hi - lo >= 2:
-        sess = days[lo + 1: hi + 1]
-        mkt = closes[lo + 1: hi + 1] / closes[lo: hi] - 1.0
-        dm = daily_map(trades)
-        strat = np.array([dm.get(d, 0.0) for d in sess]) / capital
-        n_beta = len(sess)
-        vm = mkt.var(ddof=1)
-        if vm > 0:
-            beta = np.cov(strat, mkt, ddof=1)[0, 1] / vm
-            ss = strat.std(ddof=1)
-            corr = np.corrcoef(strat, mkt)[0, 1] if ss > 0 else None
+    fit = market_fit(trades, *session_closes(b), capital, days_per_year) or {}
     return {
         "trades": len(pnl),
         "days": len(r),
@@ -95,7 +76,8 @@ def strategy_stats(trades: list[Trade], b: Bars, capital: float, days_per_year: 
         "trade_skew": t_skew, "trade_excess_kurtosis": t_kurt,
         "worst_day_pct": _f(r.min() * 100) if len(r) else None, "best_day_pct": _f(r.max() * 100) if len(r) else None,
         "kelly_win_loss": _f(kelly_wl), "kelly_leverage": _f(kelly_lev),
-        "beta": _f(beta), "correlation": _f(corr), "beta_sessions": n_beta,
+        "beta": _f(fit.get("beta")), "correlation": _f(fit.get("correlation")), "beta_sessions": fit.get("sessions", 0),
+        "alpha_pct": _f(fit.get("alpha_pct")), "alpha_t": _f(fit.get("alpha_t")),
     }
 
 
