@@ -205,8 +205,35 @@ export function normalHours(hours: string, market: string): string {
 const ALL_SHARES = /\b(all|every|each)\s+(of\s+)?(the\s+)?(\d{3,4}\s+)?(indian\s+|nse\s+)?(stocks?|shares?)\b|\b\d{3,4}\s+(indian\s+|nse\s+)?(stocks?|shares?)\b/i;
 /** "All stocks", "Bulk test on all": says only where to run a rule given earlier. */
 const ONLY_ALL = /^\s*(please\s+)?((run|do|test|backtest)\s+(it\s+)?)?((the\s+)?bulk\s+(back[\s-]?)?test(ing)?\s+)?((on|for|across)\s+)?all(\s+of\s+(them|the\s+stocks))?(\s+(indian\s+|nse\s+)?(stocks?|shares?))?(\s+please)?\s*[.!]*\s*$/i;
-/** A condition or setting the all stocks test cannot carry. The model reads such a message, and nothing is dropped unsaid. */
-const MORE_THAN_THE_RULE = /\b(trail\w*|break[\s-]?even|volume|vwap|rsi|ema|sma|moving average|gap|atr|filter\w*|only (when|if)|unless|except|exclud\w+|without|re-?test|fad(e|ing)|false break|failed break|(after|before|until)\s+\d|since|(19|20)\d\d|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|(jan|feb|mar|apr|june?|july?|aug|sept?|oct|nov|dec)(uary|ruary|ch|il|ust|ember|ober)?|between|(last|past|recent|this|previous)\s+(\w+\s+)?(day|week|month|quarter|year)s?|ytd|(only|use|using|over|for)\s+(the\s+)?(first\s+|one\s+|two\s+|three\s+|\d+\s*)(months?|years?)|nifty[\s-]?\d+|bank[\s-]?nifty|sensex|only\s+[\w\s]{0,20}sector|options?|slippage|brokerage|costs?|capital|quantity|leverage|price[ds]?\s+(above|below)|re-?entry|second\s+(break|trade)|[5-9]0\s*[/-]\s*[1-5]0)\b|\d\s*%/i;
+/**
+ * Every word a message may hold and still be started without a model. A short list of allowed words, not of banned
+ * ones: another market, a filter, an exit time or anything else not thought of sends the message to the model instead.
+ * Words that can narrow the data ("day", "first", "data", "this") are only taken inside the phrases below.
+ */
+const RULE_WORDS = new Set(("i you we me them s a an the to of in on for across and also is be will with at by " +
+  "want wanna mean think have please find edge work test testing backtest run check try " +
+  "indian nse stocks stock shares all every each dived divided into sample out " +
+  "opening range breakout break orb strategy stratergy rule entry enter exit target stop loss sl opposite oppsite other side outside risk reward times x " +
+  "min mins minute minutes m close closes closed candle bar open long short both directions direction intraday end session square off").split(" "));
+/**
+ * A number, "only" and "sectors" pass only inside a phrase that says what they are. Alone they could be a data window
+ * ("test for 5 years") or a narrower universe ("only the IT sector") that happens to reuse the rule's words.
+ */
+function onlyRuleWords(words: string, minutes: number, candle: number, target: number): boolean {
+  const min = "[\\s-]*(?:m|min|mins|minute|minutes)\\b", range = "(?:opening[\\s-]+range|orb|break[\\s-]?out)";
+  const phrases = [
+    `\\b${minutes}${min}[\\s-]+${range}`, `${range}[\\s-]+(?:of[\\s-]+)?(?:the[\\s-]+)?(?:first[\\s-]+)?${minutes}${min}`, `\\bfirst[\\s-]+${minutes}${min}`,
+    `\\b${candle}${min}[\\s-]+(?:candle|bar|close|chart)s?`,
+    `\\btarget[\\s:=]*(?:of\\s+|is\\s+|at\\s+)?${target}\\s*(?:x|r|times)\\b`, `\\b${target}\\s*(?:x|r|times)\\s+(?:of\\s+)?(?:the\\s+)?(?:sl|stop|risk)\\b`,
+    "\\b\\d{3,4}(?=\\s+(?:indian\\s+|nse\\s+)?(?:stocks?|shares?)\\b)",
+    "\\bhave\\s+\\d+\\s*years?\\s+of\\s+data\\b",
+    "\\b(?:same|once a|end of(?: the)?)\\s+day\\b", "\\bfirst\\s+(?:break(?:[\\s-]?out)?|close)\\b",
+    "\\b(?:into|by)\\s+sectors?\\b", "\\bsector[\\s-]?wise\\b",
+    "\\b(?:long|short)[\\s-]+only\\b", "\\bonly[\\s-]+(?:long|short)s?\\b",
+  ];
+  const left = phrases.reduce((w, p) => w.replace(new RegExp(p, "g"), " "), words.toLowerCase());
+  return !/[\d%]/.test(left) && (left.match(/[a-z]+/g) ?? []).every((w) => RULE_WORDS.has(w));
+}
 const NOT_A_REQUEST = /^\s*(what|why|how|did|does|is|are|was|were|explain|show)\b|\b(do not|don'?t|never)\s+(run|test|backtest)/i;
 
 export type AllStocksCall = {
@@ -226,7 +253,7 @@ export function allStocksCall(said: string[]): AllStocksCall | null {
   let at = said.length - 1;
   if (bare && !ORB.test(latest)) while (at >= 0 && ONLY_ALL.test(said[at])) at--;
   const words = said[at];
-  if (!words || NOT_A_REQUEST.test(words) || MORE_THAN_THE_RULE.test(words) || !/break|\bORB\b/i.test(words)) return null;
+  if (!words || NOT_A_REQUEST.test(words) || !/break|\bORB\b/i.test(words)) return null;
   const stated = statedSettings(words);
   if (stated.intraday === false) return null;
   // The stop must be the range's other side, and no sized stop beside it. "oppsite" is how it gets typed.
@@ -238,6 +265,7 @@ export function allStocksCall(said: string[]): AllStocksCall | null {
   const range = rangeBars(words, candle);
   // The tool only sees the newest words, and reads "no candle size" as 5 minutes: another size goes to the model.
   if (!range || "error" in range || candle > 60 || range.minutes > 180 || (words !== latest && candle !== 5)) return null;
+  if (!onlyRuleWords(words, range.minutes, candle, target.value.value)) return null;
   return {
     market: "nse", symbol: "ALL", timeframe: `${candle}m`, template: "opening_range_breakout",
     // Said here, since after an earlier test the tool no longer sees the message that gave the rule.
