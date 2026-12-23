@@ -71,7 +71,7 @@ def test_the_nearest_expiry_that_has_the_day_is_the_front():
 
 
 def test_desk_replaces_price_only_when_it_beats_it_everywhere():
-    good = {"gain": 0.01, "luck": 0.001, "first_half": 0.01, "second_half": 0.01}
+    good = {"days": 500, "gain": 0.01, "luck": 0.001, "first_half": 0.01, "second_half": 0.01}
     bad = good | {"gain": -0.01}
     one = {"up": {"desk_over_base": good, "desk_over_price": good}, "late up": {"desk_over_base": good, "desk_over_price": good},
            "directional": {"desk_over_base": bad},
@@ -80,3 +80,8 @@ def test_desk_replaces_price_only_when_it_beats_it_everywhere():
     assert desk.use(result) == {"size": "price", "up": "desk", "directional": None}
     worse = one | {"size": one["size"] | {"price_over_day": bad}, "late up": {"desk_over_base": good, "desk_over_price": bad}}
     assert desk.use(result | {"SENSEX": worse}) == {"size": None, "up": "price", "directional": None}
+    absent = one | {"up": {"desk_over_base": {"days": 0}, "desk_over_price": {"days": 0}}}
+    assert desk.use(result | {"SENSEX": absent})["up"] == "desk"
+    assert desk.use(result | {"NIFTY": absent})["up"] == "price"
+    empty = np.full((3, len(nx.TIMES)), np.nan)
+    assert desk.compare(empty, empty) == {"days": 0}

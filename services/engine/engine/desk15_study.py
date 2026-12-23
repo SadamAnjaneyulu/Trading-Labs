@@ -27,6 +27,10 @@ Front month futures: on each day the nearest stored expiry with a full enough da
 volume counted up or down as the price went from the minute before. Not tested, because it is not stored: order book,
 option open interest (dealer gamma), and the index's own shares (breadth).
 
+Changed after the first run stopped, before any size result was seen: SENSEX futures start too late for the Desk
+fit to have a single day, so where an index has no scored day it is left out of that comparison (NIFTY never is).
+NIFTY's and BANKNIFTY's up results had been printed by then.
+
 Data as day_study.py: 2020-01 up to 2024-11-14. The held back days are not read. Writes nothing to the lake.
 Run: python -m engine.desk15_study OUTPUT.json
 """
@@ -221,6 +225,8 @@ def compare(reference: np.ndarray, mine: np.ndarray) -> dict:
     """reference and mine are losses, days x times, NaN where either has none."""
     at = np.isfinite(reference) & np.isfinite(mine)
     days = at.sum(axis=1) >= len(nx.TIMES) // 2
+    if not days.any():
+        return {"days": 0}
     at = at & days[:, None]
     gain = np.where(at, reference - mine, 0).sum(axis=1)[days] / at.sum(axis=1)[days]
     half = len(gain) // 2
@@ -241,12 +247,13 @@ def study(d: ds.Days, vix_by_day: dict, fut: dict, vix: np.ndarray, other: ds.Da
             same = np.where(np.isfinite(desk), 1.0, np.nan)      # every comparison on the times Desk has
             loss = {"base": (t["base"][q] - y) ** 2 * same, "price": (plain - y) ** 2 * same, "desk": (desk - y) ** 2}
             at = np.isfinite(desk) & np.isfinite(y)
-            low, high = np.quantile(desk[at], [0.1, 0.9])
             out[name + q] = {
                 "desk_over_base": compare(loss["base"], loss["desk"]), "desk_over_price": compare(loss["price"], loss["desk"]),
-                "price_over_base": compare(loss["base"], loss["price"]),
-                "lowest_tenth": {"said": float(desk[at & (desk <= low)].mean()), "happened": float(y[at & (desk <= low)].mean())},
-                "highest_tenth": {"said": float(desk[at & (desk >= high)].mean()), "happened": float(y[at & (desk >= high)].mean())}}
+                "price_over_base": compare(loss["base"], loss["price"])}
+            if at.any():
+                low, high = np.quantile(desk[at], [0.1, 0.9])
+                for tenth, pick in (("lowest_tenth", desk <= low), ("highest_tenth", desk >= high)):
+                    out[name + q][tenth] = {"said": float(desk[at & pick].mean()), "happened": float(y[at & pick].mean())}
 
     v = extra["v"]
     said = {"recent": lean(extra, "recent"), "day": lean(extra, "today"),
@@ -272,8 +279,9 @@ def beats(result: dict, *path: str) -> bool:
             r = r[p]
         return r
     main = at("NIFTY")
-    return bool(main["gain"] > 0 and main["luck"] < LUCK and main["first_half"] > 0 and main["second_half"] > 0
-                and at("BANKNIFTY")["gain"] > 0 and at("SENSEX")["gain"] > 0)
+    return bool(main["days"] and main["gain"] > 0 and main["luck"] < LUCK and main["first_half"] > 0
+                and main["second_half"] > 0
+                and all(not at(s)["days"] or at(s)["gain"] > 0 for s in ("BANKNIFTY", "SENSEX")))
 
 
 def use(result: dict) -> dict:
