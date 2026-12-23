@@ -111,7 +111,7 @@ def test_the_whole_run_counts_59_tries(tmp_path, monkeypatch):
     for x in (vix_days.o, vix_days.h, vix_days.l, vix_days.c):
         x[:] = 15.0
     lake.write_bars(table(vix_days), "nse", "INDIAVIX", "1m")
-    monkeypatch.setattr(rs.ds, "vix_closes", lambda lake: (vix, "made up"))
+    monkeypatch.setattr(rs, "stored_vix", lambda lake: vix)
     monkeypatch.setattr(rs, "_get", lambda url: b"")
     monkeypatch.setattr(rs, "shares", lambda raw: {"AAA", "BBB"})
     monkeypatch.setattr(rs, "option_odds", lambda lake, vix: rs.score_report("options", np.zeros(0)))
@@ -137,3 +137,73 @@ def test_stock_ranking_runs_and_needs_to_beat_both_rivals():
     o = c * (1 + rng.normal(0, 0.002, c.shape))
     out = rs.ranking(calendar, o, c, c * 1000, pick=50, hold=5)
     assert [r["Weeks"] > 20 for r in out] == [True, True] and not any(r["ok"] and r["p"] < 0.001 for r in out)
+
+
+def test_vix_comes_from_stored_bars_only_and_too_few_is_said(tmp_path, monkeypatch):
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path / "lake"))
+    lake = Lake.from_env()
+    lake.write_bars(table(made_up(30, 1)), "nse", "INDIAVIX", "1m")
+    with pytest.raises(RuntimeError, match="Only 30 days of India VIX"):
+        rs.stored_vix(lake)
+
+
+def test_a_missing_option_open_uses_the_close_before_it():
+    leg = (np.array([14, 15]), np.array([4.0, np.nan]), np.array([4.5, 9.0]))
+    assert rs._price(leg, 15) == 4.5                                  # not the 9.0 printed at the end of the minute
+    assert rs._price((np.array([15]), np.array([np.nan]), np.array([9.0])), 15) is None
+
+
+def test_an_open_past_the_average_is_filled_before_the_stop():
+    wave = 100 + np.sin(2 * np.pi * np.arange(rs.MINUTES) / 100)
+    c = np.tile(wave, (21, 1))
+    c[20] = 100.0
+    o, h, l = c.copy(), c.copy(), c.copy()
+    v = np.ones_like(c)
+    d = rs.Days(weekdays(date(2024, 1, 1), 21), o, h, l, c, v)
+    g = c[:20] - np.cumsum(c[:20], axis=1) / np.arange(1, rs.MINUTES + 1)
+    drop = 100 - 2.0 * math.sqrt(float((g ** 2).mean())) * 30 / 29      # 2 usual gaps under VWAP: buys, stop 3 under
+    for x in (o, h, l, c):
+        x[20, 29] = drop
+        x[20, 30] = drop
+    o[20, 31], h[20, 31], l[20, 31], c[20, 31] = 101.0, 101.0, 60.0, 100.0
+    assert rs.vwap_trades(d, 1.5)[0] == (20, pytest.approx(rs.net(1, drop, 101.0)))
+
+
+def test_a_holding_week_keeps_a_stock_with_a_missing_last_close_and_skips_a_split():
+    o = np.array([[100.0, 100.0]])
+    c = np.array([[110.0, 110.0], [np.nan, 55.0], [np.nan, 60.5]])
+    o = np.vstack([o, c[1:]])
+    assert rs.held_return(o, c, 0, 2) == pytest.approx([0.10, 1.1 * 1.1 - 1])
+
+
+def test_stock_picks_do_not_change_with_the_week_they_are_held(monkeypatch):
+    calendar = weekdays(date(2020, 1, 1), 600)
+    rng = np.random.default_rng(3)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, (600, 60)), axis=0))
+    o = c * (1 + rng.normal(0, 0.002, c.shape))
+    last_week = [i for i, d in enumerate(calendar) if d.isocalendar()[:2] == calendar[-1].isocalendar()[:2]]
+    changed = c.copy()
+    changed[last_week[1], :10] *= 2                                   # a jump over 25% inside the holding week
+    changed[last_week[-1], 10:20] = np.nan                            # and no close on the day it would be sold
+    seen = []
+    monkeypatch.setattr(rs, "_ic", lambda score, later: seen.append(np.asarray(score).round(10).tolist()) or 0.0)
+    out = []
+    for closes in (c, changed):
+        seen.clear()
+        rs.ranking(calendar, o, closes, c * 1000, pick=50, hold=5)
+        out.append(list(seen))
+    assert out[0] == out[1] and out[0]
+
+
+def test_a_week_in_which_nothing_can_be_bought_is_left_out():
+    calendar = weekdays(date(2020, 1, 1), 600)
+    rng = np.random.default_rng(3)
+    c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, (600, 60)), axis=0))
+    o = c * (1 + rng.normal(0, 0.002, c.shape))
+    whole = rs.ranking(calendar, o, c, c * 1000, pick=50, hold=5)
+    last = calendar[-1].isocalendar()[:2]
+    first = next(i for i, d in enumerate(calendar) if d.isocalendar()[:2] == last)
+    o[first] = np.nan                                                 # no opening prices at the start of the last week
+    cut = rs.ranking(calendar, o, c, c * 1000, pick=50, hold=5)
+    assert [r["Weeks"] for r in cut] == [r["Weeks"] - 1 for r in whole]
+    assert all(math.isfinite(r["Rank score over 1 week reversal"]) for r in cut)

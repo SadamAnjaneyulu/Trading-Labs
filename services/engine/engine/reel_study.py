@@ -402,12 +402,15 @@ def vwap_trades(d: Days, k: float) -> list:
                 if j >= leave:
                     px = o
                     break
+                if (o > mean) if side > 0 else (o < mean):           # opened past the average: filled at the open
+                    px = o
+                    break
                 stop = mean - side * (k + 1.5) * sigma
                 if (d.l[t, j] <= stop) if side > 0 else (d.h[t, j] >= stop):
                     px = min(o, stop) if side > 0 else max(o, stop)
                     break
                 if (d.h[t, j] > mean) if side > 0 else (d.l[t, j] < mean):
-                    px = max(o, mean) if side > 0 else min(o, mean)      # an open beyond the average fills there
+                    px = mean
                     break
                 j += 1
             trades.append((t, net(side, entry, px)))
@@ -424,9 +427,11 @@ def pull_back(d: Days, symbol: str, scored: list[int], need: int) -> list[dict]:
 def _price(leg: tuple, minute: int) -> float | None:
     minutes, opens, closes = leg
     i = int(np.searchsorted(minutes, minute))
-    if i < len(minutes) and minutes[i] == minute:
+    if i < len(minutes) and minutes[i] == minute and np.isfinite(opens[i]):
         return float(opens[i])
-    return float(closes[i - 1]) if i and minute - minutes[i - 1] <= 5 else None
+    if i and minute - minutes[i - 1] <= 5 and np.isfinite(closes[i - 1]):
+        return float(closes[i - 1])
+    return None
 
 
 def chain_odds(chain: dict, level: float, right: str) -> float | None:
@@ -515,6 +520,17 @@ def _ic(score: np.ndarray, later: np.ndarray) -> float:
     return float(np.corrcoef(a, b)[0, 1])
 
 
+def held_return(o: np.ndarray, c: np.ndarray, first: int, last: int) -> np.ndarray:
+    """Bought at the open of `first`, sold at the close of `last`. A stock with no close that day is valued at its last
+    one. A day that moves over 25% from the close before it counts as flat, as a split would look like that."""
+    path = c[first:last + 1].copy()
+    path[0] = np.where(np.isfinite(path[0]), path[0], o[first])
+    for i in range(1, len(path)):
+        path[i] = np.where(np.isfinite(path[i]), path[i], path[i - 1])
+    steps = path[1:] / path[:-1] - 1
+    return path[0] / o[first] * np.prod(np.where(np.abs(steps) > 0.25, 1.0, 1 + steps), axis=0) - 1
+
+
 def ranking(calendar: list, o: np.ndarray, c: np.ndarray, value: np.ndarray,
             pick: int = 200, hold: int = 20, factors: int = 5) -> list[dict]:
     ret = np.full(c.shape, np.nan)
@@ -534,8 +550,7 @@ def ranking(calendar: list, o: np.ndarray, c: np.ndarray, value: np.ndarray,
             continue
         traded = np.nansum(value[years == year - 1], axis=0)
         window = ret[end - 251:end + 1]
-        ok = (traded > 0) & (np.isfinite(window).sum(axis=0) >= 200) & np.isfinite(o[first]) & np.isfinite(c[last])
-        ok &= ~(np.abs(c[first:last + 1] / c[first - 1:last] - 1) > 0.25).any(axis=0)
+        ok = (traded > 0) & (np.isfinite(window).sum(axis=0) >= 200) & np.isfinite(c[end])     # all known at `end`
         names = np.flatnonzero(ok)
         names = names[np.argsort(traded[names])[::-1][:pick]]
         if len(names) < min(pick, 2 * hold):
@@ -545,10 +560,14 @@ def ranking(calendar: list, o: np.ndarray, c: np.ndarray, value: np.ndarray,
         common = z @ np.linalg.svd(z, full_matrices=False)[2][:factors].T
         design = np.column_stack([np.ones(len(r)), common])
         left = r - design @ np.linalg.lstsq(design, r, rcond=None)[0]
-        later = c[last, names] / o[first, names] - 1
-        week_reversal = -r[-5:].sum(axis=0)
-        long_momentum = np.prod(1 + r[-60:], axis=0) - 1
+        live = np.isfinite(o[first, names])          # one with no opening price next week cannot be bought
+        if live.sum() < min(pick, 2 * hold):         # too few could be bought to compare anything
+            continue
+        later = held_return(o[:, names[live]], c[:, names[live]], first, last)
+        week_reversal = -r[-5:, live].sum(axis=0)
+        long_momentum = np.prod(1 + r[-60:, live], axis=0) - 1
         for label, score in (("reversal", -left[-5:].sum(axis=0)), ("momentum", left[-20:].sum(axis=0))):
+            score = score[live]
             top = np.argsort(score)[::-1][:hold]
             mine = _ic(score, later)
             rows[label].append((year, mine - _ic(week_reversal, later), mine - _ic(long_momentum, later),
@@ -651,8 +670,17 @@ def verdicts(results: list[dict]) -> list[dict]:
     return results
 
 
+def stored_vix(lake: Lake) -> dict:
+    """India VIX at each close from the stored bars only. No broker login is used."""
+    t = read(lake, "nse", "INDIAVIX")
+    out = {d: float(v) for d, v in zip(t["session_date"].to_pylist(), t["close"].to_pylist())}   # last bar wins
+    if len(out) <= 1000:
+        raise RuntimeError(f"Only {len(out)} days of India VIX are stored from {START} to {END}; more than 1000 are needed.")
+    return out
+
+
 def run(lake: Lake) -> dict:
-    vix, source = ds.vix_closes(lake)
+    vix = stored_vix(lake)
     bars = lake.read_bars("nse", "INDIAVIX", "1m", START, f"{OPTION_LAST + timedelta(days=1)}", hours=HOURS)
     vix_late = {d: float(v) for d, v in zip(bars["session_date"].to_pylist(), bars["close"].to_pylist())}
     results: list = []
@@ -666,7 +694,7 @@ def run(lake: Lake) -> dict:
     verdicts(results)
     passed = [r["name"] for r in results if r["verdict"] == "PASS"]
     print(f"\n{len(passed)} of {TRIES} tries passed", *passed, sep="\n", flush=True)
-    out = {"vix_source": source, "tries": results, "passed": passed}
+    out = {"tries": results, "passed": passed}
     if any("NIFTY" in n for n in passed):
         print("\nSame rules on SENSEX:", flush=True)
         # SENSEX starts in 2023, so it is a cross check on the direction of the result, not a second exam.
