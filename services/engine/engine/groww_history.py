@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import csv
 import gzip
+import base64
 import hashlib
+import hmac
 import http.client
 import io
 import json
@@ -106,12 +108,22 @@ def _json(raw: bytes) -> dict:
     return out if isinstance(out, dict) else {}
 
 
+def totp_code(secret: str, at: float | None = None) -> str:
+    """The six digit code an authenticator app shows for this secret (RFC 6238)."""
+    text = "".join(secret.split()).upper()
+    key = base64.b32decode(text + "=" * (-len(text) % 8))
+    mac = hmac.new(key, int((time.time() if at is None else at) // 30).to_bytes(8, "big"), hashlib.sha1).digest()
+    start = mac[-1] & 15
+    return f"{(int.from_bytes(mac[start:start + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
 class GrowwApi:
     """Rate limited calls shared by all workers. `send` is replaced in tests."""
 
     def __init__(self, key: str, secret: str, send=_send, per_second: float = PER_SECOND,
-                 max_minutes: float | None = None, sleep=time.sleep):
+                 max_minutes: float | None = None, sleep=time.sleep, totp: bool = False):
         self._key, self._secret, self._send, self._sleep = key, secret, send, sleep
+        self._totp = totp                        # the secret is then a TOTP secret, not the API secret
         self.gap, self._next = 1.0 / per_second, 0.0
         self._base, self.rate_limited = self.gap, 0
         self._lock, self._login = threading.Lock(), threading.Lock()
@@ -123,6 +135,9 @@ class GrowwApi:
 
     @classmethod
     def from_env(cls, **kw) -> "GrowwApi":
+        key, secret = (os.environ.get(k, "").strip() for k in ("GROWW_TOTP_TOKEN", "GROWW_TOTP_SECRET"))
+        if key and secret:
+            return cls(key, secret, totp=True, **kw)
         key, secret = (os.environ.get(k, "").strip() for k in ("GROWW_API_KEY", "GROWW_API_SECRET"))
         if not key or not secret:
             raise GrowwAuthError("set GROWW_API_KEY and GROWW_API_SECRET")
@@ -141,8 +156,9 @@ class GrowwApi:
             if self.token and self.token != stale:
                 return self.token
             stamp = str(int(time.time()))
-            body = {"key_type": "approval", "timestamp": stamp,
-                    "checksum": hashlib.sha256((self._secret + stamp).encode()).hexdigest()}
+            body = ({"key_type": "totp", "totp": totp_code(self._secret)} if self._totp else
+                    {"key_type": "approval", "timestamp": stamp,
+                     "checksum": hashlib.sha256((self._secret + stamp).encode()).hexdigest()})
             status, _, raw = self._send("POST", f"{API}/token/api/access", {
                 "Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
                 "Accept": "application/json"}, json.dumps(body).encode())

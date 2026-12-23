@@ -62,3 +62,19 @@ missing. It also rebuilds the catalog, which a cancelled download does not. It n
 The flags of [DHAN_HISTORY.md](DHAN_HISTORY.md#reading-a-quality-report), plus `no_price`. Market hours are 09:15 to
 15:30 IST, and for futures and options 15:40 from 3 August 2026 and 15:45 from 7 December 2026. Stocks in the closing
 auction between August and December 2026 can show about 15 `missing_minutes` a day.
+
+## Running on Kaggle
+
+`services/kaggle_jobs/groww_download.py` runs the same download as a daily Kaggle notebook, up to 11.5 hours a day.
+Kaggle allows personal, non-commercial use only, and its Acceptable Use Policy (kaggle.com/aup) bans "activity
+unrelated to ML data science". A market data download for your own research is a grey area under that rule.
+
+1. Kaggle account, phone verified (needed for internet access). Keep the notebook private.
+2. Add-ons, then Secrets: `HF_NAMESPACE`, `HF_BUCKET`, `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY`,
+   and either `GROWW_TOTP_TOKEN` with `GROWW_TOTP_SECRET`, or `GROWW_API_KEY` with `GROWW_API_SECRET`.
+   Tick each one for the notebook. The TOTP pair comes from "Generate TOTP token" on Groww's API keys page.
+3. Paste the file into one cell, switch Internet on, Save Version with "Save & Run All", then set it to run daily.
+4. With the API key pair, approve the key after 06:00 IST, before the run starts. Groww's docs disagree on whether
+   the TOTP pair also needs this (the Python SDK page says "No Expiry", the curl page says daily approval).
+
+The ledger has one writer: do not run the download on GitHub and Kaggle at the same time.
