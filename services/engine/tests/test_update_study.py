@@ -63,3 +63,24 @@ def test_the_pass_rule_needs_every_index_and_both_halves():
     assert not us.passes(result | {"SENSEX": good | {"gain": -0.01}})
     assert not us.passes(result | {"NIFTY": good | {"second_half": -0.01}})
     assert not us.passes(result | {"NIFTY": good | {"luck": 0.2}})
+
+
+def test_the_best_rival_weight_is_chosen_from_earlier_days_only():
+    actual = np.ones(200)
+    cands = np.stack([np.full(200, 1.0), np.full(200, 2.0)])
+    cands[0, 100:] = 5.0                        # the first is right for 100 days, then wrong
+    out = us.best_so_far(cands, actual)
+    assert np.isnan(out[:ds.LEAST]).all() and out[ds.LEAST] == 1.0
+    assert out[100] == 5.0                      # still the past favourite on the day it first goes wrong
+    assert out[-1] == 2.0
+
+
+def test_the_rivals_use_nothing_that_has_not_printed(data):
+    d, vix, f = data
+    day, bar = 420, 30
+    g = us.forecasts(changed(d, day, bar), vix)
+    a, b = us.rivals(d, f), us.rivals(changed(d, day, bar), g)
+    for i, k in enumerate(us.TIMES):
+        if k <= bar:
+            for name in ("half", "best"):
+                np.testing.assert_allclose(a[name][i, :day + 1], b[name][i, :day + 1], rtol=1e-9)

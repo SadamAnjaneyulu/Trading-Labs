@@ -28,6 +28,20 @@ describe("the 9:15 card", () => {
     expect(screen.getByText(/Expiry is now Tuesday/)).toBeTruthy();
     expect(screen.getByText(/held back: they are read here only as today's inputs/)).toBeTruthy();
   });
+  it("reads again on a second press and warns on the old and new expiry days", async () => {
+    let date = "2026-12-29";                                  // a Tuesday
+    const fetch = vi.fn(async () => Response.json({ ...card, date, fitted_to: "2026-12-22" }));    // learned on new days too: still warns
+    vi.stubGlobal("fetch", fetch);
+    render(<MorningCard />);
+    fireEvent.change(screen.getByLabelText(/Nifty open/), { target: { value: "24000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show today" }));
+    expect(await screen.findByText(/Tuesday is now Nifty's expiry day/)).toBeTruthy();
+    date = "2026-12-31";                                      // a Thursday
+    fireEvent.click(screen.getByRole("button", { name: "Show today" }));
+    expect(await screen.findByText(/still treats Thursday as expiry day/)).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/does not say sell or buy/)).toBeTruthy();
+  });
   it("says why when the card cannot be made", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "India VIX is not stored for 2026-12-22. Download it first." }, { status: 502 })));
     render(<MorningCard />);
