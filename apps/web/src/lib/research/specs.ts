@@ -91,13 +91,13 @@ export const ideaSchema = z.object({
 export const honestySchema = z.object({
   ...series,
   template,
-  params: z.record(z.string(), scalar).describe("One value for each parameter: one version, not a grid"),
+  params: z.record(z.string(), scalar).describe("One value per parameter"),
   execution: executionSchema,
-  is_end: isEnd.describe("Last in sample session. Nothing after it is read, so the held back days stay unseen"),
-  confirm_start: day.describe("First session of the confirmation era inside the in sample days. The user decides this split; never guess it"),
-  runs: z.number().int().min(20).max(2000).optional().describe("Runs of the random rule, 200 when left out"),
-  seed: z.number().int().min(0).optional().describe("Seed of the random rule, 0 when left out"),
-  alpha: z.number().gt(0).lt(1).optional().describe("One sided level for beating the random rule in the confirmation era, 0.05 when left out"),
+  is_end: isEnd,
+  confirm_start: day.describe("First confirmation era session, inside the in sample days. The user's choice"),
+  runs: z.number().int().min(20).max(2000).optional().describe("Random rule runs, 200 by default"),
+  seed: z.number().int().min(0).optional(),
+  alpha: z.number().gt(0).lt(1).optional().describe("Level to beat the random rule, 0.05 by default"),
 });
 
 export const expiryAuditSchema = z.object({
@@ -106,8 +106,8 @@ export const expiryAuditSchema = z.object({
   start: day,
   end: day,
   weekday: z.enum(["monday", "tuesday", "wednesday", "thursday", "friday"]).optional()
-    .describe("The weekday a study treats as expiry day, if it uses one. Refused when that weekday is not the expiry day in every era of the span"),
-  market: z.string().max(64).optional().describe("With timeframe: lake series whose sessions place the real expiry dates (moved for holidays)"),
+    .describe("Weekday a study calls expiry day, if any"),
+  market: z.string().max(64).optional().describe("With timeframe: lists the real expiry sessions"),
   timeframe: z.string().max(16).optional(),
 });
 
