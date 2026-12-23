@@ -39,7 +39,9 @@ from .vol_study import HOURS, START, _clean
 
 FIRST, LAST = date(2025, 7, 10), date(2026, 3, 31)
 FROZEN_BEFORE = date(2024, 11, 18)
-SIGNAL, ENTRY, EXIT = 4, 5, 360          # minutes after 09:15: the 09:19 bar, the 09:20 bar, 15:15
+# Minutes after 09:15 at which a bar starts: the 09:19 bar, the 09:20 bar, and the 15:14 bar, the last to have
+# closed by 15:15.
+SIGNAL, ENTRY, EXIT = 4, 5, 359
 WARM = 20
 LOT = 65
 SLIPPAGE = (0.0, 1.0, 2.0)
@@ -54,7 +56,7 @@ def minute_of_day(ts: pa.ChunkedArray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def quotes(t: pa.Table) -> dict[int, dict]:
-    """One expiry's bars as {day: {(strike, right): (minutes, opens, closes)}}, in time order, 09:15 to 15:15."""
+    """One expiry's bars as {day: {(strike, right): (minutes, opens, closes)}}, in time order, those closed by 15:15."""
     day, minute = minute_of_day(t["ts"])
     strike = np.asarray(t["strike"].to_numpy(zero_copy_only=False), dtype=float)
     call = np.array([r == "C" for r in t["right"].to_pylist()])
@@ -187,8 +189,10 @@ def rows(lake: Lake) -> tuple[list[dict], dict]:
     close = np.asarray(bars["close"].to_numpy(zero_copy_only=False), dtype=float)
     spot = {int(x): float(c) for x, m, c in zip(day, minute, close) if m == SIGNAL}
 
-    prefix = "options/market=nse/underlying=NIFTY/expiry="
-    expiries = sorted(date.fromisoformat(key[len(prefix):].split("/")[0]) for key, _ in lake.store.list(prefix))
+    under = "options/market=nse/underlying=NIFTY/"
+    prefix = under + "expiry="
+    expiries = sorted(date.fromisoformat(key[len(prefix):].split("/")[0])
+                      for key, _ in lake.store.list(under) if key.startswith(prefix))   # a folder lists, half a name does not
     wanted = [x for x in d.dates if FIRST <= x <= LAST]
     epoch = date(1970, 1, 1)
     out, dropped, held = [], {"no expiry": 0, "no Nifty at 09:20": 0, "no option prices": 0, "no forecast": 0}, {}

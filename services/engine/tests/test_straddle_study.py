@@ -22,11 +22,11 @@ def test_the_trade_uses_the_strike_and_minutes_of_the_rules():
     rows = []
     for strike in (24900, 25000, 25100):
         for right in "CP":
-            rows += [(360, strike, right, 80, 70), (4, strike, right, 99, 100), (5, strike, right, 101, 102),
-                     (375 - 1, strike, right, 1, 1), (200, strike, right, 90, 90)]
+            rows += [(359, strike, right, 80, 70), (4, strike, right, 99, 100), (5, strike, right, 101, 102),
+                     (360, strike, right, 1, 1), (200, strike, right, 90, 90)]
     chain = st.quotes(table(rows))[(DAY - date(1970, 1, 1)).days]
     got = st.straddle(chain, 25030.0)
-    assert got == {"strike": 25000.0, "known": 200.0, "entry": 202.0, "exit": 140.0}    # nothing after 15:15
+    assert got == {"strike": 25000.0, "known": 200.0, "entry": 202.0, "exit": 140.0}    # the 15:15 bar closes after 15:15
 
 
 def test_a_leg_with_no_price_at_entry_drops_the_day():
@@ -108,3 +108,23 @@ def test_nifty_bars_are_not_asked_for_after_march():
     with pytest.raises(StopIteration):
         st.rows(Lake())
     assert asked == ["2026-03-31T23:59:00+00:00"]
+
+
+def test_expiries_are_found_in_a_local_lake(tmp_path, monkeypatch):
+    from engine.store import LocalStore
+    store = LocalStore(str(tmp_path))
+    store.put("options/market=nse/underlying=NIFTY/expiry=2025-07-17/data.parquet", b"x")
+    seen = []
+    monkeypatch.setattr(st, "forecasts", lambda d, vix: {})
+    monkeypatch.setattr(st.ds, "to_days", lambda bars: ds.Days([date(2025, 7, 15)], *[np.ones((1, 75))] * 4, np.array([75])))
+
+    class Lake:
+        def read_bars(self, *a, **k):
+            return pa.table({"ts": pa.array([], pa.timestamp("us", tz="UTC")), "close": pa.array([], pa.float64()),
+                             "session_date": pa.array([], pa.date32())})
+
+    lake = Lake()
+    lake.store = store
+    monkeypatch.setattr(st.pq, "read_table", lambda *a, **k: seen.append(1) or table([(5, 25000, "C", 1, 1)]))
+    out, dropped = st.rows(lake)
+    assert seen and dropped["no expiry"] == 0
