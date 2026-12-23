@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { BINANCE_POLL_MS, type BinanceSnapshot } from "@/lib/live/binanceOptions";
 import type { Chain, Closes } from "@/lib/live/types";
+import { mergeChain } from "@/lib/live/view";
 
 export type Feed = {
   chain: Chain | null;
@@ -15,6 +16,8 @@ export type Feed = {
   /** The user has to log in to the broker first. */
   login: boolean;
   disconnected?: boolean;
+  /** Seconds between ICICI's time stamp on a book and its arrival at the desk's server. */
+  lag?: number | null;
 };
 
 const empty: Feed = { chain: null, expiries: [], expiry: "", closes: null, status: "", error: "", login: false };
@@ -62,10 +65,15 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
           // A new connection starts empty, so the last picture stays until it has something.
           chain: chain.slices.length ? chain : f.chain,
           disconnected: !m.connected || !chain.slices.length,
+          lag: m.lag,
           status: !m.connected ? "ICICI's stream dropped. Reconnecting…"
             : m.heard ? `${m.heard} of ${m.contracts} contracts have quoted${m.unknown ? `, ${m.unknown} messages not understood` : ""}`
               : "Connected. Waiting for the first quote. Outside 09:15 to 15:30 IST none arrive.",
         }));
+      });
+      source.addEventListener("tick", (e) => {
+        const delta: Chain = JSON.parse((e as MessageEvent).data).chain;
+        setFeed((f) => ({ ...f, chain: f.chain ? mergeChain(f.chain, delta) : delta, disconnected: false }));
       });
       source.addEventListener("problem", (e) => {
         const m = JSON.parse((e as MessageEvent).data);

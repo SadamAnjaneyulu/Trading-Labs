@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
-import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, type View } from "@/lib/live/view";
+import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, withQuotes, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
@@ -143,13 +143,15 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const solid = useMemo(() => (data ? solidFromSlices(data.slices) : null), [data]);
   const slice = data?.slices.find((s) => s.expiry === feed.expiry);
   const atm = slice && atTheMoney(slice);
-  const picked = slice?.rows.find((r) => r.strike === strike) ?? atm;
-  const books = (right: "C" | "P") => analysis?.chain.slices.find((s) => s.expiry === slice?.expiry)?.quotes
-    .find((q) => q.strike === picked?.strike && q.right === right)?.depth;
+  // Prices and books are shown as they arrive. The model's numbers stay as of its last run.
+  const arrived = feed.chain?.slices.find((s) => s.expiry === slice?.expiry)?.quotes;
+  const quoted = useMemo(() => (slice && arrived ? withQuotes(slice, arrived) : slice), [slice, arrived]);
+  const picked = quoted?.rows.find((r) => r.strike === strike) ?? quoted?.rows.find((r) => r.strike === atm?.strike);
+  const books = (right: "C" | "P") => arrived?.find((q) => q.strike === picked?.strike && q.right === right)?.depth;
   const at = analysis?.chain.at;
   const recent = useRecent(at);
-  const calls = slice && sideImbalance(slice, "call"), puts = slice && sideImbalance(slice, "put");
-  const grid = data && surface(data);
+  const calls = quoted && sideImbalance(quoted, "call"), puts = quoted && sideImbalance(quoted, "put");
+  const grid = useMemo(() => data && surface(data), [data]);
   const fresh = !paused && !feed.error && !error && !feed.disconnected && recent;
   const actionable = !!(fresh && data && slice && modelTrust(data, slice).ok);
   const daysPerYear = where === "india" ? 252 : 365;
@@ -210,7 +212,9 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
       </div>
       <p className="hint" role="status">
         {paused ? "Paused" : feed.status}
-        {at && <span className={fresh ? "" : " text-caution"}> · snapshot <Seconds key={at} since={at} />s old{!fresh && " · comparisons suspended"}</span>}
+        {feed.chain && <> · prices <Seconds key={feed.chain.at} since={feed.chain.at} />s old</>}
+        {at && <span className={fresh ? "" : " text-caution"}> · model run on prices <Seconds key={at} since={at} />s old{!fresh && " · comparisons suspended"}</span>}
+        {feed.lag != null && ` · ICICI's books reach the desk ${feed.lag < 1 ? "under 1" : `about ${Math.round(feed.lag)}`}s after their time stamp`}
         {where === "india" && " · Default rate from the 16 Dec 2026 T-bill auction"}
       </p>
       {feed.error && <ErrorNote>{feed.error}{feed.login && <> <Link className="underline" href="/app/brokers">Open Brokers</Link></>}</ErrorNote>}
@@ -228,7 +232,8 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           </div>
           {shown === "Pricing" && <>
             <p className="hint">{modelTrust(data!,slice).why} Select a strike for its Greeks and order book.</p>
-            <ChainTable slice={slice} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
+            <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Binance"} sends them. IV, Greeks, the model value and the gap are recalculated every few seconds.</p>
+            <ChainTable slice={quoted!} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
             <HestonPanel analysis={data!} slice={slice} actionable={actionable} />
           </>}
@@ -243,7 +248,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             </section>
           </>}
           {shown === "Depth" && <>
-            <section className="panel min-w-0 space-y-3"><ImbalanceBars slice={slice} />
+            <section className="panel min-w-0 space-y-3"><ImbalanceBars slice={quoted!} />
               <Note>{depthNote(calls?.value, puts?.value)}</Note>
               <label className="field w-40">Strike
                 <select className="input num" value={picked?.strike ?? ""} onChange={(e) => setStrike(Number(e.target.value))}>

@@ -19,6 +19,7 @@ export function streamAuth(sessionToken: string) {
 export async function openStream(exchange: "NFO" | "BFO", wants: Want[], sessionToken: string, connect = io) {
   let quotes = new Map<string, { quote: Quote; expiry: string }>();
   let byStream = new Map<string, Quote>();
+  const changed = new Set<Quote>();                             // spoke since `changes` was last asked
   /** Sets the contracts watched. Those watched before keep what they have said. */
   function choose(next: Want[]) {
     const nextQuotes: typeof quotes = new Map(), nextStreams: typeof byStream = new Map();
@@ -40,6 +41,8 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
   const heard = new WeakMap<Quote, number>(), depthAt = new WeakMap<Quote, number>();
   const ttl = 30_000;
   let messages = 0, unknown = 0, last = 0;
+  // How long after ICICI's own time stamp each book arrived here, newest 50.
+  const late: number[] = [];
   socket.on("connect", () => { for (const name of byStream.keys()) socket.emit("join", name); });   // also after a reconnect
   socket.on("stock", (message: unknown[]) => {
     const quote = byStream.get(String(message?.[0]));
@@ -48,11 +51,19 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
       messages++;
       last = Date.now();
       heard.set(quote, last);
-      if (String(message[0]).includes(".2!")) depthAt.set(quote, last);
+      changed.add(quote);
+      if (String(message[0]).includes(".2!")) {
+        depthAt.set(quote, last);
+        // A book carries its time in seconds. Anything far off is another clock or zone, and is not counted.
+        const delay = last / 1000 - Number(message[1]);
+        if (delay > -5 && delay < 600 && late.push(Math.max(0, delay)) > 50) late.shift();
+      }
     }
     else unknown++;
   });
   socket.on("disconnect", (reason: string) => {
+    changed.clear();
+    late.length = 0;
     for (const { quote } of quotes.values()) {
       heard.delete(quote);
       depthAt.delete(quote);
@@ -69,6 +80,26 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
     socket.once("connect", () => { clearTimeout(timer); resolve(); });
     socket.once("connect_error", (error: Error) => fail(error.message));
   });
+  /** The quotes given, by expiry, without any that have been quiet too long. */
+  function chainOf(entries: Iterable<{ quote: Quote; expiry: string }>, now: number) {
+    const slices = new Map<string, Quote[]>();
+    let newest = 0;
+    for (const { quote, expiry } of entries) {
+      const at = heard.get(quote);
+      if (!at || now - at > ttl) continue;
+      newest = Math.max(newest, at);
+      const list = slices.get(expiry) ?? [];
+      const snapshot = { ...quote };
+      if (now - (depthAt.get(quote) ?? 0) > ttl) delete snapshot.depth;
+      list.push(snapshot);
+      slices.set(expiry, list);
+    }
+    const chain: Chain = {
+      at: new Date(newest || now).toISOString(),
+      slices: [...slices].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => ({ expiry: expiryMoment(day), quotes: list })),
+    };
+    return chain;
+  }
   return {
     subscribed: () => byStream.size,
     /** Moves the subscriptions on the open socket, with the SDK's "leave" and "join". */
@@ -80,24 +111,16 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
       for (const name of byStream.keys()) if (!before.has(name)) socket.emit("join", name);
     },
     state() {
-      const slices = new Map<string, Quote[]>();
-      const now = Date.now();
-      let newest = 0;
-      for (const { quote, expiry } of quotes.values()) {
-        const at = heard.get(quote);
-        if (!at || now - at > ttl) continue;
-        newest = Math.max(newest, at);
-        const list = slices.get(expiry) ?? [];
-        const snapshot = { ...quote };
-        if (now - (depthAt.get(quote) ?? 0) > ttl) delete snapshot.depth;
-        list.push(snapshot);
-        slices.set(expiry, list);
-      }
-      const chain: Chain = {
-        at: new Date(newest || now).toISOString(),
-        slices: [...slices].sort(([a], [b]) => a.localeCompare(b)).map(([day, list]) => ({ expiry: expiryMoment(day), quotes: list })),
-      };
-      return { chain, connected: socket.connected, contracts: quotes.size, heard: [...slices.values()].reduce((n, l) => n + l.length, 0), messages, unknown, last };
+      const chain = chainOf(quotes.values(), Date.now());
+      const middle = [...late].sort((x, y) => x - y)[late.length >> 1];
+      return { chain, connected: socket.connected, contracts: quotes.size, heard: chain.slices.reduce((n, s) => n + s.quotes.length, 0),
+        messages, unknown, last, lag: middle ?? null };
+    },
+    /** Only what has spoken since this was last asked. Far smaller than `state`, so it can be sent often. */
+    changes() {
+      const spoke = [...quotes.values()].filter((entry) => changed.has(entry.quote));
+      changed.clear();
+      return chainOf(spoke, Date.now());
     },
     close: () => { socket.close(); },
   };

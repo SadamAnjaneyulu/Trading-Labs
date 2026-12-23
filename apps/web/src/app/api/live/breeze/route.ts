@@ -8,7 +8,9 @@ import { openStream } from "@/lib/live/breezeStream";
 // The stream is held for as long as one function may run; the page then opens the next one.
 export const maxDuration = 300;
 const HOLD_MS = 285_000;
-const EVERY_MS = 2_000;
+const EVERY_MS = 500;
+// The whole chain goes out this often, which also drops quotes that have gone quiet.
+const FULL_EVERY_MS = 5_000;
 const MOVE_EVERY_MS = 60_000;
 const STRIKES_CHOSEN = 20, STRIKES_OTHER = 12, OTHER_EXPIRIES = 2;
 
@@ -21,7 +23,8 @@ const reply = (body: unknown, status: number) => Response.json(body, { status, h
 
 /**
  * GET ?code=NIFTY[&expiry=2026-03-10][&centre=22000]: server sent events.
- * `meta` once (expiries and daily closes), then `chain` every two seconds, `problem` if it cannot go on.
+ * `meta` once (expiries and daily closes), then `tick` with what changed every half second, the whole `chain`
+ * every five seconds, and `problem` if it cannot go on.
  */
 export async function GET(req: Request) {
   const userId = (await auth())?.user?.id;
@@ -68,13 +71,20 @@ export async function GET(req: Request) {
         const meta = () => send("meta", { expiries, expiry: chosen, closes, subscribed: feed.subscribed(), centre: centred });
         meta();
         const until = Date.now() + HOLD_MS;
+        let fullAt = 0, connected = true;
         while (!stopped && Date.now() < until) {
           await new Promise((r) => setTimeout(r, EVERY_MS));
-          const state = feed.state();
-          send("chain", state);
+          const changes = feed.changes();
+          const state = Date.now() - fullAt >= FULL_EVERY_MS ? feed.state() : null;
+          if (state) {
+            fullAt = Date.now();
+            connected = state.connected;
+            send("chain", state);
+          } else if (connected && changes.slices.length) send("tick", { chain: changes });
           // Yesterday's close picks the first strikes. Once quotes arrive, follow the underlying.
+          if (!state || Date.now() - movedAt < MOVE_EVERY_MS) continue;
           const spot = liveCentre(state.chain.slices.find((s) => s.expiry === expiryMoment(chosen))?.quotes ?? []);
-          if (spot && Date.now() - movedAt >= MOVE_EVERY_MS && movedPast(list, chosen, centred, spot, STRIKES_CHOSEN / 2)) {
+          if (spot && movedPast(list, chosen, centred, spot, STRIKES_CHOSEN / 2)) {
             centred = spot;
             movedAt = Date.now();
             feed.watch(wants(spot));
