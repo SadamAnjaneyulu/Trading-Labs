@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
@@ -31,6 +31,10 @@ STEPS = ("backtest", "lookahead", "overfitting", "walk_forward", "stress", "held
 
 
 MAX_CURVE = 5000      # trades listed for the charts
+BEST_DAYS = 10        # days taken away to see whether the result rests on a few of them
+SHUFFLES = 2000       # times the trading days are dealt again at random
+DAY_US = 86_400_000_000
+IST = timezone(timedelta(hours=5, minutes=30))
 MAX_SEARCH = 20_000   # largest grid of one idea in a bulk search, engine.bulk.MAX_COMBOS_PER_IDEA
 
 
@@ -109,6 +113,66 @@ def _split(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
     return is_s, held
 
 
+def _without_best_days(trades: list[Trade]) -> dict | None:
+    """Net profit with the BEST_DAYS most profitable days taken away. None when there are not more days than that."""
+    days: dict[date, float] = {}
+    for t in trades:
+        days[t.day] = days.get(t.day, 0.0) + t.pnl
+    if len(days) <= BEST_DAYS:
+        return None
+    total = sum(days.values())
+    return {"days_removed": BEST_DAYS, "trading_days": len(days), "net_pnl": total,
+            "net_pnl_without": total - sum(sorted(days.values(), reverse=True)[:BEST_DAYS])}
+
+
+def _by_hour(trades: list[Trade], entries: list[str]) -> list[dict]:
+    """Trades and net profit by the India clock hour in which the trade was entered. entries go with trades, one each."""
+    hours: dict[int, list[float]] = {}
+    for t, at in zip(trades, entries):
+        try:
+            x = datetime.fromisoformat(at.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return []                     # an unreadable time would put money in the wrong hour, so show none
+        x = x if x.tzinfo else x.replace(tzinfo=timezone.utc)
+        hours.setdefault(x.astimezone(IST).hour, []).append(t.pnl)
+    return [{"hour": h, "total_trades": len(v), "net_pnl": float(sum(v))} for h, v in sorted(hours.items())]
+
+
+def _shuffled_dates(trades: list[dict], b: Bars, runs: int = SHUFFLES, seed: int = 0) -> dict | None:
+    """Did the days it chose matter? Each day's trades are moved together to another day picked at random, keeping their
+    clock times, direction and length. The real and the moved trades are both measured from the entry bar's open to the
+    exit bar's close, so stops and targets play no part and the charges, the same on both sides, are left out.
+    trades: the info rows of simulate. None when there is nothing to shuffle."""
+    if not trades:
+        return None
+    first, _ = b.session_bounds()
+    stamp = lambda key: np.array([int(datetime.fromisoformat(t[key]).timestamp() * 1_000_000) for t in trades])
+    j = np.searchsorted(b.ts, stamp("entry_ts"))
+    k = np.searchsorted(b.ts, stamp("exit_ts"))
+    side = np.array([1.0 if t["side"] == "long" else -1.0 for t in trades])
+    held, same_day = k - j, b.session[j] == b.session[k]
+    clock, slot = np.unique(b.ts % DAY_US, return_inverse=True)
+    at = np.full((len(first), len(clock)), -1)          # the bar of each session at each clock time
+    at[b.session, slot] = np.arange(b.n)
+    days, day = np.unique(b.session[j], return_inverse=True)
+
+    def average(entry: np.ndarray) -> float:
+        exit_ = entry + held
+        ok = (entry >= 0) & (exit_ < b.n)
+        ok[ok] &= ~same_day[ok] | (b.session[exit_[ok]] == b.session[entry[ok]])
+        if not ok.any():
+            return math.nan
+        return float((side[ok] * (b.c[exit_[ok]] / b.o[entry[ok]] - 1)).mean())
+
+    real, rng = average(j), np.random.default_rng(seed)
+    moved = np.array([average(at[rng.permutation(len(first))[:len(days)][day], slot[j]]) for _ in range(runs)])
+    moved = moved[np.isfinite(moved)]
+    if not len(moved):
+        return None
+    return {"runs": len(moved), "trades_average_pct": real * 100, "shuffled_average_pct": float(moved.mean()) * 100,
+            "shuffles_as_good_pct": float((np.sum(moved >= real - 1e-12) + 1) / (len(moved) + 1) * 100)}
+
+
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
                rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, hold: bool = False, limit_to=None, **kw) -> dict:
     """One version of a template grid through the tests. With hold the held back days stay closed whatever the result.
@@ -142,7 +206,8 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
 
     r = _gates(
         combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
-        searched=searched, trial_sharpe_sd_annual=trial_sharpe_sd_annual,
+        searched=searched, trial_sharpe_sd_annual=trial_sharpe_sd_annual, entries=[d["entry_ts"] for _, d in chosen],
+        shuffled=lambda: _shuffled_dates([d for _, d in chosen], dev),
         lookahead=lambda: _lookahead(template, p, dev, ex, chosen, limit_to),
         stressed=lambda hard: [t for t, _ in _limited(limit_to, _trades(template, p, dev, hard))], held_trades=None if hold else held_trades, **kw)
     return r | {"combination": number, "combinations": searched}
@@ -187,11 +252,12 @@ def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: i
     note = f"{compared} trade comparisons made." if compared else "No trade closed before a cut, so nothing could be compared."
     look = [_check("changed_trades", changed if compared or changed else None, "<=", 0)], note
     return _gates([params], [trades], b, dev, ex, is_s, held, 1, rule=rule, lookahead=lambda: look,
+                  entries=[entries[t.idx] for t in trades],
                   stressed=lambda _hard: code_trades(stressed_csv, dev), held_trades=held_trades if held_csv is not None else None, **kw)
 
 
 def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars, ex: Execution, is_s: list[date], held: list[date],
-           combination: int, *, lookahead, stressed, held_trades, rule: list[dict], rule_mode: str = "all", limits: dict,
+           combination: int, *, entries: list[str], shuffled=lambda: None, lookahead, stressed, held_trades, rule: list[dict], rule_mode: str = "all", limits: dict,
            prior_trials: int = 0, folds: int = 5, regime_lookback: int = 20, stress_multiple: float = 2.0, pbo_blocks: int = 16,
            n_boot: int = 2000, seed: int = 0, go_past: tuple[str, ...] = (), searched: int | None = None,
            trial_sharpe_sd_annual: float | None = None) -> dict:
@@ -320,7 +386,9 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
         "held_back": {"first": held[0].isoformat(), "last": held[-1].isoformat(), "sessions": len(held)},
         "execution": ex.to_dict(),
         "report": {"metrics": metrics, "market": market_fit(trades, *session_closes(dev), ex.capital, ex.days_per_year), "dsr": dsr, "n_trials": n_trials, "prior_trials": prior_trials, "pbo": pbo,
-                   "pbo_note": pbo_note, "regimes": regimes},
+                   "pbo_note": pbo_note, "regimes": regimes,
+                   "without_best_days": _without_best_days(trades), "by_hour": _by_hour(trades, entries),
+                   "shuffled_dates": shuffled()},
         "rule": rule, "rule_mode": rule_mode, "limits": limits, "stress_multiple": stress_multiple,
         "walk_forward": wf_folds,
         "steps": steps,

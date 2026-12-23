@@ -1,12 +1,13 @@
 """The gated tests: in order, stopping at the first fail, held back days opened only on a clean pass."""
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
 
 from engine.backtest import BacktestError, Bars, run_backtest
-from engine.checks import STEPS, _head, _trades, Sessions, plan_window, run_checks, run_code_checks
+from engine.checks import STEPS, _by_hour, _head, _shuffled_dates, _trades, _without_best_days, Sessions, plan_window, run_checks, run_code_checks
+from engine.trades import Trade
 from test_golden import EX, random_walk
 
 PARAMS = {"fast": 5, "slow": 20, "direction": "both", "stop_type": "none", "stop_value": 0, "target_type": "none",
@@ -260,3 +261,51 @@ def test_hold_keeps_the_held_back_days_closed_when_every_step_passes():
     r = run(bars(), rule=ANYTHING, hold=True)
     assert states(r) == ["pass"] * 5 + ["not_run"]
     assert r["opened_held_back"] is False and r["held_back_due"] is True and "metrics" not in r["steps"][-1]
+
+
+def test_the_report_says_what_is_left_without_the_best_days_and_which_hours_earned_it():
+    r = run(bars(), rule=ANYTHING)
+    rep, total = r["report"], r["report"]["metrics"]["net_pnl"]
+    assert sum(h["total_trades"] for h in rep["by_hour"]) == rep["metrics"]["total_trades"]
+    assert sum(h["net_pnl"] for h in rep["by_hour"]) == pytest.approx(total)
+    assert all(0 <= h["hour"] <= 23 for h in rep["by_hour"])
+    best = rep["without_best_days"]
+    assert best["net_pnl"] == pytest.approx(total) and best["net_pnl_without"] < total
+    assert rep["shuffled_dates"]["runs"] > 0 and 0 < rep["shuffled_dates"]["shuffles_as_good_pct"] <= 100
+
+
+def test_best_days_and_hours_by_hand():
+    day = lambda d, pnl: Trade(date(2024, 1, d), f"2024-01-{d:02d}T10:00:00+00:00", pnl)
+    trades = [day(d, d) for d in range(1, 13)] + [day(12, 100.0)]
+    assert _without_best_days(trades) == {"days_removed": 10, "trading_days": 12, "net_pnl": 178.0, "net_pnl_without": 3.0}
+    assert _without_best_days(trades[:10]) is None
+    # 03:45 and 04:29 UTC are 09:15 and 09:59 in India; 04:30 UTC is 10:00.
+    at = ["2024-01-01T03:45:00Z", "2024-01-01T04:29:00+00:00", "2024-01-01T04:30:00"]
+    assert _by_hour(trades[:3], at) == [{"hour": 9, "total_trades": 2, "net_pnl": 3.0}, {"hour": 10, "total_trades": 1, "net_pnl": 3.0}]
+    assert _by_hour(trades[:1], ["soon"]) == []
+
+
+def made_bars(move: np.ndarray) -> Bars:
+    """40 days of 10 one minute bars that start at 100; `move` is how far each day rises from open to close."""
+    n, per = len(move), 10
+    ts = np.array([(i * 86_400 + 13_500 + 60 * m) * 1_000_000 for i in range(n) for m in range(per)], dtype=np.int64)
+    days = [date(1970, 1, 1) + timedelta(days=i) for i in range(n)]
+    c = np.concatenate([np.linspace(100, 100 + x, per + 1)[1:] for x in move])
+    o = np.concatenate([np.linspace(100, 100 + x, per + 1)[:-1] for x in move])
+    return Bars(ts, np.repeat(np.arange(n, dtype=np.int32), per), days, o, np.maximum(o, c), np.minimum(o, c), c)
+
+
+def held_all_day(b: Bars, day: int) -> dict:
+    at = lambda i: datetime.fromtimestamp(b.ts[i] / 1e6, tz=timezone.utc).isoformat()
+    return {"entry_ts": at(day * 10), "exit_ts": at(day * 10 + 9), "side": "long"}
+
+
+def test_shuffled_dates_tells_picked_days_from_any_days():
+    move = np.where(np.arange(40) % 4 == 0, 2.0, -1.0)
+    b = made_bars(move)
+    picked = _shuffled_dates([held_all_day(b, d) for d in range(0, 40, 4)], b, runs=500)
+    assert picked["trades_average_pct"] == pytest.approx(2.0) and picked["shuffles_as_good_pct"] < 1
+    assert picked["shuffled_average_pct"] == pytest.approx(move.mean(), abs=0.1)
+    # Trading every day leaves no choice of days, so every shuffle does exactly as well.
+    every = _shuffled_dates([held_all_day(b, d) for d in range(40)], b, runs=200)
+    assert every["shuffles_as_good_pct"] == 100 and _shuffled_dates([], b) is None
