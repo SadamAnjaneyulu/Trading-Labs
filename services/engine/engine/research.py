@@ -22,6 +22,7 @@ from datetime import date, datetime, timezone
 import numpy as np
 
 from .backtest import MIN_TRIAL_SD, SEVEN, BacktestError, Bars, Execution, expand_grid, grid_deflated_sharpe, simulate, simulate_split, MAX_WORK
+from .market import market_fit, session_closes
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 from .validation import pbo_cscv, walk_forward_efficiency
@@ -222,6 +223,12 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
         sd_annual = max(MIN_TRIAL_SD, sd_annual)
     sr_star = expected_max_sharpe(n_trials, sd_annual / math.sqrt(ex.days_per_year)) if sd_annual is not None else None
 
+    days, closes = session_closes(b)
+    base = len(is_s) - 1
+
+    def fit(trades, first, end):
+        return market_fit(trades, days[first:end], closes[first:end], ex.capital, ex.days_per_year)
+
     rows = []
     for i, p in enumerate(combos):
         m = is_m[i]
@@ -231,7 +238,9 @@ def evaluate_trade_lists(combos: list[dict], per_combo: list[list[Trade]], ambig
             dsr = None if math.isnan(v) else v
         rows.append({"params": p, "in_sample": _seven(m), **({"out_of_sample": _seven(oos_m[i])} if held_back else {}),
                      "dsr": dsr, "psr": (None if m is None or math.isnan(m.psr) else m.psr),
-                     "ambiguous_bars": ambiguous[i]})
+                     "ambiguous_bars": ambiguous[i],
+                     "market": {"in_sample": fit(is_tr[i], 0, len(is_s)),
+                                **({"out_of_sample": fit(oos_tr[i], base, len(days))} if held_back else {})}})
 
     out = {
         "combinations": n, "bars": b.n,

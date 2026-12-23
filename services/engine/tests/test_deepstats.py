@@ -33,7 +33,7 @@ def test_beta_of_a_strategy_that_is_twice_the_market():
     trades = [Trade(days[i], "", 2 * 50_000 * (closes[i] / closes[i - 1] - 1)) for i in range(1, len(days))]
     s = strategy_stats(trades, b, 50_000, 252)
     assert math.isclose(s["beta"], 2.0, rel_tol=1e-6) and math.isclose(s["correlation"], 1.0, rel_tol=1e-6)
-    assert s["beta_sessions"] == len(days) - 2
+    assert s["beta_sessions"] == len(days) - 1
 
 
 def test_market_tests_tell_random_walk_mean_reversion_and_trend_apart():

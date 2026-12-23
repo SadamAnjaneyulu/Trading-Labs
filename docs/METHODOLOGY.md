@@ -22,6 +22,17 @@ For a backtest or validation, the daily series covers every day of the period te
 | Max drawdown | Largest (peak minus equity) / peak on the trade by trade equity curve starting at capital, where the starting capital is the first peak. Also reported in account currency |
 | Trades per day | Total trades / days in the daily series |
 
+## Alpha and beta
+
+Shown beside the desk metrics on backtests, gated tests, validations and deeper statistics (`engine/market.py`).
+
+- Each session's strategy return is its net P&L on the starting capital, 0 without a trade. It is regressed on the instrument's close to close return over every session tested; the first session only gives the starting close.
+- Beta is the slope. Alpha a year is the intercept times days per year. t uses Newey and West standard errors.
+- Past 2, alpha is clear of luck at about 95 in 100 **for one try**. It does not count the other versions tested; the deflated Sharpe does that.
+- The benchmark is the instrument traded, so for a single share it is that share and not the index. A strategy that only trades intraday is still compared with holding through nights.
+- Not measured under 30 returns, or when the price or the results never change. Uploaded trade lists and bulk runs do not show it.
+- **Average trade over time** (charts): the mean net P&L of the last 30, 50 or 100 trades with mean ± 1.96 standard errors, taking trades as independent. It needs at least twice as many trades as the window.
+
 ## Template backtests (AI agent)
 
 `services/engine/engine/backtest.py` turns lake bars plus a template's rules into trades, then scores them with the desk metrics above. The research agent on the AI assistant page calls it; you can read every rule here without the code.
@@ -231,7 +242,7 @@ One combination (`get_run_trades`), on a daily series from the first trade day t
 - **Skew and excess kurtosis**: of the daily returns and of the trade P&Ls. Negative skew means rare large losses; excess kurtosis above 0 means fatter tails than a normal distribution.
 - **Kelly, win/loss**: W minus (1 minus W) over R, with W the win rate and R the mean win over the mean loss: the fraction of capital to risk per trade on a fixed odds bet.
 - **Kelly, continuous**: mean over variance of daily returns: the multiple of the current size that maximises log growth if the past distribution held. Both are full Kelly on past data, an upper bound and not a size.
-- **Beta and correlation**: of the strategy's session P&L on capital to the instrument's session close to close return, from the session after the first trade to the last.
+- **Alpha, beta and correlation**: as under Alpha and beta above.
 
 A market (`series_stats`), on log prices of each bar or each session's last close (the user picks):
 

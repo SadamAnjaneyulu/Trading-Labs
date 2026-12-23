@@ -166,12 +166,15 @@ export type BacktestMetrics = {
   sharpe: number | null; return_pct: number | null; max_drawdown_pct: number | null; trades_per_day: number | null;
   net_pnl?: number | null; dsr?: number | null;
 };
-export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null };
+/** Regression of daily results on buying and holding the instrument. null: too little to fit. */
+export type MarketFit = { alpha_pct: number; alpha_t: number | null; beta: number; correlation: number; sessions: number };
+export type BacktestRow = { params: Record<string, string | number | boolean>; metrics: BacktestMetrics; exit_reasons: Record<string, number>; ambiguous_bars: number | null; market?: MarketFit | null };
 export type BacktestTrade = { entry_ts: string; exit_ts: string; session?: string; side: "long" | "short"; entry: number; exit: number; reason: string; pnl: number; mae?: number; mfe?: number };
 export type DeepStats = {
   trades: number; days?: number; sortino?: number | null; daily_skew?: number | null; daily_excess_kurtosis?: number | null;
   trade_skew?: number | null; trade_excess_kurtosis?: number | null; worst_day_pct?: number | null; best_day_pct?: number | null;
   kelly_win_loss?: number | null; kelly_leverage?: number | null; beta?: number | null; correlation?: number | null; beta_sessions?: number;
+  alpha_pct?: number | null; alpha_t?: number | null;
 };
 export type DeepStatsResult = {
   template: string; params: Record<string, string | number | boolean>; bars: number; metrics: BacktestMetrics;
@@ -223,6 +226,7 @@ export type RegimeCell = { total_trades: number; win_rate: number; profit_factor
 export type ValidateRow = {
   params: Record<string, string | number | boolean>; in_sample: Seven; out_of_sample: Seven; dsr: number | null; psr: number | null;
   ambiguous_bars: number | null;
+  market?: { in_sample?: MarketFit | null; out_of_sample?: MarketFit | null };
   cost_stress?: { extra_cost_per_trade: number; in_sample: Seven; out_of_sample: Seven }[];
   monte_carlo?: MonteCarlo;
   regimes?: { in_sample: Record<string, RegimeCell>; out_of_sample: Record<string, RegimeCell> };
@@ -308,7 +312,7 @@ export type CheckRow = {
 export type CheckStep = {
   key: "backtest" | "lookahead" | "overfitting" | "walk_forward" | "stress" | "held_back";
   status: "pass" | "fail" | "not_run" | "not_measured" | "contaminated";
-  checks: CheckRow[]; note: string | null; metrics?: ChecksMetrics;
+  checks: CheckRow[]; note: string | null; metrics?: ChecksMetrics; market?: MarketFit | null;
 };
 export type ChecksMetrics = {
   total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean;
@@ -319,7 +323,7 @@ export type ChecksResult = {
   in_sample: { first: string; last: string; sessions: number }; held_back: { first: string; last: string; sessions: number };
   execution: Record<string, unknown>;
   report: {
-    metrics: ChecksMetrics; dsr: number | null; n_trials: number; prior_trials: number; pbo: number | null; pbo_note: string | null;
+    metrics: ChecksMetrics; market?: MarketFit | null; dsr: number | null; n_trials: number; prior_trials: number; pbo: number | null; pbo_note: string | null;
     regimes: { lookback_sessions: number; rows: Record<string, { total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; net_pnl: number }> } | null;
   };
   stress_multiple: number; steps: CheckStep[]; go_past?: CheckStep["key"][]; opened_held_back: boolean; fingerprint?: EngineFingerprint;

@@ -21,6 +21,7 @@ from datetime import date, datetime, timezone
 import numpy as np
 
 from .backtest import MAX_COMBOS, MAX_WORK, MIN_TRIAL_SD, BacktestError, Bars, Execution, expand_grid, simulate, head_bars as _head
+from .market import market_fit, session_closes
 from .metrics import expected_max_sharpe, probabilistic_sharpe
 from .research import MIN_SESSIONS, _metrics, _regime_rows, _seven, _walk_forward, code_trades, daily_matrix, session_regimes
 from .trades import Trade
@@ -289,6 +290,9 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
         hm = _seven(_metrics(after, ex, (held[0], held[-1])))
         checks = _rule_checks(hm, rule)
         steps[-1]["metrics"] = hm
+        days, closes = session_closes(b)
+        base = len(is_s) - 1  # the last day built on gives the close the first held back return starts from
+        steps[-1]["market"] = market_fit(after, days[base:], closes[base:], ex.capital, ex.days_per_year)
         note = "A position open at the cutoff counts here only from its cutoff price." if carried else None
         return checks, _rule_status(checks, rule_mode), note
 
@@ -310,7 +314,7 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
         "in_sample": {"first": is_s[0].isoformat(), "last": is_s[-1].isoformat(), "sessions": len(is_s)},
         "held_back": {"first": held[0].isoformat(), "last": held[-1].isoformat(), "sessions": len(held)},
         "execution": ex.to_dict(),
-        "report": {"metrics": metrics, "dsr": dsr, "n_trials": n_trials, "prior_trials": prior_trials, "pbo": pbo,
+        "report": {"metrics": metrics, "market": market_fit(trades, *session_closes(dev), ex.capital, ex.days_per_year), "dsr": dsr, "n_trials": n_trials, "prior_trials": prior_trials, "pbo": pbo,
                    "pbo_note": pbo_note, "regimes": regimes},
         "rule": rule, "rule_mode": rule_mode, "limits": limits, "stress_multiple": stress_multiple,
         "walk_forward": wf_folds,

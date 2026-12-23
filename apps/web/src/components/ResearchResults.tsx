@@ -2,8 +2,8 @@ import { ParameterPlot, LinePlot } from "./Plots";
 import { UniverseCard } from "./UniverseCard";
 import type { UniverseView } from "@/lib/research/universeTypes";
 import { EquityCharts } from "./ResultCharts";
-import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult } from "@/lib/engine";
-import { num, pct, pf } from "@/lib/format";
+import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult, MarketFit } from "@/lib/engine";
+import { alphaNote, num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 import type { FundedRun } from "@/lib/engine";
 import { fundedRows } from "@/lib/research/format";
@@ -37,6 +37,13 @@ function SevenCells({ m }: { m: Seven | null | undefined }) {
       <td className="num">{num(m.trades_per_day)}</td>
     </>
   );
+}
+
+function MarketCells({ f }: { f?: MarketFit | null }) {
+  return <>
+    <td className="num" title={alphaNote(f)}>{pct(f?.alpha_pct)}{f?.alpha_t != null && <span className="text-mute"> ({num(f.alpha_t, 1)})</span>}</td>
+    <td className="num">{num(f?.beta)}</td>
+  </>;
 }
 
 function ExecutionLine({ ex }: { ex: BacktestExecution }) {
@@ -117,15 +124,15 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
             <tr>
               <th />
               {nParams > 0 && <th colSpan={nParams} />}
-              <th colSpan={7} className="text-center">In sample</th>
-              <th colSpan={7} className="text-center">Out of sample</th>
+              <th colSpan={9} className="text-center">In sample</th>
+              <th colSpan={9} className="text-center">Out of sample</th>
               <th />
             </tr>
             <tr>
               <th>#</th>
               <ParamHeads l={l} />
-              {SEVEN_HEADS.map((h) => <th key={`i${h}`} className="text-right">{h}</th>)}
-              {SEVEN_HEADS.map((h) => <th key={`o${h}`} className="text-right">{h}</th>)}
+              {[...SEVEN_HEADS, "Alpha a year (t)", "Beta"].map((h) => <th key={`i${h}`} className="text-right">{h}</th>)}
+              {[...SEVEN_HEADS, "Alpha a year (t)", "Beta"].map((h) => <th key={`o${h}`} className="text-right">{h}</th>)}
               <th className="text-right">Deflated Sharpe</th>
             </tr>
           </thead>
@@ -135,7 +142,9 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
                 <td className="text-mute">{i + 1}</td>
                 <ParamCells x={x} l={l} />
                 <SevenCells m={x.in_sample} />
+                <MarketCells f={x.market?.in_sample} />
                 <SevenCells m={x.out_of_sample} />
+                <MarketCells f={x.market?.out_of_sample} />
                 <td className="num">{x.dsr === null ? "n/a" : pct(x.dsr * 100)}</td>
               </tr>
             ))}
@@ -505,6 +514,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
               ["Worst and best day", `${pct(d.worst_day_pct, 2)} / ${pct(d.best_day_pct, 2)}`],
               ["Kelly, win/loss", d.kelly_win_loss == null ? "n/a" : pct(d.kelly_win_loss * 100, 1), "of capital at risk per trade"],
               ["Kelly, continuous", d.kelly_leverage == null ? "n/a" : `${num(d.kelly_leverage, 1)}x`, "times the current size"],
+              ["Alpha a year", pct(d.alpha_pct), alphaNote(d)],
               ["Beta to the instrument", num(d.beta, 3), `correlation ${num(d.correlation, 3)}, ${d.beta_sessions ?? 0} sessions`],
             ]}
           />

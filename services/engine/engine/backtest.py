@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
+from .market import market_fit, session_closes
 from .metrics import compute_metrics, expected_max_sharpe, probabilistic_sharpe
 from .trades import Trade
 
@@ -512,6 +513,7 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
         raise BacktestError(f"{len(combos)} combinations x {b.n:,} bars is too much for one run. Narrow the dates or the grid.")
     first, last = b.session_bounds()
     rows, scored, single_trades, cache = [], [], None, {}
+    days, closes = session_closes(b)
     for p in combos:
         tr, reasons, ambiguous = simulate(template, p, b, ex, first, last, cache)
         m = compute_metrics([t for t, _ in tr], ex.capital, ex.days_per_year, len(combos),
@@ -525,6 +527,7 @@ def run_backtest(template: str, params: dict, b: Bars, ex: Execution) -> dict:
                 if md else {"net_pnl": 0.0}),
             "exit_reasons": reasons,
             "ambiguous_bars": ambiguous,
+            "market": market_fit([t for t, _ in tr], days, closes, ex.capital, ex.days_per_year),
         })
         if len(combos) == 1:
             single_trades = [d for _, d in tr[:MAX_TRADES_RETURNED]]
