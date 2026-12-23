@@ -47,11 +47,12 @@ Code may declare `PARAMS = {...}` as a literal dict. It then reads its values fr
 
 ### Code check (check_strategy_code)
 
-Required before `run_python_strategy`: the run is refused unless a check of the byte for byte same code (same SHA-256) passed. Three parts:
+Required before `run_python_strategy`: the run is refused unless a check of the byte for byte same code (same SHA-256) passed. A check saved before the newest test below was added does not count. Four parts:
 
 1. Static, in `services/engine/engine/codecheck.py`. The code is parsed, never run. Errors (block): a syntax error; no top level `strategy(bars, ex)` with exactly two arguments; an import outside numpy, pandas and the standard maths and date modules; a call to `open`, `exec`, `eval`, `compile`, `__import__` and similar; any dunder attribute other than `__init__` and `__post_init__`; a `PARAMS` that is not a literal dict. Warnings (do not block): `shift` by a negative number, `rolling(center=True)`, backward fills, and a statistic (mean, max, min and so on) of a whole `bars` column.
 2. Smoke run: the code runs once in the sandbox on the requested window.
 3. Look ahead truncation test, in `apps/web/src/lib/research/lookahead.ts`. The window's distinct sessions are cut at i/(k+1) of the way through, for i = 1..k (k = 2 unless set, 1 to 4). For each cut the code runs again on only the sessions before the cut. Every trade of the full run that exits strictly before the last bar of the cut data must appear in the cut run with the same exit time and P&L (rounded to 6 decimals), and the other way round. A single difference, or a crash on cut data, fails the check. Trades still open at the cut, or closed at the end of the data, are not compared, since they may differ for honest reasons.
+4. Look ahead inside a day, which cutting between days cannot see. Every trade needs `entry_time`. After some entries and exits the later prices are turned upside down, and nothing already decided may move. At some entries the price is also made to jump, then to collapse, from the fill bar's open: a trade that wins both times had its side picked with prices not known at the fill. A trade record that holds a long and a short together can win both ways honestly and would be refused. `test_idea` runs the same test.
 
 The test catches look ahead that changes trades in this window. Code that peeks at the future without changing any trade here, or only on other dates, can still pass; the results stay marked AI written. The check reports no P&L, so it is not an out of sample look.
 
@@ -81,11 +82,13 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Time of day profile.** Each bar's log return is ln(close / open) (`bar`, gaps left out) or ln(close / previous bar's close) (`close_to_close`, the first bar of a session carries the overnight gap). Bars are grouped by the local time of their open in `tz`, floored to `bucket_minutes` (or by ISO weekday of the session date). A session's value for a bucket is the sum of its bars' log returns there, so each bucket has one observation per session. Per bucket: n, mean and standard deviation in basis points, t = mean / (sd / sqrt n), two sided p from Student's t with n - 1 degrees of freedom, share of sessions up. q values are Benjamini Hochberg across all IS buckets; a bucket is flagged when q <= `fdr_alpha`. With `is_end`, the same statistics are computed after it, and a flagged bucket "held" when its OOS mean has the same sign. Buckets with fewer than 30 sessions are marked small. The p values assume roughly independent sessions; they are a screen, not proof.
 
-**Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, every run by the agent, the API or MCP must set `end` before it, whatever the resampling, so a split with `is_end` there divides only the open days. The user's own pages may still validate across the lock, with `is_end` before it; that look is logged. The locked days otherwise open only through the gated tests, after their earlier steps pass. A later date can only be set by the user. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
+**Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, every run by the agent, the API or MCP must set `end` before it, whatever the resampling, so a split with `is_end` there divides only the open days. The user's own pages may still validate across the lock, with `is_end` before it; that look is logged. The locked days otherwise open only through the gated tests, after their earlier steps pass. A later date can only be set by the user.
+
+**A lock covers related series.** A lock on any of spot and perpetual, an index and its futures, or a second feed of the same exchange holds back the same days on all of them, and a look at the held back days of one is logged against all of them. When a split is first fixed for a series and only a related one is locked, the earlier of the two dates applies, so a lock set on a few months of a future cannot open years of spot. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
 **Deflated Sharpe in a backtest grid.** N = the combinations of the run. The spread of the null is the standard deviation of the annual Sharpe across the grid, and never below 0.5.
 
-**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Related instruments, such as an index and its future, or spot and perpetual, are counted apart. The deflated Sharpe of a validation counts every earlier combination too: N = earlier combinations + this run's. Only the app can leave the earlier ones out (`count_prior_trials` false); the agent, API and MCP cannot. A plain backtest table counts its own grid only. Every deflated Sharpe assumes an annual Sharpe spread of at least 0.5 across tries, so a grid of near copies cannot make the earlier tries stop counting. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
+**Search size.** Every backtest, validation and code run reports the combinations already tested on its market and symbol, on every bar size (backtests, validations, code runs, ML runs, tested ideas, bulk runs, and each slot of a time profile; code checks, reruns and carrying on with the same gated test are not trials). Series that move on the same prices count together: spot and perpetual of a pair, an index and its futures, and a second feed of the same exchange (Breeze). Different indices or coins are counted apart. The deflated Sharpe of a validation counts every earlier combination too: N = earlier combinations + this run's. Only the app can leave the earlier ones out (`count_prior_trials` false); the agent, API and MCP cannot. A plain backtest table counts its own grid only. Every deflated Sharpe assumes an annual Sharpe spread of at least 0.5 across tries, so a grid of near copies cannot make the earlier tries stop counting. The prior count used is stored on the run, so a rerun uses the same N. A bulk run always counts itself, every earlier bulk run and every other try on its instruments. A version picked from a bulk run counts every try on its instrument plus the rest of that run.
 
 **What the agent may read.** Each chat starts fresh. The app, not the prompt, refuses the agent a stored run, job, trade list, rerun, gated test or checked code from another chat, and leaves out the saved results of a strategy the user has not named in the chat. A result opens when this chat made it, or when the user writes its id, which the button under the refusal does. The permission ends when the chat forgets that message, after two more tests. Lists of runs show names and sizes, never results. The API and MCP server have no chats, so this does not apply to them.
 
@@ -168,6 +171,14 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
    the position (so a return is the move without leverage), the stop first when one bar touches both. An exit the idea
    did not mention is none, and is marked as not in the request. With nothing said about holding, an opening range or
    gap trade closes at the end of its session, and a moving average or RSI trade is held until its own exit signal.
+   **What you typed wins.** Where your words plainly name a side (long only, short only, both), whether a trade may be
+   held overnight, or a stop or target with its unit, the settings must say the same. A side or holding rule the model
+   leaves out is taken from your words; one it gets wrong, or a stop or target that differs, refuses the run before any
+   data is read. The check reads common phrasings only. A rule worded another way is not checked, so read the settings
+   on the result card.
+   **Options.** No tool prices or backtests them. When your latest request names an option trade (a straddle, a CE or
+   PE, a strike), the agent's test tools refuse to run it, and you can ask for the same rule "on the index" instead. A
+   test on NIFTY, Bank Nifty or Sensex uses the index itself, which cannot be traded: the card says so.
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
 5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
@@ -191,7 +202,9 @@ checks apply, because code works out its own profit:
   picks entries with that bar's own high, low, close or volume is sent back with no result. So a stop, limit or closing
   order is tested as a fill at the next open. The later prices are changed again after up to 10 exits: a trade closed by
   then must keep its exit and its profit, so an exit chosen with later bars fails too. An exit filled at a bar's open but
-  chosen with that same bar's close is not caught. `check_strategy_code` makes the cuts only.
+  chosen with that same bar's close is not caught. Last, at those entries the price jumps, then collapses, from the
+  fill bar's open: a side picked with later prices leaves the entry times alone, but the trade then wins both times, and
+  the run is refused. `check_strategy_code` runs the cuts and this same test.
   A language model may know how a market moved in the past, which no rerun can show.
 
 ### Editing and deleting a stored test

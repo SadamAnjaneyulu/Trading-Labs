@@ -81,6 +81,99 @@ export function droppedExit(params: Record<string, unknown>, words: string): str
   return gone.length ? `The user gave a ${gone.join(" and a ")}, and params leaves ${gone.map((k) => `${k}_type`).join(" and ")} out. Set ${gone.length > 1 ? "them" : "it"} and call test_idea again.` : null;
 }
 
+type Said<T> = { at: number; value: T };
+
+/** The last place the user said a thing, skipping "not long only" and the like. A later message replaces an earlier one. */
+function lastSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T | null): Said<T> | null {
+  let found: Said<T> | null = null;
+  for (const m of words.matchAll(re)) {
+    const before = words.slice(Math.max(0, m.index - 14), m.index);
+    // "not long only" and "exit long only at 3pm" are not the setting.
+    if (/\b(no|not|no longer|don'?t|do not|never|instead of|rather than|than|without|exit|close)\s+(be\s+|make it\s+|the\s+)?$/i.test(before)) continue;
+    const value = read(m);
+    if (value !== null) found = { at: m.index ?? 0, value };
+  }
+  return found;
+}
+
+const DIRECTION = /(?:\b(longs?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?longs?(?![\s-]*term)|buy[\s-]+side[\s-]+only|only[\s-]+buy[\s-]+side)\b|\b(shorts?(?:[\s-]+side)?[\s-]+only|only[\s-]+(?:the[\s-]+)?shorts?(?![\s-]*term)|sell[\s-]+side[\s-]+only|only[\s-]+sell[\s-]+side)\b|\b(both[\s-]+(?:directions?|sides?|ways)|long[\s-]+(?:and|&)[\s-]+short|either[\s-]+(?:way|side|direction))\b)(?![\s-]*(?:when|if|once|after|while|where|unless|above|below|over|under|term|period|window|moves?|time|frame|sma|ema|ma|average)\b)/gi;
+// Both readings of holding in one pattern, so the last one said wins.
+const HOLDING = /(\bno[\s-]+overnight|\b(?:don'?t|do not|never)\s+(?:hold|carry)[^.,;\n]{0,15}over[\s-]?night|\bintra[\s-]?day\b(?![\s-]+(?:charges|costs?|chart|data|bars?|candles?|high|low|range|levels?))|\bsquare(?:d)?[\s-]*off\b|\b(?:close|closed|exit|exited)\b[^.,;\n]{0,15}\b(?:at|by|on|before)\s+(?:the\s+)?(?:end of (?:the\s+)?(?:day|session)|(?:day|session)(?:['’]s)?[\s-]+(?:end|close))|\beod\b)|(\b(?:swing|positional)\b(?![\s-]+(?:high|low|point|level|structure|pivot|failure|range))|\b(?:hold|held|carry|carried|keep|kept)\b[^.,;\n]{0,20}\b(?:over[\s-]?night|next day|for \d+ (?:days|sessions|weeks))|\bcarry[\s-]*forward\b|\bnrml\b)/gi;
+
+/** The setting in the latest line that names one. A line that says two things, "long when ..., short when ...", sets nothing. */
+function settingSaid<T>(words: string, re: RegExp, read: (m: RegExpMatchArray) => T): T | undefined {
+  for (const line of words.split("\n").reverse()) {
+    const said = new Set<T>();
+    for (const m of line.matchAll(re)) {
+      const one = lastSaid(line.slice(0, (m.index ?? 0) + m[0].length + 12), re, read);
+      if (one && one.at === (m.index ?? 0)) said.add(one.value);
+    }
+    if (said.size) return said.size === 1 ? [...said][0] : undefined;
+  }
+}
+
+/** Which side to trade and whether a trade may be held overnight, only where the user's words say so plainly. */
+export function statedSettings(words: string): { direction?: "long" | "short" | "both"; intraday?: boolean } {
+  const direction = settingSaid(words, DIRECTION, (m) => (m[1] ? "long" as const : m[2] ? "short" as const : "both" as const));
+  const intraday = settingSaid(words, HOLDING, (m) => Boolean(m[1]));
+  return { ...(direction ? { direction } : {}), ...(intraday === undefined ? {} : { intraday }) };
+}
+
+type Size = { type: "points" | "pct" | "r" | "range"; value?: number };
+const unit = (u: string): Size["type"] => (/^(%|percent)/i.test(u) ? "pct" : /^(points?|pts?)$/i.test(u) ? "points" : "r");
+const SIZE = {
+  stop: /(?:\bstop(?:[\s-]*loss)?|\bsl\b)\s*(?:is\s|at\s|of\s|to\s|=|:)?\s*(\d+(?:\.\d+)?)\s*(%|percent\b|points?\b|pts?\b)|\b(\d+(?:\.\d+)?)[\s-]*(%|percent|points?|pts?)[\s-]*(?:stop(?:[\s-]*loss)?|sl)\b(?!\s*(?:is|at|of|to|=|:)?\s*\d)|((?:other|opposite) side of (?:the )?(?:opening )?range|\bstop(?:[\s-]*loss)?\s*(?:is\s|at\s|=|:)?\s*(?:the\s+)?(?:other|opposite) side\b(?!\s+of\b)|\brange[\s-]stop\b|\bstop[^.,;\n]{0,15}\brange (?:low|high)\b)/gi,
+  target: /(?:\btarget|\btake[\s-]*profit|\btp\b)\s*(?:is\s|at\s|of\s|to\s|=|:)?\s*(\d+(?:\.\d+)?)\s*(%|percent\b|points?\b|pts?\b|r\b|x\b|times\b)|\b(\d+(?:\.\d+)?)[\s-]*(%|percent|points?|pts?|r)[\s-]*(?:target|tp)\b(?!\s*(?:is|at|of|to|=|:)?\s*\d)|\b(\d+(?:\.\d+)?)\s*(?:x|times)\s+(?:the\s+)?(?:risk|stop)\b|(?:risk[\s:-]*(?:to[\s-]*)?reward|\brr\b)[^\d\n]{0,8}\b1\s*:\s*(\d+(?:\.\d+)?)/gi,
+};
+
+function statedSize(words: string, kind: "stop" | "target"): Said<Size> | null {
+  const other = kind === "stop" ? /(target|\btp|profit)\s*(is|at|of|=|:)?\s*$/i : /(stop|\bsl|loss)\s*(is|at|of|=|:)?\s*$/i;
+  return lastSaid(words, SIZE[kind], (m): Size | null => {
+    if (m[1]) return { type: unit(m[2]), value: Number(m[1]) };
+    // "target 50 points stop ..." reads as a 50 point stop backwards: the number belongs to the word before it.
+    if (m[3]) return other.test(words.slice(Math.max(0, (m.index ?? 0) - 16), m.index)) ? null : { type: unit(m[4]), value: Number(m[3]) };
+    if (kind === "stop") return m[5] ? { type: "range" } : null;
+    return { type: "r", value: Number(m[5] ?? m[6]) };
+  });
+}
+
+const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${v} points`, pct: (v) => `${v}%`, r: (v) => `${v} times the risk`, range: () => "the other side of the range" };
+
+/**
+ * A setting that says something other than what the user typed. A model that drops "long only" or writes a 3 point stop
+ * for 30 would test another rule and report it as theirs.
+ */
+export function contradicted(params: Record<string, unknown>, words: string): string | null {
+  const bad: string[] = [];
+  const said = statedSettings(words);
+  if (said.direction && params.direction !== said.direction) bad.push(`the user said ${said.direction === "both" ? "both directions" : `${said.direction} only`} and params.direction is ${String(params.direction)}`);
+  if (said.intraday !== undefined && params.intraday !== said.intraday) bad.push(said.intraday ? "the user's trade closes with its day, so set overnight to false" : "the user holds overnight, so set overnight to true");
+  for (const k of ["stop", "target"] as const) {
+    const size = statedSize(words, k);
+    // A stop that trails or moves is another rule: it has no fixed size to hold the settings to.
+    if (!size || (k === "stop" && /trail|break[\s-]?even|\bmove[sd]?\s+(the\s+|my\s+)?(stop|sl)\b|\b(after|once|when)\b[^.\n]{0,40}\b(stop|sl)\b/i.test(words))) continue;
+    const removed = lastSaid(words, new RegExp(`\\b(no|without( a| any)?|remove( the)?|drop( the)?|skip( the)?)\\s+${k}`, "gi"), () => true);
+    if (removed && removed.at > size.at) continue;
+    const { type, value } = size.value;
+    if (params[`${k}_type`] !== type || (value !== undefined && Number(params[`${k}_value`]) !== value))
+      bad.push(`the user's ${k} is ${SHOWN[type](value)}, so set ${k}_type to ${type}${value === undefined ? "" : ` and ${k}_value to ${value}`}`);
+  }
+  return bad.length ? `Nothing ran. These settings are not the user's rule: ${bad.join("; ")}. Fix them and call test_idea again. If you think the user meant something else, ask them.` : null;
+}
+
+// "strike" alone is not enough: "strike rate" is how Indian traders say win rate, and price "strikes" a band.
+const OPTION_TRADE = /\b(?:straddles?|strangles?|iron[\s-]*(?:condor|fly)|butterfly[\s-]+spread|(?:call|put|credit|debit|calendar|ratio)[\s-]+spreads?|(?:call|put|nifty|banknifty|bank[\s-]nifty|sensex|index|weekly)[\s-]+options?|options?[\s-]+(?:buying|selling|writing|buyer|seller|strategy|premium|chain)|(?:buy|sell|short|write)(?:ing|s)?[\s-]+(?:(?:a|the)[\s-]+)?(?:(?:atm|otm|itm)[\s-]+)?(?:calls?(?![\s-]+auction)|puts?|ce|pe)|\d{4,6}[\s-]*(?:ce|pe|strikes?)|atm|otm|itm|strike[\s-]+(?:price|selection)|(?:nearest|same)[\s-]+strikes?|theta[\s-]+decay)\b/i;
+const ON_THE_INDEX = /\b(?:on|just|only|use|test)\b[^.\n]{0,30}\b(?:spot|index|underlying|futures?)\b/i;
+
+/** Whether the latest thing the user asked for is an option trade, and not a later "test it on the index". */
+export function optionsAsked(words: string): boolean {
+  for (const line of words.split("\n").reverse()) {
+    if (OPTION_TRADE.test(line)) return true;
+    if (ON_THE_INDEX.test(line)) return false;
+  }
+  return false;
+}
+
 const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday"];
 const plain = (v: unknown) => (typeof v !== "string" ? v : /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
 

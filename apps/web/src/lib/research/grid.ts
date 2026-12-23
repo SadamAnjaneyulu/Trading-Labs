@@ -1,4 +1,6 @@
 /** Parameter grids for AI written code. Pure, unit tested. */
+import { underlying } from "./underlying";
+
 type Scalar = string | number | boolean;
 
 export const MAX_CODE_COMBOS = 200;
@@ -9,7 +11,7 @@ export function bulkCombinations(runs: { grid: unknown; summary: unknown }[], se
   for (const r of runs) {
     if ((r.summary as { status?: string } | null)?.status === "failed_to_start") continue;
     const ideas = (r.grid as { ideas?: { market: string; symbol: string; timeframe: string; params: Record<string, unknown> }[] } | null)?.ideas ?? [];
-    const mine = ideas.filter((i) => i.market === series.market && i.symbol === series.symbol);
+    const mine = ideas.filter((i) => underlying(i) === underlying(series));
     if (!mine.length) continue;
     count++;
     combinations += mine.reduce((n, i) => n + gridSize(i.params), 0);

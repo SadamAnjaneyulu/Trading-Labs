@@ -1,5 +1,7 @@
 /** The gated tests: the pass mark of the first step, and what a stored result says in words. Pure. */
 import type { ChecksResult, CheckRow, CheckStep, DataWindow } from "@/lib/engine";
+import { underlying } from "@/lib/research/underlying";
+import { INDICES } from "@/lib/holdings";
 
 /** What a backtest must show before the harder tests run. The user chose "profit after costs" on 22 Dec 2026. */
 export const BACKTEST_RULE = [
@@ -85,6 +87,7 @@ const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", 
  */
 export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
   const startsLater = (from?: string | null) => Boolean(from && from.slice(0, 10) > heldLast);
+  const of = (series: string) => { const [market, symbol = ""] = series.split("/"); return underlying({ market, symbol }); };
   return runs.filter((r) => {
     // A run that starts after the held back days never saw them. An unknown start counts as seen.
     const span = (r.dataset ?? {}) as { from?: string | null; start?: string | null };
@@ -94,7 +97,7 @@ export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unkn
     if (s.kind === "bulk") {
       const asked = (r.grid as { ideas?: { start?: string }[] } | null | undefined)?.ideas ?? [];
       const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
-      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => k.startsWith(`${instrument}/`) && !startsLater(asked[i]?.start))) return false;
+      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => of(k) === of(instrument) && !startsLater(asked[i]?.start))) return false;
       return !b.is_end || b.is_end.slice(0, 10) > isEnd;
     }
     const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
@@ -157,6 +160,11 @@ export type IdeaInfo = {
   said?: { entry: string; exit: string };
 };
 
+const isSpotIndex = (instrument: string) => {
+  const [market, symbol] = instrument.split("/");
+  return (market === "nse" || market === "bse") && symbol in INDICES;
+};
+
 const noCommission = (i: IdeaInfo) => {
   const value = (name: string) => Number(i.settings.find((s) => s.name === name)?.value ?? 0);
   return i.settings.some((s) => s.name === "cost_per_contract") && !value("cost_per_contract") && !value("fee_pct");
@@ -174,6 +182,7 @@ export function ideaLines(i: IdeaInfo): string[] {
     `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.own_split ? `A split given for this test only; other ideas on ${i.instrument} are held back from ${i.own_split}.` : `${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`}`,
     ...(noCommission(i) ? [`No commission or fee is on file for ${i.instrument}, so none was charged: every result here is before commissions.`] : []),
     ...(i.instrument.startsWith("binance-perp/") ? ["Perpetual funding payments are not charged in these results."] : []),
+    ...(isSpotIndex(i.instrument) ? ["This tests the index itself, which cannot be bought or sold. No futures basis or roll is in it, and no option is priced."] : []),
     `Try ${i.tries} on ${i.instrument}, counting every bar size. The deflated Sharpe gets stricter with each try.`,
   ];
 }

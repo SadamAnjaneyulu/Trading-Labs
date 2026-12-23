@@ -23,15 +23,17 @@ import {
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
-import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
+import { compareCut, lookaheadPassed, pickCuts, withinDay, type CutComparison } from "./lookahead";
+import type { FutureTest } from "@/lib/codeRunner";
 import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock, dayBefore } from "./oosLock";
+import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { droppedExit, liftParams, normalHours, rangeBars, setupRules } from "./setups";
+import { contradicted, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -60,6 +62,9 @@ export class ToolInputError extends Error {
 }
 const ASKING = "Not run yet: a rule was still missing.";
 const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
+/** Tools whose result the user would read as their own trade. An option trade run on the index is another trade. */
+const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy"]);
+const NO_OPTIONS = 'Nothing ran. The user asked about an option trade, and no tool can price or backtest options yet. Say so. If their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
   constructor(readonly run: { id: string; label: string }) {
@@ -118,13 +123,13 @@ async function oosLook(userId: string, series: string, first: string, last: stri
   const f = new Date(`${first}T00:00:00Z`);
   const l = new Date(`${last}T00:00:00Z`);
   const [market, symbol] = series.split("/");
-  const own = { series: { startsWith: `${market}/${symbol}/` } };
-  const logged = await db.oosLook.count({ where: { userId, oosFirst: { lte: l }, oosLast: { gte: f }, ...(isShare({ market, symbol }) ? { OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : own) } });
+  const own = seriesFilters({ market, symbol });
+  const logged = await db.oosLook.count({ where: { userId, oosFirst: { lte: l }, oosLast: { gte: f }, OR: isShare({ market, symbol }) ? [...own, { series: { startsWith: ALL_SHARES_SERIES } }] : own } });
   // A backtest or search that covered these days showed them too, though it never entered the log.
   const earlier = await db.searchRun.findMany({
     where: {
       userId,
-      OR: [{ AND: [{ dataset: { path: ["market"], equals: market } }, { dataset: { path: ["symbol"], equals: symbol } }] }, { label: { startsWith: "Bulk: " } }],
+      OR: [...datasetFilters({ market, symbol }), { label: { startsWith: "Bulk: " } }],
     },
     select: { dataset: true, summary: true, grid: true },
   });
@@ -143,13 +148,29 @@ const barSize = (a: { timeframe: string; resample_minutes?: number }) => (a.resa
 const lockSeries = (a: { market: string; symbol: string; timeframe: string }) => `${a.market}/${a.symbol}/${a.timeframe}`;
 const instrument = (a: { market: string; symbol: string }) => `${a.market}/${a.symbol}`;
 
-/** The earliest lock on any bar size of the instrument: other bar sizes show the same days. */
-export async function lockStart(userId: string, a: { market: string; symbol: string }): Promise<string | null> {
+async function earliestLock(userId: string, a: { market: string; symbol: string }, series: { series: { startsWith: string } }[]) {
   // An all stocks test holds back the same days on every NSE share.
-  const own = { series: { startsWith: `${instrument(a)}/` } };
-  const where = isShare(a) ? { userId, OR: [own, { series: { startsWith: ALL_SHARES_SERIES } }] } : { userId, ...own };
+  const where = { userId, OR: isShare(a) ? [...series, { series: { startsWith: ALL_SHARES_SERIES } }] : series };
   const l = await db.oosLock.findFirst({ where, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
   return l ? l.oosStart.toISOString().slice(0, 10) : null;
+}
+
+/**
+ * The earliest lock on any bar size of the instrument, or of one that moves on the same prices (spot and perpetual,
+ * an index and its futures): they all show the same days.
+ */
+export const lockStart = (userId: string, a: { market: string; symbol: string }) => earliestLock(userId, a, seriesFilters(a));
+
+/**
+ * Where held back days start for a run that fixes a split. A related instrument's lock applies, but it may not push this
+ * one's split later than its own first split would be: a lock set on a few months of a future would open years of spot.
+ */
+async function splitFrom(userId: string, a: { market: string; symbol: string }, firstSplit: () => Promise<{ hold_from: string }>) {
+  const lock = await lockStart(userId, a);
+  const mine = lock ? await earliestLock(userId, a, [{ series: { startsWith: `${instrument(a)}/` } }]) : null;
+  if (!lock || mine) return { lock, mine: Boolean(mine), holdFrom: lock };
+  const free = (await firstSplit()).hold_from;
+  return { lock, mine: false, holdFrom: free < lock ? free : lock };
 }
 
 /** Refuses a run that would read a locked out of sample window outside a validation. */
@@ -177,10 +198,13 @@ const searchSplit = (ds: Record<string, unknown>) => ("held_end" in ds && typeof
 
 /** What followed a condition, on the in sample days only. The split is the one test_idea uses, fixed now if there is none. */
 async function studyCondition(ctx: ToolContext, slot: Slot, a: z.infer<(typeof TOOL_SPECS)["study_condition"]["input"]>, found: IdeaSeries): Promise<ToolResult> {
-  const lock = await lockStart(ctx.userId, found);
   const maxBars = barLimit(found, CODE_BARS);
-  const auto = a.start ? {} : defaultDates(found, maxBars, lock);
-  const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: lock ?? undefined }));
+  const windowFor = (holdFrom: string | null) => {
+    const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom);
+    return slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
+  };
+  const { mine, holdFrom } = await splitFrom(ctx.userId, found, () => windowFor(null));
+  const w = await windowFor(holdFrom);
   await enforceLock(ctx.userId, { ...found, is_end: w.is_end });
   const series = { ...found, start: w.start, end: w.in_sample_end };
   const run = await runPythonCondition(a.code, barsToCsv(await codeBars(slot, series)));
@@ -192,7 +216,7 @@ async function studyCondition(ctx: ToolContext, slot: Slot, a: z.infer<(typeof T
   const before = await searchSize(ctx.userId, found);
   const tests = before.combinations + new Set(horizons).size + (daily ? 0 : 1);
   const r = await slot(() => engine.events({ ...series, events: run.events, horizons, to_close: true, tests }));
-  if (!lock)
+  if (!mine)
     await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: "Set by the first condition study: the newest 30% of the days" } }).catch(() => null);
 
   // What one buy and sell would cost, so a small move is not mistaken for money.
@@ -229,7 +253,7 @@ const WAIT_MS = 90_000;
 
 /** Only one test at a time counts tries on an instrument, or two chats would both miss the other's. */
 const takeTurn = <T,>(ctx: ToolContext, a: { market: string; symbol: string }, fn: () => Promise<T>) =>
-  inTurn(ctx.userId, instrument(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
+  inTurn(ctx.userId, underlying(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
 const TURN_TOOLS = new Set(["run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "train_ml_model"]);
 
 const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile", "events"];
@@ -251,8 +275,7 @@ async function ownTries(userId: string, a: { market: string; symbol: string }) {
   const r = await db.searchRun.aggregate({
     where: {
       userId,
-      AND: [{ dataset: { path: ["market"], equals: a.market } }, { dataset: { path: ["symbol"], equals: a.symbol } }],
-      OR: [...TRIAL_KINDS.map((k) => ({ summary: { path: ["kind"], equals: k } })), { summary: { path: ["is_idea"], equals: true } }, { label: { startsWith: "ML: " } }],
+      AND: [{ OR: datasetFilters(a) }, { OR: [...TRIAL_KINDS.map((k) => ({ summary: { path: ["kind"], equals: k } })), { summary: { path: ["is_idea"], equals: true } }, { label: { startsWith: "ML: " } }] }],
     },
     _sum: { combinations: true },
     _count: { _all: true },
@@ -359,7 +382,10 @@ async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[], priorTr
   return { r, combos, bars, log: run.stdout };
 }
 
-/** The three checks of check_strategy_code. Reports no P&L, only trade identity. */
+/** Which look ahead tests a passed check has been through. A check saved under an older number is run again. */
+const CHECK_TESTS = 2;
+
+/** The checks of check_strategy_code. Reports no P&L, only trade identity. */
 async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSummary & { kind: "code_check" }; engineFp?: EngineFingerprint }> {
   const stat = await engine.codeCheck({ code: a.code });
   const check: CodeCheckSummary & { kind: "code_check" } = { kind: "code_check", passed: false, static: stat, smoke: null, lookahead: [], run_error: null };
@@ -377,6 +403,7 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
   }
   check.smoke = { bars: bars.rows, trades: run.full.length };
   check.lookahead = run.cuts.map((c) => compareCut(run.full, c));
+  check.within_day = run.future;
   // The grid's two ends as well: a look ahead that only shows with other numbers would pass on the defaults.
   if (a.params) {
     let combos;
@@ -389,10 +416,12 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
     const ends = [combos[0], combos[combos.length - 1]].filter((c, i, all) => !same(c, stat.params) && all.findIndex((x) => same(x, c)) === i);
     check.more = await Promise.all(ends.map(async (params) => {
       const x = await runPythonCheck(a.code, barsToCsv(bars), a.execution, cuts, params);
-      return x.ok ? { params, trades: x.full.length, lookahead: x.cuts.map((c) => compareCut(x.full, c)), run_error: null } : { params, trades: 0, lookahead: [], run_error: x.error };
+      return x.ok ? { params, trades: x.full.length, lookahead: x.cuts.map((c) => compareCut(x.full, c)), within_day: x.future, run_error: null } : { params, trades: 0, lookahead: [], run_error: x.error };
     }));
   }
-  check.passed = lookaheadPassed(check.lookahead) && (check.more ?? []).every((m) => lookaheadPassed(m.lookahead));
+  const clean = (c: CutComparison[], f: FutureTest | undefined, trades: number) => lookaheadPassed(c) && withinDay(f, trades).ok;
+  check.passed = clean(check.lookahead, check.within_day, run.full.length) && (check.more ?? []).every((m) => !m.run_error && clean(m.lookahead, m.within_day, m.trades));
+  check.tests = CHECK_TESTS;
   return { check, engineFp: bars.fingerprint };
 }
 
@@ -526,6 +555,7 @@ function withFundingNote(r: ToolResult): ToolResult {
 }
 
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
+  if (ctx.via === "agent" && TESTS_A_RULE.has(name) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -606,12 +636,20 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         if (range && "error" in range) throw new ToolInputError(range.error);
         if (range) a.params = { ...a.params, range_bars: range.bars };
       }
+      if (words && template) {
+        // What the user plainly said is applied when the model leaves it out, so it is never filled in as a default.
+        const said = statedSettings(words);
+        if (said.direction && a.params?.direction === undefined) a.params = { ...a.params, direction: said.direction };
+        if (said.intraday !== undefined && a.overnight === undefined && a.params?.intraday === undefined) a.overnight = !said.intraday;
+      }
       const setup = words && template ? setupRules(template, fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
       a.entry ||= setup?.entry;
       a.exit ||= setup?.exit ?? undefined;
       // Before the question of missing rules: a stop the user gave and the model left out is not missing.
       const dropped = words && template ? droppedExit(a.params ?? {}, words) : null;
       if (dropped) throw new ToolInputError(dropped, RETRYING);
+      const wrong = words && template ? contradicted(fillTemplate(template, a.params ?? {}, a.overnight).params, words) : null;
+      if (wrong) throw new ToolInputError(wrong, RETRYING);
       const missing = missingRules(a);
       if (ctx.via === "agent" && missing) throw new ToolInputError(missing, ASKING);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.", RETRYING);
@@ -656,11 +694,14 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if ("error" in found) throw new ToolInputError(found.error);
       return takeTurn(ctx, found, async () => {
         if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
-        const lock = await lockStart(ctx.userId, found);
-        const holdFrom = a.is_end ? nextDay(a.is_end) : lock;
         const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
-        const auto = a.start ? {} : defaultDates(found, maxBars, holdFrom, a.end ? Date.parse(a.end) : undefined);
-        const w = await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: holdFrom ?? undefined }));
+        const windowFor = async (from: string | null) => {
+          const auto = a.start ? {} : defaultDates(found, maxBars, from, a.end ? Date.parse(a.end) : undefined);
+          return { auto, ...(await slot(() => engine.window({ ...found, start: a.start ?? auto.start, end: a.end ?? auto.end, share: SPLIT_SHARE, max_bars: maxBars, hold_from: from ?? undefined }))) };
+        };
+        const split = await splitFrom(ctx.userId, found, () => windowFor(a.is_end ? nextDay(a.is_end) : null));
+        const lock = split.lock;
+        const { auto, ...w } = await windowFor(a.is_end ? nextDay(a.is_end) : split.holdFrom);
 
         // No end from the plan means it kept every day it was shown, which may already stop at the end asked for.
         const end = w.end ?? a.end ?? auto.end;
@@ -678,14 +719,14 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const before = await searchSize(ctx.userId, found);
         const idea = {
           instrument: instrument(found), bars: found.resample_minutes ? `${found.resample_minutes}m built from ${found.timeframe}` : found.timeframe, hours: found.hours ?? null,
-          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock, tries: before.combinations + 1, warnings, ...(a.is_end && lock && w.held_back.first < lock ? { own_split: lock } : {}),
+          rule: { name: template ?? "own rule", params, filled }, window: w, new_split: !lock || w.hold_from < lock, tries: before.combinations + 1, warnings, ...(a.is_end && lock && w.held_back.first < lock ? { own_split: lock } : {}),
           ...(a.entry && a.exit ? { said: { entry: a.entry, exit: a.exit } } : {}),
           settings: Object.entries(sources).map(([k, from]) => ({ name: k, value: execution[k as keyof FilledExecution], from })),
         };
         const on = `${template ?? "own rule"} on ${found.symbol} ${barSize(found)}`;
         // The split comes from dates alone, so fixing it now or before the run is the same. Ideas that come later share it.
         const fixSplit = async () => {
-          if (!lock)
+          if (!split.mine)
             await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${w.hold_from}T00:00:00Z`), reason: a.is_end ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
         };
         if (search) {
@@ -846,11 +887,10 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "order_book_study": {
       const a = parse(name, args);
-      // The study reads returns, so the earliest lock on any timeframe of this perpetual applies.
+      // The study reads returns, so the earliest lock on this perpetual or its spot pair applies.
       const series = `binance-perp/${a.symbol}`;
-      const lock = await db.oosLock.findFirst({ where: { userId: ctx.userId, series: { startsWith: `${series}/` } }, orderBy: { oosStart: "asc" }, select: { oosStart: true } });
       // A crypto session is one UTC day and the study reads nothing after its last day.
-      const locked = lock?.oosStart.toISOString().slice(0, 10);
+      const locked = await lockStart(ctx.userId, { market: "binance-perp", symbol: a.symbol });
       if (locked && a.end >= locked) throw new ToolInputError(`${series} has its out of sample window locked from ${locked}. Set the last day before ${locked}.`);
       const r: OrderBookStudy = await slot(() => engine.orderBook(a));
       const runId = await ledger(ctx, {
@@ -980,7 +1020,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const passedCheck = await db.searchRun.findFirst({
-        where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["passed"], equals: true } },
+        where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["tests"], equals: CHECK_TESTS }, AND: { summary: { path: ["passed"], equals: true } } },
         orderBy: { createdAt: "desc" },
         select: { id: true, summary: true },
       });
@@ -1181,8 +1221,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (!a.reason) throw new ToolInputError(`${series} is locked from ${was}. Moving the lock needs a reason, and the window from ${was} will count as contaminated.`);
       const history = [...(Array.isArray(old.history) ? (old.history as unknown[]) : []), { oos_start: was, moved_at: new Date().toISOString(), reason: a.reason }];
       await db.oosLock.update({ where: { id: old.id }, data: { oosStart: start, reason: a.reason, history: history as object } });
+      const still = await lockStart(ctx.userId, a);
       return {
-        summary: `Lock on ${series} moved from ${was} to ${a.oos_start}. CONTAMINATED OOS: data from ${was < a.oos_start ? was : a.oos_start} on may have been seen under the old lock, so it can no longer prove a success. ${history.length} moves on record.`,
+        summary: `${still && still < a.oos_start ? `A related series is locked from ${still}, and that earlier date still applies. ` : ""}Lock on ${series} moved from ${was} to ${a.oos_start}. CONTAMINATED OOS: data from ${was < a.oos_start ? was : a.oos_start} on may have been seen under the old lock, so it can no longer prove a success. ${history.length} moves on record.`,
         data: { series, oos_start: a.oos_start, previous: was, moves: history.length },
       };
     }

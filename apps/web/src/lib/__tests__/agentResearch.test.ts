@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const clean = { probes: 10, changed: 0, compared: 20, entry_bar: 0, first: null };
 const h = vi.hoisted(() => ({
   engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake, jobs: null as unknown as Fake, condition: null as unknown as Fake,
 }));
@@ -39,7 +40,7 @@ beforeEach(() => {
   h.db.instrument = { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) };
   h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: { n: 5 }, code_sha256: "" }));
   h.engine.lakeBars = vi.fn(async () => ({ rows: dates.length, truncated: false, columns: { ts: dates.map((d) => `${d}T04:00:00Z`), session_date: dates, open: [], high: [], low: [], close: [], volume: [] } }));
-  h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), stdout: "" }));
+  h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), future: clean, stdout: "" }));
   h.dispatch = vi.fn();
 });
 
@@ -132,7 +133,7 @@ describe("code checks", () => {
     const ask = { ...s, code, execution: ex, params: { n: [10, 20, 30] } };
     expect((await runTool(ctx, "check_strategy_code", ask)).summary).toContain("Check PASSED");
     expect(h.check.mock.calls.map((c) => c[4])).toEqual([{ n: 5 }, { n: 10 }, { n: 30 }]);
-    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[], params: { n: number }) => ({ ok: true, full: params.n === 30 ? [["2024-01-01T05:00:00Z", 9]] : [], cuts: cuts(cut), stdout: "" }));
+    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[], params: { n: number }) => ({ ok: true, full: params.n === 30 ? [["2024-01-01T05:00:00Z", 9]] : [], cuts: cuts(cut), future: clean, stdout: "" }));
     const bad = await runTool(ctx, "check_strategy_code", ask);
     expect(bad.summary).toContain("Check FAILED");
     expect(bad.summary).toContain('with {"n":30}');
@@ -299,7 +300,7 @@ describe("the gated tests", () => {
     h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, dataset: { ...stored.dataset, request: { ...request, resample_minutes: 15 } } }));
     h.engine.checks = vi.fn(async () => result(true));
     await runTool(ctx, "run_checks", { id: "src" });
-    expect(h.db.oosLook.count.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.db.oosLook.count.mock.calls[0][0].where.OR).toContainEqual({ series: { startsWith: "nse/NIFTY/" } });
     expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe("nse/NIFTY/1m@15m");
   });
 
@@ -434,6 +435,13 @@ describe("test_idea", () => {
     expect(h.engine.validate.mock.calls.map((c) => c[0].prior_trials)).toEqual([40, 0]);
   });
 
+  it("fails a code check when a trade's side was picked with later prices", async () => {
+    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [["2024-01-01T05:00:00Z", 9]], cuts: cuts(cut), future: { ...clean, two_way: 4 }, stdout: "" }));
+    const r = await runTool(ctx, "check_strategy_code", { ...s, end: "2024-12-31", code: "def strategy(bars, ex):\n    return []\n", execution: ex });
+    expect(r.summary).toContain("Check FAILED");
+    expect(r.summary).toContain("Their side was picked with prices not known at the fill.");
+  });
+
   it("lists an idea's trades again, in sample only", async () => {
     await runTool(ctx, "test_idea", idea);
     h.db.searchRun.findFirst = vi.fn(async () => ({ id: "i1", label: "Idea", ...h.db.searchRun.create.mock.calls[0][0].data }));
@@ -461,10 +469,18 @@ describe("test_idea", () => {
     h.db.oosLock.create.mockClear();
     h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2024-12-02T00:00:00Z") }));
     await runTool(ctx, "test_idea", { ...idea, timeframe: "5m" });
-    expect(h.db.oosLock.findFirst.mock.calls[0][0].where.series).toEqual({ startsWith: "nse/NIFTY/" });
+    expect(h.db.oosLock.findFirst.mock.calls[0][0].where.OR).toContainEqual({ series: { startsWith: "nse/NIFTY/" } });
     expect(h.engine.window.mock.calls[1][0].hold_from).toBe("2024-12-02");
     expect(h.db.oosLock.create).not.toHaveBeenCalled();
     await expect(runTool(ctx, "test_idea", { ...idea, is_end: "2025-06-30" })).rejects.toThrow(/locked from 2024-12-02/);
+  });
+
+  it("never lets a related instrument's later lock push its own split later", async () => {
+    // Only a future is locked, and late: the exact series has no lock of its own.
+    h.db.oosLock.findFirst = vi.fn(async ({ where }: { where: { OR: unknown[] } }) => (where.OR.length > 1 ? { oosStart: new Date("2026-06-01T00:00:00Z") } : null));
+    await runTool(ctx, "test_idea", idea);
+    expect(h.engine.window.mock.calls.map((c) => c[0].hold_from)).toEqual([undefined, "2024-12-02"]);
+    expect(h.db.oosLock.create.mock.calls[0][0].data).toMatchObject({ series: "nse/NIFTY/1m", oosStart: new Date("2024-12-02T00:00:00Z") });
   });
 
   it("counts everything tried on the instrument before, whatever the bar size", async () => {
@@ -619,6 +635,17 @@ describe("the user's own opening range message", () => {
 
   it("refuses to run without the stop the user gave", async () => {
     await expect(runTool({ ...ctx, words }, "test_idea", { ...sent, params: {} })).rejects.toThrow(/stop_type/);
+  });
+
+  it("never runs an option trade as if it were the index", async () => {
+    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY when the range breaks" }, "test_idea", sent)).rejects.toMatchObject({ say: "Not run: options cannot be backtested yet." });
+    expect(h.engine.window).not.toHaveBeenCalled();
+  });
+
+  it("refuses a rule other than the one typed, before any data is read", async () => {
+    const other = { ...sent, params: { stop_type: "range", target_type: "points", target_value: 2, direction: "both" } };
+    await expect(runTool({ ...ctx, words: `${words} Long only.` }, "test_idea", other)).rejects.toThrow(/long only.*target_type to r and target_value to 2/);
+    expect(h.engine.window).not.toHaveBeenCalled();
   });
 });
 
