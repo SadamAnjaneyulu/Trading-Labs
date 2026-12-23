@@ -469,7 +469,6 @@ export const engine = {
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   honesty: (b: unknown) => post<HonestyResult>("/research/honesty", b),
-  expiryAudit: (b: unknown) => post<ExpiryAudit>("/research/expiry-audit", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
   events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),

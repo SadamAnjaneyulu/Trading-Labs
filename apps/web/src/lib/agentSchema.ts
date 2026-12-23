@@ -21,7 +21,6 @@ const SHORT: Partial<Record<ToolName, string>> = {
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
   run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
   honesty_checks: "One frozen version, in sample only: next open stop fills, era split against a random rule, monthly stability, expiry eras.",
-  expiry_audit: "NIFTY or SENSEX expiry eras in a span. Refuses a fixed weekday as expiry day across eras.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",

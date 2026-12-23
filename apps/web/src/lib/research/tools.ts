@@ -19,7 +19,7 @@ import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseHonesty, summariseExpiry, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseHonesty, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -887,11 +887,6 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         summary: { kind: "honesty", ...r },
       });
       return { summary: summariseHonesty(r, runId), data: r, runId };
-    }
-    case "expiry_audit": {
-      const a = parse(name, args);
-      const r = await engine.expiryAudit(a);
-      return { summary: summariseExpiry(r), data: r };
     }
     case "time_of_day_profile": {
       let stops: string | undefined;

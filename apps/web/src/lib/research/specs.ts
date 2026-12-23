@@ -100,17 +100,6 @@ export const honestySchema = z.object({
   alpha: z.number().gt(0).lt(1).optional().describe("Level to beat the random rule, 0.05 by default"),
 });
 
-export const expiryAuditSchema = z.object({
-  index: z.enum(["NIFTY", "SENSEX"]).optional().describe("Index, or give symbol"),
-  symbol: z.string().max(64).optional().describe("A NIFTY or SENSEX symbol, in place of index"),
-  start: day,
-  end: day,
-  weekday: z.enum(["monday", "tuesday", "wednesday", "thursday", "friday"]).optional()
-    .describe("Weekday a study calls expiry day, if any"),
-  market: z.string().max(64).optional().describe("With timeframe: lists the real expiry sessions"),
-  timeframe: z.string().max(16).optional(),
-});
-
 export const validateSchema = z.object({
   ...series,
   template,
@@ -384,14 +373,6 @@ export const TOOL_SPECS = {
       "Use it on candidates that came out of discovery, before run_checks opens the held back days.",
     input: honestySchema,
     readOnly: false,
-  },
-  expiry_audit: {
-    title: "Expiry eras for NIFTY and SENSEX",
-    description:
-      "Which expiry eras a date span covers (weekly and monthly expiry weekday, from the NSE and BSE changes of 2023, 2025 and Sep 2025) and whether a weekday used as 'expiry day' keeps its meaning. " +
-      "A study that calls a fixed weekday expiry day across eras with different weekdays is refused: split it by era or use the real expiry dates. With market and timeframe, also lists the real expiry sessions, moved to the session before when the day is missing.",
-    input: expiryAuditSchema,
-    readOnly: true,
   },
   time_of_day_profile: {
     title: "Time of day or weekday return profile",
