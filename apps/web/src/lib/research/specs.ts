@@ -685,7 +685,6 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.
 - AI written code can contain look ahead the checks miss; say so and show the code.
-- A study of NIFTY or SENSEX expiry days defines them per era (expiry_audit): the expiry weekday changed in 2025, so a fixed weekday means different days in different years.
 - A series may have a locked out of sample window (list_market_data shows it). Discovery must end before it and validation must set is_end before it; never move a lock unless the user asks, and say a moved lock contaminates the old window.
 - Every run reports the search size on its instrument so far, over all bar sizes. Do not keep changing an idea until it passes: every try makes a lucky pass more likely. Tell the user that number next to the deflated Sharpe.
 - Each result carries a fingerprint (data hash, engine and web builds, code hash). rerun_research_run proves a result reproduces.`;
