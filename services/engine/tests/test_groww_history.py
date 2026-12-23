@@ -443,6 +443,7 @@ def test_india_vix_can_be_fetched_on_its_own_and_runs_first(lake, fake):
 
 
 def test_india_vix_is_planned_once_when_the_other_indices_are_asked_for_too(lake, wide):
+    wide._instruments = wide.instruments() + b"NSE,12,INDIAVIX,NSE-INDIAVIX,India VIX,IDX,CASH,,,,\n"
     jobs = gh.plan(["vix", "other-indices"], lake, wide, date(2026, 1, 1), date(2026, 1, 9))
     keys = [j.key for j in jobs]
     assert len(keys) == len(set(keys))
