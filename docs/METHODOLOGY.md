@@ -33,6 +33,18 @@ Shown beside the desk metrics on backtests, gated tests, validations and deeper 
 - Not measured under 30 returns, or when the price or the results never change. Uploaded trade lists and bulk runs do not show it.
 - **Average trade over time** (charts): the mean net P&L of the last 30, 50 or 100 trades with mean ± 1.96 standard errors, taking trades as independent. It needs at least twice as many trades as the window.
 
+## India VIX against what Nifty then did
+
+Markets > Volatility surface, Nifty 50 (`engine/implied_realized.py`).
+
+- VIX at a day's close is compared with the realised volatility of the next 21 sessions: the root of the mean squared log close to close return, at 252 sessions a year. VIX is quoted over 30 calendar days of a 365 day year, so the two are close but not identical measures.
+- Daily closes are the last 1 minute bar between 09:15 and 15:30, which can differ a little from the exchange's official close.
+- "Ended inside VIX's range": the 21 session log move was no larger than VIX/100 × √(21/252).
+- The range on the average gap is ± 1.96 Newey and West standard errors with 42 lags, because neighbouring windows share 20 of their 21 days. It is shown only with at least 10 separate windows.
+- A window that crosses a break of more than 7 calendar days in the stored sessions is left out.
+- The thirds of VIX are cut on the whole period shown. They describe it and are not a trading rule.
+- Only days before a held back window are read. This is not the profit of selling options.
+
 ## Template backtests (AI agent)
 
 `services/engine/engine/backtest.py` turns lake bars plus a template's rules into trades, then scores them with the desk metrics above. The research agent on the AI assistant page calls it; you can read every rule here without the code.

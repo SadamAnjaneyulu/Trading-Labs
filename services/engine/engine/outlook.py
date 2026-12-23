@@ -11,7 +11,7 @@ import pyarrow as pa
 from fastapi import HTTPException
 from pydantic import Field
 
-from . import nextday
+from . import implied_realized, nextday
 from .api import Strict, app
 from .funded import wilson
 from .lake import ON_DEMAND, Lake
@@ -369,6 +369,21 @@ def india_vix(market: str, symbol: str, s: Sessions) -> np.ndarray | None:
     return out
 
 
+def vix_and_closes(before: date) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Every stored Nifty session before `before`: its date, its close and India VIX's close (nan where missing)."""
+    lake = Lake.from_env()
+    end = datetime.combine(before, datetime.min.time(), timezone.utc)
+    nifty, vix = (
+        lake.resample_bars("nse", symbol, "1m", 1440, None, end.isoformat(), HOURS["nse"])
+        for symbol in ("NIFTY", "INDIAVIX")
+    )
+    if not nifty.num_rows or not vix.num_rows:
+        raise ValueError("Nifty and India VIX both need to be in the stored data.")
+    at = {d: c for d, c in zip(vix["session_date"].to_pylist(), vix["close"].to_pylist())}
+    rows = sorted((d, c) for d, c in zip(nifty["session_date"].to_pylist(), nifty["close"].to_pylist()) if d < before and c and c > 0)
+    return [str(d) for d, _ in rows], np.array([c for _, c in rows]), np.array([at.get(d) or np.nan for d, _ in rows], dtype=float)
+
+
 # --------------------------------------------------------------- Monte Carlo
 METHODS = {
     "normal": "Bell curve",
@@ -508,6 +523,13 @@ class OutlookIn(Strict):
     days: int = Field(5, ge=1, le=63)
 
 
+class VixIn(Strict):
+    market: Literal["nse"]
+    symbol: Literal["NIFTY"]
+    before: date
+    horizon: int = Field(implied_realized.HORIZON, ge=implied_realized.HORIZON, le=implied_realized.HORIZON)
+
+
 class PriceMonteCarloIn(Strict):
     market: str = Field(min_length=1, max_length=64)
     symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9._-]+$")
@@ -534,6 +556,14 @@ def markets_outlook(body: OutlookIn):
         vix = india_vix(body.market, body.symbol, s)
         return outlook(s, body.days, body.market in ON_DEMAND, step, vix) | {"bar_minutes": step}
     except (ValueError, OverflowError) as err:
+        raise HTTPException(422, str(err))
+
+
+@app.post("/markets/vix")
+def markets_vix(body: VixIn):
+    try:
+        return implied_realized.compare(*vix_and_closes(body.before), body.horizon)
+    except ValueError as err:
         raise HTTPException(422, str(err))
 
 
