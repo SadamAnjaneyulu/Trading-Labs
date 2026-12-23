@@ -38,6 +38,10 @@ export const NUDGE = "[App note, not from the user. The message names a standard
 /** Said to a model that answered a request for every stock without running anything. */
 export const NUDGE_ALL = "[App note, not from the user. test_idea runs the opening range breakout on every stock in one call: market nse, symbol ALL. Call it now. Never say one stock at a time. If some other rule was asked, say only the opening range breakout runs across all stocks.]";
 
+/** Said once to a model that called a market question out of scope. */
+export const NUDGE_SCOPE = "[App note, not from the user. This message is about markets, so it is in scope. Answer it with your tools. If no tool can measure what is asked, say so plainly and offer the closest study you can run.]";
+const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|stocks?|btc|bitcoin|backtest)\b/i;
+
 /** The all stocks test started from the user's words, without a model. Its answer is written here, not by a model. */
 async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply> {
   const p = call.params;
@@ -282,6 +286,8 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
   if (res.status === 400) {
     // Groq refuses a tool call the model wrote badly. Asking again usually gives a valid one.
     const body = await res.text().catch(() => "");
+    // Kept in the server log: without the refused reply the cause cannot be found.
+    console.warn(`[agent] ${t.provider} refused the request: ${body.slice(0, 1_000)}`);
     throw new ProviderError("could not form a valid tool call", badToolCall(body) ? "retry" : onText ? "broken" : "dead");
   }
   if (!res.ok) throw new ProviderError(`error ${res.status}`);
@@ -425,7 +431,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
 
   // A queued job only starts once this answer has been sent, so waiting for it here would never end.
   let waiting = false;
-  let nudged = false;
+  let nudged = false, rescoped = false;
   const halted = (): AgentReply => ({ ok: false, error: STOPPED, steps });
 
   for (let step = 0; step < AI_SETTINGS.maxSteps; step++) {
@@ -449,7 +455,15 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     }
     providers.push(got.provider);
     const { content, toolCalls } = got.reply;
-    if (content.trim() === "OUT_OF_SCOPE") return { ok: true, text: SCOPE_REPLY, providers, steps };
+    if (content.trim() === "OUT_OF_SCOPE") {
+      // A small model sometimes refuses a market question. One that plainly names the market is asked again.
+      if (!rescoped && !last && MARKET_WORDS.test(asked)) {
+        rescoped = true;
+        messages.push({ role: "assistant", content }, { role: "user", content: NUDGE_SCOPE });
+        continue;
+      }
+      return { ok: true, text: SCOPE_REPLY, providers, steps };
+    }
     if (!toolCalls.length && mayNudge && (everyStock || content.includes("?"))) {
       nudged = true;
       messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });

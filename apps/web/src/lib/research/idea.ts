@@ -35,6 +35,8 @@ export type IdeaSeries = { market: string; symbol: string; timeframe: string; re
 export function resolveSeries(a: Asked, stored: { market: string; symbol: string; timeframe: string }[]): IdeaSeries | { error: string } {
   const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
   let market = a.market.toLowerCase(), symbol = a.symbol, sizes: string[];
+  // A model often writes the market again in front of the symbol: nse/nse/RELIANCE.
+  if (symbol.toLowerCase().startsWith(`${market}/`)) symbol = symbol.slice(market.length + 1);
   if (isCryptoMarket(market)) {
     symbol = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
     sizes = Object.keys(MINUTES);
@@ -147,7 +149,7 @@ export function ignoredCosts(base: TradePair[], probes: Record<string, TradePair
 }
 
 /** Templates with no exit of their own: without a session close, a trade could stay open until the data ends. */
-const DAY_TRADES = new Set(["opening_range_breakout", "gap"]);
+const DAY_TRADES = new Set(["opening_range_breakout", "gap", "time_slot"]);
 
 /**
  * A template needs every exit named. An exit the idea does not mention is not there, so it is filled in as none rather

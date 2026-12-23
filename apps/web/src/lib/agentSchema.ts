@@ -8,15 +8,15 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
-  list_market_data: "Stored series and their dates. Search by name, such as 'NIFTY FUT'. Also says how to read crypto.",
-  list_instruments: "The user's saved point value, time zone and execution settings, plus published base costs.",
+  list_market_data: "Stored series and their dates. Search by name, such as 'NIFTY FUT'. Says how to read crypto.",
+  list_instruments: "The user's saved point value, time zone and execution settings, plus base costs.",
   test_idea:
-    "Tests one strategy from start to finish and stops at the first fail. Finds the data, holds back the newest days, fills in costs, counts earlier tries. Needs entry, exit, and a template with params or code. " +
-    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction). " +
-    "Each also needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
-    "Code: PARAMS = {...} and strategy(bars, ex). bars is a pandas DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide from bars before the entry bar and enter at the next open. " +
-    "Use numpy arrays, not row loops over the frame. Return [{entry_time, exit_time, pnl}], times being the ts of the bars filled on, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
-    "m = ex['point_value'] * ex['contracts'], and ex['slippage_points'] against you on both fills. Settings of the rule are in ex['params'].",
+    "Tests one strategy, stopping at the first fail. Finds the data, holds back the newest days, fills in costs, counts tries. Needs entry, exit, and a template with params or code. " +
+    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction). " +
+    "Each needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
+    "Code: PARAMS = {...} and strategy(bars, ex). bars is a pandas DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +
+    "Use numpy, not row loops. Return [{entry_time, exit_time, pnl}], times being the ts of the bars filled on, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
+    "m = ex['point_value'] * ex['contracts'], ex['slippage_points'] against you on both fills. Settings are in ex['params'].",
   run_backtest: "Discovery: a template of test_idea over a parameter grid, seven metrics per combination. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
   run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",

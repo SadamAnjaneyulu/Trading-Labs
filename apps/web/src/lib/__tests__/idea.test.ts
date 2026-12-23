@@ -9,6 +9,8 @@ describe("the series behind an idea", () => {
   it("builds the asked bar size from stored bars", () => {
     expect(resolveSeries({ market: "NSE", symbol: "nifty", timeframe: "15m" }, stored)).toEqual({ market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 15, hours: "09:15-15:30 Asia/Kolkata" });
     expect(resolveSeries({ market: "cme", symbol: "MNQ", timeframe: "5m" }, stored)).toEqual({ market: "cme", symbol: "MNQ", timeframe: "5m" });
+    // The market written twice, as nse/nse/NIFTY, is read once.
+    expect(resolveSeries({ market: "cme", symbol: "cme/MNQ", timeframe: "5m" }, stored)).toEqual({ market: "cme", symbol: "MNQ", timeframe: "5m" });
     expect(resolveSeries({ market: "cme", symbol: "MNQ", timeframe: "2m" }, stored)).toHaveProperty("error");
     expect(resolveSeries({ market: "binance", symbol: "btc/usdt", timeframe: "10m" }, [])).toEqual({ market: "binance", symbol: "BTCUSDT", timeframe: "5m", resample_minutes: 10 });
     expect(resolveSeries({ market: "binance", symbol: "BTCUSDT", timeframe: "1h" }, [])).toEqual({ market: "binance", symbol: "BTCUSDT", timeframe: "1h" });

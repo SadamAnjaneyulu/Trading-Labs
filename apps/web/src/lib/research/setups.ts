@@ -3,7 +3,7 @@
  * 2 times the risk" says when a trade opens and closes, so the desk must not ask for it again. Everything here reads
  * the user's own words and never the model's. Pure, unit tested.
  */
-export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion";
+export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot";
 
 const ORB = /opening[- ]range|\bORB\b/i;
 const NAMED: Record<Template, (w: string) => boolean> = {
@@ -13,9 +13,10 @@ const NAMED: Record<Template, (w: string) => boolean> = {
   // The template averages are simple ones: an EMA cross is left to the model's own code.
   ma_cross: (w) => /(moving average|\bs?mas?\b|golden|death)[\s\S]{0,30}cross|cross[\s\S]{0,30}(moving average|\bsmas?\b)/i.test(w) && !/\bema|exponential/i.test(w),
   rsi_reversion: (w) => /\brsi\b/i.test(w) && /revers|oversold|overbought/i.test(w),
+  time_slot: (w) => /\b\d{1,2}:\d{2}\b/.test(w) && /\b(buy|sell|long|short)\b/i.test(w) && /\b(exit|close|hold|square)/i.test(w),
 };
 /** These close on their own signal, so no stop or target has to be named. */
-const OWN_EXIT = new Set<Template>(["ma_cross", "rsi_reversion"]);
+const OWN_EXIT = new Set<Template>(["ma_cross", "rsi_reversion", "time_slot"]);
 
 export const namedSetup = (template: Template, words: string) => NAMED[template](words);
 
@@ -46,12 +47,13 @@ const ENTRY: Record<Template, (p: Record<string, unknown>) => string> = {
   gap: (p) => `the session opens with a gap of at least ${p.gap_pct}%, traded to ${p.mode === "follow" ? "follow" : "fade"} it`,
   ma_cross: (p) => `the ${p.fast} bar average crosses the ${p.slow} bar average, filled at the next open`,
   rsi_reversion: (p) => `RSI(${p.period}) crosses below ${p.lower} or above ${p.upper}, filled at the next open`,
+  time_slot: (p) => `${p.direction === "short" ? "sell" : "buy"} at the open of the ${p.entry_time} bar`,
 };
 
 function exitText(template: Template, p: Record<string, unknown>): string {
   const stop = p.stop_type === "range" ? "stop at the other side of the range" : p.stop_type === "points" ? `stop ${p.stop_value} points` : p.stop_type === "pct" ? `stop ${p.stop_value}%` : "";
   const target = p.target_type === "r" ? `target ${p.target_value} times the risk` : p.target_type === "points" ? `target ${p.target_value} points` : p.target_type === "pct" ? `target ${p.target_value}%` : "";
-  const own = template === "ma_cross" ? "the opposite cross" : template === "rsi_reversion" ? `RSI back at ${p.exit_level}` : "";
+  const own = template === "ma_cross" ? "the opposite cross" : template === "rsi_reversion" ? `RSI back at ${p.exit_level}` : template === "time_slot" ? `exit after ${p.hold_bars} bar${p.hold_bars === 1 ? "" : "s"}` : "";
   return [stop, target, own, p.intraday === true ? "closed at the session's end" : ""].filter(Boolean).join(", ");
 }
 

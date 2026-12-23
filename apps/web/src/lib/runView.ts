@@ -4,7 +4,7 @@ import type { ChecksResult } from "@/lib/engine";
 import type { GateThresholds } from "@/lib/constants";
 
 export const TEMPLATE_NAMES: Record<string, string> = {
-  opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion",
+  opening_range_breakout: "Opening range breakout", gap: "Gap", ma_cross: "Moving average cross", rsi_reversion: "RSI reversion", time_slot: "Fixed time of day",
   ai_code: "AI written code",
 };
 

@@ -337,9 +337,9 @@ export function useAgentChat(): Chat {
 function Basis({ steps }: { steps?: AgentStep[] }) {
   const e = evidence(steps);
   if (e.kind === "tested")
-    return <p className="mb-2 text-[14px] text-mute">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
+    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
   return (
-    <p className="mb-2 rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">
+    <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14.5px] text-mute">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
     </p>
   );
