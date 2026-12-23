@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from engine import morning, reel_study as rs, touch_odds
+from engine import day_study as ds, morning, reel_study as rs, touch_odds
 
 from test_day_study import days
 
@@ -63,3 +63,31 @@ def test_too_few_minute_days_leave_the_card_and_say_why(data):
     out = ask(data, 700, minutes=m.take(np.arange(m.n) < 50))
     assert "touch" not in out and "past sessions" in out["touch_error"]
     assert out["levels"]
+
+
+@pytest.mark.parametrize("missing", [None, 400])     # 400: a day with minute bars that the forecast's bars lack
+def test_the_rows_are_what_the_passed_test_would_say_for_today(data, missing):
+    """Worked out the way reel_study.touch scores day t, with today's bars present but never read for its odds."""
+    d, vix, m = data
+    t = 700
+    keep = np.arange(d.n) != missing
+    d = ds.Days([x for x, k in zip(d.dates, keep) if k], *(x[keep] for x in (d.o, d.h, d.l, d.c, d.bars)))
+    today = m.dates[t]
+    rows = morning.card(d, vix, today, d.o[d.dates.index(today), 0], today, m.take(np.arange(m.n) < t))["touch"]
+
+    upto = morning._until(d, m.dates[t + 1])
+    var = ds.morning(upto, ds.shape(upto), np.array([vix[x] for x in upto.dates]))["model"]
+    var = dict(zip(upto.dates, var))
+    full = m.take(np.arange(m.n) <= t)
+    v = np.array([var.get(x, np.nan) for x in full.dates])
+    profile = rs.past_profile(full)
+    want = []
+    for span in rs.HORIZONS.values():
+        _, sigma, scaled = rs.touch_scaled(full, v, profile, span)
+        past = np.flatnonzero(np.isfinite(sigma[:t, 0]))
+        for j in range(len(rs.TOUCH_TIMES)):
+            for k in rs.TOUCH_K:
+                want.append((k * sigma[t, j], int((scaled[past, j, 0] >= k).sum()),
+                             int((scaled[past, j, 1] >= k).sum()), len(past)))
+    assert [r["move"] for r in rows] == pytest.approx([w[0] for w in want], rel=1e-9)
+    assert [(r["up"], r["down"], r["of"]) for r in rows] == [w[1:] for w in want]

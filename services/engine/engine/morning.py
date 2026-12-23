@@ -21,8 +21,6 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from . import day_study as ds
-from . import reel_study as rs
-from . import touch_odds
 from . import update_study as us
 from .api import Strict, app
 from .lake import Lake, LakeError
@@ -102,7 +100,7 @@ def _counted(price: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.nda
 
 
 def card(d: ds.Days, vix_by_day: dict[date, float], today: date, open_: float, frozen_before: date,
-         minutes: rs.Days | None = None) -> dict:
+         minutes=None) -> dict:                        # reel_study.Days, 1 minute
     p = _prepare(d, vix_by_day, today, open_, frozen_before)
     d, s, var, k, last = p["d"], p["s"], p["var"], p["k"], p["last"]
     out = _counted(s["open"][:k], s["high"][:k], s["low"][:k], s["close"][:k], var[:k], open_, var[-1])
@@ -125,13 +123,16 @@ def card(d: ds.Days, vix_by_day: dict[date, float], today: date, open_: float, f
     } | out | _touch(minutes, d.dates[:k], var, k)
 
 
-def _touch(minutes: rs.Days | None, counted: list, var: np.ndarray, k: int) -> dict:
+def _touch(minutes, counted: list, var: np.ndarray, k: int) -> dict:
     """The touch odds from the same counted days, or why there are none. It never stops the card."""
     if minutes is None:
         return {}
+    from . import touch_odds                  # here, because it leads back to this module
     known = dict(zip(counted, (float(x) for x in var[:k])))
+    # Every 1 minute day up to the last counted one, as in the test: one without a forecast still shapes the usual day.
+    upto = np.array([x <= counted[-1] for x in minutes.dates], bool)
     try:
-        return {"touch": touch_odds.table(minutes.take(np.array([x in known for x in minutes.dates], bool)), known, float(var[-1]))}
+        return {"touch": touch_odds.table(minutes.take(upto), known, float(var[-1]))}
     except ValueError as err:
         return {"touch_error": str(err)}
 
@@ -237,8 +238,10 @@ class MorningIn(Strict):
 @app.post("/markets/morning")
 def markets_morning(body: MorningIn):
     try:
+        from . import reel_study              # here, because it leads back to this module
         days, vix = _stored(body.today)
-        minutes = rs.to_days(_BARS[body.today]) if body.today in _BARS else None
+        bars = _BARS.get(body.today)          # one look: another request may replace it at any time
+        minutes = None if bars is None else reel_study.to_days(bars)
         return card(days, vix, body.today, body.open, body.frozen_before, minutes)
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
