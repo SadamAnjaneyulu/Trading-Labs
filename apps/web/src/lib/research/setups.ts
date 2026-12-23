@@ -206,11 +206,11 @@ const ALL_SHARES = /\b(all|every|each)\s+(of\s+)?(the\s+)?(\d{3,4}\s+)?(indian\s
 /** "All stocks", "Bulk test on all": says only where to run a rule given earlier. */
 const ONLY_ALL = /^\s*(please\s+)?((run|do|test|backtest)\s+(it\s+)?)?((the\s+)?bulk\s+(back[\s-]?)?test(ing)?\s+)?((on|for|across)\s+)?all(\s+of\s+(them|the\s+stocks))?(\s+(indian\s+|nse\s+)?(stocks?|shares?))?(\s+please)?\s*[.!]*\s*$/i;
 /** A condition or setting the all stocks test cannot carry. The model reads such a message, and nothing is dropped unsaid. */
-const MORE_THAN_THE_RULE = /\b(trail\w*|break[\s-]?even|volume|vwap|rsi|ema|sma|moving average|gap|atr|filter\w*|only (when|if)|unless|except|exclud\w+|without|re-?test|fad(e|ing)|false break|failed break|(after|before|until)\s+\d|since|from\s+(19|20)\d\d|in\s+(19|20)\d\d|between|(last|past)\s+(\d+\s+)?(day|week|month|year)s?|nifty[\s-]?\d+|bank[\s-]?nifty|sensex|only\s+[\w\s]{0,20}sector|options?|slippage|brokerage|costs?|capital|quantity|leverage|price[ds]?\s+(above|below)|re-?entry|second\s+(break|trade)|[5-9]0\s*[/-]\s*[1-5]0)\b|\d\s*%/i;
+const MORE_THAN_THE_RULE = /\b(trail\w*|break[\s-]?even|volume|vwap|rsi|ema|sma|moving average|gap|atr|filter\w*|only (when|if)|unless|except|exclud\w+|without|re-?test|fad(e|ing)|false break|failed break|(after|before|until)\s+\d|since|(19|20)\d\d|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|(jan|feb|mar|apr|june?|july?|aug|sept?|oct|nov|dec)(uary|ruary|ch|il|ust|ember|ober)?|between|(last|past|recent|this|previous)\s+(\w+\s+)?(day|week|month|quarter|year)s?|ytd|(only|use|using|over|for)\s+(the\s+)?(first\s+|one\s+|two\s+|three\s+|\d+\s*)(months?|years?)|nifty[\s-]?\d+|bank[\s-]?nifty|sensex|only\s+[\w\s]{0,20}sector|options?|slippage|brokerage|costs?|capital|quantity|leverage|price[ds]?\s+(above|below)|re-?entry|second\s+(break|trade)|[5-9]0\s*[/-]\s*[1-5]0)\b|\d\s*%/i;
 const NOT_A_REQUEST = /^\s*(what|why|how|did|does|is|are|was|were|explain|show)\b|\b(do not|don'?t|never)\s+(run|test|backtest)/i;
 
 export type AllStocksCall = {
-  market: "nse"; symbol: "ALL"; timeframe: string; template: "opening_range_breakout";
+  market: "nse"; symbol: "ALL"; timeframe: string; template: "opening_range_breakout"; entry: string; exit: string;
   params: { range_bars: number; direction: "long" | "short" | "both"; stop_type: "range"; target_type: "r"; target_value: number; intraday: true };
 };
 
@@ -222,7 +222,10 @@ export function allStocksCall(said: string[]): AllStocksCall | null {
   const latest = said.at(-1) ?? "";
   const bare = ONLY_ALL.test(latest);
   if (!bare && !(ALL_SHARES.test(latest) && ORB.test(latest))) return null;
-  const words = bare && !ORB.test(latest) ? said.slice(0, -1).findLast((w) => ORB.test(w)) : latest;
+  // A bare "all stocks" runs the rule given before it, unless something was said in between: that may change the rule.
+  let at = said.length - 1;
+  if (bare && !ORB.test(latest)) while (at >= 0 && ONLY_ALL.test(said[at])) at--;
+  const words = said[at];
   if (!words || NOT_A_REQUEST.test(words) || MORE_THAN_THE_RULE.test(words) || !/break|\bORB\b/i.test(words)) return null;
   const stated = statedSettings(words);
   if (stated.intraday === false) return null;
@@ -233,12 +236,17 @@ export function allStocksCall(said: string[]): AllStocksCall | null {
   // The breakout is judged on 5 minute closes (the user's choice) unless a candle size is named.
   const candle = Number(/(\d+)\s*-?\s*m(?:in(?:ute)?s?)?\s*(?:candle|bar|close|chart|time\s?frame)/i.exec(words)?.[1] ?? 5);
   const range = rangeBars(words, candle);
-  if (!range || "error" in range || candle > 60 || range.minutes > 180) return null;
+  // The tool only sees the newest words, and reads "no candle size" as 5 minutes: another size goes to the model.
+  if (!range || "error" in range || candle > 60 || range.minutes > 180 || (words !== latest && candle !== 5)) return null;
   return {
     market: "nse", symbol: "ALL", timeframe: `${candle}m`, template: "opening_range_breakout",
+    // Said here, since after an earlier test the tool no longer sees the message that gave the rule.
+    entry: `first ${candle} minute close outside the first ${range.minutes} minutes' range, filled at the next open`,
+    exit: `stop at the other side of the range, target ${target.value.value} times the risk, closed the same day`,
     params: { range_bars: range.bars, direction: stated.direction ?? "both", stop_type: "range", target_type: "r", target_value: target.value.value, intraday: true },
   };
 }
 
-/** Whether the latest message asks for every stock at all, however the rest of it reads. */
-export const wantsAllStocks = (words: string) => ONLY_ALL.test(words) || ALL_SHARES.test(words);
+/** Whether the latest message asks for something to be run on every stock, not merely mentions them. */
+export const wantsAllStocks = (words: string) =>
+  !NOT_A_REQUEST.test(words) && (ONLY_ALL.test(words) || (ALL_SHARES.test(words) && /\b(test\w*|back[\s-]?test\w*|run|find|check|try)\b/i.test(words)));

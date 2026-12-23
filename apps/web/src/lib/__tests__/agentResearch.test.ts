@@ -21,6 +21,7 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
+import { allStocksCall } from "../research/setups";
 import { openHeldBack, readUniverse } from "../research/universe";
 
 const ctx = { userId: "u", via: "agent" as const };
@@ -690,6 +691,12 @@ describe("what the all stocks test cannot take", () => {
     await expect(runTool({ ...ctx, words: "15 minute opening range breakout on all stocks from 2023 with no costs, stop at the other side, target 2x" }, "test_idea", call))
       .rejects.toThrow(/cannot take a start date, your own cost or size settings/);
     expect(h.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("starts from a bare 'all stocks' after an earlier test, when the tool sees only those words", async () => {
+    const call = allStocksCall(["15 minute opening range breakout, stop at the other side of the range, target 2x, on all stocks", "All stocks"])!;
+    await runTool({ ...ctx, words: "All stocks" }, "test_idea", call);
+    expect(h.dispatch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ kind: "universe", bar_minutes: 5, range_minutes: 15, target_r: 2 }));
   });
 });
 
