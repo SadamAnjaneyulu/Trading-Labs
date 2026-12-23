@@ -10,10 +10,10 @@ export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies r
 
 export const TOOL_GROUPS = {
   backtest: ["run_backtest", "time_of_day_profile", "list_instruments"],
-  validate: ["validate_strategy", "run_checks", "honesty_checks", "expiry_audit"],
+  validate: ["validate_strategy", "run_checks"],
   code: ["check_strategy_code", "run_python_strategy", "get_example_code"],
   code_files: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
-  study: ["study_condition", "order_book_study", "series_stats", "list_templates"],
+  study: ["study_condition", "order_book_study", "series_stats", "list_templates", "honesty_checks", "expiry_audit"],
   results: ["list_research_runs", "get_research_run", "get_run_trades", "score_trades", "rerun_research_run"],
   strategies: ["list_strategies", "get_strategy", "save_strategy"],
   ml: ["train_ml_model"],
@@ -36,7 +36,7 @@ const LOAD_TOOLS = {
   type: "function" as const,
   function: {
     name: "load_tools",
-    description: `Get more tools to call. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
+    description: `Load more tools. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
     parameters: { type: "object", properties: { group: { type: "string", enum: GROUP_NAMES } }, required: ["group"] } as Record<string, unknown>,
   },
 };
