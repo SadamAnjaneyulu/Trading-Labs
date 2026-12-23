@@ -11,18 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import math
-from datetime import date, datetime, timezone
+from datetime import date
 
 import numpy as np
-from fastapi import HTTPException
 
 from . import day_study as ds
 from . import desk15_study as desk
 from . import next15_study as nx
 from . import update_study as us
-from .api import app
-from .lake import LakeError
-from .morning import IntradayIn, _prepare, _stored, previous_weekday, today_slots
+from .morning import _prepare, previous_weekday, today_slots
 
 FIRST = "The first reading of the next 15 minutes comes at 09:30."
 
@@ -133,14 +130,3 @@ def reading(d: ds.Days, vix_by_day: dict[date, float], today: date, minutes: lis
         "ranges": [{"sd": n, "low": float(price * math.exp(-n * today_sd)), "high": float(price * math.exp(n * today_sd)),
                     "inside": int((np.abs(ahead[counted]) <= n * past[counted]).sum()), "of": of} for n in ds.LEVELS],
     }
-
-
-@app.post("/markets/next15")
-def markets_next15(body: IntradayIn):
-    try:
-        opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
-        minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
-        days, vix = _stored(body.today)
-        return reading(days, vix, body.today, minutes, body.frozen_before)
-    except (ValueError, OverflowError, LakeError) as err:
-        raise HTTPException(422, str(err))
