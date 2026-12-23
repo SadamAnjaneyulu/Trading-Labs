@@ -2,7 +2,7 @@
 
 **No sign of it** on the days tested. Price turned at these strikes no more often than at ordinary ones.
 
-Code: `services/engine/engine/levels_study.py`. Run: https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51407957404
+Code: `services/engine/engine/levels_study.py`. Run: https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51409880223
 
 ## Rules, agreed before the run
 
