@@ -9,6 +9,7 @@ supply inputs alone.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from datetime import date, datetime, timezone
 
@@ -56,7 +57,15 @@ def _with_today(d: ds.Days, today: date, rows: np.ndarray) -> ds.Days:
     return ds.Days(d.dates + [today], *joined, np.r_[d.bars, ds.BARS_A_DAY], d.filled)
 
 
-_FITS: dict[tuple, dict] = {}
+_FITS: dict[bytes, dict] = {}
+
+
+def _key(t: dict, size: dict, k: int) -> bytes:
+    """A digest of everything _fit reads, so corrected or backfilled history is fitted again."""
+    seen = hashlib.blake2b()
+    for x in (t["X"], t["y"]["up"], t["base"]["up"], size["X"], size["v"]):
+        seen.update(repr(x[:k].shape).encode() + x[:k].tobytes())
+    return seen.digest()
 
 
 def _fit(t: dict, size: dict, k: int) -> dict:
@@ -90,7 +99,7 @@ def reading(d: ds.Days, vix_by_day: dict[date, float], today: date, minutes: lis
     if not (np.isfinite(mine).all() and np.isfinite(inputs).all()):
         raise ValueError("Some inputs for today are missing from the stored data.")
 
-    key = (k, d.dates[0], d.dates[k - 1], float(np.nansum(d.c[:k])))
+    key = _key(t, size, k)
     if key not in _FITS:
         fit = _fit(t, size, k)
         _FITS.clear()

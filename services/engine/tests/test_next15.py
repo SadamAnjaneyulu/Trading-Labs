@@ -87,6 +87,16 @@ def test_held_back_days_and_later_bars_are_not_learned_from(data):
     assert [r["inside"] for r in changed["ranges"]] == [r["inside"] for r in plain["ranges"]]
 
 
+def test_corrected_history_is_fitted_again(data):
+    d, vix = data
+    before = read(d, vix)
+    fixed = {x: (v + 3 if x < d.dates[300] else v) for x, v in vix.items()}   # no close changes
+    after = read(d, fixed)
+    live._FITS.clear()
+    assert after == read(d, fixed)
+    assert after["up"] != before["up"]
+
+
 def test_times_it_will_not_read(data):
     d, vix = data
     for bars in (1, 2):
