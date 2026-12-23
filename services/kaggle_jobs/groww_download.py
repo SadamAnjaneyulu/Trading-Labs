@@ -12,12 +12,22 @@ from kaggle_secrets import UserSecretsClient
 
 REPO = "https://github.com/SadamAnjaneyulu/Trading-Labs.git"
 DATASETS = "vix,options"
-SECRETS = ("HF_NAMESPACE", "HF_BUCKET", "HF_S3_ACCESS_KEY_ID", "HF_S3_SECRET_ACCESS_KEY",
-           "GROWW_API_KEY", "GROWW_API_SECRET")
+SECRETS = ("HF_NAMESPACE", "HF_BUCKET", "HF_S3_ACCESS_KEY_ID", "HF_S3_SECRET_ACCESS_KEY")
+# One pair of these. The TOTP pair may need no daily approval; the API pair always does.
+GROWW = (("GROWW_TOTP_TOKEN", "GROWW_TOTP_SECRET"), ("GROWW_API_KEY", "GROWW_API_SECRET"))
 CODE = "/tmp/trading-labs"      # outside /kaggle/working, which Kaggle keeps as the run's output
 
 client = UserSecretsClient()
 s = {name: client.get_secret(name).strip() for name in SECRETS}
+groww = {}
+for pair in GROWW:
+    try:
+        groww = {name: client.get_secret(name).strip() for name in pair}
+        break
+    except Exception:       # Kaggle raises when a secret is not attached
+        pass
+if not groww:
+    sys.exit("attach the secrets " + " and ".join(GROWW[0]) + ", or " + " and ".join(GROWW[1]))
 
 if not os.path.isdir(CODE):
     subprocess.run(["git", "clone", "--depth", "1", REPO, CODE], check=True)
@@ -27,13 +37,13 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", f"{engine}/r
 env = dict(os.environ, PYTHONPATH=engine, PYTHONUNBUFFERED="1",
            LAKE_ROOT=f"s3://{s['HF_BUCKET']}/lake", S3_ENDPOINT=f"https://{s['HF_NAMESPACE']}.s3.hf.co",
            S3_REGION="us-east-1", S3_ACCESS_KEY_ID=s["HF_S3_ACCESS_KEY_ID"],
-           S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"],
-           GROWW_API_KEY=s["GROWW_API_KEY"], GROWW_API_SECRET=s["GROWW_API_SECRET"])
+           S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"], **groww)
 
 sys.path.insert(0, engine)
-from engine.groww_window import minutes_left  # noqa: E402
+from engine.groww_window import LONGEST, minutes_left  # noqa: E402
 
-minutes = minutes_left(datetime.now(timezone.utc))
+# A TOTP login can renew itself after 06:00; an approved key cannot.
+minutes = LONGEST if "GROWW_TOTP_TOKEN" in groww else minutes_left(datetime.now(timezone.utc))
 if not minutes:
     print("Groww's login is about to end; nothing started")
 else:

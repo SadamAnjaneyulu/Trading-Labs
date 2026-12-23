@@ -448,3 +448,31 @@ def test_india_vix_is_planned_once_when_the_other_indices_are_asked_for_too(lake
     keys = [j.key for j in jobs]
     assert len(keys) == len(set(keys))
     assert [j.symbol for j in jobs].count("INDIAVIX") == 1 and jobs[0].symbol == "INDIAVIX"
+
+
+def test_a_totp_code_matches_the_published_example():
+    # RFC 6238, SHA-1: the secret "12345678901234567890" at 59 seconds gives 94287082 (last six: 287082)
+    assert gh.totp_code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 59) == "287082"
+    assert gh.totp_code("gezd gnbv gy3t qojq gezd gnbv gy3t qojq", 59) == "287082"
+
+
+def test_a_totp_key_logs_in_with_a_code_instead_of_an_approval(monkeypatch, fake):
+    sent = []
+
+    def send(method, url, headers, body):
+        if url.endswith("/token/api/access"):
+            sent.append((headers["Authorization"], json.loads(body)))
+            return 200, {}, b'{"token": "session"}'
+        return fake(method, url, headers, body)
+
+    for k in ("GROWW_API_KEY", "GROWW_API_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GROWW_TOTP_TOKEN", "totp-token")
+    monkeypatch.setenv("GROWW_TOTP_SECRET", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+
+    api = gh.GrowwApi.from_env(send=send, per_second=1e9, sleep=lambda s: None)
+    api._token(None)
+
+    auth, body = sent[0]
+    assert auth == "Bearer totp-token"
+    assert body["key_type"] == "totp" and len(body["totp"]) == 6 and set(body) == {"key_type", "totp"}

@@ -71,8 +71,10 @@ unrelated to ML data science". A market data download for your own research is a
 
 1. Kaggle account, phone verified (needed for internet access). Keep the notebook private.
 2. Add-ons, then Secrets: `HF_NAMESPACE`, `HF_BUCKET`, `HF_S3_ACCESS_KEY_ID`, `HF_S3_SECRET_ACCESS_KEY`,
-   `GROWW_API_KEY`, `GROWW_API_SECRET`. Tick each one for the notebook.
+   and either `GROWW_TOTP_TOKEN` with `GROWW_TOTP_SECRET`, or `GROWW_API_KEY` with `GROWW_API_SECRET`.
+   Tick each one for the notebook. The TOTP pair comes from "Generate TOTP token" on Groww's API keys page.
 3. Paste the file into one cell, switch Internet on, Save Version with "Save & Run All", then set it to run daily.
-4. Approve the Groww key after 06:00 IST, before the run starts.
+4. With the API key pair, approve the key after 06:00 IST, before the run starts. Groww's docs disagree on whether
+   the TOTP pair also needs this (the Python SDK page says "No Expiry", the curl page says daily approval).
 
 The ledger has one writer: do not run the download on GitHub and Kaggle at the same time.
