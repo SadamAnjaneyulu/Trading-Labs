@@ -23,7 +23,7 @@ describe("all stocks breakout read from the user's words", () => {
   });
 
   it("leaves to the model anything it cannot carry whole", () => {
-    for (const extra of ["Only when volume is high.", "Since 2024.", "Use a trailing stop.", "Include 0.1% slippage.", "Only Nifty 50 stocks.", "Hold overnight.", "Use data 2022-01-01 to 2023-12-31.", "Test March 3 onwards.", "Only one year."])
+    for (const extra of ["Only when volume is high.", "Since 2024.", "Use a trailing stop.", "Include 0.1% slippage.", "Only Nifty 50 stocks.", "Hold overnight.", "Use data 2022-01-01 to 2023-12-31.", "Test March 3 onwards.", "Only one year.", "Exit at 14:00.", "Exit at 2pm.", "On all stocks on NASDAQ.", "BSE stocks.", "Midcap only.", "Exit next day.", "Price above 100."])
       expect(allStocksCall([`${SHORT} ${extra}`]), extra).toBeNull();
     expect(allStocksCall(["Test the 15 minute opening range breakout on all stocks"])).toBeNull();   // no exit given
     expect(allStocksCall([SHORT.replace("all stocks", "RELIANCE")])).toBeNull();
