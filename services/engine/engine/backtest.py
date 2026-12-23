@@ -483,7 +483,8 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             k = k_sig
             px_out, why = b.o[k] - side * slip, ("time" if timed else "signal")
             next_j = k                             # a reversal may enter at this same open
-            mae_hi, mae_lo = np.r_[b.h[j:k], b.o[k]], np.r_[b.l[j:k], b.o[k]]
+            mae_hi, mae_lo = b.h[j:k + 1].copy(), b.l[j:k + 1].copy()
+            mae_hi[-1] = mae_lo[-1] = b.o[k]       # the exit bar was only there for its open (copying beats np.r_)
         else:
             k = k_end
             px_out, why = b.c[k] - side * slip, ("session_end" if p["intraday"] else "data_end")

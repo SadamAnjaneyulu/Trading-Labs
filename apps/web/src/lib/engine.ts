@@ -89,6 +89,11 @@ export type FundedRun = {
   capped_at_hard_limit: boolean;
   used_trade_level?: boolean;
   funded?: PayoutResult;
+  /** Only on the first setup, and missing on runs stored before sizes were compared. */
+  sizes?: {
+    size: number; pass_rate: number; no_edge_pass_rate: number; median_days_to_pass: number | null;
+    fail_drawdown: number; timed_out: number; cost_per_funded: number | null;
+  }[];
 };
 
 export type PayoutResult = {
@@ -325,6 +330,11 @@ export type ChecksResult = {
   report: {
     metrics: ChecksMetrics; market?: MarketFit | null; dsr: number | null; n_trials: number; prior_trials: number; pbo: number | null; pbo_note: string | null;
     regimes: { lookback_sessions: number; rows: Record<string, { total_trades: number; win_rate: number | null; profit_factor: number | null; profit_factor_infinite?: boolean; net_pnl: number }> } | null;
+    /** These three are missing on runs stored before they were added. */
+    /** null for AI written code, whose trades do not say which way they went. */
+    shuffled_dates?: { runs: number; trades_average_pct: number; shuffled_average_pct: number; shuffles_as_good_pct: number } | null;
+    without_best_days?: { days_removed: number; trading_days: number; net_pnl: number; net_pnl_without: number } | null;
+    by_hour?: { hour: number; total_trades: number; net_pnl: number }[];
   };
   stress_multiple: number; steps: CheckStep[]; go_past?: CheckStep["key"][]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
   /** Steps 1 to 5 allow the held back days, but the trades on them were not sent yet. AI written code only. */

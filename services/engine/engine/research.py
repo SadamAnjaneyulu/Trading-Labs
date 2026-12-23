@@ -67,6 +67,9 @@ def daily_matrix(per_combo: list[list[Trade]], sessions: list[date], capital: fl
     return m
 
 
+MC_CHUNK = 512
+
+
 def monte_carlo(pnl: np.ndarray, capital: float, runs: int, rng: np.random.Generator) -> dict:
     """Two resamplings of one trade list.
 
@@ -77,17 +80,24 @@ def monte_carlo(pnl: np.ndarray, capital: float, runs: int, rng: np.random.Gener
     n = len(pnl)
     if n < 2 or runs <= 0:
         return {}
-    perm = np.argsort(rng.random((runs, n)), axis=1)
-    paths = np.cumsum(pnl[perm], axis=1) + capital
-    peaks = np.maximum.accumulate(np.concatenate([np.full((runs, 1), capital), paths], axis=1), axis=1)[:, 1:]
-    dd = ((peaks - paths) / peaks).max(axis=1) * 100
-    boot = pnl[rng.integers(0, n, size=(runs, n))].sum(axis=1) / capital * 100
-    losing = pnl[perm] < 0
-    streak = np.zeros(runs, dtype=int)
-    cur = np.zeros(runs, dtype=int)
-    for k in range(n):
-        cur = np.where(losing[:, k], cur + 1, 0)
-        streak = np.maximum(streak, cur)
+    # MC_CHUNK runs at a time: the same draws in the same order as all at once, in less memory and time.
+    sizes = [min(MC_CHUNK, runs - at) for at in range(0, runs, MC_CHUNK)]
+    dd, streak = [], []
+    for m in sizes:
+        x = pnl[np.argsort(rng.random((m, n)), axis=1)]
+        paths = np.cumsum(x, axis=1)
+        paths += capital
+        peaks = np.maximum.accumulate(paths, axis=1)
+        np.maximum(peaks, capital, out=peaks)
+        dd.append(((peaks - paths) / peaks).max(axis=1) * 100)
+        losing = x < 0
+        longest, cur = np.zeros(m, dtype=int), np.zeros(m, dtype=int)
+        for k in range(n):
+            cur = np.where(losing[:, k], cur + 1, 0)
+            longest = np.maximum(longest, cur)
+        streak.append(longest)
+    dd, streak = np.concatenate(dd), np.concatenate(streak)
+    boot = np.concatenate([pnl[rng.integers(0, n, size=(m, n))].sum(axis=1) for m in sizes]) / capital * 100
     eq = capital + np.cumsum(pnl)
     pk = np.maximum.accumulate(np.r_[capital, eq])[1:]
     actual_dd = float(((pk - eq) / pk).max() * 100)

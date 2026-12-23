@@ -22,7 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__, desk
 from . import lab
-from .funded import HARD_CAP_DAYS, EvalRules, PayoutRules, pool_from_days, pool_from_trade_days, simulate_evaluation, simulate_funded
+from .funded import (HARD_CAP_DAYS, SIZES, EvalRules, PayoutRules, compare_sizes, pool_from_days, pool_from_trade_days,
+                     simulate_evaluation, simulate_funded)
 from .metrics import compute_metrics
 from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
@@ -186,6 +187,7 @@ class RulesIn(Strict):
     max_days: int | None = Field(None, ge=1, le=HARD_CAP_DAYS)
     eval_fee: float = Field(0, ge=0)
     activation_fee: float = Field(0, ge=0)
+    monthly_fee: float = Field(0, ge=0)
 
 
 class PayoutIn(Strict):
@@ -224,6 +226,7 @@ class FundedIn(Strict):
 # plus the attempt chains used for cost and days to funded.
 FUNDED_WORK_BUDGET = 1.5e9
 FUNDED_EVAL_PASSES = 3
+SIZE_SIMS = 5000      # evaluations per size, and as many again with no edge, for the first setup only
 
 
 @app.post("/funded/simulate")
@@ -299,10 +302,18 @@ def funded(body: FundedIn):
         built.append(build("All lists on one account", parsed))
     for p in parsed:
         built.append(build(p[0] + (" alone" if len(parsed) > 1 else ""), [p]))
+    sized = next((b for b in built if not isinstance(b, dict)), None)   # sizes are compared for the first setup
+    size_sims = min(body.n_sims, SIZE_SIMS)
     total = sum(work(b[4]) for b in built if not isinstance(b, dict))
+    if sized is not None:
+        pool = sized[4]
+        k = pool.t_pnl.shape[1] if pool.has_trades and needs_trades else 1
+        total += 2.0 * len(SIZES) * size_sims * (rules.max_days or HARD_CAP_DAYS) * k
     if total > FUNDED_WORK_BUDGET:
         raise HTTPException(413, "Too much work for one request: lower simulations, max days, payout accounts or horizon, or run fewer lists")
     runs = [run(b) for b in built]
+    if sized is not None:
+        runs[built.index(sized)]["sizes"] = compare_sizes(sized[4], rules, size_sims, body.seed, body.block)
     return {"runs": runs, "rejected_lines": rejected}
 
 

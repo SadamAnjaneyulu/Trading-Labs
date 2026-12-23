@@ -39,6 +39,7 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
     { label: "Beta", value: num(fit?.beta), note: `1 moves like holding the instrument, 0 ignores it${after ? `. Held back days: ${num(after.beta)}` : ""}` },
   );
   const regimes = Object.entries(r.report.regimes?.rows ?? {});
+  const best = r.report.without_best_days, hours = r.report.by_hour ?? [], shuffled = r.report.shuffled_dates;
   return (
     <div className="mt-3 space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
@@ -95,6 +96,43 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
           <Months data={monthlyReturns(curve, capital)} />
           <Note>These charts show the days the idea was built on, after costs.{held ? " The held back days are in the metrics above." : " The held back days are not drawn, so they stay unseen."}</Note>
         </div>
+      )}
+
+      {(best || hours.length > 0 || shuffled) && (
+        <section>
+        <h3 className="mb-2 text-[18px] font-semibold">Is it a few days, one hour, or the days picked?</h3>
+        {best && (
+          <p className="text-[15px]">
+            Net {num(best.net_pnl)} over {best.trading_days} trading days. Without the {best.days_removed} best days it is{" "}
+            <span className={`num font-medium ${best.net_pnl_without <= 0 ? "text-loss" : ""}`}>{num(best.net_pnl_without)}</span>.
+          </p>
+        )}
+        {shuffled && (
+          <p className="text-[15px]">
+            Random days did as well <span className={`num font-medium ${shuffled.shuffles_as_good_pct > 5 ? "text-loss" : ""}`}>{pct(shuffled.shuffles_as_good_pct)}</span>{" "}
+            of {shuffled.runs} times. A trade averaged {pct(shuffled.trades_average_pct, 3)} on its own days and {pct(shuffled.shuffled_average_pct, 3)} on random ones,
+            both measured by time alone, without stops, targets or charges.
+          </p>
+        )}
+        {hours.length > 0 && (
+          <div className="table-wrap mt-2">
+            <table className="table">
+              <thead>
+                <tr><th>Hour entered (India time)</th><th className="text-right!">Trades</th><th className="text-right!">Net</th></tr>
+              </thead>
+              <tbody>
+                {hours.map((h) => (
+                  <tr key={h.hour}>
+                    <td className="num">{String(h.hour).padStart(2, "0")}:00 to {String(h.hour).padStart(2, "0")}:59</td>
+                    <td className="num text-right">{h.total_trades}</td>
+                    <td className={`num text-right ${h.net_pnl < 0 ? "text-loss" : ""}`}>{num(h.net_pnl)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        </section>
       )}
 
       {regimes.length > 0 && (

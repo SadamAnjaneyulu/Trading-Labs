@@ -34,6 +34,8 @@ from typing import Literal
 import numpy as np
 
 PASS, DD, DLL, TIME, ACTIVE = 0, 1, 2, 3, -1
+DAYS_PER_MONTH = 21                      # trading days a monthly fee pays for
+SIZES = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0)  # multiples of the trade list's size that are compared
 HARD_CAP_DAYS = 1000
 MAX_TRADES_PER_DAY = 500
 MAX_CHAIN_ATTEMPTS = 200_000
@@ -138,6 +140,7 @@ class EvalRules(AccountRules):
     consistency_pct: float | None = None     # best day's profit must be at most this % of total profit
     eval_fee: float = 0.0
     activation_fee: float = 0.0
+    monthly_fee: float = 0.0                 # charged at the start of every 21 trading days of an attempt
 
     def validate(self) -> None:
         self.validate_account()
@@ -151,7 +154,7 @@ class EvalRules(AccountRules):
             raise ValueError("min_days is larger than max_days, so no evaluation could pass")
         if self.consistency_pct is not None and not (0 < self.consistency_pct <= 100):
             raise ValueError("consistency_pct must be above 0 and at most 100")
-        for name in ("eval_fee", "activation_fee"):
+        for name in ("eval_fee", "activation_fee", "monthly_fee"):
             v = getattr(self, name)
             if not (math.isfinite(v) and v >= 0):
                 raise ValueError(f"{name} must be zero or more")
@@ -382,6 +385,50 @@ class EvalResult:
         return asdict(self)
 
 
+def _cost(used: np.ndarray, passed: float, r: EvalRules) -> float | None:
+    """What one funded account costs on average: every attempt's fees over the pass rate, plus activation."""
+    if passed <= 0:
+        return None
+    months = np.ceil(used / DAYS_PER_MONTH)
+    return (r.eval_fee + r.monthly_fee * float(months.mean())) / passed + r.activation_fee
+
+
+def scaled(pool: DayPool, k: float) -> DayPool:
+    """The same history traded k times as large."""
+    if not pool.has_trades:
+        return DayPool(pool.day_pnl * k, pool.traded)
+    return DayPool(pool.day_pnl * k, pool.traded, pool.t_pnl * k, pool.t_mae * k, pool.t_mfe * k, pool.t_n)
+
+
+def no_edge(pool: DayPool) -> DayPool:
+    """The same ups and downs with the average taken out: what this size does with no edge at all."""
+    if not pool.has_trades:
+        mean = pool.day_pnl[pool.traded].mean() if pool.traded.any() else 0.0
+        return DayPool(np.where(pool.traded, pool.day_pnl - mean, pool.day_pnl), pool.traded)
+    real = np.arange(pool.t_pnl.shape[1]) < pool.t_n[:, None]
+    mean = pool.t_pnl[real].mean() if real.any() else 0.0
+    pnl = np.where(real, pool.t_pnl - mean, 0.0)
+    mae = np.where(real, np.minimum(np.minimum(pool.t_mae, pnl), 0.0), 0.0)
+    mfe = np.where(real, np.maximum(np.maximum(pool.t_mfe, pnl), 0.0), 0.0)
+    return DayPool(pnl.sum(axis=1), pool.traded, pnl, mae, mfe, pool.t_n)
+
+
+def compare_sizes(pool: DayPool, r: EvalRules, n_sims: int, seed: int = 1, block: int = 1,
+                  sizes: tuple[float, ...] = SIZES) -> list[dict]:
+    """The evaluation at several trade sizes, each beside the same size with no edge."""
+    out = []
+    for k in sizes:
+        at = scaled(pool, k)
+        outcome, used = simulate_attempts(at, r, n_sims, np.random.default_rng(seed), block)
+        luck, _ = simulate_attempts(no_edge(at), r, n_sims, np.random.default_rng(seed), block)
+        p, passed = float((outcome == PASS).mean()), used[outcome == PASS]
+        out.append({"size": k, "pass_rate": p, "no_edge_pass_rate": float((luck == PASS).mean()),
+                    "median_days_to_pass": float(np.median(passed)) if passed.size else None,
+                    "fail_drawdown": float((outcome == DD).mean()), "timed_out": float((outcome == TIME).mean()),
+                    "cost_per_funded": _cost(used, p, r)})
+    return out
+
+
 def simulate_evaluation(pool: DayPool | np.ndarray, r: EvalRules, n_sims: int = 20000, seed: int = 1, block: int = 1,
                         traded: np.ndarray | None = None, n_chains: int = 5000) -> EvalResult:
     if not isinstance(pool, DayPool):
@@ -416,7 +463,7 @@ def simulate_evaluation(pool: DayPool | np.ndarray, r: EvalRules, n_sims: int = 
         timed_out=float((out == TIME).mean()),
         median_days_to_pass=float(np.median(pass_days)) if pass_days.size else None,
         avg_days_per_attempt=avg_days, evals_per_funded=evals,
-        cost_per_funded=(evals * r.eval_fee + r.activation_fee) if evals is not None else None,
+        cost_per_funded=_cost(used, p, r),
         days_to_funded=days_f, median_days_to_funded=med_f, pool_days=len(pool),
         pool_trading_days=int(pool.traded.sum()), capped_at_hard_limit=r.max_days is None,
         used_trade_level=r.needs_trades,
