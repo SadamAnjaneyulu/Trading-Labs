@@ -15,6 +15,14 @@ Scored   The same days for both, at every time. Sessions that stop early are lef
 Seen before these rules were written: day_study.py's run had already scored the same two forecasts at 09:30, 09:45
 and 10:15, and Updated was ahead at all three on all three indices. The other 66 times had not been looked at.
 
+Tougher rivals (added 23 Dec 2026 after a review said Kept never looks at today, so beating it shows little). Both
+use how far the day has moved so far, as a ratio to what 09:15 and earlier days expected by that time:
+Half      Kept times the average of 1 and that ratio.
+Best      Kept times (1 - w) + w * ratio, w from 0, 0.1 ... 1, taken each day as the one that had scored best at that
+          time on earlier days only.
+Each is rescaled like Kept and Updated, and all are scored on the same days. Updated survives only if it passes the
+Pass rule against BOTH. These rules were written before the rivals were first run on real data.
+
 Data as day_study.py: 2020-01 up to 2024-11-14. The held back days are not read. Writes nothing to the lake.
 Run: python -m engine.update_study OUTPUT.json
 """
@@ -108,6 +116,55 @@ def study(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
             "days_updated_was_closer": float((gain > 0).mean()), "by_time": by_time, "readings": readings, "levels": levels}
 
 
+WEIGHTS = tuple(w / 10 for w in range(11))
+
+
+def best_so_far(cands: np.ndarray, actual: np.ndarray) -> np.ndarray:
+    """For each day, the candidate (rows) with the lowest total QLIKE on earlier days. NaN until LEAST of them."""
+    loss = qlike(actual, cands)
+    known = np.isfinite(loss).all(axis=0)
+    total = np.concatenate([np.zeros((len(cands), 1)), np.cumsum(np.where(known, loss, 0), axis=1)[:, :-1]], axis=1)
+    have = np.r_[0, np.cumsum(known)][:-1]
+    return np.where(have >= ds.LEAST, cands[np.argmin(total, axis=0), np.arange(cands.shape[1])], np.nan)
+
+
+def rivals(d: ds.Days, f: dict) -> dict:
+    """The two forecasts that lean on today's move with no regression, for every time and day."""
+    full = d.bars == ds.BARS_A_DAY
+    half, best = np.full_like(f["kept"], np.nan), np.full_like(f["kept"], np.nan)
+    for i, k in enumerate(TIMES):
+        so_far = np.maximum(np.nansum(f["moves"][:, :k] ** 2, axis=1), 1e-12)
+        usual = f["model"] * ds.past_share_of_mean(so_far / f["model"], full & np.isfinite(f["model"]))
+        lean = lambda w: rescale(f["model"] * (1 - w + w * so_far / usual), f["actual"][i])
+        half[i] = lean(0.5)
+        best[i] = best_so_far(np.stack([lean(w) for w in WEIGHTS]), f["actual"][i])
+    return {"half": half, "best": best}
+
+
+def against(d: ds.Days, vix_by_day: dict[date, float]) -> dict:
+    """Updated's score less each rival's, one number a day, on the days all of them have a forecast."""
+    f = forecasts(d, vix_by_day)
+    said = {"kept": f["kept"], "updated": f["updated"]} | rivals(d, f)
+    use = np.isfinite(f["actual"]).all(axis=0)
+    for v in said.values():
+        use &= np.isfinite(v).all(axis=0)
+    loss = {name: qlike(f["actual"][:, use], v[:, use]) for name, v in said.items()}
+    out = {"scored_days": int(use.sum()), "score": {name: float(v.mean()) for name, v in loss.items()}}
+    for name in ("kept", "half", "best"):
+        each = loss[name] - loss["updated"]
+        gain = each.mean(axis=0)
+        half = len(gain) // 2
+        out[name] = {"gain": float(gain.mean()), "luck": newey_west_chance(gain),
+                     "first_half": float(gain[:half].mean()), "second_half": float(gain[half:].mean()),
+                     "days_updated_was_closer": float((gain > 0).mean()),
+                     "times_ahead": int((each.mean(axis=1) > 0).sum())}
+    return out
+
+
+def survives(result: dict) -> bool:
+    return all(passes({symbol: r[name] for symbol, r in result.items()}) for name in ("half", "best"))
+
+
 def passes(result: dict) -> bool:
     main = result["NIFTY"]
     return bool(main["gain"] > 0 and main["luck"] < 0.05 and main["first_half"] > 0 and main["second_half"] > 0
@@ -116,11 +173,14 @@ def passes(result: dict) -> bool:
 
 def run(lake: Lake) -> dict:
     vix, source = ds.vix_closes(lake)
-    out = {"vix_source": source}
+    out, rival = {"vix_source": source}, {}
     for market, symbol in (("nse", "NIFTY"), ("nse", "BANKNIFTY"), ("bse", "SENSEX")):
-        out[symbol] = study(ds.load(lake, market, symbol), vix)
-        print(f"{symbol}: {out[symbol]['scored_days']} days scored", flush=True)
+        d = ds.load(lake, market, symbol)
+        out[symbol], rival[symbol] = study(d, vix), against(d, vix)
+        print(f"{symbol}: {out[symbol]['scored_days']} days scored, against rivals {json.dumps(rival[symbol])}", flush=True)
     out["passes"] = passes(out)
+    out["rivals"] = rival | {"survives": survives(rival)}
+    print("Survives the tougher rivals:", out["rivals"]["survives"], flush=True)
     return out
 
 
