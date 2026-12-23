@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import duckdb
 from typing import Literal
@@ -15,6 +15,8 @@ from typing import Literal
 import math
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -646,7 +648,11 @@ class HonestyIn(BacktestIn):
 def research_honesty(body: HonestyIn):
     """The honesty pack for one version: fill convention stress, era split with a random rule, month by month
     stability and, for NIFTY and SENSEX, the expiry era audit. Reads only sessions up to is_end."""
-    t = _load_bars(body)
+    # Nothing after is_end is loaded or fingerprinted: the cap keeps the read small and the filter drops any
+    # bar of a later session that opened before midnight UTC.
+    cap = datetime.combine(body.is_end + timedelta(days=1), datetime.min.time())
+    t = _load_bars(body.model_copy(update={"end": min(body.end.replace(tzinfo=None), cap) if body.end else cap}))
+    t = t.filter(pc.less_equal(t["session_date"], pa.scalar(body.is_end, t.schema.field("session_date").type)))
     try:
         r = honesty_pack(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()),
                          body.is_end, body.confirm_start, symbol=body.symbol, runs=body.runs, seed=body.seed, alpha=body.alpha)
@@ -690,7 +696,7 @@ def research_expiry_audit(body: ExpiryAuditIn):
             raise HTTPException(422, str(err))
     if days:
         days = sorted({d for d in days if body.start <= d <= body.end})
-        ex = expiry_dates(idx, days)
+        ex = expiry_dates(idx, days, last=body.end)
         out["expiries"] = {"weekly": [d.isoformat() for d in ex["weekly"]], "monthly": [d.isoformat() for d in ex["monthly"]],
                            "moved": ex["moved"], "unplaced": ex["unplaced"]}
     return out

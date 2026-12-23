@@ -538,7 +538,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
   // A crypto test given no fee is charged the exchange's published one, and the run says so.
-  const priced = ["run_backtest", "validate_strategy", "train_ml_model", "start_bulk_backtest", "run_python_strategy"].includes(name) ? withExchangeFee(args) : { args, added: false };
+  const priced = ["run_backtest", "validate_strategy", "honesty_checks", "train_ml_model", "start_bulk_backtest", "run_python_strategy"].includes(name) ? withExchangeFee(args) : { args, added: false };
   args = priced.args;
   ctx.sources = name === "test_idea" ? undefined : await checkSettings(ctx.userId, args);
   if (filled.sources) ctx.sources = { ...ctx.sources, ...filled.sources };

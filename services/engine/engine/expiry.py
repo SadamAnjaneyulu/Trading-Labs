@@ -116,9 +116,12 @@ def _last_in_month(y: int, m: int, wd: int) -> date:
     return d - timedelta(days=(d.weekday() - wd) % 7)
 
 
-def expiry_dates(index: str, sessions: list[date]) -> dict:
+def expiry_dates(index: str, sessions: list[date], last: date | None = None) -> dict:
     """Weekly and monthly expiry sessions inside the sessions given, each moved to the session before when its
-    weekday is missing from the data. Moved ones are listed: a holiday or a data gap, which the data cannot tell."""
+    weekday is missing from the data. Moved ones are listed: a holiday or a data gap, which the data cannot tell.
+
+    last: the end of the span asked about. An expiry day after the last session but on or before it is still placed
+    on the session before (for example a span that ends on a holiday expiry). Left out: the last session."""
     eras = _eras(index)
     have = set(sessions)
     ordered = sorted(have)
@@ -135,7 +138,8 @@ def expiry_dates(index: str, sessions: list[date]) -> dict:
 
     weekly, monthly, moved, unplaced = [], [], [], []
     for e in eras:
-        lo, hi = max(e.first, ordered[0]), min(e.last or ordered[-1], ordered[-1])
+        end = max(last or ordered[-1], ordered[-1])
+        lo, hi = max(e.first, ordered[0]), min(e.last or end, end)
         if lo > hi:
             continue
         d = lo + timedelta(days=(e.weekday - lo.weekday()) % 7)

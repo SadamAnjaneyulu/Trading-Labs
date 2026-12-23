@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
+from dataclasses import replace
 from datetime import date, datetime
 
 import numpy as np
@@ -92,13 +93,14 @@ def fill_stress(template: str, p: dict, b: Bars, ex: Execution) -> dict:
 
 
 # ------------------------------------------------------------------ 2. era split with a random rule
-def _eligible(b: Bars, sessions: np.ndarray, h: int, intraday: bool) -> np.ndarray:
-    """Entry bars j in the given sessions for which bar j + h exists, inside the same session when intraday."""
+def _eligible(b: Bars, sessions: np.ndarray, h: int, intraday: bool, era_of_session: np.ndarray) -> np.ndarray:
+    """Entry bars j in the given sessions for which bar j + h exists, in the same session when intraday and in the
+    same era otherwise, so a random holding never crosses into the other era."""
     j = np.flatnonzero(np.isin(b.session, sessions))
     j = j[j + h < b.n]
     if intraday:
-        j = j[b.session[j + h] == b.session[j]]
-    return j
+        return j[b.session[j + h] == b.session[j]]
+    return j[era_of_session[b.session[j + h]] == era_of_session[b.session[j]]]
 
 
 def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: date, *, runs: int = 200,
@@ -112,41 +114,56 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
     dev_days = [d for d in b.session_date if d < confirm_start]
     conf_days = [d for d in b.session_date if d >= confirm_start]
     eras = (("development", dev_days[0], dev_days[-1]), ("confirmation", conf_days[0], conf_days[-1]))
+    cut = int(np.argmax(b.session >= len(dev_days)))        # first bar of the confirmation era
+    mult = ex.point_value * ex.contracts
+    slip = ex.slippage_points
 
-    # Each real trade: era of its entry session, side, bars held (entry bar to exit bar).
+    # Each real trade, or each part of one held across the cut, as (era, side, bars held, exit at, exit slippage, trade).
+    # A position held across the cut is marked at the last development close, as simulate_split does at is_end:
+    # development counts the move up to there, confirmation only what came after.
     info = []
     for t, d in tr:
         j, k = _bar_index(b, d["entry_ts"]), _bar_index(b, d["exit_ts"])
-        info.append((int(era_of_session[b.session[j]]), 1 if d["side"] == "long" else -1, max(k - j, 0), t))
+        side = 1 if d["side"] == "long" else -1
+        exit_slip = 0.0 if d["reason"] == "target" else slip
+        at_open = d["reason"] in ("signal", "time") or math.isclose(d["exit"], b.o[k] - side * exit_slip, rel_tol=1e-9, abs_tol=1e-6)
+        kind = "open" if at_open else "close"
+        if j < cut <= k:
+            mark = b.c[cut - 1] - side * slip
+            dev_pnl = (mark - d["entry"]) * side * mult - ex.cost_per_contract * ex.contracts
+            dev_pnl -= (abs(d["entry"]) + abs(mark)) * mult * ex.fee_pct / 100
+            info.append((0, side, cut - 1 - j, "close", slip, replace(t, day=dev_days[-1], pnl=float(dev_pnl))))
+            info.append((1, side, k - cut, kind, exit_slip, replace(t, pnl=float(t.pnl - dev_pnl))))
+        else:
+            info.append((int(era_of_session[b.session[j]]), side, max(k - j, 0), kind, exit_slip, t))
     work = runs * max(len(info), 1)
     if work > MAX_RANDOM_WORK:
         raise BacktestError(f"{runs} random runs x {len(info)} trades is too much for one call. Lower runs.")
 
     rng = np.random.default_rng(seed)
-    mult = ex.point_value * ex.contracts
-    slip = ex.slippage_points
     out = []
     for e, (name, a, z) in enumerate(eras):
         mine = [x for x in info if x[0] == e]
-        pnl = np.array([x[3].pnl for x in mine], dtype=float)
+        pnl = np.array([x[5].pnl for x in mine], dtype=float)
         window = (a, z)
         row = {"era": name, "first": a.isoformat(), "last": z.isoformat(),
                "sessions": int((era_of_session == e).sum()),
-               "metrics": _seven(_metrics([x[3] for x in mine], ex, window)), "t_stat": _round(_t(pnl), 3)}
-        # Random rule: same count, sides and holding times, entry bars drawn at random from the era's sessions.
+               "metrics": _seven(_metrics([x[5] for x in mine], ex, window)), "t_stat": _round(_t(pnl), 3)}
+        # Random rule: same count, sides, bars held and exit fill (a bar's open or its close) as the real trades,
+        # entry bars drawn at random from the era, the whole holding inside the era.
         sess = np.flatnonzero(era_of_session == e)
         rand_pnl = np.zeros((runs, len(mine)))
         ok = True
-        for h in sorted({x[2] for x in mine}):
-            cols = [i for i, x in enumerate(mine) if x[2] == h]
-            pool = _eligible(b, sess, h, bool(p.get("intraday")))
+        for h, kind, xs in sorted({(x[2], x[3], x[4]) for x in mine}):
+            cols = [i for i, x in enumerate(mine) if (x[2], x[3], x[4]) == (h, kind, xs)]
+            pool = _eligible(b, sess, h, bool(p.get("intraday")), era_of_session)
             if not len(pool):
                 ok = False
                 break
             j = rng.choice(pool, size=(runs, len(cols)))
             side = np.array([mine[i][1] for i in cols])
             px_in = b.o[j] + side * slip
-            px_out = b.c[j + h] - side * slip
+            px_out = (b.o if kind == "open" else b.c)[j + h] - side * xs
             v = (px_out - px_in) * side * mult - ex.cost_per_contract * ex.contracts
             v -= (np.abs(px_in) + np.abs(px_out)) * mult * ex.fee_pct / 100
             rand_pnl[:, cols] = v
@@ -181,8 +198,9 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
         verdict, why = "fail", f"The confirmation era does not beat the random rule at alpha {alpha} (p = {p_conf})."
     return {"confirm_start": confirm_start.isoformat(), "runs": runs, "seed": seed, "alpha": alpha, "eras": out,
             "status": verdict, "reason": why,
-            "random_rule": "Same trade count, sides and bars held per era; entry at a random bar's open, exit at the close "
-                           "of the bar the real trade would have left on; same costs and slippage."}
+            "random_rule": "Same trade count, sides, bars held and exit fill per era: entry at a random bar's open, exit at "
+                           "the open or the close of the bar the real trade left on, as the real one filled; same costs "
+                           "and slippage. A position held across confirm_start is split there for both."}
 
 
 # ------------------------------------------------------------------ 3. month by month

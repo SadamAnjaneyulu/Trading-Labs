@@ -219,3 +219,46 @@ def test_expiry_dates_move_to_the_session_before_a_missing_day():
 def test_unknown_index_is_refused():
     with pytest.raises(ValueError):
         span_audit("BANKNIFTY", date(2024, 1, 1), date(2024, 2, 1))
+
+
+def test_a_position_held_across_confirm_start_is_split_there():
+    # Overnight trades of 15 bars (more than a session), so some cross the cut between eras.
+    b = noise_days(60, 9, jump=1.0)
+    p = dict(EDGE, hold_bars=15, intraday=False)
+    first, last = b.session_bounds()
+    full = [t.pnl for t, _ in simulate("time_slot", p, b, EX, first, last, {})[0]]
+    cut = b.session_date[30]
+    r = era_split("time_slot", p, b, EX, cut, runs=20)
+    dev, conf = r["eras"]
+    assert dev["last"] < cut.isoformat() <= conf["first"]
+    assert dev["metrics"]["net_pnl"] + conf["metrics"]["net_pnl"] == pytest.approx(sum(full))
+    # the crossing trade adds a part to each era
+    assert dev["metrics"]["total_trades"] + conf["metrics"]["total_trades"] == len(full) + 1
+
+
+def test_random_rule_exits_at_the_open_like_a_time_exit():
+    # Prices rise only inside bars and every bar opens at the last close: an exit at the next open earns one bar,
+    # an exit at that bar's close two. The random rule must earn what the real rule's fill would.
+    days = weekdays(date(2023, 1, 2), 80)
+    rng = np.random.default_rng(0)
+    rows, px = [], 100.0
+    for _ in days:
+        r = []
+        for m in range(12):
+            op = px
+            cl = op + 1 + rng.normal(0, 0.01)
+            r.append((op, cl + 0.01, op - 0.01, cl))
+            px = cl
+        rows.append(r)
+    b = make(days, rows)
+    r = era_split("time_slot", EDGE, b, EX, b.session_date[40], runs=50)
+    conf = r["eras"][1]
+    assert conf["metrics"]["net_pnl"] == pytest.approx(40, rel=0.02)          # one bar of +1 per trade
+    assert conf["random"]["t_median"] == pytest.approx(conf["t_stat"], rel=0.5)
+
+
+def test_an_expiry_on_the_last_day_asked_about_is_moved_back():
+    days = [date(2025, 8, 25), date(2025, 8, 26), date(2025, 8, 27)]
+    ex = expiry_dates("NIFTY", days, last=date(2025, 8, 28))
+    assert ex["weekly"] == [date(2025, 8, 27)] and ex["monthly"] == [date(2025, 8, 27)]
+    assert expiry_dates("NIFTY", days)["weekly"] == []
