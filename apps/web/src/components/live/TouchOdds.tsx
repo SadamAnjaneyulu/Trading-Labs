@@ -4,9 +4,9 @@ import { useState } from "react";
 import type { TouchRow } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { touchPoints } from "@/lib/live/touch";
-import { price } from "./PriceChart";
 
 const HORIZONS = ["within 60 minutes", "by 15:30"] as const;
+const points = (x: number) => Math.round(x).toLocaleString("en-IN");
 
 /** The odds of touching a level from a few clock times. These times are the only ones that were tested. */
 export function TouchOdds({ rows, open }: { rows: TouchRow[]; open: number }) {
@@ -32,7 +32,7 @@ export function TouchOdds({ rows, open }: { rows: TouchRow[]; open: number }) {
                 const p = touchPoints(r.move, open);
                 return (
                   <tr key={r.k}>
-                    <td className="num">+{price(p.up)} / −{price(p.down)} points</td>
+                    <td className="num">+{points(p.up)} / −{points(p.down)} points</td>
                     <td className="num text-right font-semibold">{pct01(r.up / r.of, 0)}</td>
                     <td className="num text-right font-semibold">{pct01(r.down / r.of, 0)}</td>
                   </tr>
@@ -44,8 +44,9 @@ export function TouchOdds({ rows, open }: { rows: TouchRow[]; open: number }) {
       ))}
       <p className="hint max-w-[90ch]">
         Measure the points from Nifty&apos;s price at {at}. They are sized from today&apos;s open, so they are approximate.
-        Each chance is the share of {rows[0]?.of ?? 0} past days that went that far from the same time, for a move of the same size next to that day&apos;s forecast.
-        It says how far, not which way. It passed a test on 2021 to 14 Nov 2024, off by at most 4.5 points, and has not been checked on later days.
+        Each chance is the share of {rows[0]?.of ?? 0} past days that went that far from the same time, with distances scaled to each day&apos;s own forecast.
+        It says how far, not which way. It passed a test on 2021 to 14 Nov 2024, where its worst group of similar chances was 4.5 percentage points off what happened.
+        It has not been checked on later days.
       </p>
     </section>
   );
