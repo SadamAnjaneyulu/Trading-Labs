@@ -9,6 +9,7 @@ import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, type WireMessage } from "./agentTokens";
 import { allStocksCall, readyToRun, wantsAllStocks, type AllStocksCall } from "./research/setups";
 import { STOPPED } from "./chatView";
+import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type { Provider } from "./agentProviders";
@@ -395,6 +396,32 @@ function parseArgs(raw: string): unknown {
   } catch {
     return null;
   }
+}
+
+/** Reads an attached paper into versions to test. No tools: the paper's text can make nothing happen. */
+export async function readPaper(paper: { name: string; text: string }, note: string, env: Env, fetcher: typeof fetch = fetch, wait: typeof pause = pause): Promise<AgentReply> {
+  const fail = (error: string): AgentReply => ({ ok: false, error, steps: [] });
+  const ts = targets(env);
+  if (!ts.length) return fail("Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.");
+  const cut = excerpt(paper.text);
+  if (cut.total < 500) return fail("That file has almost no readable text. A scanned PDF is pictures of pages, which cannot be read yet.");
+  const messages: WireMessage[] = [
+    { role: "system", content: READ_PROMPT },
+    { role: "user", content: `${note ? `What I want from it: ${note.slice(0, 1_000)}\n\n` : ""}Paper "${paper.name}":\n${cut.text}` },
+  ];
+  const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
+  const deadline = Date.now() + AI_SETTINGS.questionBudgetMs;
+  // A reply that is not the asked for JSON is asked for once more.
+  for (let tries = 0; tries < 2; tries++) {
+    const got = await callAny(ts, health, messages, null, fetcher, deadline, wait);
+    if (!got) break;
+    const reading = parseReading(got.reply.content);
+    if (!reading) continue;
+    const result: PaperReading = { ...reading, name: paper.name, read: cut.read, total: cut.total };
+    return { ok: true, text: readingText(result), providers: [got.provider], steps: [{ tool: "read_paper", args: { name: paper.name }, ok: true, result }] };
+  }
+  const status = [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ");
+  return fail(status ? `${status}. Wait a minute and attach it again.` : "The paper could not be turned into rules. Attach it again, or paste the method section as your message.");
 }
 
 /** Ask the agent. It may call tools for up to maxSteps model calls, then must answer in words. */

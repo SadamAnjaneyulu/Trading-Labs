@@ -224,10 +224,10 @@ def _zone(name: str) -> ZoneInfo:
 
 
 def _local_minutes(ts: np.ndarray, tz: str) -> np.ndarray:
-    """Minute of the local day of each bar's open. Offsets are whole quarter hours, read once per UTC hour."""
+    """Minute of the local day of each bar's open. Offsets and clock changes fall on quarter hours, so read once per one."""
     zone = _zone(tz)
-    hours, at = np.unique(ts // 3_600_000_000, return_inverse=True)
-    off = np.array([int(datetime.fromtimestamp(h * 3600, zone).utcoffset().total_seconds()) // 60 for h in hours.tolist()], dtype=np.int64)
+    quarters, at = np.unique(ts // 900_000_000, return_inverse=True)
+    off = np.array([int(datetime.fromtimestamp(q * 900, zone).utcoffset().total_seconds()) // 60 for q in quarters.tolist()], dtype=np.int64)
     return (ts // 60_000_000 + off[at]) % 1440
 
 

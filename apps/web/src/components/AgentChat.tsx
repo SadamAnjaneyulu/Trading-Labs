@@ -12,6 +12,7 @@ import { lotWarning } from "@/lib/baseCosts";
 import { openRequest } from "@/lib/runAccess";
 import { followAnswer } from "@/lib/answerStream";
 import { ErrorNote } from "./ui";
+import { MAX_PAPER_CHARS, testRequest, type PaperReading } from "@/lib/researchPaper";
 import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
 
@@ -22,6 +23,9 @@ import { Icon } from "./Icon";
  */
 
 export type { Msg };
+
+/** An attached paper: its text, read in the browser, and what the user typed with it. */
+export type Paper = { name: string; text: string; note: string };
 
 type Live = { msgs: Msg[]; busy: boolean; opening: boolean; err: string | null; more: boolean;
   /** Set when reading it from the server gave up, with the question whose reply was lost, if any. Opening the chat tries again. */
@@ -39,7 +43,7 @@ type Chat = Live & {
   /** The chat on screen, or null for a new one. */
   chatId: string | null;
   /** Asks in the chat on screen, or in a new one with fresh. Returns the chat's id, or null when nothing was sent. */
-  send: (q: string, opts?: { fresh?: boolean; replace?: number }) => string | null;
+  send: (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper }) => string | null;
   /** Stops the answer the chat on screen is working on. */
   stop: () => Promise<void>;
   newChat: () => void;
@@ -201,7 +205,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   }, [put, reread]);
 
   const send = useCallback(
-    (q: string, opts?: { fresh?: boolean; replace?: number }) => {
+    (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper }) => {
       const question = q.trim();
       const now = opts?.fresh ? null : chatRef.current;
       if (!question || (now && (liveRef.current[now]?.busy || liveRef.current[now]?.opening))) return null;
@@ -234,7 +238,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
           }, PAINT_MS);
         };
         try {
-          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace, stream: true }) });
+          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace, paper: opts?.paper, stream: true }) });
           status = res.status;
           if (res.headers.get("content-type")?.includes("ndjson")) ({ reply: j, status } = await followAnswer(res, draw));
           else j = await res.json();
@@ -392,6 +396,7 @@ const STEP_NAMES: Record<string, string> = {
   set_gates: "Changed your gates",
   list_rule_sets: "Read your prop rule sets",
   run_funded_lab: "Ran a prop sim",
+  read_paper: "Read your paper",
 };
 
 export const STARTERS = [
@@ -400,10 +405,43 @@ export const STARTERS = [
   "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.",
 ];
 
+/** The text of a paper, taken out in the browser so the file itself is never uploaded. */
+async function paperText(file: File): Promise<string> {
+  if (file.size > 20_000_000) throw new Error("That file is over 20 MB. Attach a smaller one.");
+  let text: string;
+  if (/\.pdf$/i.test(file.name)) {
+    const { extractText, getDocumentProxy } = await import("unpdf");
+    const pdf = await getDocumentProxy(new Uint8Array(await file.arrayBuffer()));
+    text = (await extractText(pdf, { mergePages: false })).text.join("\n\n");
+  } else text = await file.text();
+  if (text.trim().length < 500) throw new Error("That file has almost no readable text. A scanned PDF is pictures of pages, which cannot be read yet.");
+  return text.slice(0, MAX_PAPER_CHARS);
+}
+
+/** One button for each version the desk can run. Pressing it sends the rule in full as the user's message. */
+function PaperTests({ result, busy, onTest }: { result: unknown; busy: boolean; onTest: (q: string) => void }) {
+  const r = result as PaperReading | undefined;
+  const can = r?.versions?.map((v, i) => ({ v, n: i + 1 })).filter((x) => x.v.testable) ?? [];
+  if (!r || !can.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {can.map(({ v, n }) => (
+        <button key={n} type="button" disabled={busy} onClick={() => onTest(testRequest(r.name, v))} className="btn btn-sm">
+          Test {n}. {v.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The conversation and the message box. compact fits the side panel. */
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
   const { chatId, msgs, busy, opening, err, more, send, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
   const [copied, setCopied] = useState<number | null>(null);
+  /** A paper picked but not yet sent. */
+  const [paper, setPaper] = useState<{ name: string; text: string } | null>(null);
+  const [reading, setReading] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
   /** The sent question being rewritten. */
   const [edit, setEdit] = useState<{ chat: string; id: number; text: string } | null>(null);
   const end = useRef<HTMLDivElement>(null);
@@ -418,6 +456,27 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
     if (busy || opening || !q.trim()) return;
     setText("");
     send(q);
+  };
+
+  const submitTyped = () => {
+    if (!paper) return submit(text);
+    if (busy || opening) return;
+    const note = text.trim();
+    setText("");
+    setPaper(null);
+    send(`Attached paper: ${paper.name}${note ? `\n${note}` : ""}`, { paper: { ...paper, note } });
+  };
+
+  const attach = async (picked: File | undefined) => {
+    if (!picked) return;
+    setReading(true);
+    try {
+      setPaper({ name: picked.name.slice(0, 200), text: await paperText(picked) });
+    } catch (e) {
+      setErr(e instanceof Error && e.message ? e.message : "That file could not be read.");
+    } finally {
+      setReading(false);
+    }
   };
 
   const resend = () => {
@@ -503,7 +562,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   )}
                   {st.ok && <LotWarning args={st.args} />}
                   {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
-                  {st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
+                  {st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
                     <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
@@ -512,7 +571,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   )}
                 </div>
               ))}
-              {m.role === "user" && m.id !== undefined && chatId && !busy && !opening && edit?.id !== m.id && (
+              {m.role === "user" && m.id !== undefined && !m.content.startsWith("Attached paper:") && chatId && !busy && !opening && edit?.id !== m.id && (
                 <button type="button" onClick={() => setEdit({ chat: chatId, id: m.id!, text: m.content })} className="btn-ghost btn-sm -ml-2.5 mr-2 mt-2">
                   Edit
                 </button>
@@ -562,14 +621,14 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
         className={`flex flex-col gap-2 ${compact ? "border-t border-line px-4 py-3" : "mt-4"}`}
         onSubmit={(e) => {
           e.preventDefault();
-          submit(text);
+          submitTyped();
         }}
       >
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(text);
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submitTyped();
           }}
           rows={compact ? 3 : ideaExample ? 6 : 4}
           aria-label="Message to the research agent"
@@ -582,8 +641,19 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               Stop
             </button>
           ) : (
-            <button key="send" type="submit" disabled={opening || !text.trim()} className="btn-primary">
+            <button key="send" type="submit" disabled={opening || (!text.trim() && !paper)} className="btn-primary">
               {ideaExample ? "Ask the agent" : "Send"}
+            </button>
+          )}
+          <input ref={file} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} />
+          {paper ? (
+            <span className="flex min-w-0 items-center gap-2 text-[14px] text-dim">
+              <span className="truncate">{paper.name}</span>
+              <button type="button" onClick={() => setPaper(null)} className="btn-ghost btn-sm">Remove</button>
+            </span>
+          ) : (
+            <button type="button" onClick={() => file.current?.click()} disabled={reading || busy} className="btn btn-sm">
+              {reading ? "Reading" : "Attach paper"}
             </button>
           )}
           {ideaExample && !text && (
