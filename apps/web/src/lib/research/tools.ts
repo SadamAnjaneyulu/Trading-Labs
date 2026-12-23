@@ -23,7 +23,8 @@ import {
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
-import { compareCut, lookaheadPassed, pickCuts } from "./lookahead";
+import { compareCut, lookaheadPassed, pickCuts, withinDay, type CutComparison } from "./lookahead";
+import type { FutureTest } from "@/lib/codeRunner";
 import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
@@ -359,7 +360,10 @@ async function pythonGrid(slot: Slot, a: PythonArgs, declared: string[], priorTr
   return { r, combos, bars, log: run.stdout };
 }
 
-/** The three checks of check_strategy_code. Reports no P&L, only trade identity. */
+/** Which look ahead tests a passed check has been through. A check saved under an older number is run again. */
+const CHECK_TESTS = 2;
+
+/** The checks of check_strategy_code. Reports no P&L, only trade identity. */
 async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSummary & { kind: "code_check" }; engineFp?: EngineFingerprint }> {
   const stat = await engine.codeCheck({ code: a.code });
   const check: CodeCheckSummary & { kind: "code_check" } = { kind: "code_check", passed: false, static: stat, smoke: null, lookahead: [], run_error: null };
@@ -377,6 +381,7 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
   }
   check.smoke = { bars: bars.rows, trades: run.full.length };
   check.lookahead = run.cuts.map((c) => compareCut(run.full, c));
+  check.within_day = run.future;
   // The grid's two ends as well: a look ahead that only shows with other numbers would pass on the defaults.
   if (a.params) {
     let combos;
@@ -389,10 +394,12 @@ async function codeCheck(slot: Slot, a: CheckArgs): Promise<{ check: CodeCheckSu
     const ends = [combos[0], combos[combos.length - 1]].filter((c, i, all) => !same(c, stat.params) && all.findIndex((x) => same(x, c)) === i);
     check.more = await Promise.all(ends.map(async (params) => {
       const x = await runPythonCheck(a.code, barsToCsv(bars), a.execution, cuts, params);
-      return x.ok ? { params, trades: x.full.length, lookahead: x.cuts.map((c) => compareCut(x.full, c)), run_error: null } : { params, trades: 0, lookahead: [], run_error: x.error };
+      return x.ok ? { params, trades: x.full.length, lookahead: x.cuts.map((c) => compareCut(x.full, c)), within_day: x.future, run_error: null } : { params, trades: 0, lookahead: [], run_error: x.error };
     }));
   }
-  check.passed = lookaheadPassed(check.lookahead) && (check.more ?? []).every((m) => lookaheadPassed(m.lookahead));
+  const clean = (c: CutComparison[], f: FutureTest | undefined, trades: number) => lookaheadPassed(c) && withinDay(f, trades).ok;
+  check.passed = clean(check.lookahead, check.within_day, run.full.length) && (check.more ?? []).every((m) => !m.run_error && clean(m.lookahead, m.within_day, m.trades));
+  check.tests = CHECK_TESTS;
   return { check, engineFp: bars.fingerprint };
 }
 
@@ -980,7 +987,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const passedCheck = await db.searchRun.findFirst({
-        where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["passed"], equals: true } },
+        where: { userId: ctx.userId, dataset: { path: ["fingerprint", "code_sha256"], equals: sha256Hex(a.code) }, summary: { path: ["tests"], equals: CHECK_TESTS }, AND: { summary: { path: ["passed"], equals: true } } },
         orderBy: { createdAt: "desc" },
         select: { id: true, summary: true },
       });

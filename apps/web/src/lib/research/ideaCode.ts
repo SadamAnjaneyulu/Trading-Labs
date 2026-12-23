@@ -42,6 +42,11 @@ export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string,
   if (problem) throw new EngineError(problem);
   const cmp = cuts.map((cut) => compareCut(base, { cut, last_ts: runs[`cut ${cut}`].last_ts, trades: runs[`cut ${cut}`].trades }));
   const future = runs.futures.futures;
+  if (future?.two_way)
+    throw new EngineError(
+      "The code picks a trade's side with prices not known when it fills: the trade wins whether later prices jump or collapse. No result was kept. " +
+      "Decide the side from the bars before the entry bar, and call test_idea again.",
+    );
   if (future?.entry_bar)
     throw new EngineError(
       "The code chooses entries with the entry bar's own high, low, close or volume, which are not known when it fills at that bar's open. No result was kept. " +

@@ -10,6 +10,8 @@ import { fundedRows } from "@/lib/research/format";
 import { ChecksCard, type ChecksView } from "./ChecksCard";
 import { CarryOn } from "./CarryOn";
 import { carryOn } from "@/lib/checks";
+import { withinDay } from "@/lib/research/lookahead";
+import type { FutureTest } from "@/lib/codeRunner";
 import { ConditionCard, type ConditionResult } from "./ConditionCard";
 
 type P = Record<string, string | number | boolean>;
@@ -385,7 +387,8 @@ export type CodeCheckData = {
   static: { errors: Issue[]; warnings: Issue[]; params: Record<string, unknown> | null };
   smoke: { bars: number; trades: number } | null;
   lookahead: Cut[];
-  more?: { params: Record<string, unknown>; lookahead: Cut[]; run_error: string | null }[];
+  within_day?: FutureTest;
+  more?: { params: Record<string, unknown>; trades: number; lookahead: Cut[]; within_day?: FutureTest; run_error: string | null }[];
 };
 
 /** Result of check_strategy_code: blocking errors, warnings, the smoke run and each look ahead cut. */
@@ -409,6 +412,10 @@ export function CodeCheckCard({ r }: { r: CodeCheckData }) {
             : `${c.compared_full} trades before the cut are identical.`}
         </p>
       ))}
+      {[...(r.within_day ? [{ f: r.within_day, trades: r.smoke?.trades ?? 0, at: "" }] : []), ...(r.more ?? []).flatMap((m) => (m.within_day ? [{ f: m.within_day, trades: m.trades, at: `With ${JSON.stringify(m.params)}. ` }] : []))].map(({ f, trades, at }) => {
+        const v = withinDay(f, trades);
+        return <p key={at} className={v.ok ? "hint" : "text-loss"}>{at}{v.text}</p>;
+      })}
       {r.code_sha256 && <p className="hint">Code fingerprint {r.code_sha256.slice(0, 12)}</p>}
     </div>
   );

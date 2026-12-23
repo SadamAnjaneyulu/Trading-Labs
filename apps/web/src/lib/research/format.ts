@@ -3,7 +3,8 @@
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
 import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
-import type { CutComparison } from "./lookahead";
+import { withinDay, type CutComparison } from "./lookahead";
+import type { FutureTest } from "@/lib/codeRunner";
 
 const r2 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) / 100 : null);
 const na = (v: number | null | undefined, suffix = "") => (r2(v) === null ? "n/a" : `${r2(v)}${suffix}`);
@@ -163,8 +164,10 @@ export type CodeCheckSummary = {
   static: { ok: boolean; errors: { line: number | null; message: string }[]; warnings: { line: number | null; message: string }[]; params: Record<string, unknown> | null };
   smoke: { bars: number; trades: number } | null;
   lookahead: CutComparison[];
+  within_day?: FutureTest;
+  tests?: number;
   /** The same test at other parameter settings: the ends of the grid the user plans to run. */
-  more?: { params: Record<string, unknown>; trades: number; lookahead: CutComparison[]; run_error: string | null }[];
+  more?: { params: Record<string, unknown>; trades: number; lookahead: CutComparison[]; within_day?: FutureTest; run_error: string | null }[];
   run_error: string | null;
 };
 
@@ -185,6 +188,8 @@ export function summariseCodeCheck(c: CodeCheckSummary, runId?: string): string 
       out.push(`Look ahead test${w}, cut before ${x.cut}: MISMATCH. ${x.only_in_full} trades only in the full run and ${x.only_in_cut} only in the cut run, out of ${x.compared_full} before the cut. The code reads bars it could not have seen. ${x.examples.join("; ")}`);
     else out.push(`Look ahead test${w}, cut before ${x.cut}: the ${x.compared_full} trades before the cut are identical.`);
   }
+  if (c.within_day) out.push(withinDay(c.within_day, c.smoke?.trades ?? 0).text);
+  for (const m of c.more ?? []) if (m.within_day) out.push(`With ${JSON.stringify(m.params)}. ${withinDay(m.within_day, m.trades).text}`);
   if (runId) out.push(`Run id ${runId}.`);
   return out.join("\n");
 }

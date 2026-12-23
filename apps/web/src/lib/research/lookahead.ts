@@ -8,6 +8,8 @@
  * Only trades that exit strictly before the last bar of the cut data are compared: a position still open
  * at the cut, or closed by the code at the end of the data, may differ for honest reasons.
  */
+import type { FutureTest } from "@/lib/codeRunner";
+
 
 export type TradePair = [string, number];
 export type CutResult = { cut: string; last_ts: string | null; trades: TradePair[]; error?: string };
@@ -78,3 +80,20 @@ export function compareCut(full: TradePair[], cut: CutResult, maxExamples = 5): 
 
 /** True when every cut ran and matched the full run exactly before the cut. */
 export const lookaheadPassed = (c: CutComparison[]) => c.length > 0 && c.every((x) => !x.error && x.only_in_full === 0 && x.only_in_cut === 0);
+
+/**
+ * Cutting at a session start cannot see a peek inside a day, so later prices are also changed after some entries and
+ * exits. `ok` only when that test ran and nothing already decided moved.
+ */
+export function withinDay(f: FutureTest | undefined, trades: number): { ok: boolean; text: string } {
+  const head = "Look ahead test inside the day";
+  if (!trades) return { ok: true, text: `${head}: no trades to test.` };
+  if (f?.two_way)
+    return { ok: false, text: `${head}: FAIL. ${f.two_way} of the trades tested win whether later prices jump or collapse${f.first ? `, first at ${f.first}` : ""}. Their side was picked with prices not known at the fill.` };
+  if (f?.entry_bar)
+    return { ok: false, text: `${head}: FAIL. An entry uses the entry bar's own high, low, close or volume, which are not known when it fills at that bar's open. Decide from the bars before it and enter at the next bar's open.` };
+  if (f?.changed)
+    return { ok: false, text: `${head}: FAIL. Changing later bars changed ${f.changed} of ${f.compared} trades already made${f.first ? `, first at ${f.first}` : ""}. The code reads bars later in the day.` };
+  if (!f?.probes) return { ok: false, text: `${head}: did not run. The code failed or ran too long on changed prices; use numpy arrays or fewer bars.` };
+  return { ok: true, text: `${head}: trades already made stayed the same when later bars were changed, at ${f.probes} points.` };
+}

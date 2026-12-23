@@ -381,10 +381,10 @@ export const TOOL_SPECS = {
   check_strategy_code: {
     title: "Check AI written strategy code before running it",
     description:
-      "Required before run_python_strategy. Three checks on the exact code: (1) static: syntax, strategy(bars, ex) defined, only numpy, pandas " +
+      "Required before run_python_strategy. Checks on the exact code: (1) static: syntax, strategy(bars, ex) defined, only numpy, pandas " +
       "and standard maths imports, no file, eval or interpreter access, and warnings for look ahead patterns such as shift(-1), centred windows, " +
       "backward fills and whole column statistics; (2) a smoke run in the sandbox on the given window; (3) a look ahead truncation test: the code " +
-      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical. Code with PARAMS " +
+      "runs again on the same bars cut before evenly spaced sessions, and every trade that exits before the cut must be identical; (4) later bars inside a day are changed after some entries and exits, which must not move them, so every trade needs entry_time. Code with PARAMS " +
       "is checked with its PARAMS values, and with the first and last combinations of params when given. On a series with a locked out of sample window, end must be before the lock. Errors or any " +
       "truncation mismatch fail the check, and run_python_strategy refuses code without a passed check. Warnings do not block; mention them to the user. " +
       "Reports no performance numbers, so it does not count as an out of sample look.",

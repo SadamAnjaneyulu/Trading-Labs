@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 type Fake = Mock<(...a: any[]) => any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const clean = { probes: 10, changed: 0, compared: 20, entry_bar: 0, first: null };
 const h = vi.hoisted(() => ({
   engine: {} as Record<string, Fake>, db: {} as Record<string, Record<string, Fake>>, check: null as unknown as Fake, dispatch: null as unknown as Fake, python: null as unknown as Fake, jobs: null as unknown as Fake, condition: null as unknown as Fake,
 }));
@@ -39,7 +40,7 @@ beforeEach(() => {
   h.db.instrument = { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) };
   h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: { n: 5 }, code_sha256: "" }));
   h.engine.lakeBars = vi.fn(async () => ({ rows: dates.length, truncated: false, columns: { ts: dates.map((d) => `${d}T04:00:00Z`), session_date: dates, open: [], high: [], low: [], close: [], volume: [] } }));
-  h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), stdout: "" }));
+  h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [], cuts: cuts(cut), future: clean, stdout: "" }));
   h.dispatch = vi.fn();
 });
 
@@ -132,7 +133,7 @@ describe("code checks", () => {
     const ask = { ...s, code, execution: ex, params: { n: [10, 20, 30] } };
     expect((await runTool(ctx, "check_strategy_code", ask)).summary).toContain("Check PASSED");
     expect(h.check.mock.calls.map((c) => c[4])).toEqual([{ n: 5 }, { n: 10 }, { n: 30 }]);
-    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[], params: { n: number }) => ({ ok: true, full: params.n === 30 ? [["2024-01-01T05:00:00Z", 9]] : [], cuts: cuts(cut), stdout: "" }));
+    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[], params: { n: number }) => ({ ok: true, full: params.n === 30 ? [["2024-01-01T05:00:00Z", 9]] : [], cuts: cuts(cut), future: clean, stdout: "" }));
     const bad = await runTool(ctx, "check_strategy_code", ask);
     expect(bad.summary).toContain("Check FAILED");
     expect(bad.summary).toContain('with {"n":30}');
@@ -432,6 +433,13 @@ describe("test_idea", () => {
     await expect(runTool(ctx, "validate_strategy", args)).rejects.toThrow("stop here");
     await expect(runTool({ ...ctx, via: "app" }, "validate_strategy", args)).rejects.toThrow("stop here");
     expect(h.engine.validate.mock.calls.map((c) => c[0].prior_trials)).toEqual([40, 0]);
+  });
+
+  it("fails a code check when a trade's side was picked with later prices", async () => {
+    h.check = vi.fn(async (_c: string, _b: string, _e: unknown, cut: string[]) => ({ ok: true, full: [["2024-01-01T05:00:00Z", 9]], cuts: cuts(cut), future: { ...clean, two_way: 4 }, stdout: "" }));
+    const r = await runTool(ctx, "check_strategy_code", { ...s, end: "2024-12-31", code: "def strategy(bars, ex):\n    return []\n", execution: ex });
+    expect(r.summary).toContain("Check FAILED");
+    expect(r.summary).toContain("Their side was picked with prices not known at the fill.");
   });
 
   it("lists an idea's trades again, in sample only", async () => {
