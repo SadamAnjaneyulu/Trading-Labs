@@ -106,8 +106,8 @@ def _split(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
 
 
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
-               rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, **kw) -> dict:
-    """One version of a template grid through the tests.
+               rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, hold: bool = False, **kw) -> dict:
+    """One version of a template grid through the tests. With hold the held back days stay closed whatever the result.
     trial_sharpe_sd_annual: for a version picked from a bulk search, the spread of annual Sharpe over that search. Its
     grid may be too big to run again here. Then only the one version runs, the tries still count the whole grid, and the
     tests that need every version are reported as not measured."""
@@ -139,7 +139,7 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
         searched=searched, trial_sharpe_sd_annual=trial_sharpe_sd_annual,
         lookahead=lambda: _lookahead(template, p, dev, ex, chosen),
-        stressed=lambda hard: [t for t, _ in _trades(template, p, dev, hard)], held_trades=held_trades, **kw)
+        stressed=lambda hard: [t for t, _ in _trades(template, p, dev, hard)], held_trades=None if hold else held_trades, **kw)
     return r | {"combination": number, "combinations": searched}
 
 
