@@ -169,6 +169,16 @@ def test_an_open_past_the_average_is_filled_before_the_stop():
     assert rs.vwap_trades(d, 1.5)[0] == (20, pytest.approx(rs.net(1, drop, 101.0)))
 
 
+def test_no_trade_is_opened_past_its_own_stop():
+    wave = 100 + np.sin(2 * np.pi * np.arange(rs.MINUTES) / 100)
+    c = np.tile(wave, (21, 1))
+    c[20] = 100.0
+    g = c[:20] - np.cumsum(c[:20], axis=1) / np.arange(1, rs.MINUTES + 1)
+    c[20, 29:33] = 100 - 4.0 * math.sqrt(float((g ** 2).mean()))        # beyond the stop, 3 usual gaps under VWAP
+    d = rs.Days(weekdays(date(2024, 1, 1), 21), c.copy(), c.copy(), c.copy(), c.copy(), np.ones_like(c))
+    assert [t for t in rs.vwap_trades(d, 1.5) if t[0] == 20] == []
+
+
 def test_a_holding_week_keeps_a_stock_with_a_missing_last_close_and_skips_a_split():
     o = np.array([[100.0, 100.0]])
     c = np.array([[110.0, 110.0], [np.nan, 55.0], [np.nan, 60.5]])

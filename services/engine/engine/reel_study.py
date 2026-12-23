@@ -391,7 +391,7 @@ def vwap_trades(d: Days, k: float) -> list:
         m = 30
         while m <= 315 and sigma > 0:
             gap = g[t, m - 1]
-            if abs(gap) < k * sigma:
+            if not k * sigma <= abs(gap) < (k + 1.5) * sigma:     # past the stop there is no trade left to take
                 m += 1
                 continue
             side = -1 if gap > 0 else 1
