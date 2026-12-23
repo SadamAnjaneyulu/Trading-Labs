@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import duckdb
 from typing import Literal
@@ -650,8 +650,9 @@ def research_honesty(body: HonestyIn):
     stability and, for NIFTY and SENSEX, the expiry era audit. Reads only sessions up to is_end."""
     # Nothing after is_end is loaded or fingerprinted: the cap keeps the read small and the filter drops any
     # bar of a later session that opened before midnight UTC.
-    cap = datetime.combine(body.is_end + timedelta(days=1), datetime.min.time())
-    t = _load_bars(body.model_copy(update={"end": min(body.end.replace(tzinfo=None), cap) if body.end else cap}))
+    cap = datetime.combine(body.is_end + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
+    end = body.end if body.end is None or body.end.tzinfo else body.end.replace(tzinfo=timezone.utc)
+    t = _load_bars(body.model_copy(update={"end": min(end, cap) if end else cap}))
     t = t.filter(pc.less_equal(t["session_date"], pa.scalar(body.is_end, t.schema.field("session_date").type)))
     try:
         r = honesty_pack(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()),

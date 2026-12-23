@@ -262,3 +262,21 @@ def test_an_expiry_on_the_last_day_asked_about_is_moved_back():
     ex = expiry_dates("NIFTY", days, last=date(2025, 8, 28))
     assert ex["weekly"] == [date(2025, 8, 27)] and ex["monthly"] == [date(2025, 8, 27)]
     assert expiry_dates("NIFTY", days)["weekly"] == []
+
+
+def test_other_nifty_indices_are_not_nifty():
+    assert index_of("NIFTYIT") is None and index_of("NIFTYINFRA") is None and index_of("SENSEXI2") is None
+    assert index_of("NIFTY_FUT_2025-01-30") == "NIFTY" and index_of("NIFTY-I") == "NIFTY"
+
+
+def test_carried_part_and_its_random_counterpart_pay_the_same_costs():
+    # A flat market with a commission: every real trade, carried or not, loses exactly what its counterpart does.
+    days = weekdays(date(2023, 1, 2), 60)
+    b = make(days, [[(100, 100, 100, 100)] * 12 for _ in days])
+    ex = Execution(point_value=1, contracts=1, cost_per_contract=2, slippage_points=0, intrabar="stop_first", capital=10_000)
+    p = dict(EDGE, hold_bars=15, intraday=False)
+    r = era_split("time_slot", p, b, ex, b.session_date[30], runs=20)
+    for era in r["eras"]:
+        trades = era["metrics"]["total_trades"]
+        assert trades > 0
+        assert era["metrics"]["net_pnl"] == pytest.approx(-2 * trades + (2 if era["era"] == "confirmation" else 0))

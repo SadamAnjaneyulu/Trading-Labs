@@ -53,8 +53,11 @@ ERAS: dict[str, tuple[Era, ...]] = {
     ),
 }
 
-_NIFTY = re.compile(r"NIFTY(50)?([ _\-]?(FUT|I|1!|SPOT|INDEX).*)?")
-_SENSEX = re.compile(r"SENSEX([ _\-]?(FUT|I|1!|SPOT|INDEX).*)?")
+# A bare index name or a futures alias; a contract may follow FUT (NIFTY_FUT_2025-01-30). Nothing else may follow,
+# so other indices such as NIFTYIT or NIFTYINFRA are not taken for NIFTY 50.
+_SUFFIX = r"([ _\-]?(FUT([ _\-]?[0-9][0-9A-Z_\-]*)?|I|1!|SPOT|INDEX))?"
+_NIFTY = re.compile(r"NIFTY(50)?" + _SUFFIX)
+_SENSEX = re.compile(r"SENSEX" + _SUFFIX)
 
 
 def index_of(symbol: str) -> str | None:

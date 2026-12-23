@@ -118,9 +118,11 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
     mult = ex.point_value * ex.contracts
     slip = ex.slippage_points
 
-    # Each real trade, or each part of one held across the cut, as (era, side, bars held, exit at, exit slippage, trade).
+    # Each real trade, or each part of one held across the cut, as
+    # (era, side, bars held, exit at, exit slippage, pays entry costs, pays exit costs, trade).
     # A position held across the cut is marked at the last development close, as simulate_split does at is_end:
-    # development counts the move up to there, confirmation only what came after.
+    # development counts the move up to there and pays the entry costs and commission, confirmation the move after
+    # it and the exit costs. Its random counterparts carry the same split of costs.
     info = []
     for t, d in tr:
         j, k = _bar_index(b, d["entry_ts"]), _bar_index(b, d["exit_ts"])
@@ -129,13 +131,13 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
         at_open = d["reason"] in ("signal", "time") or math.isclose(d["exit"], b.o[k] - side * exit_slip, rel_tol=1e-9, abs_tol=1e-6)
         kind = "open" if at_open else "close"
         if j < cut <= k:
-            mark = b.c[cut - 1] - side * slip
+            mark = b.c[cut - 1]
             dev_pnl = (mark - d["entry"]) * side * mult - ex.cost_per_contract * ex.contracts
-            dev_pnl -= (abs(d["entry"]) + abs(mark)) * mult * ex.fee_pct / 100
-            info.append((0, side, cut - 1 - j, "close", slip, replace(t, day=dev_days[-1], pnl=float(dev_pnl))))
-            info.append((1, side, k - cut, kind, exit_slip, replace(t, pnl=float(t.pnl - dev_pnl))))
+            dev_pnl -= abs(d["entry"]) * mult * ex.fee_pct / 100
+            info.append((0, side, cut - 1 - j, "close", 0.0, True, False, replace(t, day=dev_days[-1], pnl=float(dev_pnl))))
+            info.append((1, side, k - cut, kind, exit_slip, False, True, replace(t, pnl=float(t.pnl - dev_pnl))))
         else:
-            info.append((int(era_of_session[b.session[j]]), side, max(k - j, 0), kind, exit_slip, t))
+            info.append((int(era_of_session[b.session[j]]), side, max(k - j, 0), kind, exit_slip, True, True, t))
     work = runs * max(len(info), 1)
     if work > MAX_RANDOM_WORK:
         raise BacktestError(f"{runs} random runs x {len(info)} trades is too much for one call. Lower runs.")
@@ -144,28 +146,35 @@ def era_split(template: str, p: dict, b: Bars, ex: Execution, confirm_start: dat
     out = []
     for e, (name, a, z) in enumerate(eras):
         mine = [x for x in info if x[0] == e]
-        pnl = np.array([x[5].pnl for x in mine], dtype=float)
+        pnl = np.array([x[7].pnl for x in mine], dtype=float)
         window = (a, z)
         row = {"era": name, "first": a.isoformat(), "last": z.isoformat(),
                "sessions": int((era_of_session == e).sum()),
-               "metrics": _seven(_metrics([x[5] for x in mine], ex, window)), "t_stat": _round(_t(pnl), 3)}
-        # Random rule: same count, sides, bars held and exit fill (a bar's open or its close) as the real trades,
-        # entry bars drawn at random from the era, the whole holding inside the era.
+               "metrics": _seven(_metrics([x[7] for x in mine], ex, window)), "t_stat": _round(_t(pnl), 3)}
+        # Random rule: same count, sides, bars held, exit fill (a bar's open or its close) and costs as the real
+        # trades, entry bars drawn at random from the era, the whole holding inside the era. A part carried in from
+        # development starts at the close before its first bar, with no entry costs, as the real part does.
         sess = np.flatnonzero(era_of_session == e)
         rand_pnl = np.zeros((runs, len(mine)))
         ok = True
-        for h, kind, xs in sorted({(x[2], x[3], x[4]) for x in mine}):
-            cols = [i for i, x in enumerate(mine) if (x[2], x[3], x[4]) == (h, kind, xs)]
+        for spec in sorted({x[2:7] for x in mine}):
+            h, kind, xs, pays_in, pays_out = spec
+            cols = [i for i, x in enumerate(mine) if x[2:7] == spec]
             pool = _eligible(b, sess, h, bool(p.get("intraday")), era_of_session)
+            if not pays_in:
+                pool = pool[(pool > 0) & np.isin(b.session[np.maximum(pool - 1, 0)], sess)]
             if not len(pool):
                 ok = False
                 break
             j = rng.choice(pool, size=(runs, len(cols)))
             side = np.array([mine[i][1] for i in cols])
-            px_in = b.o[j] + side * slip
+            px_in = b.o[j] + side * slip if pays_in else b.c[j - 1]
             px_out = (b.o if kind == "open" else b.c)[j + h] - side * xs
-            v = (px_out - px_in) * side * mult - ex.cost_per_contract * ex.contracts
-            v -= (np.abs(px_in) + np.abs(px_out)) * mult * ex.fee_pct / 100
+            v = (px_out - px_in) * side * mult
+            if pays_in:
+                v -= ex.cost_per_contract * ex.contracts + np.abs(px_in) * mult * ex.fee_pct / 100
+            if pays_out:
+                v -= np.abs(px_out) * mult * ex.fee_pct / 100
             rand_pnl[:, cols] = v
         if ok and len(mine) >= 2:
             m, sd = rand_pnl.mean(axis=1), rand_pnl.std(axis=1, ddof=1)
