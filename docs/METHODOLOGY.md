@@ -55,7 +55,7 @@ Markets > Positioning (`apps/web/src/lib/live/positioning.ts`), from the live IC
 - Contracts up and volatility down: new selling. Up and up: new buying. Down and volatility up: sellers closing. Down and down: buyers closing. A change under 0.25 volatility points is not read.
 - "Most open calls" are the three strikes at or above the forward with the most call open interest, and puts at or below it.
 - Gamma share: gamma × (call + put open interest) at each strike over the same sum for the expiry. It says where hedging would be largest, not which way, because open interest does not show who is short.
-- None of these readings has been tested against what the index did next.
+- One reading has been tested: from July 2025 to March 2026 Nifty did not turn at the biggest open interest strike more often than at ordinary strikes (docs/KEY_LEVELS.md). The others have not been tested against what the index did next.
 
 ## Template backtests (AI agent)
 
