@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 const Body = z.object({
   now: stamp, rate: z.number().min(-0.1).max(1), slices: z.array(slice).min(1).max(6),
-  heston: z.boolean(), start: heston.optional(), fit: z.array(stamp).max(6).optional(),
+  heston: z.boolean(), start: heston.optional(), fit: z.array(stamp).max(6).optional(), prev_at: stamp.optional(),
 });
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 

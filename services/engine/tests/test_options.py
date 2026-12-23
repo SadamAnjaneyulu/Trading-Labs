@@ -247,3 +247,25 @@ def test_fractional_variances_stay_in_chronological_order():
     utc = timezone.utc
     assert session_weights(datetime(2026, 3, 2, 6, tzinfo=utc),
                            datetime(2026, 3, 3, 8, tzinfo=utc), 365) == pytest.approx([.75, 1 / 3])
+
+
+def test_the_previous_close_gives_each_contracts_earlier_volatility():
+    prev_at, expiry = "2026-03-01T15:30:00+05:30", "2026-03-10T15:30:00+05:30"
+    strikes = np.arange(21600.0, 22450.0, 100.0)
+
+    def price(F, at, vol, call):
+        T = (datetime.fromisoformat(expiry) - datetime.fromisoformat(at)).total_seconds() / (365 * 86400)
+        return black76(F, strikes, T, vol, 0.06, call)
+
+    quotes = []
+    for right, call in (("C", True), ("P", False)):
+        for k, now, before in zip(strikes, price(22000.0, NOW, 0.15, call), price(21850.0, prev_at, 0.20, call)):
+            quotes.append({"strike": float(k), "right": right, "bid": float(now) - 0.05, "ask": float(now) + 0.05,
+                           "prev": float(before), "oi": 1000.0, "oi_change": -50.0})
+    out = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, 0.06, heston=False, prev_at=prev_at)
+    for row in out["slices"][0]["rows"]:
+        side = row["call" if row["otm"] == "C" else "put"]
+        assert side["iv_prev"] == pytest.approx(0.20, abs=1e-4) and side["iv"] == pytest.approx(0.15, abs=1e-3)
+        assert side["oi_change"] == -50 and side["oi"] == 1000
+    without = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, 0.06, heston=False)
+    assert "iv_prev" not in without["slices"][0]["rows"][0]["call"]

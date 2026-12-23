@@ -83,6 +83,14 @@ describe("ICICI Breeze stream messages", () => {
     expect(applyMessage(quote, ["4.1!101", 1])).toBe(false);
   });
 
+  it("reads the change in open interest, with its sign, and the previous close", () => {
+    const quote: Quote = { strike: 1, right: "C" }, message = quoteMessage("4.1!101");
+    message[13] = -250;
+    message[22] = 96.5;
+    applyMessage(quote, message);
+    expect(quote).toMatchObject({ oi: 5000, oi_change: -250, prev: 96.5 });
+  });
+
   it("reads the five level book, whose columns differ on BSE", () => {
     const nse: Quote = { strike: 1, right: "C" }, bse: Quote = { strike: 1, right: "C" };
     applyMessage(nse, ["4.2!101", 0, [[100, 50, 2, "", 101, 25, 1, ""], [99, 10, 1, "", 102, 5, 1, ""]]]);

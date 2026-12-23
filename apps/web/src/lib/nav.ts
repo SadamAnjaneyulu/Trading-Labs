@@ -14,6 +14,7 @@ export const SECTIONS: Section[] = [
       { href: "/app/markets/next", label: "Next day", find: "tomorrow prepare support resistance levels range week probability" },
       { href: "/app/markets/chain", label: "Option chain", find: "greeks delta heston mispricing model price strikes" },
       { href: "/app/markets/volatility", label: "Volatility surface", find: "iv smile skew implied 3d" },
+      { href: "/app/markets/positioning", label: "Positioning", find: "open interest call writing put writing gamma exposure gex levels walls short covering" },
       { href: "/app/markets/garch", label: "GARCH", find: "volatility forecast calm high value at risk position size 3d" },
       { href: "/app/markets/montecarlo", label: "Monte Carlo", find: "simulation simulated paths probability chance forecast 3d" },
       { href: "/app/markets/book", label: "Order book", find: "depth imbalance level 2 l2 crypto" },

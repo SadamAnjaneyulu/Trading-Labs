@@ -29,7 +29,8 @@ function priced(q: Quote, before: Side | null): Side {
   return {
     ...before, iv: before?.iv ?? null,
     bid: q.bid, ask: q.ask, bid_size: q.bid_size, ask_size: q.ask_size,
-    ltp: q.ltp ?? before?.ltp, oi: q.oi ?? before?.oi, volume: q.volume ?? before?.volume,
+    ltp: q.ltp ?? before?.ltp, oi: q.oi ?? before?.oi,
+    oi_change: q.oi_change ?? before?.oi_change, prev: q.prev ?? before?.prev, volume: q.volume ?? before?.volume,
     mid: q.bid && q.ask && q.ask >= q.bid ? (q.bid + q.ask) / 2 : null,
     imbalance: book ? (bids - asks) / (bids + asks) : top > 0 ? (q.bid_size! - q.ask_size!) / top : null,
     levels: book ? q.depth!.length : top > 0 ? 1 : undefined,
@@ -108,7 +109,7 @@ export function surface(analysis: Analysis) {
 /** What `LiveOptions` can show, with the label each has in the monitor. "Day" also shows without a chain. */
 export const VIEWS = {
   Day: "Day view", Pricing: "Option chain", Volatility: "Volatility surface",
-  Garch: "GARCH", MonteCarlo: "Monte Carlo", Depth: "Order book",
+  Garch: "GARCH", MonteCarlo: "Monte Carlo", Depth: "Order book", Positioning: "Positioning",
 } as const;
 export type View = keyof typeof VIEWS;
 

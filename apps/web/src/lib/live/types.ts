@@ -12,6 +12,9 @@ export type Quote = {
   ask_size?: number;
   ltp?: number;
   oi?: number;
+  /** Change in open interest since the previous close, and that close. ICICI derivatives only. */
+  oi_change?: number;
+  prev?: number;
   volume?: number;
   /** Shares only: all quantity waiting to buy and to sell. */
   total_buy?: number;
@@ -27,6 +30,8 @@ export type HestonParams = { v0: number; kappa: number; theta: number; xi: numbe
 export type Side = Omit<Quote, "strike" | "right" | "depth"> & {
   mid: number | null;
   iv: number | null;
+  /** Implied volatility at the previous close. */
+  iv_prev?: number | null;
   delta?: number;
   gamma?: number;
   theta?: number;
