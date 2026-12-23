@@ -25,6 +25,7 @@ export const rulesSchema = z.object({
   max_days: z.number().int().min(1).max(1000).nullable(),
   eval_fee: finite.min(0),
   activation_fee: finite.min(0),
+  monthly_fee: finite.min(0).default(0),
 });
 export type RulesInput = z.input<typeof rulesSchema>;
 

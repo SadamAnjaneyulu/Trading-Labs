@@ -15,7 +15,7 @@ type RuleSet = { id: string; name: string; rules: unknown };
 type RuleForm = Record<keyof RulesInput, string>;
 const EMPTY: RuleForm = {
   size: "", target: "", max_drawdown: "", drawdown_type: "eod", trailing_lock: "", daily_loss_limit: "",
-  daily_loss_mode: "cap", min_days: "", max_days: "", eval_fee: "", activation_fee: "",
+  daily_loss_mode: "cap", min_days: "", max_days: "", eval_fee: "", activation_fee: "", monthly_fee: "",
   check_open_pnl: "false", excursion_order: "worst", consistency_pct: "",
 };
 
@@ -120,6 +120,7 @@ function toRules(f: RuleForm): { rules?: RulesInput; error?: string } {
         max_days: int("Max days", f.max_days, 1),
         eval_fee: fee("Evaluation fee", f.eval_fee),
         activation_fee: fee("Activation fee", f.activation_fee),
+        monthly_fee: fee("Monthly fee", f.monthly_fee),
       },
     };
   } catch (e) {
@@ -412,6 +413,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
           {field("max_days", "Max days (empty = none, up to 1000)")}
           {field("eval_fee", "Evaluation fee ($)")}
           {field("activation_fee", "Activation fee ($)")}
+          {field("monthly_fee", "Monthly fee ($, every 21 trading days)")}
           {field("consistency_pct", "Consistency: best day at most (% of profit, optional)")}
           <label className="field">
             Check drawdown on open losses
@@ -601,6 +603,43 @@ export function FundedClient({ sources, ruleSets, initial }: {
               </tbody>
             </table>
           </div>
+          {runs.filter((r) => r.sizes).map((r) => (
+            <div key={`sizes-${r.name}`}>
+              <h3 className="mb-2 font-semibold">What trade size does · {r.name}</h3>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Trade size</th>
+                      <th className="text-right">Pass rate</th>
+                      <th className="text-right">Pass rate with no edge</th>
+                      <th className="text-right">Median days to pass</th>
+                      <th className="text-right">Fail: drawdown</th>
+                      <th className="text-right">Timed out</th>
+                      <th className="text-right">Cost per funded</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.sizes!.map((s) => (
+                      <tr key={s.size}>
+                        <td className="num">{s.size === 1 ? "As entered" : `${s.size} times`}</td>
+                        <td className="num text-right">{pct01(s.pass_rate)}</td>
+                        <td className="num text-right">{pct01(s.no_edge_pass_rate)}</td>
+                        <td className="num text-right">{num(s.median_days_to_pass, 0)}</td>
+                        <td className="num text-right">{pct01(s.fail_drawdown)}</td>
+                        <td className="num text-right">{pct01(s.timed_out)}</td>
+                        <td className="num text-right">{money(s.cost_per_funded)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="hint mt-1">
+                No edge keeps the same ups and downs with the average set to zero. A pass rate close to it comes from size and luck, not from the strategy.
+              </p>
+            </div>
+          ))}
+
           {runs.some((r) => r.funded) && (
             <>
               <h2 className="pt-2 text-[17px] font-semibold">Part 2: the funded account</h2>

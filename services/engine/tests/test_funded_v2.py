@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from engine.api import app
-from engine.funded import (DD, PASS, TIME, EvalRules, PayoutRules, pool_from_days, pool_from_trade_days,
+from engine.funded import (DD, PASS, SIZES, TIME, EvalRules, PayoutRules, compare_sizes, no_edge, pool_from_days, pool_from_trade_days,
                            simulate_attempts, simulate_evaluation, simulate_funded)
 from engine.trades import parse_trades, parse_trades_report, trade_days
 
@@ -129,3 +129,38 @@ def test_api_trade_level_with_payouts():
     assert f["breached_before_payout"] + f["prob_any_payout"] <= 1
     no_exc = {**body, "lists": [{"name": "B", "trades_csv": "2025-01-02,10\n" * 30}]}
     assert "MAE and MFE" in c.post("/funded/simulate", json=no_exc).json()["runs"][0]["error"]
+
+
+def test_a_monthly_fee_is_charged_for_every_21_days_started():
+    pool = pool_from_days(np.array([100.0]))
+    rules = dict(size=50000.0, target=3000.0, max_drawdown=2000.0, eval_fee=50.0, activation_fee=10.0)
+    # 30 days of 100 to pass: every attempt passes and lasts two months.
+    r = simulate_evaluation(pool, EvalRules(**rules, monthly_fee=80.0), 100)
+    assert r.pass_rate == 1 and r.cost_per_funded == pytest.approx(50 + 2 * 80 + 10)
+    assert simulate_evaluation(pool, EvalRules(**rules), 100).cost_per_funded == pytest.approx(60)
+
+
+def test_no_edge_keeps_the_swings_and_drops_the_average():
+    pool = pool_from_days(np.array([300.0, -100.0, 0.0]), np.array([True, True, False]))
+    flat = no_edge(pool)
+    assert flat.day_pnl.tolist() == [200.0, -200.0, 0.0]
+    trades = no_edge(pool_from_trade_days([[(300.0, -50.0, 320.0), (-100.0, -150.0, 10.0)], []], np.array([True, False])))
+    assert trades.t_pnl[0].tolist() == [200.0, -200.0] and trades.day_pnl.tolist() == [0.0, 0.0]
+    assert trades.t_mae[0].tolist() == [-50.0, -200.0] and trades.t_mfe[0].tolist() == [320.0, 10.0]
+
+
+def test_sizes_are_compared_beside_the_same_size_with_no_edge():
+    pool = pool_from_days(np.array([400.0, -200.0, 100.0]))
+    rows = compare_sizes(pool, EvalRules(size=50000.0, target=3000.0, max_drawdown=2000.0, max_days=60), 2000, seed=3)
+    assert [x["size"] for x in rows] == list(SIZES)
+    as_entered = next(x for x in rows if x["size"] == 1)
+    assert as_entered["pass_rate"] > as_entered["no_edge_pass_rate"] > 0
+    assert rows[0]["timed_out"] > as_entered["timed_out"]          # a quarter of the size cannot get there in time
+
+
+def test_the_api_compares_sizes_for_the_first_setup_only():
+    csv = "\n".join(f"2024-01-{d:02d},{p}" for d, p in zip(range(1, 31), [300, -150, 80] * 10))
+    body = {"lists": [{"name": "a", "trades_csv": csv}, {"name": "b", "trades_csv": csv}], "n_sims": 200,
+            "rules": {"size": 50000, "target": 1000, "max_drawdown": 2000, "max_days": 40, "monthly_fee": 100}}
+    runs = TestClient(app).post("/funded/simulate", json=body).json()["runs"]
+    assert [bool(x.get("sizes")) for x in runs] == [True, False, False]

@@ -89,6 +89,11 @@ export type FundedRun = {
   capped_at_hard_limit: boolean;
   used_trade_level?: boolean;
   funded?: PayoutResult;
+  /** Only on the first setup, and missing on runs stored before sizes were compared. */
+  sizes?: {
+    size: number; pass_rate: number; no_edge_pass_rate: number; median_days_to_pass: number | null;
+    fail_drawdown: number; timed_out: number; cost_per_funded: number | null;
+  }[];
 };
 
 export type PayoutResult = {
