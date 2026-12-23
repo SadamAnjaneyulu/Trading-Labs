@@ -146,7 +146,7 @@ def weeks(lake: Lake, first: date, last: date) -> tuple[list[dict], dict]:
         rows = np.flatnonzero((day > a) & (day <= b) & (minute >= 0) & (minute <= EXIT))
         if len(rows):
             rows = rows[np.flatnonzero((day[rows] > day[rows[0]]) | (minute[rows] >= ENTRY))]
-        if not len(rows) or minute[rows[0]] != ENTRY or day[rows[-1]] != b:
+        if not len(rows) or minute[rows[0]] != ENTRY or day[rows[-1]] != b or minute[rows[-1]] != EXIT:
             dropped["no Nifty prices"] += 1
             continue
         data = lake.store.get(f"{prefix}{expiry.isoformat()}/data.parquet")
