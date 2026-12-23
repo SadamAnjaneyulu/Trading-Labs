@@ -305,3 +305,21 @@ def test_a_wider_grid_checks_the_old_settings_against_it(tmp_path, monkeypatch):
     narrow = plan(t, rules=[{"template": "time_slot", "params": SLOT | {"hold_bars": [4]}}])
     r = search.report(narrow, lake)
     assert r["settings_run"] == 8 and r["tries"] == 4 + 24       # only what the plan lists is judged; all count as tries
+
+
+def test_neighbours_are_the_listed_ones_even_when_the_grid_was_split_to_fit(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    monkeypatch.setattr(search, "_most", lambda minutes: 4)      # as on 1 minute bars, where grids are run in parts
+    parts = search.ideas(p)
+    assert len(parts) > 2 and all(i["rule"] == SLOT for i in parts)
+    search.run(p, lake)
+    real, seen = search.nearby_settings, []
+
+    def watched(*a, **kw):
+        seen.append(kw["grid"])
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "nearby_settings", watched)
+    search.report(p, lake)
+    assert seen and all(g == SLOT for g in seen)

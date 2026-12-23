@@ -65,7 +65,8 @@ def _split_grid(template: str, grid: dict, most: int) -> list[dict]:
 
 
 def ideas(plan: dict) -> list[dict]:
-    return [{"market": m["name"], "minutes": mins, "template": r["template"], "grid": g}
+    """Each grid run together, with the whole list of values its rule was given (which a split grid no longer shows)."""
+    return [{"market": m["name"], "minutes": mins, "template": r["template"], "grid": g, "rule": r["params"]}
             for m in plan["markets"] for mins in plan["minutes"] for r in plan["rules"]
             for g in _split_grid(r["template"], r["params"], _most(mins))]
 
@@ -281,7 +282,7 @@ def _attack(plan: dict, lake: Lake, idea: dict, params: dict, mix: int, where: s
                    prior_trials=max(0, tries - len(combos)), stress_multiple=plan["stress_multiple"])
     failed = next((s["key"] for s in r["steps"][:-1] if s["status"] != "pass"), None)
     if failed is None:
-        step = nearby_settings(idea["template"], params, b, ex, is_end, grid=idea["grid"], limit_to=limit(idea["market"]))
+        step = nearby_settings(idea["template"], params, b, ex, is_end, grid=idea["rule"], limit_to=limit(idea["market"]))
         failed = None if step["status"] == "pass" else "nearby_settings"
     if failed is None:
         names = [m["name"] for m in plan["markets"] if m["name"] != idea["market"]]
@@ -349,7 +350,7 @@ def report(plan: dict, lake: Lake, max_minutes: float = 660, now=time.monotonic)
                 where[~profit] = "profit_after_costs"
                 where[lucky] = "deflated_sharpe"
                 for f in np.flatnonzero(profit & ~lucky):
-                    kept = f"search/{plan['name']}/checks/{prints[idea['minutes']]}/{how}/{_key(_setting(idea, params), names[f], idea['grid'])}.json"
+                    kept = f"search/{plan['name']}/checks/{prints[idea['minutes']]}/{how}/{_key(_setting(idea, params), names[f], idea['grid'], idea['rule'])}.json"
                     if now() - started > max_minutes * 60 and not lake.store.get(kept):
                         where[f] = "not_checked_yet"
                         continue
