@@ -54,7 +54,7 @@ def lake_with(tmp_path, monkeypatch, t: pa.Table) -> Lake:
 
 
 def stored(p: dict, lake: Lake) -> list[dict]:
-    return [r for _, r in search._stored(p, lake, search.fingerprint(p, lake))[0]]
+    return [r for _, r in search._stored(p, lake, search.fingerprints(p, lake))[0]]
 
 
 def test_every_setting_is_run_once_and_never_again(tmp_path, monkeypatch):
@@ -164,3 +164,12 @@ def test_new_costs_run_the_settings_again_without_counting_new_tries(tmp_path, m
     assert search.run(dearer, lake) == {"ran": 16, "left": 0}
     r = search.report(dearer, lake)
     assert r["settings_run"] == 16 and r["tries"] == 20
+
+
+def test_another_bar_size_runs_only_its_own_settings(tmp_path, monkeypatch):
+    t = minutes_table(1, 0.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    wider = plan(t, minutes=[5, 15])
+    assert search.run(wider, lake) == {"ran": 16, "left": 0}
+    assert search.report(wider, lake)["settings_run"] == 32

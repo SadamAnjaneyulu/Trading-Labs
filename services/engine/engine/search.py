@@ -89,18 +89,21 @@ def _in_sample(b: Bars, is_end: date) -> Bars:
     return head_bars(b, sum(d <= is_end for d in b.session_date))
 
 
-def fingerprint(plan: dict, lake: Lake) -> str:
-    """Changes when anything a kept result depends on changes: the in sample bars, the hours or the costs."""
-    seen = []
-    for m in plan["markets"]:
-        for minutes in plan["minutes"]:
+def fingerprints(plan: dict, lake: Lake) -> dict[int, str]:
+    """For each bar size, a mark that changes when anything its kept results depend on changes: the in sample bars of
+    every index (the other indices check reads them all), the hours or the costs."""
+    out = {}
+    for minutes in plan["minutes"]:
+        seen = []
+        for m in plan["markets"]:
             full, ex = load(plan, lake, m["name"], minutes)
             d = _in_sample(full, date.fromisoformat(plan["is_end"]))
             if not len(d.o):
                 raise ValueError(f"{m['name']} has no {minutes}m bars up to {plan['is_end']}")
-            seen.append([m["name"], minutes, len(d.o), int(d.ts[0]), int(d.ts[-1]),
+            seen.append([m["name"], len(d.o), int(d.ts[0]), int(d.ts[-1]),
                          *(float(x.sum()) for x in (d.o, d.h, d.l, d.c)), asdict(ex)])
-    return _key(plan["is_end"], plan["hours"], seen)
+        out[minutes] = _key(plan["is_end"], plan["hours"], seen)
+    return out
 
 
 def run_idea(plan: dict, root: str, idea: dict, skip: frozenset) -> list[dict]:
@@ -123,13 +126,14 @@ def run_idea(plan: dict, root: str, idea: dict, skip: frozenset) -> list[dict]:
     return rows
 
 
-def _stored(plan: dict, lake: Lake, print_of: str) -> tuple[list[tuple[dict, dict]], int]:
+def _stored(plan: dict, lake: Lake, prints: dict[int, str]) -> tuple[list[tuple[dict, dict]], int]:
     """(idea, row) for every setting run on today's data and costs, and how many settings were ever tried."""
     root = f"search/{plan['name']}/results/"
     out, seen, tried = [], set(), set()
     for key, _ in sorted(lake.store.list(root)):
         saved = json.loads(lake.store.get(key))
-        current = key.startswith(f"{root}{print_of}/")
+        print_of = prints.get(saved["idea"]["minutes"])
+        current = print_of is not None and key.startswith(f"{root}{print_of}/")
         for row in saved["rows"]:
             tried.add(row["id"])
             if current and row["id"] not in seen:
@@ -140,8 +144,8 @@ def _stored(plan: dict, lake: Lake, print_of: str) -> tuple[list[tuple[dict, dic
 
 def run(plan: dict, lake: Lake, max_minutes: float = 660, workers: int = 1, now=time.monotonic) -> dict:
     started = now()
-    print_of = fingerprint(plan, lake)
-    done = frozenset(row["id"] for _, row in _stored(plan, lake, print_of)[0])
+    prints = fingerprints(plan, lake)
+    done = frozenset(row["id"] for _, row in _stored(plan, lake, prints)[0])
     todo = [(i, len(s)) for i in ideas(plan) if (s := [p for p in expand_grid(i["template"], i["grid"]) if _setting(i, p) not in done])]
     ran = 0
 
@@ -150,7 +154,7 @@ def run(plan: dict, lake: Lake, max_minutes: float = 660, workers: int = 1, now=
         if rows:
             name = _key(idea, [r["id"] for r in rows])
             body = json.dumps({"idea": idea, "rows": rows}, allow_nan=False).encode()
-            lake.store.put(f"search/{plan['name']}/results/{print_of}/{name}.json", body)
+            lake.store.put(f"search/{plan['name']}/results/{prints[idea['minutes']]}/{name}.json", body)
             ran += len(rows)
             print(f"{ran} settings run, {idea['template']} on {idea['market']} {idea['minutes']}m done", flush=True)
 
@@ -202,8 +206,8 @@ def _attack(plan: dict, lake: Lake, idea: dict, row: dict, tries: int, print_of:
 
 
 def report(plan: dict, lake: Lake) -> dict:
-    print_of = fingerprint(plan, lake)
-    stored, ever = _stored(plan, lake, print_of)
+    prints = fingerprints(plan, lake)
+    stored, ever = _stored(plan, lake, prints)
     tries = plan["prior_trials"] + ever
     sharpes = [r["sharpe"] for _, r in stored if r.get("sharpe") is not None]
     spread = max(MIN_TRIAL_SD, float(np.std(sharpes, ddof=1))) if len(sharpes) >= 2 else MIN_TRIAL_SD
@@ -223,7 +227,7 @@ def report(plan: dict, lake: Lake) -> dict:
             if dsr is None or dsr < plan["limits"]["dsr"]:
                 where = "deflated_sharpe"
             else:
-                where = _attack(plan, lake, idea, row, tries, print_of)["failed"]
+                where = _attack(plan, lake, idea, row, tries, prints[idea["minutes"]])["failed"]
         every.append({"market": idea["market"], "minutes": idea["minutes"], "template": idea["template"],
                       "settings": ", ".join(f"{k} {v}" for k, v in row["params"].items()), **metrics,
                       "failed_at": where or ""})
