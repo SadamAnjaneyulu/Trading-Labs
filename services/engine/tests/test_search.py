@@ -267,3 +267,59 @@ def test_the_noise_spread_ignores_how_widely_the_results_differ(tmp_path, monkey
     expected = search.expected_max_sharpe(20, 1.0) * (252 / (days - 1)) ** 0.5
     assert by_noise["luck_sharpe"]["NIFTY"] == pytest.approx(expected)
     assert "NIFTY" in search.as_text(by_noise, 16)
+
+
+def test_bars_that_change_without_changing_any_column_total_are_run_again(tmp_path, monkeypatch):
+    t = minutes_table(1, 0.0)
+    for name, by in (("high", 100.0), ("low", -100.0)):     # room for two closes to change places
+        t = t.set_column(t.column_names.index(name), name, pa.array(t[name].to_numpy() + by))
+    p = plan(t)
+    before = search.fingerprints(p, lake_with(tmp_path / "a", monkeypatch, t))
+    close = t["close"].to_numpy().copy()
+    close[[4, 9]] = close[[9, 4]]           # the last minute of two 5 minute bars changes places
+    swapped = t.set_column(t.column_names.index("close"), "close", pa.array(close))
+    assert search.fingerprints(p, lake_with(tmp_path / "b", monkeypatch, swapped)) != before
+
+
+def test_a_wider_grid_checks_the_old_settings_against_it(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    real, seen = search.run_checks, []
+
+    def watched(template, grid, b, ex, is_end, combination, **kw):
+        hold = search.expand_grid(template, grid)[combination - 1]["hold_bars"]
+        seen.append((tuple(grid["hold_bars"]), hold))
+        return real(template, grid, b, ex, is_end, combination, **kw)
+
+    monkeypatch.setattr(search, "run_checks", watched)
+    search.report(p, lake)
+    assert {g for g, _ in seen} == {(4, 8)}
+    old = len(seen)
+    seen.clear()
+    wider = plan(t, rules=[{"template": "time_slot", "params": SLOT | {"hold_bars": [4, 8, 12]}}])
+    search.run(wider, lake)
+    search.report(wider, lake)
+    assert {g for g, _ in seen} == {(4, 8, 12)}
+    assert sum(hold != 12 for _, hold in seen) >= old          # the old ones are checked again, against it
+    narrow = plan(t, rules=[{"template": "time_slot", "params": SLOT | {"hold_bars": [4]}}])
+    r = search.report(narrow, lake)
+    assert r["settings_run"] == 8 and r["tries"] == 4 + 24       # only what the plan lists is judged; all count as tries
+
+
+def test_neighbours_are_the_listed_ones_even_when_the_grid_was_split_to_fit(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    monkeypatch.setattr(search, "_most", lambda minutes: 4)      # as on 1 minute bars, where grids are run in parts
+    parts = search.ideas(p)
+    assert len(parts) > 2 and all(i["rule"] == SLOT for i in parts)
+    search.run(p, lake)
+    real, seen = search.nearby_settings, []
+
+    def watched(*a, **kw):
+        seen.append(kw["grid"])
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "nearby_settings", watched)
+    search.report(p, lake)
+    assert seen and all(g == SLOT for g in seen)

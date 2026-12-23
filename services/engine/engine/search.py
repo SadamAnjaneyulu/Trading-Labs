@@ -65,7 +65,8 @@ def _split_grid(template: str, grid: dict, most: int) -> list[dict]:
 
 
 def ideas(plan: dict) -> list[dict]:
-    return [{"market": m["name"], "minutes": mins, "template": r["template"], "grid": g}
+    """Each grid run together, with the whole list of values its rule was given (which a split grid no longer shows)."""
+    return [{"market": m["name"], "minutes": mins, "template": r["template"], "grid": g, "rule": r["params"]}
             for m in plan["markets"] for mins in plan["minutes"] for r in plan["rules"]
             for g in _split_grid(r["template"], r["params"], _most(mins))]
 
@@ -162,8 +163,10 @@ def fingerprints(plan: dict, lake: Lake) -> dict[int, str]:
             d = _in_sample(full, date.fromisoformat(plan["is_end"]))
             if not len(d.o):
                 raise ValueError(f"{m['name']} has no {minutes}m bars up to {plan['is_end']}")
-            seen.append([m["name"], len(d.o), int(d.ts[0]), int(d.ts[-1]),
-                         *(float(x.sum()) for x in (d.o, d.h, d.l, d.c)), asdict(ex)])
+            bars = hashlib.sha1("".join(map(str, d.session_date)).encode())
+            for x in (d.ts, d.session, d.o, d.h, d.l, d.c):
+                bars.update(np.ascontiguousarray(x).tobytes())
+            seen.append([m["name"], bars.hexdigest(), asdict(ex)])
         out[minutes] = _key(plan["is_end"], plan["hours"], seen, days)
     return out
 
@@ -199,9 +202,11 @@ def _chunks(plan: dict, lake: Lake):
 def _stored(plan: dict, lake: Lake, prints: dict[int, str]) -> tuple[list, int]:
     """The results that answer this plan on today's data, and how many settings were ever tried.
 
-    Each result is (idea, params, place in its grid's params, {metric: one value per mix of the plan}).
+    Each result is (idea, params, {metric: one value per mix of the plan}). The idea is the one the plan lists the
+    setting in now, so it is checked against the grid as it is, not as it was when it was run.
     """
     wanted = [label(m) for m in condition_mixes(plan)]
+    listed_in = {_setting(i, p): i for i in ideas(plan) for p in expand_grid(i["template"], i["grid"])}
     out, have, tried = [], set(), {}
     for key, meta, arrays in _chunks(plan, lake):
         idea = meta["idea"]
@@ -215,9 +220,9 @@ def _stored(plan: dict, lake: Lake, prints: dict[int, str]) -> tuple[list, int]:
             continue
         cols = [col[w] for w in wanted]
         for row, i in enumerate(ids):
-            if i not in have:
+            if i not in have and i in listed_in:
                 have.add(i)
-                out.append((idea, meta["params"][row], {k: arrays[k][row, cols] for k in KEPT}))
+                out.append((listed_in[i], meta["params"][row], {k: arrays[k][row, cols] for k in KEPT}))
     return out, sum(len(s) for s in tried.values())
 
 
@@ -277,7 +282,7 @@ def _attack(plan: dict, lake: Lake, idea: dict, params: dict, mix: int, where: s
                    prior_trials=max(0, tries - len(combos)), stress_multiple=plan["stress_multiple"])
     failed = next((s["key"] for s in r["steps"][:-1] if s["status"] != "pass"), None)
     if failed is None:
-        step = nearby_settings(idea["template"], params, b, ex, is_end, grid=idea["grid"], limit_to=limit(idea["market"]))
+        step = nearby_settings(idea["template"], params, b, ex, is_end, grid=idea["rule"], limit_to=limit(idea["market"]))
         failed = None if step["status"] == "pass" else "nearby_settings"
     if failed is None:
         names = [m["name"] for m in plan["markets"] if m["name"] != idea["market"]]
@@ -345,7 +350,7 @@ def report(plan: dict, lake: Lake, max_minutes: float = 660, now=time.monotonic)
                 where[~profit] = "profit_after_costs"
                 where[lucky] = "deflated_sharpe"
                 for f in np.flatnonzero(profit & ~lucky):
-                    kept = f"search/{plan['name']}/checks/{prints[idea['minutes']]}/{how}/{_key(_setting(idea, params), names[f])}.json"
+                    kept = f"search/{plan['name']}/checks/{prints[idea['minutes']]}/{how}/{_key(_setting(idea, params), names[f], idea['grid'], idea['rule'])}.json"
                     if now() - started > max_minutes * 60 and not lake.store.get(kept):
                         where[f] = "not_checked_yet"
                         continue
