@@ -78,6 +78,14 @@ def test_levels_that_really_turn_price_stand_out():
     assert figure["equally_round"]["turn_rate"] < 0.6
 
 
+def test_no_decided_outcome_gives_no_figure_instead_of_a_small_chance_of_luck():
+    days = [day(i, 24010.0, 24500.0, True) for i in range(3)]
+    for d in days:
+        d["high"] = d["low"] = np.full(len(d["minute"]), 24010.0)     # never reaches anything
+    figure = lv.study(days, draws=5)["moves"]["30"]
+    assert figure["turn_rate"] is None and figure["any_strike"] is None and figure["equally_round"] is None
+
+
 class Store:
     def __init__(self, files):
         self.files = files
@@ -117,3 +125,7 @@ def test_levels_come_from_the_previous_close_and_no_later_day_is_read():
     days, dropped = lv.sessions(lake, one, two)
     assert [d["date"] for d in days] == ["2025-07-11"] and days[0]["levels"] == {"call": 24100.0, "put": 23900.0}
     assert days[0]["spot"] == 24010.0 and not any(dropped.values())
+    short = pa.table({"ts": pa.array(ts[:-1], pa.timestamp("s", tz="UTC")), "open": flat[:-1], "high": flat[:-1],
+                      "low": flat[:-1]})
+    days, dropped = lv.sessions(Fake(short, lake.store.files), one, two)     # no 15:29 bar
+    assert not days and dropped["no Nifty prices"] == 1

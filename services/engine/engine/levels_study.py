@@ -27,11 +27,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .lake import Lake
-from .straddle_study import ENTRY, EXIT, minute_of_day
+from .straddle_study import ENTRY, minute_of_day
 from .vol_study import HOURS
 
 EPOCH = date(1970, 1, 1)
 LAST_TOUCH = 345            # minutes after 09:15: bars that start before 15:00
+CLOSE = 374                 # the 15:29 bar, the last of the day
 MOVES = (30, 20, 50)        # the first is the test
 DRAWS = 1000
 STEP = 50.0
@@ -132,9 +133,15 @@ def study(days: list[dict], draws: int = DRAWS, seed: int = 0) -> dict:
                   "breaks": real.count("break"), "neither": real.count("neither"), "turn_rate": rate(real)}
         for version, picks in drawn.items():
             rates = np.array([rate([at(i, level, sign, move) for i, level, sign in picked]) for picked in picks])
-            low, high = np.nanquantile(rates, [0.025, 0.975])
-            figure[version] = {"turn_rate": float(np.nanmean(rates)), "range_95": [float(low), float(high)],
+            rates = rates[np.isfinite(rates)]          # a draw with nothing decided says nothing
+            if not (np.isfinite(figure["turn_rate"]) and len(rates)):
+                figure[version] = None
+                continue
+            low, high = np.quantile(rates, [0.025, 0.975])
+            figure[version] = {"turn_rate": float(rates.mean()), "range_95": [float(low), float(high)],
                                "chance_of_luck": float((1 + np.sum(rates >= figure["turn_rate"])) / (1 + len(rates)))}
+        if not np.isfinite(figure["turn_rate"]):
+            figure["turn_rate"] = None
         out["moves"][str(move)] = figure
     return out
 
@@ -163,7 +170,7 @@ def sessions(lake: Lake, first: date, last: date) -> tuple[list[dict], dict]:
             dropped["no option file for the week"] += 1
             continue
         rows = np.flatnonzero((day == d) & (minute >= 0))
-        if not (minute[rows] == ENTRY).any() or minute[rows].max() < EXIT:
+        if not (minute[rows] == ENTRY).any() or minute[rows].max() < CLOSE:
             dropped["no Nifty prices"] += 1
             continue
         if loaded[0] != expiry:
