@@ -254,3 +254,9 @@ def test_a_near_copy_in_the_grid_does_not_forget_the_earlier_tries():
     two = run(b, rule=ANYTHING, params=stops | {"stop_value": [1.0, 1.0001]}, prior_trials=500)["report"]
     assert two["n_trials"] == 502
     assert two["dsr"] <= one["dsr"] + 1e-6
+
+
+def test_hold_keeps_the_held_back_days_closed_when_every_step_passes():
+    r = run(bars(), rule=ANYTHING, hold=True)
+    assert states(r) == ["pass"] * 5 + ["not_run"]
+    assert r["opened_held_back"] is False and r["held_back_due"] is True and "metrics" not in r["steps"][-1]
