@@ -70,8 +70,9 @@ overfitting check there compares a setting with fewer others.
 4. Paste `services/kaggle_jobs/daily_search.py` into one cell.
 5. Run it once by hand and read the report at the bottom. Then schedule it daily.
 
-A run only does the settings it has not run before. If the stored bars, the hours, the costs or the conditions'
-days change, it runs them again, and they are not counted as new tries. Checks on survivors that do not fit in one
+A run only does the settings it has not run before. If the stored bars, the hours, the costs, the conditions'
+days or the engine code that fills and scores trades change, it runs them again, and they are not counted as new
+tries. A change to the checks' code checks the survivors again. Checks on survivors that do not fit in one
 day's run are shown as not checked yet and done on a later run.
 
 ## Where the report goes
