@@ -87,7 +87,7 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
         <LevelTable title="Calls above the price" rows={calls} />
         <LevelTable title="Puts below the price" rows={puts} />
       </div>
-      <Note>Of the strikes read, these hold the most contracts on this expiry. Traders often call them resistance and support. Whether the price respects them has not been tested here.</Note>
+      <Note>Of the strikes read, these hold the most contracts on this expiry. Traders often call them resistance and support. Tested on Nifty from July 2025 to March 2026, using the previous day's open interest: price did not turn at the biggest of them more often than at ordinary strikes.</Note>
 
       <Bars title="Open interest by strike (calls left and red, puts right and green)" rows={shown.map((r) => ({ strike: r.strike, values: [
         { v: r.call?.oi ?? 0, label: `calls ${whole(r.call?.oi ?? 0)}`, className: "fill-ask" },
