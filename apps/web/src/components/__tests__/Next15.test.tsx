@@ -34,6 +34,14 @@ describe("the next 15 minutes", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4 * 60_000 + 20_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it("marks the last reading as over when its time passes with the panel left open", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-23T09:31:00Z") });
+    const fetch = await start({ ...reading, as_at: "15:00", until: "15:15", final: true });
+    expect(screen.queryByText(/minutes are over/)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15 * 60_000); });
+    expect(screen.getByText(/minutes are over/)).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("says so when the 15 minutes have already passed, and stops after the last reading", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-23T11:00:00Z") });
     const fetch = await start({ ...reading, as_at: "15:00", until: "15:15", final: true });

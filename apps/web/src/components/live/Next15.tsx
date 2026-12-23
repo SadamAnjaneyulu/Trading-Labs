@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import type { Next15 as Reading } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { ErrorNote, Note } from "../ui";
@@ -10,9 +10,21 @@ import { useReading } from "./useReading";
 
 const whole = (p: number) => Math.round(p * 100);
 
+/** True once that moment has passed, also while the panel just sits open after the last read. */
+function usePassed(at: number) {
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const wait = at - Date.now();
+    if (wait < 0) return;
+    const timer = setTimeout(again, wait + 1000);
+    return () => clearTimeout(timer);
+  }, [at]);
+  return Date.now() > at;
+}
+
 function Answer({ data: d }: { data: Reading }) {
   const up = whole(d.up.chance);
-  const over = Date.now() > Date.parse(`${d.date}T${d.until}:00+05:30`);
+  const over = usePassed(Date.parse(`${d.date}T${d.until}:00+05:30`));
   return (
     <div className="space-y-3">
       <p className="text-[15px] text-dim">For {d.as_at} to {d.until} IST on {d.date}. Nifty {price(d.price)} at {d.as_at}.</p>
