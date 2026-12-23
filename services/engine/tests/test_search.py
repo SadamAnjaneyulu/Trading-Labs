@@ -1,10 +1,12 @@
 """The daily search: every setting once, in sample only, survivors attacked, tries counted."""
+import io
 import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from engine import search
@@ -44,17 +46,29 @@ def plan(t: pa.Table, **kw) -> dict:
             "rules": [{"template": "time_slot", "params": SLOT}]} | kw
 
 
-def lake_with(tmp_path, monkeypatch, t: pa.Table) -> Lake:
+def lake_with(tmp_path, monkeypatch, t: pa.Table, vix: pa.Table | None = None) -> Lake:
     monkeypatch.setenv("LAKE_ROOT", str(tmp_path / "lake"))
-    search._read.cache_clear()
+    for cached in (search._read, search._days, search._states):
+        cached.cache_clear()
     lake = Lake.from_env()
     for market, symbol in (("nse", "NIFTY"), ("bse", "SENSEX")):
         lake.write_bars(t, market, symbol, "1m")
+    lake.write_bars(t if vix is None else vix, "nse", "INDIAVIX", "1m")
     return lake
 
 
-def stored(p: dict, lake: Lake) -> list[dict]:
-    return [r for _, r in search._stored(p, lake, search.fingerprints(p, lake))[0]]
+def with_conditions(t: pa.Table, **kw) -> dict:
+    p = plan(t, conditions={"at_once": 1, "vix": "INDIAVIX"}, **kw)
+    p["markets"][0]["other"], p["markets"][1]["other"] = "SENSEX", "NIFTY"
+    return p
+
+
+def stored(p: dict, lake: Lake) -> list[tuple]:
+    return search._stored(p, lake, search.fingerprints(p, lake))[0]
+
+
+def table(r: dict) -> list[dict]:
+    return pq.read_table(io.BytesIO(r["every"])).to_pylist()
 
 
 def test_every_setting_is_run_once_and_never_again(tmp_path, monkeypatch):
@@ -64,7 +78,8 @@ def test_every_setting_is_run_once_and_never_again(tmp_path, monkeypatch):
     assert search.run(p, lake) == {"ran": 16, "left": 0}
     assert search.run(p, lake) == {"ran": 0, "left": 0}
     rows = stored(p, lake)
-    assert len({r["id"] for r in rows}) == 16 and all(set(SEVEN) <= set(r) for r in rows)
+    assert len({search._setting(i, q) for i, q, _ in rows}) == 16
+    assert all(set(SEVEN) <= set(v) and len(v["sharpe"]) == 1 for _, _, v in rows)
 
 
 def test_a_wider_list_runs_only_the_new_settings(tmp_path, monkeypatch):
@@ -85,17 +100,18 @@ def test_no_time_left_runs_nothing_and_says_how_much_is_left(tmp_path, monkeypat
 
 def test_sessions_after_is_end_change_nothing(tmp_path, monkeypatch):
     t = minutes_table(1, 0.0)
-    p = plan(t)
+    p = with_conditions(t)
     end = date.fromisoformat(p["is_end"])
     held = pa.array([d > end for d in t["session_date"].to_pylist()])
     other = minutes_table(99, 5.0)
     mixed = pa.concat_tables([t.filter(pa.array([not x for x in held.to_pylist()])), other.filter(held)])
     out = []
     for name, data in (("a", t), ("b", mixed)):
-        lake = lake_with(tmp_path / name, monkeypatch, data)
+        lake = lake_with(tmp_path / name, monkeypatch, data, vix=data)
         search.run(p, lake)
-        out.append(search.report(p, lake))
-    assert out[0] == out[1]
+        r = search.report(p, lake)
+        out.append((table(r), {k: v for k, v in r.items() if k != "every"}))
+    assert repr(out[0]) == repr(out[1])      # repr, so a result that could not be measured equals itself
 
 
 def test_the_report_accounts_for_every_setting(tmp_path, monkeypatch):
@@ -111,8 +127,9 @@ def test_the_report_accounts_for_every_setting(tmp_path, monkeypatch):
     text = search.as_text(r, 16)
     assert "Passed every check" in text and "Held back days were not used" in text
     assert f"win rate {r['passed'][0]['win_rate']:.1f}%" in text and r["passed"][0]["win_rate"] <= 100
-    lines = search.as_csv(r).splitlines()
-    assert len(lines) == 17 and all(k in lines[0] for k in SEVEN)
+    rows = table(r)
+    assert len(rows) == 16 and set(SEVEN) <= set(rows[0])
+    assert sum(x["failed_at"] == "" for x in rows) == len(r["passed"])
 
 
 def test_the_command_saves_the_report_and_every_setting(tmp_path, monkeypatch):
@@ -122,7 +139,7 @@ def test_the_command_saves_the_report_and_every_setting(tmp_path, monkeypatch):
     where.write_text(json.dumps(plan(t)))
     assert search.main(["run", "--plan", str(where)]) == 0
     saved = [k for k, _ in lake.store.list("search/t/") if k.count("/") == 2]
-    assert sorted(k.rsplit(".", 1)[1] for k in saved) == ["csv", "md"]
+    assert sorted(k.rsplit(".", 1)[1] for k in saved) == ["md", "parquet"]
 
 
 def test_a_setting_that_does_not_beat_luck_is_not_attacked(tmp_path, monkeypatch):
@@ -137,10 +154,11 @@ def test_a_setting_that_does_not_beat_luck_is_not_attacked(tmp_path, monkeypatch
 def test_the_first_list_is_valid_and_every_grid_is_small_enough():
     p = json.loads((Path(__file__).parent.parent / "searches" / "daily.json").read_text())
     grids = search.ideas(p)
-    assert all(len(expand_grid(i["template"], i["grid"])) <= 500 for i in grids)
+    assert all(len(expand_grid(i["template"], i["grid"])) <= (200 if i["minutes"] == 1 else 500) for i in grids)
     ids = [search._setting(i, q) for i in grids for q in expand_grid(i["template"], i["grid"])]
-    assert len(ids) == len(set(ids)) == search.listed(p)
+    assert len(ids) == len(set(ids)) == 45_765
     assert p["is_end"] < "2024-11-18"          # the site's Nifty lock
+    assert search.listed(p) == 8_100_405
 
 
 def test_workers_give_the_same_results(tmp_path, monkeypatch):
@@ -150,7 +168,8 @@ def test_workers_give_the_same_results(tmp_path, monkeypatch):
     for name, workers in (("a", 1), ("b", 2)):
         lake = lake_with(tmp_path / name, monkeypatch, t)
         assert search.run(p, lake, workers=workers) == {"ran": 16, "left": 0}
-        seen.append(sorted((r["id"], r["total_trades"], r.get("return_pct")) for r in stored(p, lake)))
+        seen.append(sorted((search._setting(i, q), v["total_trades"].tolist(), v["return_pct"].tolist())
+                           for i, q, v in stored(p, lake)))
     assert seen[0] == seen[1]
 
 
@@ -173,3 +192,77 @@ def test_another_bar_size_runs_only_its_own_settings(tmp_path, monkeypatch):
     wider = plan(t, minutes=[5, 15])
     assert search.run(wider, lake) == {"ran": 16, "left": 0}
     assert search.report(wider, lake)["settings_run"] == 32
+
+
+def test_conditions_are_run_counted_and_judged_with_the_rule(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), with_conditions(t)
+    wide = len(search.condition_mixes(p))
+    assert wide == 20 and search.listed(p) == 16 * wide
+    assert search.run(p, lake) == {"ran": 16 * wide, "left": 0}
+    r = search.report(p, lake)
+    rows = table(r)
+    assert r["settings_run"] == 16 * wide == len(rows) and r["tries"] == 4 + 16 * wide
+    assert sum(r["failed_at"].values()) + len(r["passed"]) == 16 * wide
+    assert any(0 < x["total_trades"] < 60 for x in rows if x["condition"] != "none")     # some of the 60 days
+    assert any(x["condition"] != "none" for x in r["passed"])      # and conditions reach the harder checks
+
+
+def test_adding_conditions_later_counts_only_the_new_ones(tmp_path, monkeypatch):
+    t = minutes_table(1, 0.0)
+    lake = lake_with(tmp_path, monkeypatch, t)
+    alone = with_conditions(t)
+    alone["conditions"]["at_once"] = 0
+    assert search.run(alone, lake) == {"ran": 16, "left": 0}
+    one = with_conditions(t)
+    assert search.run(one, lake) == {"ran": 16 * 20, "left": 0}
+    assert search.report(one, lake)["tries"] == 4 + 16 * 20
+    assert search.run(alone, lake) == {"ran": 0, "left": 0}
+    assert search.report(alone, lake)["settings_run"] == 16
+
+
+def test_checks_left_when_time_runs_out_are_said_to_be_left(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    clock = iter([0.0] + [10_000.0] * 100)
+    r = search.report(p, lake, max_minutes=1, now=lambda: next(clock))
+    assert r["passed"] == [] and r["failed_at"]["not_checked_yet"] >= 1
+    assert search.report(p, lake)["passed"]
+
+
+def test_the_fast_deflated_sharpe_is_the_engine_one():
+    from engine.metrics import probabilistic_sharpe
+    v = {"sharpe": np.array([2.0, -1.0, np.nan]), "skew": np.array([0.3, -0.5, 0.0]), "kurtosis": np.array([4.0, 6.0, 3.0]),
+         "days": np.array([500.0, 500.0, 500.0])}
+    got = search._deflated(v, 0.05)
+    for i in range(2):
+        assert got[i] == pytest.approx(probabilistic_sharpe(v["sharpe"][i] / 252 ** 0.5, 0.05, 500, v["skew"][i], v["kurtosis"][i]))
+    assert np.isnan(got[2])
+
+
+def test_a_check_that_cannot_run_does_not_stop_the_report(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+
+    def broken(*a, **kw):
+        raise search.BacktestError("too much for one run")
+
+    monkeypatch.setattr(search, "run_checks", broken)
+    r = search.report(p, lake)
+    assert r["passed"] == [] and r["failed_at"]["could_not_check"] >= 1
+    monkeypatch.undo()
+
+
+def test_the_noise_spread_ignores_how_widely_the_results_differ(tmp_path, monkeypatch):
+    t = minutes_table(3, 2.0)         # longs make money every day and shorts lose it, so the results lie far apart
+    lake, p = lake_with(tmp_path, monkeypatch, t), plan(t)
+    search.run(p, lake)
+    by_all = search.report(p, lake)
+    by_noise = search.report(p | {"spread": "noise"}, lake)
+    assert by_noise["luck_sharpe"]["NIFTY"] < by_all["luck_sharpe"]["NIFTY"]
+    days = 60
+    expected = search.expected_max_sharpe(20, 1.0) * (252 / (days - 1)) ** 0.5
+    assert by_noise["luck_sharpe"]["NIFTY"] == pytest.approx(expected)
+    assert "NIFTY" in search.as_text(by_noise, 16)

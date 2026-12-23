@@ -15,7 +15,7 @@ from datetime import date
 import numpy as np
 
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, _clock, expand_grid, head_bars
-from .checks import _check, _step_status, _trades
+from .checks import _check, _limited, _step_status, _trades
 from .research import MIN_SESSIONS
 
 ONE_SIDED = 0.10        # a version tested alone moves by this share of its value, whole numbers by at least 1
@@ -66,8 +66,8 @@ def _in_sample(b: Bars, is_end: date) -> Bars | None:
     return head_bars(b, keep) if keep >= MIN_SESSIONS else None
 
 
-def _net(template: str, params: dict, b: Bars, ex: Execution, cache: dict) -> tuple[float, int]:
-    trades = _trades(template, params, b, ex, cache)
+def _net(template: str, params: dict, b: Bars, ex: Execution, cache: dict, limit_to=None) -> tuple[float, int]:
+    trades = _limited(limit_to, _trades(template, params, b, ex, cache))
     return float(sum(t.pnl for t, _ in trades)), len(trades)
 
 
@@ -76,7 +76,8 @@ def _step(name: str, losing: int | None, note: str, rows: list[dict]) -> dict:
     return {"checks": checks, "status": _step_status(checks), "note": note, "rows": rows}
 
 
-def nearby_settings(template: str, params: dict, b: Bars, ex: Execution, is_end: date, grid: dict | None = None) -> dict:
+def nearby_settings(template: str, params: dict, b: Bars, ex: Execution, is_end: date, grid: dict | None = None,
+                    limit_to=None) -> dict:
     dev = _in_sample(b, is_end)
     if dev is None:
         return _step("losing_neighbours", None, f"Fewer than {MIN_SESSIONS} sessions up to {is_end}.", [])
@@ -84,7 +85,7 @@ def nearby_settings(template: str, params: dict, b: Bars, ex: Execution, is_end:
     cache: dict = {}
     rows = []
     for key, value, p in neighbours(template, params, grid, minutes):
-        net, n = _net(template, p, dev, ex, cache)
+        net, n = _net(template, p, dev, ex, cache, limit_to)
         if key == "entry_time" and not n:       # no bar starts then: not a setting of this session
             continue
         rows.append({"setting": key, "value": value, "net_pnl": net, "trades": n})
@@ -94,11 +95,13 @@ def nearby_settings(template: str, params: dict, b: Bars, ex: Execution, is_end:
                  f"{len(rows)} neighbouring settings, one changed at a time.", rows)
 
 
-def other_indices(template: str, params: dict, others: dict[str, tuple[Bars, Execution]], is_end: date) -> dict:
+def other_indices(template: str, params: dict, others: dict[str, tuple[Bars, Execution]], is_end: date,
+                  limit_to: dict | None = None) -> dict:
+    """limit_to: per index, the same condition read from that index's own days."""
     rows = []
     for name, (b, ex) in others.items():
         dev = _in_sample(b, is_end)
-        net, n = (None, 0) if dev is None else _net(template, params, dev, ex, {})
+        net, n = (None, 0) if dev is None else _net(template, params, dev, ex, {}, (limit_to or {}).get(name))
         rows.append({"index": name, "net_pnl": net, "trades": n})
     losing = sum(r["net_pnl"] is not None and r["net_pnl"] <= 0 for r in rows)
     missing = [r["index"] for r in rows if r["net_pnl"] is None]

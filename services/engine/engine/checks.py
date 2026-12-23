@@ -74,7 +74,7 @@ def _rule_status(checks: list[dict], mode: str) -> str:
     return "pass" if all(c["status"] == "pass" for c in checks) else "fail"
 
 
-def _lookahead(template: str, params: dict, b: Bars, ex: Execution, full) -> tuple[list[dict], str | None]:
+def _lookahead(template: str, params: dict, b: Bars, ex: Execution, full, limit_to=None) -> tuple[list[dict], str | None]:
     """Run again with the later bars cut off. Code that reads only past bars makes the same trades before the cut."""
     n = len(b.session_date)
     if n < 6:
@@ -85,12 +85,16 @@ def _lookahead(template: str, params: dict, b: Bars, ex: Execution, full) -> tup
         # A trade still open at the cut, or closed only because the data ended, may honestly differ.
         limit = _last_ts(head)
         a = Counter((i["exit_ts"], round(t.pnl, 6)) for t, i in full if i["exit_ts"] < limit)
-        c = Counter((i["exit_ts"], round(t.pnl, 6)) for t, i in _trades(template, params, head, ex) if i["exit_ts"] < limit)
+        c = Counter((i["exit_ts"], round(t.pnl, 6)) for t, i in _limited(limit_to, _trades(template, params, head, ex)) if i["exit_ts"] < limit)
         changed += sum((a - c).values()) + sum((c - a).values())
         compared += sum(a.values())
     if not compared:
         return [_check("changed_trades", None, "<=", 0)], "No trade closed before either cut, so nothing could be compared."
     return [_check("changed_trades", changed, "<=", 0)], f"{compared} trades compared across two cuts."
+
+
+def _limited(limit_to, trades):
+    return trades if limit_to is None else limit_to(trades)
 
 
 def _last_ts(b: Bars) -> str:
@@ -106,8 +110,9 @@ def _split(b: Bars, is_end: date) -> tuple[list[date], list[date]]:
 
 
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
-               rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, hold: bool = False, **kw) -> dict:
+               rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, hold: bool = False, limit_to=None, **kw) -> dict:
     """One version of a template grid through the tests. With hold the held back days stay closed whatever the result.
+    limit_to: takes a list of (trade, info) and returns the ones the rule is allowed, such as on some days only.
     trial_sharpe_sd_annual: for a version picked from a bulk search, the spread of annual Sharpe over that search. Its
     grid may be too big to run again here. Then only the one version runs, the tries still count the whole grid, and the
     tests that need every version are reported as not measured."""
@@ -124,7 +129,7 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
     is_s, held = _split(b, is_end)
     dev = _head(b, len(is_s))
     cache: dict = {}
-    every = [_trades(template, p, dev, ex, cache) for p in combos]
+    every = [_limited(limit_to, _trades(template, p, dev, ex, cache)) for p in combos]
     chosen, p = every[combination - 1], combos[combination - 1]
 
     def held_trades():
@@ -132,14 +137,14 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
         # result belongs to the held back days, or the earlier part would count twice.
         counted = {d["entry_ts"]: t.pnl for t, d in chosen if d["reason"] == "data_end"}
         full = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted)
-                for t, d in _trades(template, p, b, ex) if t.day > is_end]
+                for t, d in _limited(limit_to, _trades(template, p, b, ex)) if t.day > is_end]
         return [t for t, _ in full], any(c for _, c in full)
 
     r = _gates(
         combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
         searched=searched, trial_sharpe_sd_annual=trial_sharpe_sd_annual,
-        lookahead=lambda: _lookahead(template, p, dev, ex, chosen),
-        stressed=lambda hard: [t for t, _ in _trades(template, p, dev, hard)], held_trades=None if hold else held_trades, **kw)
+        lookahead=lambda: _lookahead(template, p, dev, ex, chosen, limit_to),
+        stressed=lambda hard: [t for t, _ in _limited(limit_to, _trades(template, p, dev, hard))], held_trades=None if hold else held_trades, **kw)
     return r | {"combination": number, "combinations": searched}
 
 
