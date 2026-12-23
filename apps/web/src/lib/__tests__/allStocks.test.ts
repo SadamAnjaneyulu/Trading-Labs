@@ -18,12 +18,13 @@ describe("all stocks breakout read from the user's words", () => {
     expect(allStocksCall([SHORT])).toEqual(CALL);
     expect(allStocksCall([ASK, "All stocks"])).toEqual(CALL);
     expect(allStocksCall([ASK, "Bulk test on all"])).toEqual(CALL);
+    expect(allStocksCall([`${SHORT} Closed the same day, first break only long.`])).not.toBeNull();
     expect(allStocksCall([`${SHORT} Long only.`])?.params.direction).toBe("long");
     expect(allStocksCall([SHORT.replace("15 minute opening", "30 minute opening")])?.params.range_bars).toBe(6);
   });
 
   it("leaves to the model anything it cannot carry whole", () => {
-    for (const extra of ["Only when volume is high.", "Since 2024.", "Use a trailing stop.", "Include 0.1% slippage.", "Only Nifty 50 stocks.", "Hold overnight.", "Use data 2022-01-01 to 2023-12-31.", "Test March 3 onwards.", "Only one year.", "Exit at 14:00.", "Exit at 2pm.", "On all stocks on NASDAQ.", "BSE stocks.", "Midcap only.", "Exit next day.", "Price above 100.", "Use only 2 years of data.", "Test for 5 years.", "Only IT sector stocks.", "Only the IT sector.", "Run it for 15 days."])
+    for (const extra of ["Only when volume is high.", "Since 2024.", "Use a trailing stop.", "Include 0.1% slippage.", "Only Nifty 50 stocks.", "Hold overnight.", "Use data 2022-01-01 to 2023-12-31.", "Test March 3 onwards.", "Only one year.", "Exit at 14:00.", "Exit at 2pm.", "On all stocks on NASDAQ.", "BSE stocks.", "Midcap only.", "Exit next day.", "Price above 100.", "Use only 2 years of data.", "Test for 5 years.", "Only IT sector stocks.", "Only the IT sector.", "Run it for 15 days.", "Use this day of data.", "Use this first day of data.", "Test the first day."])
       expect(allStocksCall([`${SHORT} ${extra}`]), extra).toBeNull();
     expect(allStocksCall(["Test the 15 minute opening range breakout on all stocks"])).toBeNull();   // no exit given
     expect(allStocksCall([SHORT.replace("all stocks", "RELIANCE")])).toBeNull();

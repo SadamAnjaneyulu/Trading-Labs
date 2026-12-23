@@ -206,14 +206,15 @@ const ALL_SHARES = /\b(all|every|each)\s+(of\s+)?(the\s+)?(\d{3,4}\s+)?(indian\s
 /** "All stocks", "Bulk test on all": says only where to run a rule given earlier. */
 const ONLY_ALL = /^\s*(please\s+)?((run|do|test|backtest)\s+(it\s+)?)?((the\s+)?bulk\s+(back[\s-]?)?test(ing)?\s+)?((on|for|across)\s+)?all(\s+of\s+(them|the\s+stocks))?(\s+(indian\s+|nse\s+)?(stocks?|shares?))?(\s+please)?\s*[.!]*\s*$/i;
 /**
- * Every word a message may hold and still be started without a model. A list of allowed words, not of banned ones:
- * another market, a filter, an exit time or anything else not thought of sends the message to the model instead.
+ * Every word a message may hold and still be started without a model. A short list of allowed words, not of banned
+ * ones: another market, a filter, an exit time or anything else not thought of sends the message to the model instead.
+ * Words that can narrow the data ("day", "first", "data", "this") are only taken inside the phrases below.
  */
-const RULE_WORDS = new Set(("i you we me s a an the to of in on for across and also is be will with at by that this then them do can could would like need let get " +
-  "want wanna mean think have please find edge work test testing backtest run check try use using give show report results result wise separately separate " +
-  "indian nse stocks stock shares all every each dived divided into sample out data " +
+const RULE_WORDS = new Set(("i you we me them s a an the to of in on for across and also is be will with at by " +
+  "want wanna mean think have please find edge work test testing backtest run check try " +
+  "indian nse stocks stock shares all every each dived divided into sample out " +
   "opening range breakout break orb strategy stratergy rule entry enter exit target stop loss sl opposite oppsite other side outside risk reward times x " +
-  "min mins minute minutes m close closes closed candle bar first open long short both directions direction same day intraday end session square off").split(" "));
+  "min mins minute minutes m close closes closed candle bar open long short both directions direction intraday end session square off").split(" "));
 /**
  * A number, "only" and "sectors" pass only inside a phrase that says what they are. Alone they could be a data window
  * ("test for 5 years") or a narrower universe ("only the IT sector") that happens to reuse the rule's words.
@@ -226,6 +227,7 @@ function onlyRuleWords(words: string, minutes: number, candle: number, target: n
     `\\btarget[\\s:=]*(?:of\\s+|is\\s+|at\\s+)?${target}\\s*(?:x|r|times)\\b`, `\\b${target}\\s*(?:x|r|times)\\s+(?:of\\s+)?(?:the\\s+)?(?:sl|stop|risk)\\b`,
     "\\b\\d{3,4}(?=\\s+(?:indian\\s+|nse\\s+)?(?:stocks?|shares?)\\b)",
     "\\bhave\\s+\\d+\\s*years?\\s+of\\s+data\\b",
+    "\\b(?:same|once a|end of(?: the)?)\\s+day\\b", "\\bfirst\\s+(?:break(?:[\\s-]?out)?|close)\\b",
     "\\b(?:into|by)\\s+sectors?\\b", "\\bsector[\\s-]?wise\\b",
     "\\b(?:long|short)[\\s-]+only\\b", "\\bonly[\\s-]+(?:long|short)s?\\b",
   ];
