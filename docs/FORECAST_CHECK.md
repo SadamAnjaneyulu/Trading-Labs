@@ -59,14 +59,14 @@ large by accident.
 | Comparison | Gain | Luck | Needed | Verdict |
 | --- | --- | --- | --- | --- |
 | 9:15 size against India VIX | +0.0365 | 3.8% | under 5% | pass |
-| 9:15 size against yesterday | +0.0427 | 0.0% | under 5% | pass |
-| 9:15 size against last month | +0.0717 | 0.0% | under 5% | pass |
+| 9:15 size against yesterday | +0.0427 | under 0.1% | under 5% | pass |
+| 9:15 size against last month | +0.0717 | under 0.1% | under 5% | pass |
 | During the day against keeping 9:15 | +0.0050 | 39.9% | under 5%, both halves | **FAIL** |
-| 15 min size against the recent move rule | +0.0422 | 0.0% | under 1% | pass |
-| 15 min size against the today's move rule | +0.0281 | 0.0% | under 1% | pass |
+| 15 min size against the recent move rule | +0.0422 | under 0.1% | under 1% | pass |
+| 15 min size against the today's move rule | +0.0281 | under 0.1% | under 1% | pass |
 | 15 min up against the usual share | +0.0002 | 15.4% | under 2.5%, both halves | **FAIL** |
-| Touch odds within 60 minutes against the past share | +0.0123 | 0.0% | under 5% for both spans | pass |
-| Touch odds by 15:30 against the past share | +0.0146 | 0.0% | under 5% for both spans | pass |
+| Touch odds within 60 minutes against the past share | +0.0123 | under 0.1% | under 5% for both spans | pass |
+| Touch odds by 15:30 against the past share | +0.0146 | under 0.1% | under 5% for both spans | pass |
 | Rescaled up chance against the current one | +0.0001 | 9.1% | under 5% | **FAIL** |
 
 Typical day range on calm, normal and wild days: 0.7% (146 days), 0.8% (93), 1.2% (116).
@@ -93,7 +93,7 @@ The verdict is on all days together. "Up to Aug 2025" has 35 days, too few to ma
 What changed inside those:
 
 - Apr 2026 on: the +1 SD level was reached on 24.6% of days against 18.0% said. The size of day beat India VIX by no more than luck (16%). The during-the-day update was worse than keeping the 9:15 number.
-- Sep 2025 to Mar 2026: the size of day beat India VIX by a narrow miss (luck 6.5%, needed 5%). The 15 min size beat the today's-move rule with luck 1.2%, needed 1%. The 60 minute touch odds had one band off by 5.1 points, needed 5.0.
+- Sep 2025 to Mar 2026: the size of day beat India VIX, but not beyond luck (6.5%, needed under 5%). The 15 min size beat the today's-move rule with luck 1.2%, needed 1%. The 60 minute touch odds had one band off by 5.1 points, needed 5.0.
 
 ## Calibration (shown, not marked)
 
