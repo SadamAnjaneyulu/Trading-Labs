@@ -4,6 +4,9 @@ import { db } from "@/lib/db";
 import { ClosedRunError, runTool } from "@/lib/research/tools";
 import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
 
+/** Tools that test a rule: queued or not, they are drafted as a card first. */
+const DRAFTED = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model"]);
+
 /** The in app agent uses the same research tools as the API and MCP server, but only the results its own chat may see. */
 export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
   return async (name, args): Promise<ToolOutput> => {
@@ -16,7 +19,7 @@ export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
     }
     // A queued idea test would run without the card, so it is drafted like any other.
     const queued = args as { tool?: unknown; args?: unknown } | null;
-    if (name === "submit_job" && (queued?.tool === "test_idea" || queued?.tool === "run_backtest" || queued?.tool === "validate_strategy")) [name, args] = [queued.tool as string, queued.args];
+    if (name === "submit_job" && DRAFTED.has(String(queued?.tool))) [name, args] = [String(queued?.tool), queued?.args];
     const r = await runTool({ userId, via: "agent", words: access.asked, draft: true }, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);

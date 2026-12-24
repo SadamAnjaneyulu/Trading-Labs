@@ -865,3 +865,24 @@ describe("the test card", () => {
     await expect(runTool(drafting, "test_idea", { ...sent, market: "cme", symbol: "ES", hours: "09:30-16:00 America/New_York" })).rejects.toThrow(/no point value/);
   });
 });
+
+describe("a rule the model wrote", () => {
+  const drafting = { userId: "u", via: "agent" as const, draft: true, words: "buy the sweep of yesterday's low" };
+  const code = "PARAMS = {}\ndef strategy(bars, ex):\n    return []\n";
+  it("is drafted with its code and does not run", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+    h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: {} }));
+    h.engine.window = vi.fn();
+    const r = await runTool(drafting, "test_idea", { market: "nse", symbol: "NIFTY", timeframe: "5m", code, entry: "sweep", exit: "session close" });
+    expect(r.data).toMatchObject({ kind: "card", code });
+    expect((r.data as { notTested: string[] }).notTested[0]).toMatch(/written by the AI/);
+    expect(h.engine.window).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+  });
+  it("is drafted for a code run too", async () => {
+    h.engine.lakeBars = vi.fn(async () => ({ rows: 1, truncated: true, columns: { open: [20000] } }));
+    const r = await runTool(drafting, "run_python_strategy", { market: "nse", symbol: "NIFTY", timeframe: "1m", code, execution: ex, n_trials: 1 });
+    expect(r.data).toMatchObject({ kind: "card", tool: "run_python_strategy", code });
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+  });
+});

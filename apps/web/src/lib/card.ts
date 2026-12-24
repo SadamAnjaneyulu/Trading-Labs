@@ -5,9 +5,29 @@
  */
 import { describeRule, statedSettings, type Template } from "./research/setups";
 
-export type CardTool = "test_idea" | "run_backtest" | "validate_strategy";
+export type CardTool = "test_idea" | "run_backtest" | "validate_strategy" | "run_python_strategy" | "train_ml_model" | "start_bulk_backtest";
 export type CardRow = { label: string; value: string; from: string };
-export type Card = { kind: "card"; id: string; tool: CardTool; args: Record<string, unknown>; words: string; rows: CardRow[]; notTested: string[] };
+export type Card = { kind: "card"; id: string; tool: CardTool; args: Record<string, unknown>; words: string; rows: CardRow[]; notTested: string[];
+  /** The rule as the model wrote it, when it is not a built in one. */
+  code?: string };
+
+export const AI_WRITTEN = "This rule was written by the AI. The desk cannot check that it means what you said: read it, and check the trades after it runs.";
+
+/** A rule or search the model made up: everything it chose is listed, none of it is marked as the user's. */
+export function aiRows(args: Record<string, unknown>): { rows: CardRow[]; code?: string } {
+  const { code, execution: _costs, market, symbol, timeframe, entry, exit, ...rest } = args;
+  const row = (label: string, value: unknown) => ({ label, value: typeof value === "string" ? value : JSON.stringify(value), from: "chosen by the AI" });
+  return {
+    rows: [
+      ...(market || symbol ? [row("Instrument", [market, symbol].filter(Boolean).join("/"))] : []),
+      ...(timeframe ? [row("Bars", timeframe)] : []),
+      ...(entry ? [row("Entry, as the AI describes it", entry)] : []),
+      ...(exit ? [row("Exit, as the AI describes it", exit)] : []),
+      ...Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && JSON.stringify(v) !== "{}").map(([k, v]) => row(k.replaceAll("_", " "), v)),
+    ],
+    ...(typeof code === "string" ? { code } : {}),
+  };
+}
 
 export const CARD_TEXT = "**Nothing has run yet.** Check the card below. Every part says where it came from. Press Run if it is your rule, or tell me what to change.";
 

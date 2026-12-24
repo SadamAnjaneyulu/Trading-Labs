@@ -10,7 +10,7 @@ import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
 import { theirCosts } from "@/lib/theirCosts";
-import { notTested, ruleRows, sourceOf, type Card, type CardTool } from "@/lib/card";
+import { AI_WRITTEN, aiRows, notTested, ruleRows, sourceOf, type Card, type CardTool } from "@/lib/card";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
@@ -687,9 +687,18 @@ function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, p
   return { summary: "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
 }
 
+/** Tools whose rule or search is the model's own making. */
+const AI_MADE = new Set<ToolName>(["run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
+
+function aiCard(ctx: ToolContext, tool: CardTool, args: object, warnings: string[] = []): ToolResult {
+  const data: Card = { kind: "card", id: randomUUID(), tool, args: args as Record<string, unknown>, words: ctx.words ?? "", ...aiRows(args as Record<string, unknown>), notTested: [AI_WRITTEN, ...warnings] };
+  return { summary: "A card with the rule is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
   if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
+  if (ctx.draft && AI_MADE.has(name)) return aiCard(ctx, name as CardTool, parse(name, args));
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -813,6 +822,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (ctx.via === "agent") {
         const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
         missingFacts(found, saved, a.execution);
+        if (ctx.draft && !template) return aiCard(ctx, name, { ...a, params }, warnings);
         if (ctx.draft && template) {
           const wrong = checkExecution(found.symbol, a.execution ?? {}, saved);
           if ("error" in wrong) throw new ToolInputError(wrong.error);
