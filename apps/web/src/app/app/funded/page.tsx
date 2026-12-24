@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/ui";
 import { ruleWatch } from "@/lib/propFirms/watch";
 
 export const metadata = { title: "Prop sim" };
-export const maxDuration = 120;
 
 export default async function Funded() {
   const [sources, ruleSets, watch] = await Promise.all([listTradeSources(), listRuleSets(), ruleWatch().catch(() => [])]);
