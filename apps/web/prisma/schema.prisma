@@ -527,3 +527,16 @@ model AgentCall {
 
   @@index([provider, at])
 }
+
+/// A correction the user typed about how a request was read. Never about results.
+model Lesson {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  /// The request it came from, to find similar ones.
+  asked     String
+  text      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}

@@ -8,7 +8,7 @@ import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, messagesTokens, type WireMessage } from "./agentTokens";
 import type { Meter } from "./meter";
-import { allStocksCall, bandPlan, namedSetup, readyToRun, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
+import { allStocksCall, bandPlan, namedSetup, readyToRun, ruleSoFar, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
 import { STOPPED } from "./chatView";
@@ -474,12 +474,14 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
 }
 
 /** What a model is sent first: the rules, the day and the chat. */
-function opening(chat: ChatMessage[], now: Date, page?: string): WireMessage[] {
+function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = []): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
+  const soFar = ruleSoFar(chat.filter((m) => m.role === "user").map((m) => m.content));
+  const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}` },
+    { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}${soFar ? ` ${soFar}` : ""}${taught}` },
     ...chat,
   ];
 }
@@ -495,11 +497,12 @@ export type FirstStep =
 export const configured = (env: Env): Provider[] => targets(env).map((t) => t.provider);
 
 /** What one provider does first with a question, exactly as the agent would ask it. No tool is run. */
-export async function firstStep(question: string, provider: Provider, env: Env, fetcher: typeof fetch = fetch, meter?: Meter): Promise<FirstStep> {
+export async function firstStep(history: ChatMessage[], provider: Provider, env: Env, fetcher: typeof fetch = fetch, meter?: Meter, lessons: string[] = []): Promise<FirstStep> {
   const t = targets(env).find((x) => x.provider === provider);
   if (!t) return { error: "has no key set" };
-  const tools = offeredTools(startingGroups("", question), false);
-  const request = prepare(t, opening([{ role: "user", content: question }], new Date()), tools,
+  const chat = trimHistory(history);
+  const tools = offeredTools(startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat.at(-1)?.content), false);
+  const request = prepare(t, opening(chat, new Date(), undefined, lessons), tools,
     isGemini(provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
   try {
     const reply = await metered(meter, t, request, tools, fetcher, AI_SETTINGS.timeoutMs);
@@ -572,7 +575,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   /** Follows the answer while it is made. Without it the models are asked for whole replies. */
   live?: AgentLive,
   /** Counts and records model calls. */
-  meter?: Meter): Promise<AgentReply> {
+  meter?: Meter,
+  /** Corrections the user typed before, that fit this request. */
+  lessons: string[] = []): Promise<AgentReply> {
   const chat = trimHistory(history);
   const steps: AgentStep[] = [];
   const record = (s: AgentStep) => { steps.push(s); live?.step(s); };
@@ -591,7 +596,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   if (!ts.length) return { ok: false, error: NO_KEY, steps };
 
   const now = new Date();
-  const messages = opening(chat, now, page);
+  const messages = opening(chat, now, page, lessons);
   const providers: Provider[] = [];
   const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
   const deadline = now.getTime() + AI_SETTINGS.questionBudgetMs;

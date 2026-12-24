@@ -362,3 +362,27 @@ export function bandPlan(said: string[]): BandPlan | null {
       `One thing you did not say: the bar size.\n\nA) 5 minute (recommended)\nB) 15 minute\n\nReply A or B. I will also assume ${assumed.filter((x) => !x.endsWith("minute bars")).join("; ")}. Say if any of that is wrong.`,
   };
 }
+
+const BAR_SAID = /\b(\d{1,3})\s*-?\s*(m|min|mins|minutes?|h|hr|hours?)\b(?=[^.,;\n]{0,12}\b(?:bars?|candles?|charts?|time\s?frame)\b)/gi;
+
+/**
+ * What the user has already said, for a request that arrives over several messages: a model that guesses early tends
+ * to stay with the guess. Only what the words plainly say is listed, and nothing is filled in.
+ */
+export function ruleSoFar(said: string[]): string | null {
+  if (said.length < 2) return null;
+  const all = said.join("\n");
+  const facts: string[] = [];
+  const indices = INDEX_NAMES.filter((i) => i.re.test(all)).map((i) => i.symbol);
+  if (indices.length) facts.push(`instruments named: ${indices.join(", ")}`);
+  const bar = [...all.matchAll(BAR_SAID)].at(-1);
+  if (bar) facts.push(`bar size: ${bar[1]}${bar[2][0].toLowerCase()}`);
+  const { direction, intraday } = statedSettings(all);
+  if (direction) facts.push(`direction: ${direction === "both" ? "both" : `${direction} only`}`);
+  if (intraday !== undefined) facts.push(intraday ? "closes the same day" : "held overnight");
+  for (const k of ["stop", "target"] as const) {
+    const size = statedSize(all, k);
+    if (size) facts.push(`${k}: ${SHOWN[size.value.type](size.value.value)}`);
+  }
+  return facts.length ? `The user has said so far (a later message wins): ${facts.join("; ")}.` : null;
+}

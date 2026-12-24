@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
+import { TeachButton } from "./TeachButton";
 import { loadResults, Result } from "./LazyResult";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
@@ -587,6 +588,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   Save as strategy
                 </Link>
               ))}
+              {m.role === "assistant" && !(busy && i === msgs.length - 1) && msgs[i - 1]?.role === "user" && <TeachButton asked={msgs[i - 1].content} />}
               {m.role === "assistant" && m.content && m.content !== STOPPED && !(busy && i === msgs.length - 1) && (
                 <button
                   type="button"

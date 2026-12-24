@@ -70,7 +70,7 @@ describe("metered calls", () => {
   });
 
   it("asks one provider for its first step only", async () => {
-    const step = await firstStep("Find the correlation between Nifty and Reliance", "gemini", keys, async () => new Response(JSON.stringify({
+    const step = await firstStep(CASES[0].history, "gemini", keys, async () => new Response(JSON.stringify({
       choices: [{ message: { tool_calls: [{ id: "1", type: "function", function: { name: "compare_series", arguments: '{"symbol":"NIFTY","other_symbol":"RELIANCE"}' } }] } }],
     })));
     expect("calls" in step && CASES[0].passes(step)).toBe(true);
@@ -78,10 +78,17 @@ describe("metered calls", () => {
 });
 
 describe("summarise", () => {
-  it("counts failures and keeps the newest result of each test", () => {
-    const row = (seconds: number, extra: Partial<StatRow>): StatRow =>
-      ({ provider: "groq", outcome: "ok", ms: 1_000, tokensIn: 10, tokensOut: 5, testCase: null, passed: null, ...extra, at: ago(seconds).at });
-    expect(summarise([row(30, { testCase: "a", passed: false }), row(10, { testCase: "a", passed: true }), row(20, { outcome: "quota reached" })]))
-      .toEqual([{ provider: "groq", calls: 3, failed: 1, medianMs: 1_000, tokens: 30, lastFailure: "quota reached", passed: 1, tested: 1 }]);
+  const row = (seconds: number, extra: Partial<StatRow>): StatRow =>
+    ({ provider: "groq", outcome: "ok", ms: 1_000, tokensIn: 10, tokensOut: 5, testCase: null, passed: null, ...extra, at: ago(seconds).at });
+
+  it("passes a case only when its newest three runs all pass", () => {
+    const [s] = summarise([
+      row(50, { testCase: "a", passed: false }), row(30, { testCase: "a", passed: true }), row(20, { testCase: "a", passed: true }), row(10, { testCase: "a", passed: true }),
+      row(15, { testCase: "b", passed: true }), row(14, { testCase: "c", passed: false }), row(13, { testCase: "a (with lessons)", passed: false }),
+      row(12, { outcome: "quota reached" }),
+    ]);
+    expect(s).toMatchObject({ calls: 8, failed: 1, lastFailure: "quota reached" });
+    expect(s.plain).toEqual({ passed: 1, tested: 2, need: { a: 0, b: 2, c: 0 } });
+    expect(s.taught).toEqual({ passed: 0, tested: 1, need: { a: 0 } });
   });
 });

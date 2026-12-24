@@ -5,14 +5,15 @@ import { isAdminEmail } from "@/lib/admin";
 import { agentEnv } from "@/lib/agentEnv";
 import { configured, firstStep } from "@/lib/ai";
 import { db } from "@/lib/db";
+import { lessonsFor } from "@/lib/lessonsDb";
 import { dbMeter } from "@/lib/meterDb";
-import { CASES } from "@/lib/modelCases";
+import { CASES, TAUGHT } from "@/lib/modelCases";
 
 export const maxDuration = 60;
 
-const Body = z.object({ provider: z.string(), index: z.number().int().min(0).max(CASES.length - 1) });
+const Body = z.object({ provider: z.string(), index: z.number().int().min(0).max(CASES.length - 1), taught: z.boolean().default(false) });
 
-/** One test question to one model. Admins only, since it uses the free allowance. */
+/** One test request to one model. Admins only, since it uses the free allowance. */
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user?.id || !isAdminEmail(session.user.email)) return Response.json({ error: "Admins only." }, { status: 403 });
@@ -23,7 +24,9 @@ export async function POST(req: Request) {
 
   const test = CASES[parsed.data.index];
   let row: number | undefined;
-  const step = await firstStep(test.question, provider, env, fetch, dbMeter(test.name, (id) => { row = id; }));
+  const { taught } = parsed.data;
+  const lessons = taught ? await lessonsFor(session.user.id, test.history.filter((m) => m.role === "user").map((m) => m.content).join(" ")) : [];
+  const step = await firstStep(test.history, provider, env, fetch, dbMeter(test.name + (taught ? TAUGHT : ""), (id) => { row = id; }), lessons);
   if ("waitMs" in step) return Response.json({ waitMs: step.waitMs });
   if ("error" in step) return Response.json({ error: step.error });
   const passed = test.passes(step);
