@@ -34,9 +34,11 @@ function Answer({ data: d }: { data: Intraday }) {
 }
 
 /** The forecast during the session, from today's bars. It asks ICICI, so it starts only when asked to. */
-export function DuringDay() {
-  const [on, setOn] = useState(false);
-  const { data, error } = useReading<Intraday>("/api/markets/morning/now", on);
+export function DuringDay({ shared }: { shared?: { data?: Intraday; error?: string } }) {
+  const [asked, setOn] = useState(false);
+  const own = useReading<Intraday>("/api/markets/morning/now", asked && !shared);
+  const on = asked || !!shared;
+  const { data, error } = shared ?? own;
   return (
     <section className="panel space-y-4" aria-label="During the day">
       <h2 className="panel-title">During the day</h2>

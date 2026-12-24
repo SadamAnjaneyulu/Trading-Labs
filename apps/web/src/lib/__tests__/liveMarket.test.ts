@@ -125,6 +125,23 @@ describe("ICICI Breeze stream messages", () => {
     expect(feed.state().lag).toBeLessThan(4);
   });
 
+  it("watches the index on the same socket and keeps it out of the chain", async () => {
+    const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [];
+    const socket = {
+      connected: true,
+      on: (e: string, f: (arg?: unknown) => void) => handlers.set(e, f),
+      once: (e: string, f: () => void) => { if (e === "connect") queueMicrotask(() => { handlers.get("connect")?.(); f(); }); },
+      emit: (event: string, name: string) => { if (event === "join") joined.push(name); }, connect: () => {}, close: () => {},
+    };
+    const feed = await openStream("NFO", [], Buffer.from("USER1:abc123").toString("base64"), (() => socket) as never, "NIFTY 50");
+    expect(joined).toEqual(["4.1!NIFTY 50"]);
+    expect(feed.index()).toBeNull();
+    handlers.get("stock")!(["4.1!NIFTY 50", 24748.7, 25006.2]);
+    expect(feed.index()).toMatchObject({ price: 25006.2 });
+    expect(feed.state()).toMatchObject({ contracts: 0, heard: 0, unknown: 0 });
+    expect(feed.changes().slices).toEqual([]);
+  });
+
   it("joins every stream and reports what has been heard", async () => {
     const handlers = new Map<string, (arg?: unknown) => void>(), joined: string[] = [], left: string[] = [];
     const socket = {

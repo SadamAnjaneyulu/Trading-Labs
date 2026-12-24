@@ -5,6 +5,8 @@ import {
   CandlestickSeries, createChart, CrosshairMode, LineSeries, LineStyle,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from "lightweight-charts";
+import { atOf, distance, loadDrawings, pointsNeeded, saveDrawings, TOOLS, type Drawing, type Point, type Tool } from "@/lib/live/drawings";
+import { Countdown, Drawings, scaleX } from "./chartPrimitives";
 import { barStart, offsetMs, TIMEFRAMES, tfName, tfShort, ZONES, type ChartVenue } from "@/lib/live/candles";
 import type { SessionBar } from "@/lib/live/sessionBars";
 
@@ -52,22 +54,31 @@ const stamp = (at: number, venue: ChartVenue, tf: number) => {
   return tf >= 10080 ? `Week of ${day}` : tf >= 1440 ? day : `${day} ${clockText(at, venue)} ${ZONES[venue]}`;
 };
 
-/** The exchange clock, and how long the bar still forming has left. */
-function Clock({ venue, tf, lastAt }: { venue: ChartVenue; tf: number; lastAt: number }) {
+/** The time now, once a second. 0 until the page is running in the browser. */
+function useNow() {
   const [now, setNow] = useState(0);
   useEffect(() => {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  if (!now) return null;
-  const left = tf < 1440 && barStart(now, tf, venue) === lastAt ? Math.max(0, Math.ceil((lastAt + tf * 60_000 - now) / 1000)) : null;
-  return (
-    <span className="num text-[14.5px] text-dim">
-      Time now <b className="font-semibold text-text">{clockText(now, venue, true)}</b> {ZONES[venue]}
-      {left != null && <> · this bar closes in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</>}
-    </span>
-  );
+  return now;
+}
+
+/** When the session ends, as minutes after the exchange's midnight. */
+const CLOSES: Record<ChartVenue, number> = { india: 15 * 60 + 30, crypto: 24 * 60, us: 16 * 60 };
+
+/** How long the current bar has left, or null when the chart is not running up to now. */
+export function barLeft(now: number, lastAt: number, tf: number, venue: ChartVenue): string | null {
+  if (tf >= 1440 || !now) return null;
+  const start = barStart(now, tf, venue);
+  if (lastAt < start - tf * 60_000 || lastAt > start) return null;
+  const local = now + offsetMs(now, venue), midnight = local - (local % 86_400_000);
+  const end = Math.min(start + tf * 60_000, midnight + CLOSES[venue] * 60_000 - offsetMs(now, venue));
+  const left = Math.ceil((end - now) / 1000);
+  if (left <= 0) return null;
+  const clock = `${Math.floor(left / 60) % 60}:${String(left % 60).padStart(2, "0")}`;
+  return left >= 3600 ? `${Math.floor(left / 3600)}:${clock.padStart(5, "0")}` : clock;
 }
 
 /** The theme tokens as colours, read again when the theme changes. */
@@ -82,15 +93,38 @@ function useColours() {
 }
 const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim() || fallback;
 
+const ICONS: Record<Tool | "remove" | "clear", string> = {
+  cursor: "M5 3l10 8-4.5.5 2.5 5-2 1-2.5-5L5 15.500z",
+  trend: "M4 15L16 5M4 15h.01M16 5h.01",
+  ray: "M3 16L17 4M13 4h4v4",
+  level: "M3 10h14M7 10h.01",
+  box: "M4 6h12v8H4z",
+  fib: "M3 4h14M3 8h14M3 11h14M3 16h14",
+  remove: "M5 6h10M8 6V4h4v2M6 6l1 10h6l1-10",
+  clear: "M4 4l12 12M16 4L4 16",
+};
+
+function ToolButton({ icon, label, on, onClick, disabled }: { icon: keyof typeof ICONS; label: string; on?: boolean; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" title={label} aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}
+      className={`flex h-9 w-9 flex-none cursor-pointer items-center justify-center rounded-[4px] disabled:cursor-default disabled:opacity-35 ${on ? "bg-accent-soft text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICONS[icon]} /></svg>
+    </button>
+  );
+}
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+
 /**
  * Prices as candles or a line. Drag to move in time or price, use the wheel or pinch to zoom, drag the price
  * scale to stretch it, double click a scale to reset it. Every level is a line with its price on the scale.
  */
-export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, live, tall }: {
+export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, live, drawKey }: {
   bars: SessionBar[]; style: ChartStyle; tf: number; venue: ChartVenue; label: string;
   levels?: Level[];
   /** When this text changes the view goes back to the newest bars. */ fit: string;
-  /** Shows the exchange clock. */ live?: boolean; tall?: boolean;
+  /** Shows the exchange clock and the time left in the bar. */ live?: boolean;
+  /** Names the instrument whose drawings these are. Without it there are no drawing tools. */ drawKey?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<{ chart: IChartApi; series: ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> } | null>(null);
@@ -101,6 +135,45 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
   const theme = useColours();
   const last = bars.at(-1)!;
   const digits = last.close < 1 ? 6 : last.close < 10 ? 4 : 2;
+  const now = useNow();
+
+  // Drawing: a tool is picked at the side, points are clicked on the chart, and the lines are kept in this browser.
+  const [tool, setTool] = useState<Tool>("cursor");
+  const [kept, setKept] = useState<{ key: string; list: Drawing[] }>({ key: "", list: [] });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ first: Point; to: Point } | null>(null);
+  const marks = useRef<{ drawings: Drawings; countdown: Countdown } | null>(null);
+  const drawings = drawKey && kept.key === drawKey ? kept.list : [];
+  useEffect(() => {
+    setKept({ key: drawKey ?? "", list: drawKey ? loadDrawings(drawKey) : [] });
+    setSelected(null);
+    setDraft(null);
+    setTool("cursor");
+  }, [drawKey]);
+  const keep = (list: Drawing[]) => {
+    if (!drawKey) return;
+    setKept({ key: drawKey, list });
+    saveDrawings(drawKey, list);
+  };
+  const pick = (next: Tool) => { setTool(next); setDraft(null); setSelected(null); };
+  const removeSelected = () => { keep(drawings.filter((d) => d.id !== selected)); setSelected(null); };
+  useEffect(() => {
+    if (!selected) return;
+    const press = (e: KeyboardEvent) => {
+      if ((e.key === "Delete" || e.key === "Backspace") && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as Element).tagName)) removeSelected();
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  });
+  const clicked = useRef<(at: { x: number; y: number }) => void>(() => {});
+  clicked.current = (at) => {
+    if (tool !== "cursor") return;
+    const hit = drawings.find((d) => {
+      const on = marks.current?.drawings.place(d.points);
+      return on && distance(d.tool, on, at) <= 7;
+    });
+    setSelected(hit?.id ?? null);
+  };
 
   useEffect(() => {
     const made = createChart(box.current!, {
@@ -123,9 +196,14 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
       ? made.addSeries(LineSeries, { ...options, color: token("accent", "#0b5f7a"), lineWidth: 2 })
       : made.addSeries(CandlestickSeries, { ...options, upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
     made.subscribeCrosshairMove((e) => setHover(typeof e.time === "number" ? e.time : null));
+    made.subscribeClick((e) => { if (e.point) clicked.current(e.point); });
+    const layers = { drawings: new Drawings(), countdown: new Countdown() };
+    series.attachPrimitive?.(layers.drawings);
+    series.attachPrimitive?.(layers.countdown);
+    marks.current = layers;
     chart.current = { chart: made, series };
     shown.current = "";
-    return () => { chart.current = null; made.remove(); };
+    return () => { chart.current = null; marks.current = null; made.remove(); };
   }, [style, theme]);
 
   // The library reads times as UTC, so they are moved to the exchange clock before it sees them.
@@ -146,6 +224,41 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `times` follows `bars`
   }, [bars, style, theme, fit, tf, venue, digits]);
+
+  // The lines, with the one being placed, and the time left in the bar.
+  const step = tf * 60_000;
+  const preview = draft && tool !== "cursor" ? [{ id: "draft", tool, points: [draft.first, draft.to] } as Drawing] : [];
+  useEffect(() => {
+    marks.current?.drawings.set({
+      drawings: [...drawings, ...preview], selected, times: bars.map((b) => b.at), step,
+      ink: token("text", "#222222"), chosen: token("accent", "#0b5f7a"),
+    });
+  });
+  const left = live ? barLeft(now, last.at, tf, venue) : null;
+  useEffect(() => {
+    marks.current?.countdown.set(left ? {
+      price: last.close, text: left,
+      back: token(last.close < last.open ? "loss" : "gain", "#555555"), ink: token("panel", "#ffffff"),
+    } : null);
+  }, [left, last.close, last.open, style, theme]);
+
+  /** The time and price under the pointer. */
+  const pointAt = (e: React.PointerEvent<HTMLDivElement>): Point | null => {
+    const held = chart.current, x = held && scaleX(held.chart);
+    if (!held || !x) return null;
+    const box = e.currentTarget.getBoundingClientRect();
+    const price = held.series.coordinateToPrice(e.clientY - box.top);
+    if (price == null) return null;
+    return { at: atOf(bars.map((b) => b.at), (e.clientX - box.left - x.zero) / x.step, step), price };
+  };
+  const place = (e: React.PointerEvent<HTMLDivElement>) => {
+    const point = pointAt(e);
+    if (!point || tool === "cursor") return;
+    if (pointsNeeded(tool) === 2 && !draft) { setDraft({ first: point, to: point }); return; }
+    keep([...drawings, { id: newId(), tool, points: draft ? [draft.first, point] : [point] }]);
+    setDraft(null);
+    setTool("cursor");
+  };
 
   const key = levels.map((l) => `${l.label}:${l.price}`).join("|");
   useEffect(() => {
@@ -175,17 +288,35 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
           O {price(reading.open)} · H {price(reading.high)} · L {price(reading.low)} · C <span className={change < 0 ? "text-loss" : "text-gain"}>{price(reading.close)}</span>
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-3">
-          {live && <Clock venue={venue} tf={tf} lastAt={last.at} />}
+          {live && now > 0 && <span className="num text-[14.5px] text-dim">Time now <b className="font-semibold text-text">{clockText(now, venue, true)}</b> {ZONES[venue]}</span>}
           <button type="button" className="btn btn-sm" onClick={reset}>Reset view</button>
         </span>
       </figcaption>
-      <div ref={box} role="img" aria-label={label} className={`w-full overflow-hidden rounded-[6px] border border-line ${tall ? "h-[520px] max-lg:h-[380px]" : "h-[440px] max-lg:h-[340px]"}`} />
+      <div className="flex h-[520px] w-full overflow-hidden rounded-[6px] border border-line max-lg:h-[380px]">
+        {drawKey && (
+          <div role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" className="flex w-11 flex-none flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-1">
+            {TOOLS.map(([t, name]) => <ToolButton key={t} icon={t} label={name} on={tool === t} onClick={() => pick(t)} />)}
+            <ToolButton icon="remove" label="Delete the selected drawing" disabled={!selected} onClick={removeSelected} />
+            <ToolButton icon="clear" label="Delete all drawings" disabled={!drawings.length} onClick={() => { keep([]); setSelected(null); setDraft(null); }} />
+          </div>
+        )}
+        <div className="relative min-w-0 flex-1">
+          <div ref={box} role="img" aria-label={label} className="h-full w-full" />
+          {tool !== "cursor" && (
+            <div data-testid="draw-surface" className="absolute inset-0 z-10 cursor-crosshair touch-none"
+              onPointerDown={place} onPointerMove={(e) => { if (!draft) return; const to = pointAt(e); if (to) setDraft({ first: draft.first, to }); }} />
+          )}
+        </div>
+      </div>
       {levels.length > 0 && (
         <ul className="num flex flex-wrap gap-x-5 gap-y-1 text-[14px] text-dim">
           {[...levels].sort((a, b) => b.price - a.price).map((l) => <li key={l.label}>{l.label} <b className="font-semibold text-text">{price(l.price)}</b></li>)}
         </ul>
       )}
-      <p className="hint">Drag to move. Scroll or pinch to zoom. Drag the price scale to stretch it, and double click it to reset.</p>
+      <p className="hint">
+        {tool !== "cursor" ? (tool === "level" ? "Click the price for the line." : draft ? "Click the second point." : "Click the first point.")
+          : <>Drag to move. Scroll or pinch to zoom. Drag the price scale to stretch it, and double click it to reset.{drawKey && " Drawings are saved on this device for this instrument."}</>}
+      </p>
     </figure>
   );
 }

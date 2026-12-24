@@ -1,6 +1,7 @@
-export const metadata = { title: "Next day" };
+import { redirect } from "next/navigation";
 
-/** MarketDesk draws this view. */
-export default function NextDay() {
-  return null;
+/** The next session now sits under the chart on the Day view. Old links land there. */
+export default async function NextDay({ searchParams }: { searchParams: Promise<{ at?: string }> }) {
+  const { at } = await searchParams;
+  redirect(at ? `/app/markets?${new URLSearchParams({ at })}` : "/app/markets");
 }
