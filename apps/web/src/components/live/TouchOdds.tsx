@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TouchRow } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { touchPoints } from "@/lib/live/touch";
+import { CHECKED } from "./NewerDays";
 
 const HORIZONS = ["within 60 minutes", "by 15:30"] as const;
 const points = (x: number) => Math.round(x).toLocaleString("en-IN");
@@ -46,7 +47,7 @@ export function TouchOdds({ rows, open }: { rows: TouchRow[]; open: number }) {
         Measure the points from Nifty&apos;s price at {at}. They are sized from today&apos;s open, so they are approximate.
         Each chance is the share of {rows[0]?.of ?? 0} past days that went that far from the same time, with distances scaled to each day&apos;s own forecast.
         It says how far, not which way. It passed a test on 2021 to 14 Nov 2024, where its worst group of similar chances was 4.5 percentage points off what happened.
-        It has not been checked on later days.
+        It also held on newer days ({CHECKED}), where no group was more than 3.6 points off.
       </p>
     </section>
   );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Morning } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { ErrorNote, Note } from "../ui";
+import { NewerDays } from "./NewerDays";
 import { price } from "./PriceChart";
 import { TouchOdds } from "./TouchOdds";
 import { useSeries } from "./useSeries";
@@ -19,7 +20,7 @@ export function ExpiryWarning({ date }: { date: string }) {
   if (day !== 2 && day !== 4) return null;                  // the model marks Thursdays whatever days it learned on
   return (
     <p className="text-[15px] font-medium text-caution">
-      {day === 2 ? "Tuesday is now Nifty's expiry day, and the forecast gives nothing extra for it." : "The forecast still treats Thursday as expiry day. Expiry is now Tuesday."} How far off this makes it has not been tested.
+      {day === 2 ? "Tuesday is now Nifty's expiry day, and the forecast gives nothing extra for it." : "The forecast still treats Thursday as expiry day. Expiry is now Tuesday."} Expiry days have not been checked on their own.
     </p>
   );
 }
@@ -55,6 +56,9 @@ function Answer({ data: d }: { data: Morning }) {
       <ExpiryWarning date={d.date} />
       <p className="text-[15px] text-dim">For {d.date}. Open {price(d.open)}, a gap of {d.gap > 0 ? "+" : ""}{pct01(d.gap, 2)} from {price(d.last_close)} on {d.data_to}. India VIX closed at <span className="num">{d.vix.toFixed(2)}</span>.</p>
       <Levels levels={d.levels} at={d.open} name="Open" />
+      <NewerDays passed>
+        Every level was reached about as often as said, the size beat India VIX (narrowly), yesterday and last month, and calm, normal and wild days came out in that order. Since April 2026 the +1 SD level was reached on 25% of days, against 18% said.
+      </NewerDays>
       <p className="text-[15.5px]">No option prices were compared. A calm or wild day may already be in the premium, so this alone does not say sell or buy.</p>
       <p className="text-[15.5px]">{d.closes.map((c, i) => <span key={c.sd}>{i ? ", and within " : "The close stayed within "}{c.sd} SD of the open on <b className="num">{share(c.inside, c.of)}</b></span>)} of past days.</p>
       <p className="text-[15.5px]">On {d.size.days} past {d.size.label} days, high to low was typically <b className="num">{pct01(d.size.range, 2)}</b> and Nifty closed more than 1% from the open on <b className="num">{share(d.size.over_1_percent, d.size.days)}</b>.</p>
