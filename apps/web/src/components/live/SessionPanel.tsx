@@ -6,8 +6,19 @@ import { clock, minute, readSession, sessionDay, type Profile, type Venue } from
 import type { SessionBar } from "@/lib/live/sessionBars";
 import { pct01 } from "@/lib/format";
 import { group, offsetMs, tfName, withPrice, ZONES } from "@/lib/live/candles";
+import { dayLevels, liveLine } from "@/lib/live/dayLevels";
+import { useIndexTick } from "@/lib/live/indexTick";
+import type { Intraday, Morning, Next15 as Fifteen, Outlook } from "@/lib/engine";
 import type { Quote } from "@/lib/live/types";
-import { ChartControls, price, PriceChart, useChartChoice } from "./PriceChart";
+import { ChartControls, price, PriceChart, useChartChoice, type Level } from "./PriceChart";
+import { DuringDay } from "./DuringDay";
+import { ForecastRecord } from "./ForecastRecord";
+import { MorningCard } from "./MorningCard";
+import { Next15 } from "./Next15";
+import { NextSession } from "./NextSession";
+import { useOverlays, type Overlay } from "./overlays";
+import { useReading } from "./useReading";
+import { useSeries } from "./useSeries";
 import { Note } from "../ui";
 
 type Result = { bars: SessionBar[]; source: string };
@@ -92,12 +103,30 @@ function Facts({title, rows, children}: {title: string; rows: [string, React.Rea
 
 const dayOf = (at: number, venue: Venue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
+type View = "morning" | "next15" | "during" | "next" | "record";
+/** The longer, still pictures of each forecast, opened by a button under the chart. */
+function Forecasts({ views, view, show, children }: { views: [View, string][]; view: View | ""; show: (v: View | "") => void; children: React.ReactNode }) {
+  if (!views.length) return null;
+  return <section className="space-y-4 border-t border-line pt-5" aria-label="Forecasts">
+    <div className="flex flex-wrap items-center gap-2">
+      <h3 className="mr-2 text-[18px] font-semibold">Full forecast</h3>
+      {views.map(([v, label]) => <button key={v} type="button" aria-expanded={view === v} className={view === v ? "btn-primary" : "btn"} onClick={() => show(view === v ? "" : v)}>{label}</button>)}
+    </div>
+    {children}
+  </section>;
+}
+
 /** `share` is the ICICI code of a stock, which has a live price and book of its own. */
 export function SessionPanel({venue, query, profile, name, paused, share = ""}: {
   venue: Venue; query: string; profile: string; name: string; paused: boolean; share?: string;
 }) {
   const stored = venue === "us";
+  const asked = new URLSearchParams(query);
+  const series = Object.fromEntries(new URLSearchParams(profile)) as {market?: string; symbol?: string};
+  const nifty = venue === "india" && asked.get("product") === "cash" && profile === "market=nse&symbol=NIFTY";
   const choice = useChartChoice("tl-chart-day", 5);
+  const [on, flip] = useOverlays();
+  const [view, show] = useState<View | "">("");
   const [now, setNow] = useState(0);
   useEffect(() => {
     setNow(Date.now());
@@ -111,7 +140,19 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const history = useMarketData<Result>(`/api/live/history?${query}&tf=${choice.tf}`, 0, paused);
   const tail = useMarketData<Result>(venue === "crypto" ? `/api/live/history?${query}&tf=${choice.tf}&tail=1` : "", 3000, paused);
   const live = useShare(share, paused);
-  const profiled = useMarketData<Profile>(profile && read && !read.gap ? "/api/live/profile?" + profile : "", 0, paused, day ?? undefined);
+  const tick = useIndexTick(venue === "india" && asked.get("product") === "cash" && !share ? asked.get("symbol") ?? "" : "");
+  const profiled = useMarketData<Profile>(profile && day ? `/api/live/profile?${profile}&day=${day}` : "", 0, paused, day ?? undefined);
+
+  // The forecasts that need today's first price or today's bars are asked only while today's session is on screen.
+  const isToday = !!day && now > 0 && day === dayOf(now, venue);
+  // The day's opening price, only when the first bar really is the open. Levels are not set from a later price.
+  const open = bars.length && clock(bars[0].at, venue) === (venue === "india" ? "09:15" : venue === "us" ? "09:30" : "00:00") ? bars[0].open : 0;
+  const morning = useSeries<Morning>(nifty && isToday && open && on.levels ? `/api/markets/morning?${new URLSearchParams({open: String(open)})}` : "");
+  const wantsDuring = nifty && isToday && !paused && (on.update || view === "during");
+  const wantsNext15 = nifty && isToday && !paused && (on.next15 || view === "next15");
+  const during = useReading<Intraday>("/api/markets/morning/now", wantsDuring);
+  const next15 = useReading<Fifteen>("/api/markets/next15", wantsNext15);
+  const outlook = useSeries<Outlook>(profile && on.tomorrow ? `/api/markets/outlook?${profile}&days=5` : "");
 
   // Older bars come from `history`, the session being read from the one minute bars, the newest price from the stream.
   const older = history.data?.bars ?? [];
@@ -124,63 +165,137 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     const first = bars.length ? dayOf(bars[0].at, venue) : "";
     drawn = group([...older.filter((b) => !first || dayOf(b.at, venue) < first), ...bars], choice.tf, venue);
   }
-  if (live.quote?.ltp && dayOf(live.quote.at, venue) === dayOf(now, venue)) {
-    const at = new Date(live.quote.at + offsetMs(live.quote.at, venue)).toISOString().slice(11, 16);
-    if (at >= "09:15" && at < "15:30") drawn = withPrice(drawn, live.quote.ltp, live.quote.at, choice.tf, venue);
+  const streamed = share ? live.quote?.ltp ? {price: live.quote.ltp, at: live.quote.at} : undefined : paused ? undefined : tick;
+  let ticking = false;
+  // A price that stopped arriving is not live: after a minute the one minute bars are trusted instead.
+  if (streamed && now - streamed.at < minute && dayOf(streamed.at, venue) === dayOf(now, venue)) {
+    const at = new Date(streamed.at + offsetMs(streamed.at, venue)).toISOString().slice(11, 16);
+    if (at >= "09:15" && at < "15:30") { drawn = withPrice(drawn, streamed.price, streamed.at, choice.tf, venue); ticking = true; }
   }
-  if (!read) return <section className="space-y-2" aria-label={name}>
-    <h2 className="text-[22px] font-semibold">{login ? "Connect ICICI Direct to see today" : data ? "No trading to show yet" : error ? "Today’s prices did not load" : "Reading today’s prices"}</h2>
-    <p className="max-w-[70ch] text-[16px] text-dim">{error || (paused ? "Paused." : data ? "No completed one-minute bars in this session." : "This page shows one-minute prices, whether the day is trending or range bound, and how far it usually moves from here.")}</p>
-    <div className="mt-2 flex flex-wrap gap-2">
-      {login && <Link className="btn-primary" href="/app/brokers">Open Brokers</Link>}
-      {!stored && (data || login) && <Link className="btn" href="/app/markets/next">Prepare for the next session</Link>}
-    </div>
-  </section>;
+
+  const views: [View, string][] = [
+    ...(nifty ? [["morning", "9:15 forecast"], ["next15", "Next 15 minutes"], ["during", "Rest of the day"]] as [View, string][] : []),
+    ...(series.market && series.symbol ? [["next", "Next session"]] as [View, string][] : []),
+    ...(nifty ? [["record", "Past forecasts"]] as [View, string][] : []),
+  ];
+  const full = <Forecasts views={views} view={view} show={show}>
+    {view === "morning" && <MorningCard open={isToday && open ? open : undefined} />}
+    {view === "next15" && <Next15 shared={wantsNext15 ? next15 : undefined} />}
+    {view === "during" && <DuringDay shared={wantsDuring ? during : undefined} />}
+    {view === "next" && series.market && series.symbol && <NextSession market={series.market} symbol={series.symbol} name={name} india={venue === "india"} />}
+    {view === "record" && <ForecastRecord />}
+  </Forecasts>;
+
+  if (!read) return <div className="space-y-6">
+    <section className="space-y-2" aria-label={name}>
+      <h2 className="text-[22px] font-semibold">{login ? "Connect ICICI Direct to see today" : data ? "No trading to show yet" : error ? "Today’s prices did not load" : "Reading today’s prices"}</h2>
+      <p className="max-w-[70ch] text-[16px] text-dim">{error || (paused ? "Paused." : data ? "No completed one-minute bars in this session." : "This page shows one-minute prices, what the price is doing, and today’s levels.")}</p>
+      {login && <div className="mt-2"><Link className="btn-primary" href="/app/brokers">Open Brokers</Link></div>}
+    </section>
+    {full}
+  </div>;
+
   const {last, gap, regime, explanation, efficiency, rv, hi, lo} = read;
   const newest = drawn.at(-1)?.close ?? last.close;
-  const close = last.close;
   const today = dayOf(now || last.at, venue);
   const past = !stored && venue === "india" && now > 0 && day !== today;
   const ended = venue === "india" && (past || clock(last.at, venue) === "15:29");
   const shut = venue === "india" && now > 0 && (ended || clock(now, venue) >= "15:30" || clock(now, venue) < "09:15");
-  const delayed = !stored && !shut && now - last.at > 180_000;
+  const delayed = !stored && !shut && !ticking && now - last.at > 180_000;
   const sample = !paused && !gap && !delayed && !shut ? profiled.data?.points[bars.length] : null;
   const counted = profiled.data;
-  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : "Live";
+  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : ticking ? "Live" : "Live, once a minute";
   const change = newest / bars[0].open - 1;
-  const range = sample ? {low: close * (1 + sample.low), high: close * (1 + sample.high)} : null;
-  // "Usually" is said only when both sides held on at least half of the later days they were checked on.
-  const usual = range && sample?.coverage != null && sample.coverage >= .5;
-  const later = sample?.coverage != null && counted ? Math.round(sample.coverage * 10) : null;
   const previous = older.filter((b) => dayOf(b.at, venue) < dayOf(bars[0].at, venue)).at(-1);
-  const levels = [
-    ...(!gap && bars.length >= 15 ? [{price: hi, label: "First 15 min high"}, {price: lo, label: "First 15 min low"}] : []),
-    ...(previous && choice.tf < 1440 ? [{price: previous.close, label: venue === "crypto" ? "Close at 00:00 UTC" : "Previous close"}] : []),
-    ...(range ? [{price: range.high, label: "Usual high from here", strong: true}, {price: range.low, label: "Usual low from here", strong: true}] : []),
+
+  // What is drawn, and for each thing drawn a line saying what it rests on.
+  const levels: Level[] = [];
+  const basis: string[] = [];
+  let upper: number | undefined, lower: number | undefined;
+  const share100 = (k: number, n: number) => pct01(n ? k / n : 0, 0);
+  if (on.levels) {
+    const card = nifty && isToday && morning.data?.date === day ? morning.data : undefined;
+    const waiting = nifty && isToday && open && !card && !morning.error;
+    if (card) {
+      for (const l of card.levels) levels.push({price: l.price, label: `${l.sd > 0 ? "+" : "−"}${Math.abs(l.sd)} SD`, strong: Math.abs(l.sd) === 1});
+      const up = card.levels.find((l) => l.sd === 1), down = card.levels.find((l) => l.sd === -1);
+      upper = up?.price; lower = down?.price;
+      basis.push(`Today’s levels are the 9:15 forecast: 1 and 2 standard deviations from the open of ${price(card.open)}. They stay where they are all day.${up && down ? ` On past days price went beyond +1 SD on ${share100(up.reached, up.of)} and beyond −1 SD on ${share100(down.reached, down.of)}.` : ""}${card.stale ? ` The stored data ends on ${card.data_to}, so download newer days first.` : ""}`);
+    } else if (!waiting && counted && open) {
+      const fixed = dayLevels(open, counted);
+      if (fixed) {
+        upper = fixed.high; lower = fixed.low;
+        levels.push({price: fixed.high, label: "Day upper level", strong: true}, {price: fixed.low, label: "Day lower level", strong: true});
+        basis.push(`Today’s levels are set at the open and do not move. They are how far price went above and below its open on the last ${fixed.sessions} days before this one (${counted.first} to ${counted.last}): each was passed on 1 day in 10.${fixed.coverage != null ? ` Checked on later days, price stayed inside both about ${Math.round(fixed.coverage * 10)} times in 10.` : ""}`);
+      }
+    }
+  }
+  if (on.update && !shut) {
+    if (nifty && during.data?.date === day) {
+      for (const l of during.data.levels.filter((l) => Math.abs(l.sd) === 1)) levels.push({price: l.price, label: `Update ${l.sd > 0 ? "+" : "−"}1 SD`});
+      basis.push(`Update: ±1 SD from the price at ${during.data.as_at}, redone every 5 minutes. On newer days it was no better than keeping the 9:15 levels.`);
+    } else if (!nifty && sample) {
+      levels.push({price: last.close * (1 + sample.high), label: "Usual high from now"}, {price: last.close * (1 + sample.low), label: "Usual low from now"});
+      basis.push("Update: how far price usually still goes from this minute of the day, measured from the latest price. These two lines move as price moves.");
+    }
+  }
+  const fifteen = next15.data;
+  if (on.next15 && !shut && fifteen && fifteen.date === day && now < Date.parse(`${fifteen.date}T${fifteen.until}:00+05:30`)) {
+    const one = fifteen.ranges.find((r) => r.sd === 1);
+    if (one) levels.push({price: one.high, label: `By ${fifteen.until} +1 SD`}, {price: one.low, label: `By ${fifteen.until} −1 SD`});
+    basis.push(`Next 15 minutes: the size of the move from ${price(fifteen.price)} at ${fifteen.as_at} to ${fifteen.until}, one standard deviation each way. The size held on newer days. It says nothing about direction.`);
+  }
+  if (shut && (on.update || on.next15) && !stored) basis.push("The update and next 15 minute lines are drawn only while the market is open.");
+  if (on.tomorrow && outlook.data) {
+    for (const r of outlook.data.reach.rows.filter((r) => r.chance < 0.5)) levels.push({price: r.price, label: `Next, 1 in ${Math.round(1 / r.chance)} ${r.side}`});
+    basis.push(`Next session means the one after ${outlook.data.last}, the last day in the stored data: prices it reaches 1 day in 4 and 1 day in 10.`);
+  }
+  if (on.opening) {
+    if (!gap && bars.length >= 15) levels.push({price: hi, label: "First 15 min high"}, {price: lo, label: "First 15 min low"});
+    if (previous && choice.tf < 1440) levels.push({price: previous.close, label: venue === "crypto" ? "Close at 00:00 UTC" : "Previous close"});
+  }
+  const trouble = [on.levels && morning.error, on.update && during.error, on.next15 && next15.error, on.tomorrow && outlook.error].filter(Boolean);
+
+  const toggles: [Overlay, string][] = [
+    ...(profile ? [["levels", "Today’s levels"]] as [Overlay, string][] : []),
+    ...(profile && !stored ? [["update", "Update from now"]] as [Overlay, string][] : []),
+    ...(nifty ? [["next15", "Next 15 minutes"]] as [Overlay, string][] : []),
+    ...(profile ? [["tomorrow", "Next session"]] as [Overlay, string][] : []),
+    ["opening", "Opening range"],
   ];
+
   return <section className="space-y-5" aria-label={name}>
     <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
       <strong className="text-[26px] font-semibold leading-none">{price(newest)}</strong>
       {!gap && <span className={`text-[16px] ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
       <span className="ml-auto text-[14px] text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
     </div>
-    <h2 className="max-w-[40ch] text-[24px] font-semibold leading-snug sm:text-[28px]">
+    <h2 className="max-w-[60ch] text-[20px] font-semibold leading-snug sm:text-[22px]">
       {delayed ? "The prices are late, so the day is not read."
-        : <>{past && `Last session, ${day}: `}{DAY[regime] ?? regime} {usual && `The rest of the day usually stays between ${price(range.low)} and ${price(range.high)}.`}</>}
+        : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
     </h2>
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ChartControls choice={choice}/>
-        {shut && <Link className="btn-primary" href="/app/markets/next">Prepare for the next session</Link>}
+        <div role="group" aria-label="Show on the chart" className="flex flex-wrap items-center gap-2">
+          <span className="text-[14.5px] text-dim">Show</span>
+          {toggles.map(([k, label]) => <button key={k} type="button" aria-pressed={on[k]} onClick={() => flip(k)}
+            className={`h-8 cursor-pointer rounded-[6px] border px-2.5 text-[14px] ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong text-dim hover:text-text"}`}>{label}</button>)}
+        </div>
       </div>
       {drawn.length > 0 && <PriceChart bars={drawn} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels}
+        drawKey={`${venue}:${asked.get("product")}:${asked.get("symbol")}`}
         fit={`${query}:${choice.tf}:${history.data ? "all" : "day"}`}
         label={`${name}, ${choice.style === "line" ? "closing prices" : "candles"} of ${tfName(choice.tf)}`}/>}
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
+      {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}
     </div>
-    <Note>{range && counted ? `The two "usual" lines answer: from this minute of the day, how far did price go up and down before the close on the last ${counted.sessions} days? The high line is exceeded on 1 day in 10 and the low line is broken on 1 day in 10, measured on those days. ${later != null ? `Checked on later days, price stayed inside both about ${later} times in 10.` : "There are too few days to check how often both held."}` : shut ? "The session is over, so there is no usual range for the rest of it." : "The lines for the usual high and low appear when there are enough stored past days."} {!delayed && explanation}</Note>
+    <Note>{basis.length ? basis.join(" ") : shut ? "The session is over." : "Turn on a line above to see it on the chart, with what it rests on."} {!delayed && !shut && explanation}</Note>
+    {full}
     {share && <Book {...live}/>}
-    <div className="grid gap-x-10 gap-y-6 border-t border-line pt-5 md:grid-cols-2 xl:grid-cols-3">
+    <details className="border-t border-line pt-4">
+      <summary className="cursor-pointer text-[16px] font-semibold">More about today</summary>
+    <div className="grid gap-x-10 gap-y-6 pt-4 md:grid-cols-2 xl:grid-cols-3">
       <Facts title="What the day looks like" rows={[
         ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
         ["Moves that went somewhere", gap || bars.length < 15 ? "—" : pct01(efficiency,0)],
@@ -194,8 +309,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
       </section>
       <section className="space-y-2 text-[15px] text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-[18px] font-semibold text-text">How this is worked out</h3>
         <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
-        {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual high and low:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute. Each check uses only earlier days.</p>}
+        {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual rise and fall:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute.</p>}
       </section>
     </div>
+    </details>
   </section>;
 }

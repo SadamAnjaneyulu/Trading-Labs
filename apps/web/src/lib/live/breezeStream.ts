@@ -16,7 +16,10 @@ export function streamAuth(sessionToken: string) {
  * Holds one Breeze stream and keeps the latest message of every subscribed contract.
  * `chain()` gives what has arrived so far; a contract that has not sent anything is left out.
  */
-export async function openStream(exchange: "NFO" | "BFO", wants: Want[], sessionToken: string, connect = io) {
+/** `index` also watches an index by its ICICI stream name, such as "NIFTY 50". It is not a contract and is kept apart. */
+export async function openStream(exchange: "NFO" | "BFO", wants: Want[], sessionToken: string, connect = io, index?: string) {
+  const indexName = index ? streamName("NFO", "quote", index) : "";     // NSE cash and NSE options share the number
+  let spot: { price: number; at: number } | null = null;
   let quotes = new Map<string, { quote: Quote; expiry: string }>();
   let byStream = new Map<string, Quote>();
   const changed = new Set<Quote>();                             // spoke since `changes` was last asked
@@ -43,8 +46,16 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
   let messages = 0, unknown = 0, last = 0;
   // How long after ICICI's own time stamp each book arrived here, newest 50.
   const late: number[] = [];
-  socket.on("connect", () => { for (const name of byStream.keys()) socket.emit("join", name); });   // also after a reconnect
+  socket.on("connect", () => {                                                                       // also after a reconnect
+    for (const name of byStream.keys()) socket.emit("join", name);
+    if (indexName) socket.emit("join", indexName);
+  });
   socket.on("stock", (message: unknown[]) => {
+    if (indexName && message?.[0] === indexName) {
+      const price = Number(message[2]);
+      if (price > 0) spot = { price, at: Date.now() };
+      return;
+    }
     const quote = byStream.get(String(message?.[0]));
     if (!quote) return;
     if (applyMessage(quote, message)) {
@@ -122,6 +133,8 @@ export async function openStream(exchange: "NFO" | "BFO", wants: Want[], session
       changed.clear();
       return chainOf(spoke, Date.now());
     },
+    /** The index's last price, or null when it has been quiet too long or was never watched. */
+    index: () => (spot && Date.now() - spot.at <= ttl ? spot : null),
     close: () => { socket.close(); },
   };
 }

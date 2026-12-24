@@ -146,7 +146,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">{picker}<ChartControls choice={choice} allowed={allowed} /></div>
-        <PriceChart tall bars={bars} style={choice.style} tf={tf} venue={venue} fit={`${market}:${symbol}:${data.days}:${tf}`}
+        <PriceChart drawKey={`${market}:${symbol}`} bars={bars} style={choice.style} tf={tf} venue={venue} fit={`${market}:${symbol}:${data.days}:${tf}`}
           label={`The last ${w.name} in ${tfName(tf)} bars with tomorrow's levels`}
           levels={[
             ...reach.rows.map((r) => ({ price: r.price, label: `${oneIn[String(r.chance)]} ${r.side}`, strong: true })),
