@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.fn(), lock = vi.fn(), bars = vi.fn(), intraday = vi.fn(async (b: object) => ({ ...b })), next15 = vi.fn(async (b: object) => ({ ...b }));
+const kept = vi.fn();
+vi.mock("@/lib/live/record", () => ({ keep: (...a: unknown[]) => kept(...a) }));
 vi.mock("@/auth", () => ({ auth: () => session() }));
 vi.mock("@/lib/brokers/store", () => ({ breezeLive: async () => ({ appKey: "k", sessionToken: "t" }) }));
 vi.mock("@/lib/engine", () => ({ EngineError: class extends Error {}, engine: { intraday: (b: object) => intraday(b), next15: (b: object) => next15(b) } }));
@@ -33,6 +35,7 @@ describe("the read during the day", () => {
     expect(data).toMatchObject({ today: "2026-12-23", frozen_before: "2024-11-18" });
     expect(next15).toHaveBeenCalledTimes(1);
     expect(intraday).not.toHaveBeenCalled();
+    expect(kept).toHaveBeenLastCalledWith("u1", expect.objectContaining({ kind: "next15" }), "2024-11-18");
   });
   it("does not pass off the last session as today", async () => {
     bars.mockResolvedValue({ bars: [bar("2026-12-22T09:59:00Z")] });

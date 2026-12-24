@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { breezeLive } from "@/lib/brokers/store";
 import { EngineError } from "@/lib/engine";
+import { keep, type Shown } from "@/lib/live/record";
 import { SessionBarsError, type SessionBar, sessionBars } from "@/lib/live/sessionBars";
 import { sessionDay } from "@/lib/live/session";
 import { lockStart } from "@/lib/research/tools";
@@ -11,7 +12,9 @@ export type TodayBars = { today: string; frozen_before: string; bars: SessionBar
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 
 /** Sends the engine today's Nifty bars from ICICI. Held back days are inputs only, as on the 9:15 card. */
-export async function todayRead<T extends object>(send: (b: TodayBars) => Promise<T>, noBars: string) {
+export async function todayRead<K extends Exclude<Shown["kind"], "morning">>(
+  kind: K, send: (b: TodayBars) => Promise<Extract<Shown, { kind: K }>["data"]>, noBars: string,
+) {
   const userId = (await auth())?.user?.id;
   if (!userId) return reply({ error: "Sign in to see the reading." }, 401);
   const today = sessionDay(Date.now(), true);
@@ -24,6 +27,7 @@ export async function todayRead<T extends object>(send: (b: TodayBars) => Promis
     const locked = await lockStart(userId, { market: "nse", symbol: "NIFTY" });
     const held = locked && locked < today ? locked : null;
     const data = await withEngineSlot(userId, () => send({ today, frozen_before: held ?? today, bars: now }), Date.now() + 8000);
+    keep(userId, { kind, data } as Shown, held ?? today);
     return reply({ ...data, locked_from: held });
   } catch (e) {
     if (e instanceof SessionBarsError) return e.login ? reply({ error: e.message, login: true }, 401) : reply({ error: e.message }, 502);

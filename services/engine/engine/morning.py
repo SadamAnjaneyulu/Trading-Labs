@@ -11,6 +11,7 @@ It gives no trend or range call: day_study.py found none that beat luck.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 from datetime import date, datetime, timedelta, timezone
 from time import monotonic
@@ -23,6 +24,7 @@ from pydantic import Field
 from . import day_study as ds
 from . import update_study as us
 from .api import Strict, app
+from .fingerprint import ENGINE_COMMIT
 from .lake import Lake, LakeError
 
 MIN_FIT_DAYS = 500                  # days with India VIX before the model is worth showing
@@ -229,6 +231,15 @@ def _stored(today: date) -> tuple[ds.Days, dict]:
     return days, vix
 
 
+def _made(body, days: ds.Days, vix: dict) -> dict:
+    """What one reading was worked out from: the engine's version and a fingerprint of the stored days, VIX and request."""
+    h = hashlib.sha256(body.model_dump_json().encode())
+    for a in (days.o, days.h, days.l, days.c):
+        h.update(np.ascontiguousarray(a, dtype="float64").tobytes())
+    h.update(repr(([d.isoformat() for d in days.dates], sorted((d.isoformat(), v) for d, v in vix.items()))).encode())
+    return {"engine": ENGINE_COMMIT, "inputs": h.hexdigest()}
+
+
 class MorningIn(Strict):
     today: date
     frozen_before: date
@@ -242,7 +253,7 @@ def markets_morning(body: MorningIn):
         days, vix = _stored(body.today)
         bars = _BARS.get(body.today)          # one look: another request may replace it at any time
         minutes = None if bars is None else reel_study.to_days(bars)
-        return card(days, vix, body.today, body.open, body.frozen_before, minutes)
+        return card(days, vix, body.today, body.open, body.frozen_before, minutes) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
 
@@ -270,7 +281,7 @@ def markets_intraday(body: IntradayIn):
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
         days, vix = _stored(body.today)
-        return during(days, vix, body.today, minutes, body.frozen_before)
+        return during(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
 
@@ -282,6 +293,6 @@ def markets_next15(body: IntradayIn):
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
         days, vix = _stored(body.today)
-        return next15.reading(days, vix, body.today, minutes, body.frozen_before)
+        return next15.reading(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))

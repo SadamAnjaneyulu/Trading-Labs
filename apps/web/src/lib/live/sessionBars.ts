@@ -136,20 +136,27 @@ export async function breezeCandles(params: URLSearchParams, login: BreezeLogin)
   return packet.Success.filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
 }
 
+/** The finished one minute bars of one India session. An empty list means ICICI has none for that day. */
+export async function dayBars(instrument: India, login: BreezeLogin, day: string, now = Date.now()): Promise<SessionBar[]> {
+  const start = Date.parse(`${day}T09:15:00+05:30`);
+  const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
+  const rows: SessionBar[] = [];
+  for (const row of await breezeRows(instrument, login, "1minute", day, day)) {
+    const parsed = bar(breezeAt(row.datetime), [row.open, row.high, row.low, row.close], start, end);
+    if (parsed) rows.push(parsed);
+  }
+  return sortedBars(rows);
+}
+
 /** One-minute bars of today, or of the last session when today has none yet or the market is shut. */
 async function indiaBars(instrument: India, login: BreezeLogin, now: number): Promise<Bars> {
   const source = "ICICI Breeze";
   for (let back = 0; back < 8; back++) {
     const day = istDay(now - back * DAY_MS);
     const start = Date.parse(`${day}T09:15:00+05:30`);
-    const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
-    if (end - start < MINUTE || (back && weekend(day))) continue;
-    const rows: SessionBar[] = [];
-    for (const row of await breezeRows(instrument, login, "1minute", day, day)) {
-      const parsed = bar(breezeAt(row.datetime), [row.open, row.high, row.low, row.close], start, end);
-      if (parsed) rows.push(parsed);
-    }
-    if (rows.length) return { bars: sortedBars(rows), source };
+    if (Math.min(now, Date.parse(`${day}T15:30:00+05:30`)) - start < MINUTE || (back && weekend(day))) continue;
+    const rows = await dayBars(instrument, login, day, now);
+    if (rows.length) return { bars: rows, source };
   }
   return { bars: [], source };
 }

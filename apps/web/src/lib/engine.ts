@@ -392,7 +392,11 @@ export type Reach = {
 };
 export type Momentum = { name: string; k: number; n: number; p: number | null; low: number | null; high: number | null; gain_bps: number | null; luck: number; better: boolean };
 export type GapRow = { name: string; from: number; to: number | null; n: number; carried: number; filled: number };
+/** The engine version and a fingerprint of what a reading was worked out from. */
+export type Made = { engine: string; inputs: string };
+
 export type Morning = {
+  made?: Made;
   date: string; open: number; data_to: string; stale: boolean; last_close: number; gap: number; vix: number;
   sd: number; sd_points: number; fitted_to: string; counted_from: string; locked_from?: string | null;
   levels: { sd: number; price: number; reached: number; of: number }[];
@@ -403,6 +407,7 @@ export type Morning = {
 /** `up` and `down` of `of` past days went `k` expected moves (a log move of `move` today) from `at` within `horizon`. */
 export type TouchRow = { horizon: "within 60 minutes" | "by 15:30"; at: string; k: number; move: number; up: number; down: number; of: number };
 export type Intraday = {
+  made?: Made;
   date: string; as_at: string; final: boolean; open: number; price: number; data_to: string; stale: boolean;
   fitted_to: string; counted_from: string; locked_from?: string | null;
   label: "calmer" | "usual" | "hotter"; reading: number; followed: { days: number; moved: number };
@@ -410,6 +415,7 @@ export type Intraday = {
   levels: Morning["levels"]; closes: Morning["closes"];
 };
 export type Next15 = {
+  made?: Made;
   date: string; as_at: string; until: string; final: boolean; price: number; data_to: string; stale: boolean;
   fitted_to: string; counted_from: string; locked_from?: string | null;
   up: { chance: number; usually: number; days: number; high: { said: number; happened: number }; low: { said: number; happened: number } };

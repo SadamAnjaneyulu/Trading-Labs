@@ -69,6 +69,12 @@ large by accident.
 | Touch odds by 15:30 against the past share | +0.0146 | under 0.1% | under 5% for both spans | pass |
 | Rescaled up chance against the current one | +0.0001 | 9.1% | under 5% | **FAIL** |
 
+**The constant on the 9:15 size (checked after the run, after a review asked).** For the size comparison above, the check
+multiplied the card's 9:15 variance by 1.04, a constant measured on days before the lock. The rivals are rescaled as
+their study did it, but the card itself does not apply that constant. Without it, on the same days, the gain over India
+VIX is +0.0361 with luck 3.5% (with it: +0.0365 and 3.8%). No verdict changes, on all days or in either period.
+([run](https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51552231594))
+
 Typical day range on calm, normal and wild days: 0.7% (146 days), 0.8% (93), 1.2% (116).
 
 Worst band of touch odds against what happened: 3.6 points within 60 minutes, 2.0 points by 15:30.
