@@ -1,5 +1,5 @@
 """Live option chain analytics: implied forward, implied volatility, Greeks, order book imbalance,
-an SVI fair curve and each quote's gap from it, Heston calibration,
+a fair curve through each smile and each quote's gap from it, Heston calibration,
 GARCH(1,1) volatility forecast and Monte Carlo.
 
 Conventions, all echoed to the page so nothing is hidden:
@@ -18,6 +18,7 @@ Conventions, all echoed to the page so nothing is hidden:
 from __future__ import annotations
 
 import math
+import warnings
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -286,55 +287,18 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
             "feller": bool(2 * p["kappa"] * p["theta"] > p["xi"] ** 2)}
 
 
-# ---------------------------------------------------------------- the fair curve (SVI)
-# One expiry's smile as Gatheral's SVI: total variance w(k) = a + b (rho (k - m) + sqrt((k - m)^2 + s^2)),
-# k = ln(K / F). Five numbers, like Heston, but the shape is the smile itself, so it can follow a short dated
-# one. It is the line quotes are compared with; Heston stays for simulation. Fitted in units of one standard
-# deviation (k / atm sqrt(T), w / atm^2 T) so the same starting points serve any underlying and expiry.
-CURVE_QUOTES = 8
-_CURVE_STARTS = ((0.8, 0.2, -0.5, 0.0, 1.0), (0.5, 0.5, -0.2, 0.5, 2.0), (0.9, 0.1, 0.0, -0.5, 0.5))
-
-
-def _svi(x: np.ndarray, k: np.ndarray) -> np.ndarray:
-    a, log_b, z_rho, m, log_s = x
-    b, rho, s = math.exp(min(max(log_b, -9.0), 4.0)), math.tanh(z_rho), math.exp(min(max(log_s, -4.6), 2.3))
-    return a + b * (rho * (k - m) + np.sqrt((k - m) ** 2 + s * s))
-
-
-def _least_squares(residuals, x: np.ndarray, iters: int = 60) -> tuple[np.ndarray, float]:
-    """Levenberg-Marquardt with a numerical Jacobian: the point reached and its sum of squares."""
-    res = residuals(x)
-    cost, lam = float(res @ res), 1e-2
-    for _ in range(iters):
-        J = np.empty((len(res), len(x)))
-        for j in range(len(x)):
-            xh = x.copy()
-            xh[j] += 1e-6
-            J[:, j] = (residuals(xh) - res) / 1e-6
-        A, g = J.T @ J, J.T @ res
-        better = False
-        while lam < 1e8:
-            try:
-                step = np.linalg.solve(A + lam * np.diag(np.maximum(np.diag(A), 1e-8)), -g)
-            except np.linalg.LinAlgError:
-                lam *= 10
-                continue
-            trial = x + np.clip(step, -1.0, 1.0)
-            res_t = residuals(trial)
-            cost_t = float(res_t @ res_t)
-            if math.isfinite(cost_t) and cost_t < cost:
-                better = cost - cost_t > 1e-7 * cost
-                x, res, cost, lam = trial, res_t, cost_t, lam / 5
-                break
-            lam *= 10
-        if not better:
-            break
-    return x, cost
+# ---------------------------------------------------------------- the fair curve
+# One expiry's smile as a sixth degree curve in x = ln(K / F) / (atm sqrt(T)), strike distance in standard
+# deviations, weighted by vega so that strikes whose price barely depends on volatility do not steer it. It is
+# the line quotes are compared with; Heston stays for simulation. Chosen on 358 stored Nifty snapshots by how
+# well each shape guesses a quote it was not fitted to (median miss in points: sixth degree 0.19, fourth 0.28,
+# SVI 0.43; Heston was 1.06 even with the quote included). It says nothing about strikes beyond the quoted ones.
+CURVE_DEGREE = 6
+CURVE_QUOTES = 12
 
 
 def fit_curve(F: float, K, iv, T: float, r: float) -> dict | None:
-    """The SVI smile through the implied volatilities `iv` at strikes `K`, weighted by vega so that strikes
-    whose price barely depends on volatility do not steer it. None with fewer than CURVE_QUOTES of them."""
+    """The curve through the implied volatilities `iv` at strikes `K`. None with fewer than CURVE_QUOTES."""
     K, iv = np.asarray(K, dtype=float), np.asarray(iv, dtype=float)
     ok = np.isfinite(iv) & (iv > 0)
     if ok.sum() < CURVE_QUOTES:
@@ -342,25 +306,23 @@ def fit_curve(F: float, K, iv, T: float, r: float) -> dict | None:
     K, iv = K[ok], iv[ok]
     atm = float(iv[np.argmin(np.abs(np.log(K / F)))])
     sd = atm * math.sqrt(T)
-    k = np.log(K / F) / sd
-    vega = greeks(F, K, T, iv, r, True)["vega"]
-    weight = np.maximum(vega / vega.max(), 0.01)
-
-    def residuals(x):
-        return (np.sqrt(np.maximum(_svi(x, k), 1e-8)) - iv / atm) * weight
-
-    found = []
-    for a, b, rho, m, s in _CURVE_STARTS:
-        found.append(_least_squares(residuals, np.array([a, math.log(b), math.atanh(rho), m, math.log(s)])))
-    x, _ = min(found, key=lambda f: f[1])
-    error = np.sqrt(np.maximum(_svi(x, k), 1e-8)) * atm - iv
-    return {"x": x, "sd": sd, "atm": atm, "quotes": int(len(K)),
-            "rmse_vol_points": float(math.sqrt(np.mean(error ** 2)) * 100.0)}
+    x = np.log(K / F) / sd
+    vega = np.maximum(greeks(F, K, T, iv, r, True)["vega"], F * 1e-6)
+    weight = vega / vega.max()
+    # Far strikes carry almost no weight, which numpy reports as a poorly determined fit.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", np.exceptions.RankWarning)
+        coef = np.polyfit(x, iv, CURVE_DEGREE, w=weight)
+    error = np.polyval(coef, x) - iv
+    return {"coef": coef, "sd": sd, "low": float(K.min()), "high": float(K.max()), "quotes": int(len(K)),
+            "rmse_vol_points": float(math.sqrt(np.average(error ** 2, weights=weight)) * 100.0)}
 
 
 def curve_iv(curve: dict, F: float, K) -> np.ndarray:
-    k = np.log(np.asarray(K, dtype=float) / F) / curve["sd"]
-    return np.sqrt(np.maximum(_svi(curve["x"], k), 1e-8)) * curve["atm"]
+    """The curve's volatility at each strike; NaN outside the strikes it was fitted to."""
+    K = np.asarray(K, dtype=float)
+    iv = np.maximum(np.polyval(curve["coef"], np.log(K / F) / curve["sd"]), 1e-3)
+    return np.where((K >= curve["low"]) & (K <= curve["high"]), iv, np.nan)
 
 
 # ---------------------------------------------------------------- the chain

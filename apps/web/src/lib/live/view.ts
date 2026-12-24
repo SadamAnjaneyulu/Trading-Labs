@@ -83,7 +83,7 @@ const TOO_FEW = "Too few comparable quotes or forward pairs on this expiry to as
 
 /** May gaps from the fair curve be shown? Too many quotes off the line means the line is wrong, not the quotes. */
 export function curveTrust(slice: AnalyzedSlice): { ok: boolean; why: string } {
-  if (!slice.curve) return { ok: false, why: "No fair curve for this expiry: it needs eight two sided quotes and two call and put pairs." };
+  if (!slice.curve) return { ok: false, why: "No fair curve for this expiry: it needs twelve two sided quotes and two call and put pairs." };
   const { judged, beyond } = mispricings(slice);
   if (judged < 3 || slice.forward_strikes < 2) return { ok: false, why: TOO_FEW };
   if (beyond.length > judged / 3)

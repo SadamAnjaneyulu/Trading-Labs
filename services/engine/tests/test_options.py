@@ -280,11 +280,12 @@ def test_the_fair_curve_follows_a_smile_and_flags_one_quote_off_it():
     F, T, r = 22000.0, 5 / 365, 0.06
     K = np.arange(21000.0, 23050.0, 50.0)
     k = np.log(K / F) / (0.12 * math.sqrt(T))
-    true = 0.12 * np.sqrt(0.7 + 0.25 * (-0.4 * k + np.sqrt(k ** 2 + 1.2)))       # an SVI smile
+    true = 0.12 * np.sqrt(0.7 + 0.25 * (-0.4 * k + np.sqrt(k ** 2 + 1.2)))       # a skewed, curved smile
     curve = fit_curve(F, K, true, T, r)
-    assert curve["quotes"] == len(K) and curve["rmse_vol_points"] < 0.01
-    assert curve_iv(curve, F, K) == pytest.approx(true, abs=2e-4)
-    assert fit_curve(F, K[:7], true[:7], T, r) is None
+    assert curve["quotes"] == len(K) and curve["rmse_vol_points"] < 0.05
+    assert curve_iv(curve, F, K) == pytest.approx(true, abs=3e-3)          # loosest at the far wings, which weigh least
+    assert np.isnan(curve_iv(curve, F, [20950.0, 23100.0])).all()      # nothing is claimed beyond the quotes
+    assert fit_curve(F, K[:11], true[:11], T, r) is None
     expiry = "2026-03-07T15:30:00+05:30"
     T = (datetime.fromisoformat(expiry) - datetime.fromisoformat(NOW)).total_seconds() / (365 * 86400)
     quotes = []
@@ -294,7 +295,10 @@ def test_the_fair_curve_follows_a_smile_and_flags_one_quote_off_it():
             price += 25.0 if (strike == 22300.0 and right == "C") else 0.0
             quotes.append({"strike": float(strike), "right": right, "bid": float(max(price - 0.5, 0.05)),
                            "ask": float(price + 0.5)})
+    quotes.append({"strike": 23500.0, "right": "C", "bid": 0.0, "ask": 0.1})       # listed, not two sided
     out = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, r, heston=False)
     rows = {row["strike"]: row for row in out["slices"][0]["rows"]}
     assert rows[22300.0]["fair"]["beyond_spread"] and rows[22300.0]["fair"]["mispricing"] > 15
-    assert abs(rows[22000.0]["fair"]["mispricing"]) < 2 and "model" not in rows[22000.0]
+    assert abs(rows[22000.0]["fair"]["mispricing"]) < 3 and "model" not in rows[22000.0]
+    assert rows[23500.0]["fair"] == {"price": None, "iv": None}
+    assert out["slices"][0]["curve"]["quotes"] == len(K)

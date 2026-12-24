@@ -219,7 +219,7 @@ export function FitPanel({ analysis, slice, actionable = curveTrust(slice).ok }:
   return (
     <section className="panel space-y-3">
       <h3 className="font-semibold">Gaps from the fair curve</h3>
-      {slice.curve && <p className="hint">A smooth curve (SVI) through this expiry’s {slice.curve.quotes} quotes, {num(slice.curve.rmse_vol_points)} vol points from them on average.</p>}
+      {slice.curve && <p className="hint">A smooth curve through this expiry’s {slice.curve.quotes} quotes. It typically sits {num(slice.curve.rmse_vol_points)} vol points from them.</p>}
       <p className={`hint ${trust.ok ? "" : "text-caution"}`}>{trust.why}</p>
       {actionable && trust.ok && beyond.length > 0 && (
         <div className="table-wrap">

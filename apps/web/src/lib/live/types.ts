@@ -89,7 +89,7 @@ export type AnalyzedSlice = {
   atm_iv: number | null;
   rows: Row[];
   fitted?: boolean;
-  /** The SVI smile fitted to this expiry's quotes. Null with too few of them. */
+  /** The smile curve fitted to this expiry's quotes. Null with too few of them. */
   curve?: { quotes: number; rmse_vol_points: number } | null;
   /** Skew now and at the previous close. Null when a wing does not reach 25 delta. */
   skew?: Skew | null;

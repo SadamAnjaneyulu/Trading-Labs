@@ -12,7 +12,7 @@ export const SECTIONS: Section[] = [
     tabs: [
       { href: "/app/markets", label: "Day view", find: "live chart range bound trending today" },
       { href: "/app/markets/next", label: "Next day", find: "tomorrow prepare support resistance levels range week probability" },
-      { href: "/app/markets/chain", label: "Option chain", find: "greeks delta heston svi fair curve mispricing model price strikes" },
+      { href: "/app/markets/chain", label: "Option chain", find: "greeks delta heston fair curve mispricing model price strikes" },
       { href: "/app/markets/volatility", label: "Volatility surface", find: "iv smile skew implied 3d" },
       { href: "/app/markets/positioning", label: "Positioning", find: "open interest call writing put writing gamma exposure gex levels walls short covering" },
       { href: "/app/markets/garch", label: "GARCH", find: "volatility forecast calm high value at risk position size 3d" },
