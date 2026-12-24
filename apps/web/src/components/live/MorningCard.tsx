@@ -5,6 +5,7 @@ import type { Morning } from "@/lib/engine";
 import { pct01 } from "@/lib/format";
 import { ErrorNote, Note } from "../ui";
 import { price } from "./PriceChart";
+import { TouchOdds } from "./TouchOdds";
 import { useSeries } from "./useSeries";
 
 const HEADLINE = { calm: "A calm day is expected", normal: "A normal day is expected", wild: "A wild day is expected" };
@@ -57,6 +58,7 @@ function Answer({ data: d }: { data: Morning }) {
       <p className="text-[15.5px]">No option prices were compared. A calm or wild day may already be in the premium, so this alone does not say sell or buy.</p>
       <p className="text-[15.5px]">{d.closes.map((c, i) => <span key={c.sd}>{i ? ", and within " : "The close stayed within "}{c.sd} SD of the open on <b className="num">{share(c.inside, c.of)}</b></span>)} of past days.</p>
       <p className="text-[15.5px]">On {d.size.days} past {d.size.label} days, high to low was typically <b className="num">{pct01(d.size.range, 2)}</b> and Nifty closed more than 1% from the open on <b className="num">{share(d.size.over_1_percent, d.size.days)}</b>.</p>
+      {d.touch ? <TouchOdds rows={d.touch} open={d.open} /> : d.touch_error && <p className="hint">No touch odds: {d.touch_error}</p>}
       <Note>
         This says how far Nifty may go, not which way. It gives no range or trend call: that was tested and did no better than luck.
         Past days are {d.counted_from} to {d.fitted_to}.

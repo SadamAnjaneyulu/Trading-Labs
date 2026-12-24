@@ -372,7 +372,10 @@ export type Morning = {
   levels: { sd: number; price: number; reached: number; of: number }[];
   closes: { sd: number; inside: number; of: number }[];
   size: { label: "calm" | "normal" | "wild"; days: number; range: number; over_1_percent: number };
+  touch?: TouchRow[]; touch_error?: string;
 };
+/** `up` and `down` of `of` past days went `k` expected moves (a log move of `move` today) from `at` within `horizon`. */
+export type TouchRow = { horizon: "within 60 minutes" | "by 15:30"; at: string; k: number; move: number; up: number; down: number; of: number };
 export type Intraday = {
   date: string; as_at: string; final: boolean; open: number; price: number; data_to: string; stale: boolean;
   fitted_to: string; counted_from: string; locked_from?: string | null;
