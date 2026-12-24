@@ -13,7 +13,7 @@ type ProviderInstrument =
 type StoredInstrument = { venue: "us"; product: "cash" | "future"; symbol: string; market: string; date: string };
 type Instrument = ProviderInstrument | StoredInstrument;
 
-type BreezeLogin = { appKey: string; sessionToken: string };
+export type BreezeLogin = { appKey: string; sessionToken: string };
 type Bars = { bars: SessionBar[]; source: string };
 
 export class SessionBarsError extends Error {
@@ -90,7 +90,7 @@ async function json(url: string, error: string, headers?: HeadersInit): Promise<
   }
 }
 
-function breezeAt(value: unknown): number {
+export function breezeAt(value: unknown): number {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) return NaN;
   return Date.parse(value.replace(" ", "T") + "+05:30");
 }
@@ -113,6 +113,11 @@ async function breezeRows(instrument: India, login: BreezeLogin, interval: strin
     params.set("right", "others");
     params.set("strike_price", "0");
   }
+  return breezeCandles(params, login);
+}
+
+/** One history call with the given query. An empty list means ICICI has no candles for it. */
+export async function breezeCandles(params: URLSearchParams, login: BreezeLogin) {
   const error = "ICICI Breeze could not load the session bars.";
   const { status, body } = await json(`${BREEZE_HISTORY}?${params}`, error, {
     "Content-Type": "application/json", "X-SessionToken": login.sessionToken, apikey: login.appKey,
@@ -122,6 +127,9 @@ async function breezeRows(instrument: India, login: BreezeLogin, interval: strin
   const reason = typeof packet?.Error === "string" ? packet.Error.toLowerCase() : "";
   if ([status, code].some((item) => item === 401 || item === 403) || reason.includes("session")) {
     throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
+  }
+  if (reason.includes("limit") && reason.includes("exceed")) {
+    throw new SessionBarsError("ICICI's call limit is reached. It allows 100 calls a minute, so wait a minute.");
   }
   if (reason.includes("no data")) return [];
   if (status !== 200 || code !== 200 || reason || !Array.isArray(packet?.Success)) throw new SessionBarsError(error);

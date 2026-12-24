@@ -1,7 +1,8 @@
 import "server-only";
 import type { Factors, PerformanceChart, RegimeChart, Surface, Depth, Comparison } from "./charts";
 import type { Allocation, Monitor } from "./propDesk";
-import type { Analysis, Forecast, ForecastRequest, HestonParams, Slice } from "./live/types";
+import type { Analysis, Day, Forecast, ForecastRequest, HestonParams, Slice } from "./live/types";
+import type { DayInput } from "./live/day";
 
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
 
@@ -457,6 +458,7 @@ export const engine = {
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>
     post<Analysis>("/options/analyze", b),
+  optionsDay: (b: DayInput & { rate: number }) => post<Pick<Day, "day" | "rows">>("/options/day", b),
   optionsForecast: (b: ForecastRequest) => post<Forecast>("/options/forecast", b),
   performanceChart: (b: unknown) => post<PerformanceChart>("/charts/performance", b),
   regimeChart: (b: unknown) => post<RegimeChart>("/charts/regime", b),

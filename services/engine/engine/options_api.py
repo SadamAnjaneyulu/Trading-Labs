@@ -8,6 +8,7 @@ from pydantic import Field
 
 from .api import Strict, app
 from .options import HESTON_BOUNDS, OptionsError, analyze_chain, forecast
+from .skew import readings
 
 Price = Annotated[float, Field(ge=0, le=1e10)]
 Size = Annotated[float, Field(ge=0, le=1e13)]
@@ -62,6 +63,39 @@ def options_analyze(body: AnalyzeIn):
         raise HTTPException(422, str(e))
     except ValueError as e:                                  # an unreadable timestamp
         raise HTTPException(422, f"Invalid option chain: {e}")
+
+
+Minute = Annotated[int, Field(ge=0, le=1439)]
+Level = tuple[Minute, Annotated[float, Field(gt=0, le=1e10)]]                 # start minute, close
+Traded = tuple[Minute, Annotated[float, Field(gt=0, le=1e10)], Size | None]   # start minute, close, open interest
+Day = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
+
+
+class ContractDayIn(Strict):
+    strike: float = Field(gt=0, le=1e9)
+    right: Literal["C", "P"]
+    bars: list[Traded] = Field(max_length=500)
+
+
+class ExpiryDayIn(Strict):
+    expiry: Day
+    contracts: list[ContractDayIn] = Field(max_length=200)
+
+
+class DayIn(Strict):
+    day: Day
+    rate: float = Field(ge=-0.1, le=1)
+    spot: list[Level] = Field(max_length=500)
+    future: list[Level] = Field(max_length=500)
+    expiries: list[ExpiryDayIn] = Field(min_length=1, max_length=2)
+
+
+@app.post("/options/day")
+def options_day(body: DayIn):
+    try:
+        return readings(body.day, body.rate, body.spot, body.future, [e.model_dump() for e in body.expiries])
+    except ValueError as e:                                  # a day that is not in the calendar
+        raise HTTPException(422, f"Invalid day: {e}")
 
 
 class ForecastIn(Strict):
