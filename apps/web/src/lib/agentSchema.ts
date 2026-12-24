@@ -11,7 +11,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
   list_market_data: "Stored series and dates. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
   list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
-    "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Needs entry, exit, and a template with params or code. " +
+    "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Give a template with params, or code. A gap shows on a card. " +
     "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
     "Each needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
     "Code: PARAMS = {...} and strategy(bars, ex). bars: DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +

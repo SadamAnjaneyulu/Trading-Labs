@@ -10,7 +10,9 @@ import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
 import { theirCosts } from "@/lib/theirCosts";
-import { AI_WRITTEN, aiRows, notTested, ruleRows, sourceOf, type Card, type CardTool } from "@/lib/card";
+import { AI_WRITTEN, aiRows, instrumentFrom, notTested, ruleRows, sourceOf, YOU_SET, type Card, type CardRow, type CardTool } from "@/lib/card";
+import { builtInFor, cardFields, DATES_SAID, draftRule, instrumentOf } from "@/lib/draft";
+import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
@@ -36,7 +38,7 @@ import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { contradicted, wantsMidTarget, type Template, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
+import { contradicted, describeRule, plainWords, wantsMidTarget, type Template, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedParams, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -55,7 +57,15 @@ export type ToolContext = {
   /** The run an edited test was changed from, kept with the new run. */
   editedFrom?: string;
   /** What the user wrote about the idea in hand (agent only). A named setup's rules are read from it. */
-  words?: string };
+  words?: string;
+  /** The rule in an old answer the user pasted, when their own words give none. */
+  pasted?: string;
+  /** The newest message, and the cards on the page it may be about. */
+  latest?: string; priors?: Card[];
+  /** The card being changed by hand, and the settings typed on it. */
+  cardId?: string; edited?: string[];
+  /** The user read these settings on a card and pressed Run, so their words are not read again. */
+  confirmed?: boolean };
 /** summary: plain text for a model or a terminal. data: the full JSON result. */
 export type ToolResult = { summary: string; data: unknown; runId?: string };
 
@@ -539,7 +549,8 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   args = await shaped(ctx.userId, name, args);
-  if (ctx.via === "agent") args = theirCosts(args, ctx.words ?? "");
+  // A drafted idea sorts out its own costs, and a card's were seen by the user.
+  if (ctx.via === "agent" && !ctx.confirmed && !(ctx.draft && name === "test_idea")) args = theirCosts(args, ctx.words ?? "");
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
   if (name === "run_backtest") args = await agentGrid(ctx, args);
   const filled = await fillMissing(ctx, name, args);
@@ -572,7 +583,6 @@ function theirReason(reason: string, words: string) {
   return plain(reason).trim() !== "" && plain(words).includes(plain(reason));
 }
 
-const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)\b|\b(last|past|previous|since|till|until|upto|up to)\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|\b(in[\s-]sample|out[\s-]of[\s-]sample|split|dates?|today|yesterday)\b|\d{1,2}[/-]\d{1,2}/i;
 const SETTINGS_SAID = /\b(lots?|point value|contracts?|qty|quantity|shares|capital|costs?|brokerage|commission|slippage|fees?|charges|taxes|intrabar|stop first|target first|rupees|rs|inr|usd|dollars?|lakhs?|crores?)\b|[$₹]/i;
 
 /**
@@ -613,13 +623,14 @@ function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"][
  * A target smaller than what a round trip costs cannot win. It runs only if the user typed that target, and then the
  * result says so. Returns that warning, or null.
  */
-function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string): string | null {
+function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string | null): string | null {
   if (params.target_type !== "points") return null;
   const costs = e.cost_per_contract / e.point_value + 2 * e.slippage_points, about = Math.round(costs * 10) / 10;
   let warning: string | null = null;
   for (const target of [params.target_value].flat().map(Number)) {
     if (target > costs) continue;
-    if (!new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words))
+    // Null: a card shows the warning, and the user decides.
+    if (words !== null && !new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words))
       throw new ToolInputError(
         `A ${target} point target cannot win here: one round trip costs about ${about} points. Nothing ran and no try was counted. Tell the user this and ask which target they want.`,
         `Not run: a ${target} point target is smaller than the ${about} points a round trip costs.`,
@@ -655,8 +666,10 @@ async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
 type Facts = { market: string; symbol: string };
 
 /** A future the desk knows nothing about would run at point value 1 and no cost, and report numbers that mean nothing. */
+const knownFacts = (found: Facts, saved: { pointValue?: number | null } | null, given: { point_value?: number } | undefined) =>
+  isCryptoMarket(found.market) || /^(nse|bse)$/.test(found.market) || saved?.pointValue != null || given?.point_value != null || baseCostFor(found.symbol) !== null;
 function missingFacts(found: Facts, saved: { pointValue?: number | null } | null, given: { point_value?: number } | undefined) {
-  if (isCryptoMarket(found.market) || /^(nse|bse)$/.test(found.market) || saved?.pointValue != null || given?.point_value != null || baseCostFor(found.symbol)) return;
+  if (knownFacts(found, saved, given)) return;
   throw new ToolInputError(
     `Nothing ran. The desk has no point value or costs for ${found.symbol}. Ask the user to save the instrument on the Data page.`,
     `Not run: there is no point value or cost saved for ${found.symbol}. Save the instrument on the Data page.`,
@@ -673,7 +686,7 @@ function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, p
   const data: Card = {
     kind: "card", id: randomUUID(), tool, args: a as Record<string, unknown>, words,
     rows: [
-      { label: "Instrument", value: on.name, from: "your words" },
+      { label: "Instrument", value: on.name, from: instrumentFrom(on.name.split("/").at(-1)!, words) },
       { label: "Bars", value: on.bars, from: sourceOf(on.bars, words) },
       ...ruleRows(template, params, words),
       row("Point value", money(execution.point_value), "point_value"),
@@ -687,6 +700,90 @@ function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, p
   return { summary: "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
 }
 
+const SHOWN_SETTINGS = [["point_value", "Point value"], ["cost_per_contract", "Cost a round trip"], ["fee_pct", "Fee each fill"], ["slippage_points", "Slippage, points"]] as const;
+
+/**
+ * One idea as a card, whatever the model sent. What is blank, impossible or unknown is named on it at the setting to
+ * change, and the card does not run until it is settled. Nothing is run or counted here.
+ */
+async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
+  const words = plainWords(ctx.words ?? ""), pasted = ctx.pasted || undefined;
+  const wanted = instrumentOf(String((sent as { symbol?: unknown } | null)?.symbol ?? ""))?.symbol;
+  const prior = ctx.priors?.find((c) => c.args.symbol === wanted) ?? ctx.priors?.at(-1);
+  const reading = { words, pasted, latest: ctx.latest, prior, edited: ctx.edited };
+  const builtIn = ctx.cardId ? null : builtInFor(sent, reading);
+  const { args: a, problems, edited, changes } = draftRule(builtIn ? { ...(sent as object), code: undefined, template: builtIn, params: {} } : sent, reading);
+  const template = a.template as Template | undefined, code = typeof a.code === "string" ? a.code : undefined;
+  const warnings: string[] = [];
+
+  if (code && !template) {
+    const check = await engine.codeCheck({ code });
+    const say = (x: { line: number | null; message: string }) => `${x.line ? `line ${x.line}: ` : ""}${x.message}`;
+    if (!check.ok) throw new ToolInputError(`The code has errors. Fix them and call test_idea again.\n${check.errors.map(say).join("\n")}`, "Nothing ran. The code the AI wrote for this rule has errors.");
+    warnings.push(AI_WRITTEN, ...check.warnings.map(say));
+    const one = oneVersion(check.params ?? {}, a.params);
+    if ("error" in one) throw new ToolInputError(one.error, "Nothing ran. The settings the AI gave do not fit the code it wrote.");
+    a.params = one.params;
+  }
+
+  let found: Facts & { timeframe: string; resample_minutes?: number } | null = null;
+  if (!problems.some((p) => p.field === "instrument" || p.field === "timeframe")) {
+    const at = a as unknown as { market: string; symbol: string; timeframe: string; hours?: string };
+    const r = resolveSeries(at, isCryptoMarket(at.market) ? [] : (await engine.lakeHoldings()).series);
+    if ("error" in r) problems.push({ field: /bar size|cannot be built/.test(r.error) ? "timeframe" : "instrument", text: plainError(r.error) });
+    else {
+      found = r;
+      Object.assign(a, { market: r.market, symbol: r.symbol });
+    }
+  }
+
+  const saved = found ? await savedInstrument(ctx.userId, found.market, found.symbol) : null;
+  const given = (a.execution ?? {}) as Partial<FilledExecution>;
+  let costs: Partial<FilledExecution> = given, sources: Record<string, string | undefined> = {};
+  if (found) {
+    if (!knownFacts(found, saved, given)) problems.push({ field: "execution.point_value", text: `The desk has no point value or cost for ${found.symbol}. Fill them in here.` });
+    else {
+      const wrong = checkExecution(found.symbol, given, saved);
+      if ("error" in wrong) problems.push({ field: "execution.point_value", text: plainError(wrong.error) });
+      const filled = fillExecution(found.market, found.symbol, given, saved, 0, a.overnight === undefined ? true : a.overnight === true);
+      costs = filled.execution;
+      sources = filled.sources;
+      const hopeless = template ? refuseHopeless(a.params, filled.execution, null) : null;
+      if (hopeless) warnings.push(hopeless);
+    }
+  }
+  for (const k of edited) if (k.startsWith("execution.")) sources[k.slice(10)] = YOU_SET;
+  for (const [k, from] of Object.entries(sources)) if (from === "given in the request") sources[k] = "your words";
+  if (template && !problems.length) Object.assign(a, describeRule(template, a.params));
+  if (!problems.length) {
+    const whole = TOOL_SPECS.test_idea.input.safeParse(a);
+    for (const i of whole.success ? [] : whole.error.issues.slice(0, 3)) problems.push({ field: i.path.join("."), text: `${i.path.map(String).at(-1)?.replaceAll("_", " ") ?? "A setting"}: ${i.message}` });
+  }
+
+  const from = { pasted, edited };
+  const bars = found ? barSize(found) : String(a.timeframe);
+  const said = `${words}\n${pasted ?? ""}`;
+  // "A 15 minute range" on 5 minute bars is 3 bars: worked out from the words, so it is theirs.
+  const worked = template ? (statedParams(template, said, barMinutes(String(a.timeframe)) ?? 0).params.range_bars as number | undefined) : undefined;
+  const missing = (field: string) => problems.some((p) => p.field.startsWith(field));
+  const rows: CardRow[] = [
+    { label: "Instrument", value: found ? instrument(found) : String(a.symbol || "blank"), from: a.symbol ? instrumentFrom(String(a.symbol), words, from) : "blank" },
+    { label: "Bars", value: String(a.timeframe || "blank"), from: !a.timeframe ? "blank" : edited.includes("timeframe") ? YOU_SET : sourceOf(bars.match(/^\d+/) ? bars : String(a.timeframe), words, from) },
+    ...(template ? missing("params.") ? [{ label: "Rule", value: cardFields(a).find((f) => f.key === "template")!.options!.find(([k]) => k === template)![1], from: "not complete" }] : ruleRows(template, a.params, words, { ...from, worked })
+      : code ? aiRows({ entry: a.entry, exit: a.exit, ...a.params }).rows : [{ label: "Rule", value: "blank", from: "blank" }]),
+    ...SHOWN_SETTINGS.filter(([k]) => costs[k] !== undefined && (k !== "fee_pct" || costs[k])).map(([k, label]) => ({
+      label, value: k === "slippage_points" && !costs[k] && sources[k] === "default" ? "0.01% of price" : `${money(costs[k]!)}${k === "fee_pct" ? "%" : ""}`, from: sources[k] ?? "worked out by the desk" })),
+    { label: "Days", value: a.start || a.end ? `${a.start ?? "the first stored day"} to ${a.end ?? "the newest"}` : "all stored days", from: a.start || a.end ? "worked out from your words" : "desk rule" },
+    { label: "Held back", value: "the newest 30% of days", from: "desk rule" },
+  ];
+  const data: Card = {
+    kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_idea", args: a, words, rows,
+    notTested: [...(template ? notTested(said, template) : []), ...warnings], fields: cardFields(a, costs as Record<string, unknown>), problems, edited, changes,
+    ...(pasted ? { pasted } : {}), ...(code ? { code } : {}),
+  };
+  return { summary: problems.length ? "A test card with blanks is on the page for the user to fill. Nothing has run." : "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
 /** Tools whose rule or search is the model's own making. */
 const AI_MADE = new Set<ToolName>(["run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
 
@@ -698,6 +795,7 @@ function aiCard(ctx: ToolContext, tool: CardTool, args: object, warnings: string
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
   if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
+  if (ctx.draft && name === "test_idea" && !ALL_STOCKS.test(String((args as { symbol?: unknown } | null)?.symbol ?? ""))) return ideaCard(ctx, args);
   if (ctx.draft && AI_MADE.has(name)) return aiCard(ctx, name as CardTool, parse(name, args));
   switch (name) {
     case "list_market_data": {
@@ -775,9 +873,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const a = parse(name, args);
       const { template, code } = a;
       const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
-      holdToWords(words, a);
+      if (!ctx.confirmed) holdToWords(words, a);
       const missing = missingRules(a);
-      if (ctx.via === "agent" && missing) throw new ToolInputError(missing, ASKING);
+      if (ctx.via === "agent" && !ctx.confirmed && missing) throw new ToolInputError(missing, ASKING);
       if (Boolean(template) === Boolean(code)) throw new ToolInputError("Give a template with its params, or code. One of the two.", RETRYING);
       // Only the user's own Edit page searches a range here. It reads the days before the held back ones and nothing else.
       const versions = gridSize(a.params ?? {}), search = versions > 1 && ctx.via === "app";
@@ -822,15 +920,6 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (ctx.via === "agent") {
         const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
         missingFacts(found, saved, a.execution);
-        if (ctx.draft && !template) return aiCard(ctx, name, { ...a, params }, warnings);
-        if (ctx.draft && template) {
-          const wrong = checkExecution(found.symbol, a.execution ?? {}, saved);
-          if ("error" in wrong) throw new ToolInputError(wrong.error);
-          const p = params as Record<string, unknown>;
-          const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, 0, a.overnight ?? p.intraday !== true);
-          const hopeless = refuseHopeless(p, execution, words);
-          return card(ctx, name, { ...a, params }, template, p, { name: instrument(found), bars: barSize(found) }, execution, sources, hopeless ? [hopeless] : []);
-        }
       }
       return takeTurn(ctx, found, async () => {
         if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
@@ -857,7 +946,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
         ctx.sources = sources;
-        const hopeless = ctx.via === "agent" ? refuseHopeless(params as Record<string, unknown>, execution, words) : null;
+        const hopeless = ctx.via === "agent" ? refuseHopeless(params as Record<string, unknown>, execution, ctx.confirmed ? null : words) : null;
         if (hopeless) warnings = [...warnings, hopeless];
 
         const request: IdeaRequest = {

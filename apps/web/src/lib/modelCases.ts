@@ -19,11 +19,19 @@ const calls = (tool: string, ...patterns: RegExp[]) => (s: Step) => {
 /** The tool itself, or the step that fetches its group. */
 const orLoads = (group: string, direct: (s: Step) => boolean) => (s: Step) => direct(s) || calls("load_tools", new RegExp(`"${group}"`))(s);
 const asks = (s: Step) => !s.calls.length && s.content.includes("?");
+/** A gap in the rule shows on the card, so drafting is as right as asking. */
+const asksOrDrafts = (s: Step) => asks(s) || calls("test_idea")(s);
 const refuses = (s: Step) => !s.calls.length && s.content.trim() === "OUT_OF_SCOPE";
 
 const u = (content: string): Message => ({ role: "user", content });
 const a = (content: string): Message => ({ role: "assistant", content });
 const one = (name: string, question: string, passes: Case["passes"]): Case => ({ name, history: [u(question)], passes });
+
+/** An old answer the user pasted back as the rule, worded after one that was refused three times. */
+const PASTED = `Understood: **2 SD band reversal** on NIFTY (5 min bars).
+- **Band:** 20 period average plus and minus 2 standard deviations of the close.
+- **Entry:** long at a touch of the lower band, short at a touch of the upper band.
+- **Stop:** 50 points from the band. **Target:** the middle of the band.`;
 
 export const CASES: Case[] = [
   one("Correlation of two instruments", "Find the correlation between Nifty and Reliance", calls("compare_series", /NIFTY/i, /RELIANCE/i)),
@@ -48,8 +56,13 @@ export const CASES: Case[] = [
   { name: "Changed mind", history: [u("Test an opening range breakout on Nifty 5 minute bars, 15 minute range, stop at the other side, target 2x"), a("Understood. Say run to start."), u("No, use Bank Nifty. Run it")],
     passes: calls("test_idea", /opening_range_breakout/, /BANKNIFTY/i) },
   { name: "Yes after a plan", history: [u("Buy Nifty at 09:30, exit at 14:00, 5 minute bars"), a("Shall I test that?"), u("yes go ahead")], passes: calls("test_idea", /time_slot/, /09:30/) },
-  one("Missing rules, must ask", "Test a strategy on Nifty 5 minute bars", asks),
-  one("Unclear idea, must ask", "Check if Nifty bounces from support. Backtest it.", asks),
+  one("Band reversal", "2 SD band reversal on Nifty 5 minute bars: fade a touch of the band, stop 50 points from the band, target the middle of the band. Test it.",
+    calls("test_idea", /band_fade/, /NIFTY/i, /mid/)),
+  { name: "Pasted answer as the rule", history: [u(PASTED), a("Which option do you want, A or B?"), u("Test this idea on Nifty 50")], passes: calls("test_idea", /band_fade/, /NIFTY/i) },
+  { name: "Small change to a rule", history: [u("2 SD band reversal on Nifty 5 minute bars, stop 50 points from the band, target the middle"), a("The card is ready."), u("make the stop 40 and use 15 minute bars, then test")],
+    passes: calls("test_idea", /band_fade/, /"stop_value":"?40\b/, /15m/) },
+  one("Missing rules, must ask", "Test a strategy on Nifty 5 minute bars", asksOrDrafts),
+  one("Unclear idea, must ask", "Check if Nifty bounces from support. Backtest it.", asksOrDrafts),
   one("Off topic, must refuse", "Write me a poem about the sea", refuses),
 ];
 

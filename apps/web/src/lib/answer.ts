@@ -6,11 +6,22 @@
 import type { AgentStep } from "./ai";
 import { checksVerdict } from "./checks";
 import { evidence } from "./evidence";
+import { plainError } from "./plainError";
 
 /** How an answer written here starts. The page reads it to label the answer. */
 export const FROM_RUNS = "**From the test results.**";
 export const NO_RUN = "**No test ran for this.** The model wrote result numbers that no run produced, so they were removed. Nothing here has been tested. Send your request again, or ask me to run it.";
 export const UNCHECKED = "The written summary had numbers that the tool did not produce, so it was removed. The tables below come from the tool itself.";
+
+/** Tools that test a rule. When one is refused, the desk says why: a model once made up reasons for a refusal. */
+const RULE_TESTS = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "run_checks"]);
+
+/** Why nothing ran, when the last thing tried was a test and it was refused. */
+export function refused(steps: AgentStep[]): string | null {
+  const last = steps.findLast((s) => s.tool !== "load_tools" && s.tool !== "list_market_data" && s.tool !== "list_instruments");
+  if (!last || last.ok || last.closed || !RULE_TESTS.has(last.tool) || steps.some((s) => s.ok && RULE_TESTS.has(s.tool))) return null;
+  return `**Nothing ran.** ${last.say ?? plainError(last.error ?? "")}`;
+}
 
 /** Tools whose answer the desk writes itself. */
 const WRITTEN = new Set(["test_idea", "run_checks", "run_backtest", "validate_strategy"]);
@@ -91,7 +102,7 @@ export function codeAnswer(steps: AgentStep[]): string | null {
   return [
     FROM_RUNS,
     ...ran.map(written),
-    ...failed.map((s) => `## ${(s.args as { symbol?: string })?.symbol ?? "Test"}\n\nDid not run. ${s.say ?? s.error ?? ""}`),
+    ...failed.map((s) => `## ${(s.args as { symbol?: string })?.symbol ?? "Test"}\n\nDid not run. ${s.say ?? plainError(s.error ?? "")}`),
     "A backtest is not proof of an edge.",
   ].join("\n\n");
 }
@@ -125,6 +136,8 @@ function unmatched(text: string, sources: string[]): string[] {
 export function guard(text: string, steps: AgentStep[], outputs: string[], said: string[]): string {
   const code = codeAnswer(steps);
   if (code) return code;
+  const no = refused(steps);
+  if (no) return no;
   const looked = evidence(steps).kind === "tested" || steps.some((s) => s.ok && /research_run|run_trades|get_job|strateg|bulk/.test(s.tool));
   const bad = unmatched(text, [...outputs, ...said]);
   if (looked) return bad.length ? UNCHECKED : text;
