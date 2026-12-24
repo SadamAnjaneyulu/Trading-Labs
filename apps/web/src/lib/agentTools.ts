@@ -14,7 +14,10 @@ export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
       // An id that does not exist is left to the tool, which says so.
       if (run || job) throw new ClosedRunError({ id, label: run?.label || job?.tool || "a run" });
     }
-    const r = await runTool({ userId, via: "agent", words: access.asked }, name, args);
+    // A queued idea test would run without the card, so it is drafted like any other.
+    const queued = args as { tool?: unknown; args?: unknown } | null;
+    if (name === "submit_job" && (queued?.tool === "test_idea" || queued?.tool === "run_backtest" || queued?.tool === "validate_strategy")) [name, args] = [queued.tool as string, queued.args];
+    const r = await runTool({ userId, via: "agent", words: access.asked, draft: true }, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
     if (name === "get_strategy") return withoutResults(r, access);

@@ -62,6 +62,9 @@ function exitText(template: Template, p: Record<string, unknown>): string {
   return [stop, target, own, p.intraday === true ? "closed at the session's end" : ""].filter(Boolean).join(", ");
 }
 
+/** A template's settings in words. */
+export const describeRule = (template: Template, params: Record<string, unknown>) => ({ entry: ENTRY[template](params), exit: exitText(template, params) });
+
 /**
  * The entry and exit of a named setup, for the parts the model left out. Null when the user's words do not carry them:
  * then the rule really is missing and has to be asked for.

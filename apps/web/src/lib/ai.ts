@@ -14,6 +14,7 @@ import { checksVerdict } from "./checks";
 import { codeAnswer, guard, looksLikeResult } from "./answer";
 import { ownMessages } from "./pasted";
 import { evidence } from "./evidence";
+import { CARD_TEXT, isCard } from "./card";
 import { STOPPED } from "./chatView";
 import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
@@ -66,6 +67,7 @@ async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s
   try {
     const out = await runTool("test_idea", call);
     record({ tool: "test_idea", args: call, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+    if (isCard(out.forUser)) return { ok: true, text: `${rule}\n\n${CARD_TEXT}`, providers: [], steps };
     const running = out.forModel.startsWith("This test is already running") ? "This test is already running." : "The test has started.";
     return { ok: true, text: `${rule}\n\n${running} It takes about 15 to 30 minutes. No result yet. The run page shows in sample results by sector first.`, providers: [], steps };
   } catch (e) {
@@ -94,6 +96,10 @@ async function runBand(plan: BandPlan, runTool: ToolRunner, record: (s: AgentSte
   }
   const [first] = plan.calls;
   const rule = `Understood: ${first.entry}, each index with its own bands, ${first.params.direction === "both" ? "long and short" : `${first.params.direction} only`}, ${first.timeframe.replace("m", " minute")} bars. Exit: ${first.exit}.`;
+  if (steps.some((s) => s.ok && isCard(s.result))) {
+    const failed = lines.filter((l) => l.includes("did not run"));
+    return { ok: true, text: [rule, CARD_TEXT, ...failed, `I assumed: ${plan.assumed.join("; ")}.`].join("\n\n"), providers: [], steps };
+  }
   const results = codeAnswer(steps);
   return { ok: true, text: `${rule}\n\n${results ?? `Nothing ran.\n\n${lines.join("\n")}`}\n\nI assumed: ${plan.assumed.join("; ")}.`, providers: [], steps };
 }
@@ -714,6 +720,8 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       outputs.push(forModel);
       messages.push({ role: "tool", tool_call_id: call.id, content: forModel.slice(0, AI_SETTINGS.maxToolChars) });
     }
+    // A card waits for the user, so the model has nothing to add to it.
+    if (steps.some((s) => s.ok && isCard(s.result))) return { ok: true, text: CARD_TEXT, providers, steps };
   }
   return { ok: false, error: "The agent used all its steps without an answer.", steps };
 }

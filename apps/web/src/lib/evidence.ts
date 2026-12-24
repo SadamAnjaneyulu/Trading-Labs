@@ -1,4 +1,5 @@
 import type { AgentStep } from "@/lib/ai";
+import { isCard } from "@/lib/card";
 
 /** Tools that compute something new from market or trade data. A code check is not a test of an idea. */
 const TESTS = new Set([
@@ -14,7 +15,8 @@ export type Evidence =
 
 /** What stands behind an answer, decided from the steps that ran and never from what the model wrote. */
 export function evidence(steps: AgentStep[] = []): Evidence {
-  const ok = steps.filter((s) => s.ok);
+  // A drafted card has run nothing.
+  const ok = steps.filter((s) => s.ok && !isCard(s.result));
   // A finished background job counts as whatever tool it ran, and only once it has a saved run.
   const ran = ok.filter((s) => TESTS.has(s.tool) || (s.tool === "get_job" && s.runId && TESTS.has((s.result as { tool?: string } | null)?.tool ?? "")));
   if (ran.length) return { kind: "tested", runIds: [...new Set(ran.flatMap((s) => (s.runId ? [s.runId] : [])))] };

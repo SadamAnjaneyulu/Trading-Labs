@@ -846,3 +846,22 @@ describe("correlation of two instruments", () => {
     expect(startingGroups("", "backtest a breakout on nifty")).toEqual(["backtest"]);
   });
 });
+
+describe("the test card", () => {
+  const drafting = { userId: "u", via: "agent" as const, draft: true, words: "15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk" };
+  const sent = { market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { direction: "both", range_bars: 3, stop_type: "range", target_type: "r", target_value: 2, intraday: true }, entry: "break of the range", exit: "stop or target" };
+  it("is drafted without running, counting or locking anything", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+    h.engine.window = vi.fn();
+    const r = await runTool(drafting, "test_idea", sent);
+    expect(r.data).toMatchObject({ kind: "card", tool: "test_idea", notTested: [] });
+    expect((r.data as { rows: { label: string }[] }).rows.map((x) => x.label)).toContain("Cost a round trip");
+    expect(h.engine.window).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+    expect(h.db.oosLock.create).not.toHaveBeenCalled();
+  });
+  it("is refused for a future the desk knows nothing about", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "cme", symbol: "ES", timeframe: "1m" }], options: [] }));
+    await expect(runTool(drafting, "test_idea", { ...sent, market: "cme", symbol: "ES", hours: "09:30-16:00 America/New_York" })).rejects.toThrow(/no point value/);
+  });
+});

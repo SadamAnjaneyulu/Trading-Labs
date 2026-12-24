@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { codeAnswer, FROM_RUNS, guard, looksLikeResult, NO_RUN, UNCHECKED } from "../answer";
+import { testedNew } from "../agentHistory";
+import { CARD_TEXT } from "../card";
+import { evidence } from "../evidence";
 import { ownMessages } from "../pasted";
 import { checkExecution } from "../research/executionSource";
 import { wantsMidTarget } from "../research/setups";
@@ -109,5 +112,18 @@ describe("Bank Nifty's lot", () => {
   it("is 30, and 65 is refused", () => {
     expect(checkExecution("BANKNIFTY", { point_value: 65 }, null)).toHaveProperty("error");
     expect(checkExecution("BANKNIFTY", { point_value: 30 }, null)).toHaveProperty("sources");
+  });
+});
+
+describe("a drafted card", () => {
+  it("is not a test, and ends the answer without the model adding to it", async () => {
+    const card = { kind: "card", id: "c1", tool: "test_idea", args: {}, words: "", rows: [], notTested: [] };
+    const call = { content: null, tool_calls: [{ id: "1", type: "function", function: { name: "test_idea", arguments: "{}" } }] };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: call, finish_reason: "tool_calls" }] }), { status: 200 }));
+    const r = await runAgent([{ role: "user", content: "test my rule" }], { GROQ_API_KEY: "k" }, vi.fn(async () => ({ forModel: "drafted", forUser: card })), fetcher as unknown as typeof fetch);
+    expect(r).toMatchObject({ ok: true, text: CARD_TEXT });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(evidence(r.steps).kind).toBe("untested");
+    expect(testedNew(r.steps)).toBe(false);
   });
 });

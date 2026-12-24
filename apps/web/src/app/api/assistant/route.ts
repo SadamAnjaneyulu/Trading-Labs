@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
 import { dbMeter } from "@/lib/meterDb";
 import { lessonsFor } from "@/lib/lessonsDb";
+import { runCard } from "@/lib/runCard";
 import { readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
@@ -20,6 +21,8 @@ const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max
   replace: z.number().int().positive().optional(),
   /** The text of an attached paper, read in the browser. It is used once and not stored. */
   paper: z.object({ name: z.string().trim().min(1).max(200), text: z.string().max(MAX_PAPER_CHARS), note: z.string().max(2_000) }).optional(),
+  /** The id of a test card the user pressed Run on. */
+  card: z.uuid().optional(),
   /** The page reads the answer while it is written, one JSON object per line. */
   stream: z.boolean().optional() });
 
@@ -39,7 +42,9 @@ export async function POST(req: Request) {
 
   const answer = async (live?: AgentLive) => {
     const lessons = paper ? [] : await lessonsFor(userId, parsed.data.question);
-    const work = paper
+    const work = parsed.data.card
+      ? runCard(userId, chatId, parsed.data.card, live?.step)
+      : paper
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons);
     const reply = await work.catch((e): AgentReply => {
