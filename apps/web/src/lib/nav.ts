@@ -45,7 +45,8 @@ export const SECTIONS: Section[] = [
   {
     label: "Portfolio", icon: "brokers",
     tabs: [
-      { href: "/app/brokers", label: "Brokers", find: "zerodha upstox dhan groww icici holdings positions" },
+      { href: "/app/portfolio", label: "Portfolio", find: "account balance funds profit loss p&l orders positions holdings" },
+      { href: "/app/brokers", label: "Brokers", find: "zerodha upstox dhan groww icici connect login api key" },
       { href: "/app/prop", label: "Prop desk", find: "allocation capital" },
       { href: "/app/funded", label: "Prop sim", find: "funded evaluation firm" },
     ],
