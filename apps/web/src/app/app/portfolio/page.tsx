@@ -18,9 +18,7 @@ export default async function PortfolioPage() {
 
   return (
     <>
-      <PageHeader title="Portfolio" actions={<Link className="btn btn-sm" href="/app/brokers">Manage brokers</Link>}>
-        Balance, P&amp;L and today&apos;s orders from your connected brokers. This page only reads.
-      </PageHeader>
+      <PageHeader title="Portfolio" actions={<Link className="btn btn-sm" href="/app/brokers">Manage brokers</Link>} />
       <PortfolioDesk initial={initial} />
     </>
   );

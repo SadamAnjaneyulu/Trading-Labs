@@ -49,14 +49,18 @@ AES-256-GCM under a key derived from `BROKER_ENCRYPTION_KEY` (or `AUTH_SECRET`),
 broker, and never sent back to the browser. Passwords and PINs are typed only on the broker's
 own page. A Groww TOTP secret, if saved, belongs to that API key and not to the account login. Disconnect deletes the row. Changing the secret means users save their keys again.
 
-Portfolios are read on demand and are not stored. ICICI market-only logins (no secret key) are not read; they can
-open the [market monitor](LIVE_MARKET.md) directly.
+Portfolios are read on demand and are not stored on the server. ICICI market-only logins (no secret key) are not
+read; they can open the [market monitor](LIVE_MARKET.md) directly.
 
 ## The Portfolio page
 
 - **Updates.** Every 15 seconds while the tab is visible, ICICI Direct every 60, because its 5,000 calls a day are
   shared with the live market pages. The box above the totals turns this off. After a failed read the last figures
   stay, are named as not up to date, and the broker is tried again after a minute.
+- **P&L line.** Brokers give no history of the day's P&L, so the line is made from the page's own reads: it starts
+  when the page is first opened that day, breaks where nothing was read for over 2.5 minutes, and a failed read adds
+  no point. The totals are kept in the browser's local storage, one day at a time. "Highest seen", "lowest seen" and
+  "down from high" are over those reads only.
 - **Balance.** Shown per broker under the broker's own label. Balances are not added together: the brokers report
   different things (available to trade, clear cash, bank balance).
 - **P&L.** Positions P&L is each broker's figure for today's positions; where a broker sends none the site works it
