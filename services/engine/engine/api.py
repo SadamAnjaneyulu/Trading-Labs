@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import hmac
 import os
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 
 import duckdb
+from itertools import combinations
 from types import SimpleNamespace
 from typing import Literal
 
@@ -23,8 +25,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__, desk
 from . import lab, nse_history
-from .funded import (HARD_CAP_DAYS, SIZES, EvalRules, PayoutRules, compare_sizes, pool_from_days, pool_from_trade_days,
-                     simulate_evaluation, simulate_funded)
+from .funded import (DD, DLL, HARD_CAP_DAYS, PASS, SIZES, EvalRules, PayoutRules, Start, compare_sizes, no_edge,
+                     pool_from_days, pool_from_trade_days, simulate_attempts, simulate_evaluation, simulate_funded)
 from .metrics import compute_metrics
 from .trades import daily_map, daily_series_with_mask, date_range, has_excursions, parse_trades_report, trade_days
 from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
@@ -172,6 +174,13 @@ class TradeList(Strict):
     name: str = Field(min_length=1, max_length=120)
     contracts: float = Field(1, gt=0, le=1000)
     trades_csv: str = Field(max_length=MAX_CSV_CHARS)
+    minis: float | None = Field(None, gt=0, le=1000)   # mini contracts one unit of this list holds (micro = 0.1)
+
+
+class Tier(Strict):
+    from_profit: float
+    minis: float = Field(gt=0)
+    daily_loss_limit: float | None = Field(None, gt=0)
 
 
 class RulesIn(Strict):
@@ -190,6 +199,16 @@ class RulesIn(Strict):
     eval_fee: float = Field(0, ge=0)
     activation_fee: float = Field(0, ge=0)
     monthly_fee: float = Field(0, ge=0)
+    phase2_target: float | None = Field(None, gt=0)
+    size_tiers: list[Tier] | None = Field(None, min_length=1, max_length=20)
+
+    def build(self) -> EvalRules:
+        d = self.model_dump(exclude={"size_tiers"})
+        return EvalRules(**d, size_tiers=_tiers(self.size_tiers))
+
+
+def _tiers(tiers: list[Tier] | None):
+    return None if tiers is None else [(t.from_profit, t.minis, t.daily_loss_limit) for t in tiers]
 
 
 class PayoutIn(Strict):
@@ -210,6 +229,14 @@ class PayoutIn(Strict):
     close_after_max_payouts: bool = False
     consistency_pct: float | None = Field(None, gt=0, le=100)
     n_accounts: int = Field(20000, ge=100, le=100_000)
+    size_tiers: list[Tier] | None = Field(None, min_length=1, max_length=20)
+    min_winning_days: int = Field(0, ge=0, le=HARD_CAP_DAYS)
+    winning_day_min: float = Field(0, ge=0)
+    min_cycle_profit: float = Field(0, ge=0)
+    payout_fraction: float | None = Field(None, gt=0, le=1)
+    cycle_multiple: float | None = Field(None, gt=0)
+    max_payout_steps: list[float] | None = Field(None, min_length=1, max_length=50)
+    after_payout_floor: float | None = None
 
 
 class FundedIn(Strict):
@@ -221,6 +248,7 @@ class FundedIn(Strict):
     oos_start: date | None = None
     days_per_year: Literal[252, 365] = 252
     payout: PayoutIn | None = None
+    open_pnl_if_available: bool = False   # lists without MAE/MFE: run without the open loss check and say so
 
 
 # Upper bound on account steps per request (sims x days x trades per day, summed over runs). About 4e7 steps
@@ -233,13 +261,14 @@ SIZE_SIMS = 5000      # evaluations per size, and as many again with no edge, fo
 
 @app.post("/funded/simulate")
 def funded(body: FundedIn):
-    rules = EvalRules(**body.rules.model_dump())
     payout_rules = None
     try:
+        rules = body.rules.build()
         rules.validate()
         if body.payout is not None:
-            p = body.payout.model_dump()
+            p = body.payout.model_dump(exclude={"size_tiers"})
             n_accounts = p.pop("n_accounts")
+            p["size_tiers"] = _tiers(body.payout.size_tiers) or rules.size_tiers
             for k in ("size", "max_drawdown", "drawdown_type", "trailing_lock", "daily_loss_limit", "daily_loss_mode"):
                 if p[k] is None:
                     p[k] = getattr(rules, k)
@@ -247,17 +276,29 @@ def funded(body: FundedIn):
             payout_rules.validate()
     except ValueError as e:
         raise HTTPException(422, str(e))
-    needs_trades = rules.needs_trades or (payout_rules is not None and payout_rules.needs_trades)
-
-    parsed, rejected = [], {}
-    for lst in body.lists:
-        rep = parse_trades_report(lst.trades_csv)
-        rejected[lst.name] = rep.rejected_lines
-        if not rep.trades:
-            raise HTTPException(422, f"No valid trades in {lst.name}")
-        parsed.append((lst.name, lst.contracts, rep.trades))
+    parsed, rejected = _parse_lists(body.lists)
+    minis = {lst.name: None if lst.minis is None else lst.minis * lst.contracts for lst in body.lists}
 
     def build(name: str, group: list):
+        # the open loss check needs MAE and MFE; where it is optional, lists without them run without it
+        unchecked = (body.open_pnl_if_available and rules.check_open_pnl and rules.drawdown_type != "intraday"
+                     and not all(has_excursions(t) for _, _, t in group))
+        ev_rules = replace(rules, check_open_pnl=rules.check_open_pnl and not unchecked)
+        fn_rules = None if payout_rules is None else replace(payout_rules, check_open_pnl=payout_rules.check_open_pnl and not unchecked)
+        ask = _request_minis([minis[n] for n, _, _ in group])
+        ev_rules = replace(ev_rules, request_minis=ask)
+        fn_rules = None if fn_rules is None else replace(fn_rules, request_minis=ask)
+        notes = []
+        if (body.open_pnl_if_available and fn_rules is not None and fn_rules.needs_trades and not ev_rules.needs_trades
+                and not all(has_excursions(t) for _, _, t in group)):
+            fn_rules = None
+            notes.append("Payouts were not simulated: this funded account needs MAE and MFE on every trade, and the lists have none.")
+        needs_trades = ev_rules.needs_trades or (fn_rules is not None and fn_rules.needs_trades)
+        if unchecked:
+            notes.append("Losses on open trades were not checked: the lists have no MAE and MFE, so this is optimistic.")
+        if (ev_rules.size_tiers or (fn_rules and fn_rules.size_tiers)) and ask is None:
+            notes.append("The firm's contract limit was not applied: say how many mini contracts each list holds.")
+        notes += _scaled_note(ev_rules.size_tiers, ask)
         start = max(date_range(t)[0] for _, _, t in group)   # common period only
         end = min(date_range(t)[1] for _, _, t in group)
         if body.oos_start and body.oos_start > start:
@@ -278,10 +319,12 @@ def funded(body: FundedIn):
             return {"name": name, "error": str(e)}
         if len(pool) < 20:
             return {"name": name, "error": f"Only {len(pool)} days to sample from (need 20)"}
-        return name, group, start, end, pool
+        return name, group, start, end, pool, ev_rules, fn_rules, notes
 
-    def work(pool) -> float:
-        k = pool.t_pnl.shape[1] if pool.has_trades and needs_trades else 1
+    def per_day(pool, r) -> int:
+        return pool.t_pnl.shape[1] if pool.has_trades and r.needs_trades else 1
+
+    def work(pool, k) -> float:
         w = FUNDED_EVAL_PASSES * body.n_sims * (rules.max_days or HARD_CAP_DAYS) * k
         if payout_rules is not None:
             w += body.payout.n_accounts * payout_rules.horizon_days * k
@@ -290,12 +333,12 @@ def funded(body: FundedIn):
     def run(built) -> dict:
         if isinstance(built, dict):
             return built
-        name, group, start, end, pool = built
-        ev = simulate_evaluation(pool, rules, body.n_sims, body.seed, body.block)
+        name, group, start, end, pool, ev_rules, fn_rules, notes = built
+        ev = simulate_evaluation(pool, ev_rules, body.n_sims, body.seed, body.block)
         out = {"name": name, "contracts": [c for _, c, _ in group], "from": start.isoformat(),
-               "to": end.isoformat(), **ev.to_dict()}
-        if payout_rules is not None:
-            out["funded"] = simulate_funded(pool, payout_rules, body.payout.n_accounts, body.seed + 1, body.block,
+               "to": end.isoformat(), "notes": notes, **ev.to_dict()}
+        if fn_rules is not None:
+            out["funded"] = simulate_funded(pool, fn_rules, body.payout.n_accounts, body.seed + 1, body.block,
                                             cost_per_funded=ev.cost_per_funded).to_dict()
         return out
 
@@ -306,17 +349,149 @@ def funded(body: FundedIn):
         built.append(build(p[0] + (" alone" if len(parsed) > 1 else ""), [p]))
     sized = next((b for b in built if not isinstance(b, dict)), None)   # sizes are compared for the first setup
     size_sims = min(body.n_sims, SIZE_SIMS)
-    total = sum(work(b[4]) for b in built if not isinstance(b, dict))
+    total = sum(work(b[4], per_day(b[4], b[5])) for b in built if not isinstance(b, dict))
     if sized is not None:
-        pool = sized[4]
-        k = pool.t_pnl.shape[1] if pool.has_trades and needs_trades else 1
-        total += 2.0 * len(SIZES) * size_sims * (rules.max_days or HARD_CAP_DAYS) * k
+        total += 2.0 * len(SIZES) * size_sims * (rules.max_days or HARD_CAP_DAYS) * per_day(sized[4], sized[5])
     if total > FUNDED_WORK_BUDGET:
         raise HTTPException(413, "Too much work for one request: lower simulations, max days, payout accounts or horizon, or run fewer lists")
     runs = [run(b) for b in built]
     if sized is not None:
-        runs[built.index(sized)]["sizes"] = compare_sizes(sized[4], rules, size_sims, body.seed, body.block)
+        runs[built.index(sized)]["sizes"] = compare_sizes(sized[4], sized[5], size_sims, body.seed, body.block)
     return {"runs": runs, "rejected_lines": rejected}
+
+
+def _parse_lists(lists: list[TradeList]):
+    parsed, rejected = [], {}
+    for lst in lists:
+        rep = parse_trades_report(lst.trades_csv)
+        rejected[lst.name] = rep.rejected_lines
+        if not rep.trades:
+            raise HTTPException(422, f"No valid trades in {lst.name}")
+        parsed.append((lst.name, lst.contracts, rep.trades))
+    return parsed, rejected
+
+
+def _scaled_note(tiers, ask: float | None) -> list[str]:
+    """Says so when the firm's limit cut the days down, since that assumes the lists trade together."""
+    allowed = None if not tiers else tiers[0][1]
+    if ask is None or allowed is None or ask <= allowed:
+        return []
+    return [f"Some setups ask for up to {ask:g} mini contracts at once and this account starts with {allowed:g}, "
+            "so their days are scaled down as if every list were in a trade together."]
+
+
+def _request_minis(minis: list[float | None]) -> float | None:
+    """Mini contracts asked for at once, counted as if every list were in a trade together."""
+    return None if any(m is None for m in minis) else sum(minis)
+
+
+# ---------- which of the chosen lists to trade ----------
+MAX_TODAY_LISTS = 4       # 15 mixes
+TODAY_SPLIT_DAYS = 60     # fewer shared days than this and nothing is held back
+
+
+class StartIn(Strict):
+    balance: float = Field(gt=0)
+    threshold: float = Field(ge=0)
+    peak: float | None = Field(None, gt=0)
+    used_days: int = Field(0, ge=0, le=HARD_CAP_DAYS)
+    traded_days: int = Field(0, ge=0, le=HARD_CAP_DAYS)
+    best_day: float = Field(0, ge=0)
+
+
+class TodayIn(Strict):
+    lists: list[TradeList] = Field(min_length=1, max_length=MAX_TODAY_LISTS)
+    rules: RulesIn
+    start: StartIn | None = None
+    n_sims: int = Field(5000, ge=100, le=20000)
+    seed: int = Field(1, ge=0, le=2**32 - 1)
+    block: int = Field(1, ge=1, le=60)
+    days_per_year: Literal[252, 365] = 252
+    open_pnl_if_available: bool = False
+
+
+@app.post("/funded/today")
+def funded_today(body: TodayIn):
+    """Every mix of the chosen lists, from where the account stands. The mix is picked on the older
+    two thirds of the shared days and then measured again on the newest third."""
+    try:
+        rules = body.rules.build()
+        rules.validate()
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    start = None if body.start is None else Start(**body.start.model_dump())
+    if start is not None and start.balance <= start.threshold:
+        raise HTTPException(422, "The balance is at or below the drawdown threshold: this account has already failed")
+    parsed, rejected = _parse_lists(body.lists)
+    notes = []
+    if (body.open_pnl_if_available and rules.check_open_pnl and rules.drawdown_type != "intraday"
+            and not all(has_excursions(t) for _, _, t in parsed)):
+        rules = replace(rules, check_open_pnl=False)
+        notes.append("Losses on open trades were not checked: a list has no MAE and MFE, so this is optimistic.")
+    if rules.needs_trades and not all(has_excursions(t) for _, _, t in parsed):
+        raise HTTPException(422, "Intraday drawdown and open P&L checks need MAE and MFE on every trade (columns named mae and mfe)")
+    minis = [None if lst.minis is None else lst.minis * lst.contracts for lst in body.lists]
+    if rules.size_tiers and any(m is None for m in minis):
+        notes.append("The firm's contract limit was not applied: say how many mini contracts each list holds.")
+
+    # one shared period for every mix, so they are compared on the same days
+    first = max(date_range(t)[0] for _, _, t in parsed)
+    last = min(date_range(t)[1] for _, _, t in parsed)
+    if first > last:
+        raise HTTPException(422, "The lists share no days")
+    weekdays = body.days_per_year == 252
+    days, _ = daily_series_with_mask([daily_map(t, c) for _, c, t in parsed], first, last, weekdays)
+    if len(days) < 20:
+        raise HTTPException(422, f"Only {len(days)} shared days to sample from (need 20)")
+    held_back = len(days) >= TODAY_SPLIT_DAYS
+    traded_by_any = {x.day for _, _, t in parsed for x in t}
+    calendar = [d for d in (first + timedelta(i) for i in range((last - first).days + 1))
+                if not weekdays or d.weekday() < 5 or d in traded_by_any]
+    cut = calendar[len(calendar) * 2 // 3 - 1] if held_back else last
+
+    def pool(idx, a: date, b: date):
+        group = [parsed[i] for i in idx]
+        if rules.needs_trades:
+            return pool_from_trade_days(*trade_days([(c, t) for _, c, t in group], a, b, weekdays))
+        # one calendar for every mix: a day only another list traded is a flat, untraded day here
+        maps = [daily_map(t, c) for _, c, t in group]
+        span = [d for d in calendar if a <= d <= b]
+        return pool_from_days(np.array([sum(m.get(d, 0.0) for m in maps) for d in span]),
+                              np.array([any(d in m for m in maps) for d in span]))
+
+    mixes = [m for k in range(1, len(parsed) + 1) for m in combinations(range(len(parsed)), k)]
+    runs = 3 if held_back else 2
+    steps = runs * len(mixes) * body.n_sims * (rules.max_days or HARD_CAP_DAYS)
+    if rules.needs_trades:
+        steps *= max(1, pool(range(len(parsed)), first, last).t_pnl.shape[1])
+    if steps > FUNDED_WORK_BUDGET:
+        raise HTTPException(413, "Too much work for one request: lower simulations or max days, or pick fewer lists")
+
+    def measure(p, r) -> dict:
+        out, used = simulate_attempts(p, r, body.n_sims, np.random.default_rng(body.seed), body.block, start=start)
+        luck, _ = simulate_attempts(no_edge(p), r, body.n_sims, np.random.default_rng(body.seed), body.block, start=start)
+        passed = used[out == PASS]
+        return {"pass_rate": float((out == PASS).mean()), "no_edge_pass_rate": float((luck == PASS).mean()),
+                "fail_drawdown": float((out == DD).mean()), "fail_daily_limit": float((out == DLL).mean()),
+                "median_days_left": float(np.median(passed)) - (start.used_days if start else 0) if passed.size else None}
+
+    rows = []
+    for m in mixes:
+        r = replace(rules, request_minis=_request_minis([minis[i] for i in m]))
+        choose = measure(pool(m, first, cut), r)
+        newer = measure(pool(m, cut + timedelta(1), last), r) if held_back else None
+        # tomorrow alone: the chance that one more day ends the attempt
+        out, _ = simulate_attempts(pool(m, first, last), r, body.n_sims, np.random.default_rng(body.seed), 1,
+                                   start=start, horizon=(start.used_days if start else 0) + 1)
+        rows.append({"lists": [parsed[i][0] for i in m], "choose": choose, "newer": newer,
+                     "breach_next_day": float(np.isin(out, [DD, DLL]).mean())})
+    notes += _scaled_note(rules.size_tiers, _request_minis(minis))
+    # equal chances of passing: the one less likely to lose the account, then the fewer lists
+    rows.sort(key=lambda x: (-x["choose"]["pass_rate"],
+                             x["choose"]["fail_drawdown"] + x["choose"]["fail_daily_limit"], len(x["lists"])))
+    return {"rows": rows, "from": first.isoformat(), "to": last.isoformat(),
+            "cut": cut.isoformat() if held_back else None, "shared_days": int(len(days)),
+            "n_sims": body.n_sims, "notes": notes, "rejected_lines": rejected}
 
 
 # ---------- validation ----------

@@ -12,14 +12,16 @@ import { ErrorNote, Saved } from "./ui";
 type Row = { key: string; name: string; contracts: string; strategyId?: string; csv: string };
 type RuleSet = { id: string; name: string; rules: unknown };
 
-type RuleForm = Record<keyof RulesInput, string>;
+// Phases and contract limits come only with a firm account (FirmAccounts), not from this hand entered form.
+type RuleForm = Record<Exclude<keyof RulesInput, "phase2_target" | "size_tiers">, string>;
 const EMPTY: RuleForm = {
   size: "", target: "", max_drawdown: "", drawdown_type: "eod", trailing_lock: "", daily_loss_limit: "",
   daily_loss_mode: "cap", min_days: "", max_days: "", eval_fee: "", activation_fee: "", monthly_fee: "",
   check_open_pnl: "false", excursion_order: "worst", consistency_pct: "",
 };
 
-type PayoutForm = Record<Exclude<keyof PayoutInput, "close_after_max_payouts" | "n_accounts">, string> & { close_after_max_payouts: boolean };
+type FirmOnly = "size_tiers" | "min_winning_days" | "winning_day_min" | "min_cycle_profit" | "payout_fraction" | "cycle_multiple" | "max_payout_steps" | "after_payout_floor";
+type PayoutForm = Record<Exclude<keyof PayoutInput, "close_after_max_payouts" | "n_accounts" | FirmOnly>, string> & { close_after_max_payouts: boolean };
 const PAYOUT_EMPTY: PayoutForm = {
   size: "", max_drawdown: "", drawdown_type: "", trailing_lock: "", daily_loss_limit: "", horizon_days: "60",
   min_days_between: "", buffer: "", min_payout: "", max_payout: "", profit_split: "", max_payouts: "",
