@@ -1,5 +1,6 @@
 """Live option chain analytics: implied forward, implied volatility, Greeks, order book imbalance,
-Heston calibration and mispricing, GARCH(1,1) volatility forecast and Monte Carlo.
+an SVI fair curve and each quote's gap from it, Heston calibration,
+GARCH(1,1) volatility forecast and Monte Carlo.
 
 Conventions, all echoed to the page so nothing is hidden:
 
@@ -8,9 +9,9 @@ Conventions, all echoed to the page so nothing is hidden:
 * Time to expiry is calendar time to the exact expiry moment, T = seconds / (365 * 86400).
 * Only two sided quotes are used (bid > 0 and ask >= bid). A last traded price is never used as a price,
   because it can be hours old.
-* Heston is calibrated to the out of the money mids of the same chain it is compared with. A difference
-  between market and model is therefore how far one quote sits from a smooth fitted surface, not a forecast.
-  It only counts when it is larger than half the bid ask spread.
+* The fair curve and Heston are fitted to the out of the money quotes of the same chain they are compared
+  with. A difference is therefore how far one quote sits from a smooth fitted line, not a forecast. It only
+  counts when it is larger than half the bid ask spread.
 * GARCH(1,1) is fitted by Gaussian maximum likelihood to daily close to close log returns. It says nothing
   about the direction of the market; Monte Carlo from it has zero drift.
 """
@@ -285,6 +286,83 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
             "feller": bool(2 * p["kappa"] * p["theta"] > p["xi"] ** 2)}
 
 
+# ---------------------------------------------------------------- the fair curve (SVI)
+# One expiry's smile as Gatheral's SVI: total variance w(k) = a + b (rho (k - m) + sqrt((k - m)^2 + s^2)),
+# k = ln(K / F). Five numbers, like Heston, but the shape is the smile itself, so it can follow a short dated
+# one. It is the line quotes are compared with; Heston stays for simulation. Fitted in units of one standard
+# deviation (k / atm sqrt(T), w / atm^2 T) so the same starting points serve any underlying and expiry.
+CURVE_QUOTES = 8
+_CURVE_STARTS = ((0.8, 0.2, -0.5, 0.0, 1.0), (0.5, 0.5, -0.2, 0.5, 2.0), (0.9, 0.1, 0.0, -0.5, 0.5))
+
+
+def _svi(x: np.ndarray, k: np.ndarray) -> np.ndarray:
+    a, log_b, z_rho, m, log_s = x
+    b, rho, s = math.exp(min(max(log_b, -9.0), 4.0)), math.tanh(z_rho), math.exp(min(max(log_s, -4.6), 2.3))
+    return a + b * (rho * (k - m) + np.sqrt((k - m) ** 2 + s * s))
+
+
+def _least_squares(residuals, x: np.ndarray, iters: int = 60) -> tuple[np.ndarray, float]:
+    """Levenberg-Marquardt with a numerical Jacobian: the point reached and its sum of squares."""
+    res = residuals(x)
+    cost, lam = float(res @ res), 1e-2
+    for _ in range(iters):
+        J = np.empty((len(res), len(x)))
+        for j in range(len(x)):
+            xh = x.copy()
+            xh[j] += 1e-6
+            J[:, j] = (residuals(xh) - res) / 1e-6
+        A, g = J.T @ J, J.T @ res
+        better = False
+        while lam < 1e8:
+            try:
+                step = np.linalg.solve(A + lam * np.diag(np.maximum(np.diag(A), 1e-8)), -g)
+            except np.linalg.LinAlgError:
+                lam *= 10
+                continue
+            trial = x + np.clip(step, -1.0, 1.0)
+            res_t = residuals(trial)
+            cost_t = float(res_t @ res_t)
+            if math.isfinite(cost_t) and cost_t < cost:
+                better = cost - cost_t > 1e-7 * cost
+                x, res, cost, lam = trial, res_t, cost_t, lam / 5
+                break
+            lam *= 10
+        if not better:
+            break
+    return x, cost
+
+
+def fit_curve(F: float, K, iv, T: float, r: float) -> dict | None:
+    """The SVI smile through the implied volatilities `iv` at strikes `K`, weighted by vega so that strikes
+    whose price barely depends on volatility do not steer it. None with fewer than CURVE_QUOTES of them."""
+    K, iv = np.asarray(K, dtype=float), np.asarray(iv, dtype=float)
+    ok = np.isfinite(iv) & (iv > 0)
+    if ok.sum() < CURVE_QUOTES:
+        return None
+    K, iv = K[ok], iv[ok]
+    atm = float(iv[np.argmin(np.abs(np.log(K / F)))])
+    sd = atm * math.sqrt(T)
+    k = np.log(K / F) / sd
+    vega = greeks(F, K, T, iv, r, True)["vega"]
+    weight = np.maximum(vega / vega.max(), 0.01)
+
+    def residuals(x):
+        return (np.sqrt(np.maximum(_svi(x, k), 1e-8)) - iv / atm) * weight
+
+    found = []
+    for a, b, rho, m, s in _CURVE_STARTS:
+        found.append(_least_squares(residuals, np.array([a, math.log(b), math.atanh(rho), m, math.log(s)])))
+    x, _ = min(found, key=lambda f: f[1])
+    error = np.sqrt(np.maximum(_svi(x, k), 1e-8)) * atm - iv
+    return {"x": x, "sd": sd, "atm": atm, "quotes": int(len(K)),
+            "rmse_vol_points": float(math.sqrt(np.mean(error ** 2)) * 100.0)}
+
+
+def curve_iv(curve: dict, F: float, K) -> np.ndarray:
+    k = np.log(np.asarray(K, dtype=float) / F) / curve["sd"]
+    return np.sqrt(np.maximum(_svi(curve["x"], k), 1e-8)) * curve["atm"]
+
+
 # ---------------------------------------------------------------- the chain
 def _moment(value: str) -> datetime:
     t = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -391,6 +469,17 @@ def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) 
             "_mids": {"K": K, "otm_call": otm_call, "otm_mid": otm_mid}}
 
 
+def _compare(row: dict, key: str, m: dict, i: int, quoted: set, price: float, iv: float) -> None:
+    """Adds to row[key] how far the strike's out of the money quote sits from `price`."""
+    side = row["call" if m["otm_call"][i] else "put"]
+    if not (side and math.isfinite(price) and float(m["K"][i]) in quoted):
+        return
+    diff = float(m["otm_mid"][i] - price)
+    half = (side["ask"] - side["bid"]) / 2
+    row[key] |= {"mispricing": _clean(diff), "beyond_spread": bool(abs(diff) > half),
+                 "iv_points": _clean((row["iv"] - iv) * 100) if math.isfinite(iv) else None}
+
+
 def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = True,
                   start: dict | None = None, fit: list[str] | None = None, prev_at: str | None = None) -> dict:
     """One snapshot of one underlying. `rate` is the annual risk free rate as a fraction.
@@ -420,20 +509,25 @@ def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = T
             why = str(e)
     for s in done:
         m, used = s.pop("_mids"), s.pop("fit")
+        quoted = set(used["K"].tolist())
+        # The fair curve is one expiry's own, so every expiry gets one, whatever Heston was fitted to.
+        curve = fit_curve(s["forward"], used["K"], used["iv"], s["T"], rate) if s["forward_strikes"] >= 2 else None
+        s["curve"] = None
+        if curve:
+            s["curve"] = {"quotes": curve["quotes"], "rmse_vol_points": curve["rmse_vol_points"]}
+            fair_iv = curve_iv(curve, s["forward"], m["K"])
+            fair = black76(s["forward"], m["K"], s["T"], fair_iv, rate, m["otm_call"])
+            for i, row in enumerate(s["rows"]):
+                row["fair"] = {"price": _clean(fair[i]), "iv": _clean(fair_iv[i])}
+                _compare(row, "fair", m, i, quoted, fair[i], fair_iv[i])
         if not model:
             continue
         price = heston_price(s["forward"], m["K"], s["T"], rate, model["params"], m["otm_call"])
         iv = implied_vol(price, s["forward"], m["K"], s["T"], rate, m["otm_call"])
-        quoted = set(used["K"].tolist())
         s["fitted"] = len(quoted) >= 3 and (fit is None or s["expiry"] in fit)
         for i, row in enumerate(s["rows"]):
-            side = row["call" if m["otm_call"][i] else "put"]
             row["model"] = {"price": _clean(price[i]), "iv": _clean(iv[i])}
-            if side and math.isfinite(price[i]) and float(m["K"][i]) in quoted:
-                diff = float(m["otm_mid"][i] - price[i])
-                half = (side["ask"] - side["bid"]) / 2
-                row["model"] |= {"mispricing": _clean(diff), "beyond_spread": bool(abs(diff) > half),
-                                 "iv_points": _clean((row["iv"] - iv[i]) * 100) if math.isfinite(iv[i]) else None}
+            _compare(row, "model", m, i, quoted, price[i], iv[i])
     if model:
         # Do not pass an unresolved calibration to scenario simulation.
         checked = sum(row.get("model", {}).get("mispricing") is not None

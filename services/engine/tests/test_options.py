@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from engine.options import (IST, OptionsError, analyze_chain, black76, calibrate_heston, fit_garch, forecast,
+from engine.options import (IST, OptionsError, analyze_chain, black76, calibrate_heston, curve_iv, fit_curve, fit_garch, forecast,
                             garch_variances, greeks, heston_price, implied_forward, implied_vol, sessions_left,
                             simulate_garch, simulate_heston)
 
@@ -274,3 +274,27 @@ def test_the_previous_close_gives_each_contracts_earlier_volatility():
     without = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, 0.06, heston=False)
     assert without["slices"][0]["skew_prev"] is None
     assert "iv_prev" not in without["slices"][0]["rows"][0]["call"]
+
+
+def test_the_fair_curve_follows_a_smile_and_flags_one_quote_off_it():
+    F, T, r = 22000.0, 5 / 365, 0.06
+    K = np.arange(21000.0, 23050.0, 50.0)
+    k = np.log(K / F) / (0.12 * math.sqrt(T))
+    true = 0.12 * np.sqrt(0.7 + 0.25 * (-0.4 * k + np.sqrt(k ** 2 + 1.2)))       # an SVI smile
+    curve = fit_curve(F, K, true, T, r)
+    assert curve["quotes"] == len(K) and curve["rmse_vol_points"] < 0.01
+    assert curve_iv(curve, F, K) == pytest.approx(true, abs=2e-4)
+    assert fit_curve(F, K[:7], true[:7], T, r) is None
+    expiry = "2026-03-07T15:30:00+05:30"
+    T = (datetime.fromisoformat(expiry) - datetime.fromisoformat(NOW)).total_seconds() / (365 * 86400)
+    quotes = []
+    for right in ("C", "P"):
+        mid = black76(F, K, T, true, r, right == "C")
+        for strike, price in zip(K, mid):
+            price += 25.0 if (strike == 22300.0 and right == "C") else 0.0
+            quotes.append({"strike": float(strike), "right": right, "bid": float(max(price - 0.5, 0.05)),
+                           "ask": float(price + 0.5)})
+    out = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, r, heston=False)
+    rows = {row["strike"]: row for row in out["slices"][0]["rows"]}
+    assert rows[22300.0]["fair"]["beyond_spread"] and rows[22300.0]["fair"]["mispricing"] > 15
+    assert abs(rows[22000.0]["fair"]["mispricing"]) < 2 and "model" not in rows[22000.0]
