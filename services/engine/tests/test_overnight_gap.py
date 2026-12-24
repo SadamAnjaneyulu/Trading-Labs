@@ -144,3 +144,16 @@ def test_lightgbm_runs_where_it_is_installed(fixed):
     t = og.table(*made(pull=0.006))
     out = og.learning(t)
     assert out["scores"]["chance"]["LightGBM"] < out["scores"]["chance"]["usual shares"]
+
+
+def test_the_checks_run_and_the_approved_gap_matches_the_test(fixed):
+    from engine.forecasting import overnight_gap_checks as checks
+
+    bars, vix = made(pull=0.006)
+    t = og.table(bars, vix)
+    out = checks.checks(t, checks.prices(bars))
+    approved = out["targets"]["first price (the approved gap)"]
+    mark = og.test(t, {"chance": "logistic", "percentiles": "HAR width"})["verdict"]["up, down, flat"]
+    assert approved["same forecast"]["gain"] == pytest.approx(mark["against"]["usual shares"]["gain"])
+    assert approved["same forecast"]["direction"] > 0.6
+    assert set(out["inputs, rank correlation with the gap"]) == set(og.NAMES)
