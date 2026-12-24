@@ -37,4 +37,5 @@ appeared. Prices in `equity` are not adjusted for splits or bonuses.
 ## Running
 
 From the Actions tab: `sample` first (stores nothing), then `download`. A run stops itself before GitHub's six hour
-limit; run `download` again to continue or to add new days.
+limit; run `download` again to continue or to add new days. Each run ends by rebuilding the clean tables from every
+raw copy. A day NSE answers with another day's file (it does this for some holidays) is not stored.

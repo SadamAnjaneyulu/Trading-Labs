@@ -41,7 +41,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
 from .lake import Lake, _parquet_bytes
 
@@ -70,6 +69,10 @@ class Blocked(NseError):
 
 class BadFile(NseError):
     pass
+
+
+class OtherDay(BadFile):
+    """NSE answered with another day's file."""
 
 
 def url_of(dataset: str, day: date) -> str:
@@ -135,7 +138,8 @@ def _text(body: bytes) -> str:
 
 
 def _rows(text: str) -> list[list[str]]:
-    return [[c.strip() for c in r] for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
+    # splitlines, because some of NSE's files end lines with a bare carriage return
+    return [[c.strip() for c in r] for r in csv.reader(text.splitlines()) if any(c.strip() for c in r)]
 
 
 def shape(body: bytes) -> str:
@@ -163,6 +167,13 @@ def _header(rows: list[list[str]], *needed: str) -> int:
 
 def check(dataset: str, day: date, body: bytes) -> tuple[bytes, int]:
     """The raw bytes to keep (gzipped CSV) and their data rows. BadFile when this is not that day's file."""
+    try:
+        return _check(dataset, day, body)
+    except (csv.Error, IndexError, KeyError, ValueError) as e:
+        raise BadFile(f"could not be read ({type(e).__name__})") from e
+
+
+def _check(dataset: str, day: date, body: bytes) -> tuple[bytes, int]:
     if body[:200].lstrip().startswith(b"<"):
         raise BadFile("a web page, not a file")
     if dataset == "fo":
@@ -187,7 +198,7 @@ def check(dataset: str, day: date, body: bytes) -> tuple[bytes, int]:
             cells = line.split(",")
             if len(cells) > max(kind, when) and cells[kind].strip() in types:
                 if _day_of(cells[when]) != day:
-                    raise BadFile(f"holds {cells[when].strip()}, not {day}")
+                    raise OtherDay(f"holds {cells[when].strip()}, not {day}")
                 keep.append(line)
         if len(keep) == 1:
             raise BadFile("no index rows")
@@ -199,13 +210,17 @@ def check(dataset: str, day: date, body: bytes) -> tuple[bytes, int]:
         if not data:
             raise BadFile("no rows")
         inside = _day_of(data[0][[c.upper() for c in rows[i]].index("DATE1")])
-        if inside != day:
-            raise BadFile(f"holds {inside}, not {day}")
+        if inside is not None and inside != day:
+            raise OtherDay(f"holds {inside}, not {day}")
+        if inside is None:
+            raise BadFile("no readable date")
     else:
         i = _header(rows, "Client Type")
         data = [r for r in rows[i + 1:] if r[0].upper() in ("CLIENT", "DII", "FII", "PRO", "TOTAL")]
         if len(data) < 5:
             raise BadFile("a participant is missing")
+    if any(len(r) < sum(bool(c) for c in rows[i]) for r in data):
+        raise BadFile("a row is cut short")
     return gzip.compress(body, mtime=0), len(data)
 
 
@@ -309,8 +324,13 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
     missing = {d: set(led[d]["missing"]) for d in datasets}
     count = {d: {"stored": 0, "missing": 0, "bad": 0, "failed": 0} for d in datasets}
     day, floor = today, max(since or date.min, min(STARTS[d] for d in datasets))
-    touched: set[tuple[str, int]] = set()
     unsaved, bad_run, stopped = 0, 0, None
+
+    def keep():
+        for d in datasets:
+            led[d]["missing"] = sorted(missing[d])
+        _save(lake, led)
+
     try:
         while day >= floor:
             if clock() - began > max_minutes * 60:
@@ -322,6 +342,9 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
                 if day < STARTS[d] or iso in led[d]["done"] or iso in missing[d]:
                     continue
                 old = (today - day).days > RECENT_DAYS
+                seen = led[d]["bad"].get(iso)
+                if old and seen and seen.startswith("holds "):
+                    continue                    # NSE answers some holidays with the day before: asked once is enough
                 if closed:
                     body = modified = None
                 else:
@@ -344,9 +367,12 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
                     kept, rows = check(d, day, body)
                 except BadFile as e:
                     say(f"{d} {iso}: not stored, {e}")
+                    if d.startswith("participant") and not isinstance(e, OtherDay):
+                        say(shape(body))
                     led[d]["bad"][iso] = str(e)
                     count[d]["bad"] += 1
-                    bad_run += 1
+                    unsaved += 1
+                    bad_run += seen is None     # a day already known to be bad says nothing new about NSE
                     if bad_run >= 20:
                         raise Blocked(f"20 files in a row were not what was asked for, the last: {e}")
                     continue
@@ -354,31 +380,25 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
                 lake.store.put(raw_key(d, day), kept)
                 led[d]["done"][iso] = {"rows": rows, "published": modified}
                 led[d]["bad"].pop(iso, None)
-                touched.add((d, day.year))
                 count[d]["stored"] += 1
                 unsaved += 1
                 if count[d]["stored"] % 100 == 1:
                     say(f"{d}: {count[d]['stored']} stored, now at {iso}")
             if unsaved >= 100:
-                for d in datasets:
-                    led[d]["missing"] = sorted(missing[d])
-                _save(lake, led)
+                keep()
                 unsaved = 0
             day -= timedelta(days=1)
     except Blocked as e:
         stopped = str(e)
-    for d in datasets:
-        led[d]["missing"] = sorted(missing[d])
-    _save(lake, led)
-    return {"datasets": count, "requests": client.calls, "stopped": stopped, "reached": day.isoformat(),
-            "touched": sorted(touched)}
+    finally:                                    # also on an unexpected error: what was done is not asked again
+        keep()
+    return {"datasets": count, "requests": client.calls, "stopped": stopped, "reached": day.isoformat()}
 
 
-def rebuild(lake: Lake, touched=None, say=print) -> dict:
-    """Clean tables from the raw copies. touched: (dataset, year) pairs, all stored ones when None."""
+def rebuild(lake: Lake, say=print) -> dict:
+    """Clean tables from every raw copy, so a run that died before this step is made good by the next one."""
     led = _ledger(lake)
-    have = {(d, int(day[:4])) for d in DATASETS for day in led[d]["done"]}
-    want = have if touched is None else set(map(tuple, touched))
+    want = {(d, int(day[:4])) for d in DATASETS for day in led[d]["done"]}
     out = {}
 
     def days(d, year=None):
@@ -485,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     since = date.fromisoformat(a.since) if a.since else None
     result = download(lake, Client(), datasets, datetime.now(IST).date(), since, a.max_minutes)
-    rebuild(lake, result.pop("touched"))
+    rebuild(lake)
     print(json.dumps(result, indent=1))
     print(json.dumps(coverage(lake), indent=1))
     return 0 if result["stopped"] in (None, "time") else 1

@@ -1,9 +1,8 @@
 """The NSE puller against made up files: no network and no real prices."""
 import gzip
 import io
-import json
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 
 import pyarrow.parquet as pq
 import pytest
@@ -91,7 +90,7 @@ def test_pull_stores_both_formats_without_stock_derivatives(tmp_path):
     lake, fake = Lake(str(tmp_path)), FakeNse(SESSIONS)
     r = nh.download(lake, client(fake), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
     assert r["stopped"] is None and r["datasets"]["fo"]["stored"] == 2
-    nh.rebuild(lake, r["touched"], say=quiet)
+    nh.rebuild(lake, say=quiet)
     t = pq.read_table(io.BytesIO(lake.store.get("nse/fo_index/year=2024/data.parquet"))).to_pylist()
     assert {x["format"] for x in t} == {"legacy", "udiff"} and len(t) == 4
     assert {x["symbol"] for x in t} == {"NIFTY", "BANKNIFTY"}
@@ -168,3 +167,49 @@ def test_urls_follow_nse_names():
     assert nh.url_of("fo", date(2024, 7, 8)).endswith("BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv.zip")
     assert nh.url_of("participant_oi", date(2026, 12, 11)).endswith("/nsccl/fao_participant_oi_11122026.csv")
     assert nh.url_of("equity", date(2020, 1, 2)).endswith("/sec_bhavdata_full_02012020.csv")
+
+
+def test_bare_carriage_returns_are_line_endings():
+    day = date(2022, 8, 1)
+    for dataset, body in (("participant_oi", participant_file(day, "participant_oi")), ("equity", equity_file(day))):
+        kept, rows = nh.check(dataset, day, body.replace(b"\n", b"\r"))
+        assert rows == (2 if dataset == "equity" else 5)
+    assert len(nh.equity_rows(day, kept)) == 2
+
+
+def test_a_row_cut_short_is_not_stored():
+    day = date(2022, 8, 1)
+    with pytest.raises(nh.BadFile):
+        nh.check("participant_oi", day, participant_file(day, "participant_oi").replace(b"FII,1,2,", b"FII,1,2\r,"))
+
+
+class HolidayNse(FakeNse):
+    """Answers every equity request for a holiday with an older day's file, as NSE does."""
+    def __call__(self, url):
+        status, body, modified = super().__call__(url)
+        if status == 404 and "sec_bhavdata_full" in url:
+            return 200, equity_file(date(2020, 1, 1)), modified
+        return status, body, modified
+
+
+def test_a_resumed_run_is_not_stopped_by_old_holiday_answers(tmp_path):
+    sessions = [date(2024, 1, 1) + timedelta(days=i) for i in range(0, 214) if i % 7 in (0, 1, 2, 3)]  # Fridays shut
+    lake, fake = Lake(str(tmp_path)), HolidayNse(sessions)
+    args = dict(datasets=("fo", "equity"), today=date(2024, 8, 1), since=date(2024, 1, 1), say=quiet)
+    first = nh.download(lake, client(fake), **args)
+    assert first["stopped"] is None and first["datasets"]["equity"]["bad"] > 20
+    again = nh.download(lake, client(fake), **args)
+    assert again["stopped"] is None and again["datasets"]["equity"]["bad"] < 10      # only the last few days
+
+
+def test_an_unexpected_error_still_saves_what_was_done(tmp_path):
+    lake, fake = Lake(str(tmp_path)), FakeNse(SESSIONS)
+
+    def get(url):
+        if "05JUL2024" in url:
+            raise RuntimeError("boom")
+        return fake(url)
+
+    with pytest.raises(RuntimeError):
+        nh.download(lake, nh.Client(get=get, sleep=lambda s: None), ("fo",), date(2024, 7, 8), say=quiet)
+    assert nh.coverage(lake)["fo"]["days"] == 1
