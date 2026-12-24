@@ -195,7 +195,7 @@ export type SeriesStatsResult = {
   days?: DayStats;
 };
 export type DayStats = {
-  sessions: number; range_pct_median: number | null; range_pct_90: number | null; move_pct_median_abs: number | null; move_pct_90_abs: number | null;
+  sessions: number; range_pct_mean?: number | null; range_pct_median: number | null; range_pct_90: number | null; move_pct_median_abs: number | null; move_pct_90_abs: number | null;
   up_day_share: number | null; open_to_close_up_share: number | null; gap_pct_median_abs: number | null; gap_fill_share: number | null;
 };
 export type RelationshipResult = {

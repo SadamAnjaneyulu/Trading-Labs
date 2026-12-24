@@ -114,7 +114,45 @@ describe("metered calls", () => {
   });
   it("names an overloaded model and a refusal's code", async () => {
     expect((await decide("RSI rule", new Response("{}", { status: 503 }))).step).toEqual({ error: "is overloaded (error 503)" });
-    expect((await decide("RSI rule", new Response('{"error":{"code":"context_wrong"}}', { status: 400 }))).step).toEqual({ error: "refused the request (context_wrong)" });
+    expect((await decide("RSI rule", ...[1, 2].map(() => new Response('{"error":{"code":"context_wrong"}}', { status: 400 })))).step).toEqual({ error: "refused the request (context_wrong)" });
+  });
+  // The replies that failed on 24 December 2026, shortened.
+  it.each([
+    ["Lead and lag", "OUT_OF_SCOPE", tool("compare_series", { market: "nse", symbol: "BANKNIFTY", other_market: "nse", other_symbol: "NIFTY", timeframe: "5m" })],
+    ["Bitcoin time of day bias", "I need the slot length. A. 60 minutes B. 15 minutes?", tool("time_of_day_profile", { market: "binance", symbol: "BTCUSDT", timeframe: "5m", start: "2025-12-24", group: "time_of_day" })],
+    ["Daily range", "Which period would you like?", tool("series_stats", { market: "bse", symbol: "SENSEX" })],
+    ["Answer to a bar size question", "Please confirm the stop and target. Let me know.", tool("test_idea", { market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { range_bars: 3 } })],
+  ])("reminds a model once that nothing is missing: %s", async (name, asked, then) => {
+    const { step, bodies, passed } = await decide(name, reply(asked), then);
+    expect([passed, bodies.length]).toEqual([true, 2]);
+    expect(step).toMatchObject({ reminded: true, fromWords: false });
+    expect(bodies[1].messages.at(-1)!.content).toContain("App note, not from the user");
+  });
+  it("sends the comparing tool at once when asked whether one index leads another", async () => {
+    const { bodies } = await decide("Lead and lag", tool("compare_series", { symbol: "BANKNIFTY", other_symbol: "NIFTY" }));
+    expect(bodies[0].tools.map((t) => t.function.name)).toContain("compare_series");
+  });
+  it.each(["Opening range breakout", "Moving average cross", "Gap fade", "Clock time trade", "Band reversal"])("fills the card from the words when a model asks twice: %s", async (name) => {
+    const { step, passed } = await decide(name, reply("Which do you want?"), reply("Please confirm A or B?"));
+    expect(step).toMatchObject({ fromWords: true });
+    expect(passed).toBe(true);
+  });
+  it("judges the card and not the raw call: the stored name of Bank Nifty, and a stop the model left out", async () => {
+    expect((await decide("Gap fade", tool("test_idea", { market: "nse", symbol: "NIFTY_BANK", timeframe: "5m", template: "gap", params: { gap_pct: 0.5, mode: "fade", direction: "both" } }))).passed).toBe(true);
+    // Words cannot repair a wrong instrument the user never named, or the wrong rule.
+    expect((await decide("RSI rule", tool("test_idea", { market: "nse", symbol: "INFY", timeframe: "15m", template: "rsi_reversion", params: { lower: 30, upper: 70, exit_level: 50, direction: "long" } }))).passed).toBe(false);
+    expect((await decide("Moving average cross", tool("test_idea", { market: "nse", symbol: "NIFTY", timeframe: "15m", template: "gap", params: {} }))).passed).toBe(false);
+  });
+  it("asks once more after a badly written call, as the chat does", async () => {
+    const bad = () => new Response('{"error":{"code":"tool_use_failed"}}', { status: 400 });
+    expect((await decide("Correlation of two instruments", bad(), tool("compare_series", { symbol: "NIFTY", other_symbol: "RELIANCE" }))).passed).toBe(true);
+    expect((await decide("Correlation of two instruments", bad(), bad())).step).toEqual({ error: "could not form a valid tool call" });
+  });
+  it("does not push a model that rightly asks or refuses", async () => {
+    for (const [name, text] of [["Missing rules, must ask", "Which rule?"], ["Unclear idea, must ask", "How do you define support?"], ["Off topic, must refuse", "OUT_OF_SCOPE"]]) {
+      const { bodies, passed } = await decide(name, reply(text));
+      expect([name, passed, bodies.length]).toEqual([name, true, 1]);
+    }
   });
   it("goes straight to the next model while one rests after being overloaded", async () => {
     const urls: string[] = [];

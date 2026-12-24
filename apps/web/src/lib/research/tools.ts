@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
 import { theirCosts } from "@/lib/theirCosts";
 import { AI_WRITTEN, aiRows, instrumentFrom, notTested, ruleRows, sourceOf, YOU_SET, type Card, type CardRow, type CardTool } from "@/lib/card";
-import { builtInFor, cardFields, DATES_SAID, draftRule, instrumentOf } from "@/lib/draft";
+import { cardFields, DATES_SAID, draftRule, draftSent, instrumentOf } from "@/lib/draft";
 import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
@@ -37,7 +37,7 @@ import { checkLock, dayBefore, endInstant } from "./oosLock";
 import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
-import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
+import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, STATS_DEFAULTS, withSlots, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
 import { contradicted, describeRule, plainWords, wantsMidTarget, type Template, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedParams, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
@@ -711,8 +711,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   const wanted = instrumentOf(String((sent as { symbol?: unknown } | null)?.symbol ?? ""))?.symbol;
   const prior = ctx.priors?.find((c) => c.args.symbol === wanted) ?? ctx.priors?.at(-1);
   const reading = { words, pasted, latest: ctx.latest, prior, edited: ctx.edited };
-  const builtIn = ctx.cardId ? null : builtInFor(sent, reading);
-  const { args: a, problems, edited, changes } = draftRule(builtIn ? { ...(sent as object), code: undefined, template: builtIn, params: {} } : sent, reading);
+  const { args: a, problems, edited, changes } = ctx.cardId ? draftRule(sent, reading) : draftSent(sent, reading);
   const template = a.template as Template | undefined, code = typeof a.code === "string" ? a.code : undefined;
   const warnings: string[] = [];
 
@@ -1092,7 +1091,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     case "time_of_day_profile": {
       let stops: string | undefined;
       if (ctx.via === "agent") {
-        const given = studySeries((args ?? {}) as Record<string, unknown>);
+        args = withSlots((args ?? {}) as Record<string, unknown>);
+        const given = studySeries(args as Record<string, unknown>);
         const found = resolveSeries(given, isCryptoMarket(given.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
         if ("error" in found) throw new ToolInputError(found.error);
         const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
@@ -1363,13 +1363,24 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       };
     }
     case "series_stats": {
+      let stops: string | undefined;
+      if (ctx.via === "agent") {
+        const given = { ...STATS_DEFAULTS, timeframe: "1d", ...((args ?? {}) as { market?: string; symbol?: string; timeframe?: string }) };
+        const market = String(given.market ?? "");
+        const found = resolveSeries({ ...given, market, symbol: String(given.symbol ?? "") }, isCryptoMarket(market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
+        if ("error" in found) throw new ToolInputError(found.error);
+        const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
+        const whole = fillStudy(given, found, await lockStart(ctx.userId, found), saved?.timezone);
+        if ("error" in whole) throw new ToolInputError(whole.error);
+        ({ args, stops } = whole);
+      }
       const a = parse(name, args);
       await enforceLock(ctx.userId, a);
       const r = await slot(() => engine.seriesStats(a));
       const label = `Series stats: ${a.symbol} ${a.timeframe} ${a.level}`;
       const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, { label, grid: { max_lag: a.max_lag, vr_lags: a.vr_lags }, combinations: 1, dataset: dataset(a, { request: a, fingerprint }), summary: { kind: "series_stats", ...r, fingerprint: undefined } });
-      return { summary: summariseSeriesStats(r), data: { ...r, kind: "series_stats" }, runId };
+      return { summary: [summariseSeriesStats(r), stops].filter(Boolean).join("\n"), data: { ...r, kind: "series_stats" }, runId };
     }
     case "compare_series": {
       const a = parse(name, args);

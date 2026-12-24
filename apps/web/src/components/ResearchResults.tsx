@@ -554,7 +554,7 @@ function DayStatsGrid({ d }: { d: DayStats }) {
   return (
     <StatGrid
       items={[
-        ["Daily range", `${num(d.range_pct_median)}%`, `9 in 10 under ${num(d.range_pct_90)}%`],
+        ["Daily range", `${num(d.range_pct_mean ?? d.range_pct_median)}%`, `${d.range_pct_mean == null ? "" : `average. Middle day ${num(d.range_pct_median)}%, `}9 in 10 under ${num(d.range_pct_90)}%`],
         ["Daily move", `${num(d.move_pct_median_abs)}%`, `9 in 10 under ${num(d.move_pct_90_abs)}%`],
         ["Up days", share(d.up_day_share), `above the open ${share(d.open_to_close_up_share)}`],
         ["Opening gap", `${num(d.gap_pct_median_abs)}%`, `filled same day ${share(d.gap_fill_share)}`],

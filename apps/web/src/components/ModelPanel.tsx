@@ -25,7 +25,7 @@ export function ModelPanel({ providers, stats, cases }: { providers: Provider[];
     const fresh = need.every((n) => n === 0);
     setBusy(provider);
     setResults([]);
-    let stopped = "";
+    let stopped = "", slow = 0;
     cases: for (let index = 0; index < cases.length; index++) for (let time = 0; time < (fresh ? RUNS : need[index]); time++) {
       setNote(`${PROVIDER_NAMES[provider]}: request ${index + 1} of ${cases.length}, run ${time + 1}`);
       let answer: Answer = {};
@@ -39,8 +39,9 @@ export function ModelPanel({ providers, stats, cases }: { providers: Provider[];
       }
       const text = answer.did ?? answer.error ?? "has no free allowance left today";
       setResults((all) => [...all, { name: cases[index], passed: answer.passed, text }]);
-      // Today's allowance is gone, the key is wrong or the model is overloaded: the rest would fail the same way.
-      if (answer.passed === undefined && (answer.waitMs !== undefined || /key|allowance|quota|overloaded|in time/.test(text))) {
+      // One slow answer is left unscored. Two in a row, no allowance, a wrong key or an overload: the rest would fail the same way.
+      slow = answer.passed === undefined && /in time/.test(text) ? slow + 1 : 0;
+      if (slow > 1 || answer.passed === undefined && (answer.waitMs !== undefined || /key|allowance|quota|overloaded/.test(text))) {
         stopped = `Stopped: ${PROVIDER_NAMES[provider]} ${text}. Results so far are kept. Press Test later to carry on.`;
         break cases;
       }
@@ -56,7 +57,7 @@ export function ModelPanel({ providers, stats, cases }: { providers: Provider[];
     <section className="panel lg:col-span-2">
       <h2 className="panel-title">Agent models</h2>
       <p className="mb-4 leading-relaxed text-dim">
-        Tried in this order. Counts cover the last 7 days. A test asks {cases.length} fixed questions, follows the model past look ups to what it decides, and counts one as passed only if it is right {RUNS} times out of {RUNS}.
+        Tried in this order. Counts cover the last 7 days. A test asks {cases.length} fixed questions, follows the model past look ups, gives it the one reminder the agent gives, and judges the card you would see. A question passes only if it is right {RUNS} times out of {RUNS}.
         It runs no backtest and uses at least {cases.length * RUNS} calls when all pass. Groq and Gemini Flash allow fewer than that a day, and a test there leaves less for the agent.
         Press Test again another day to carry on.
         Gemini&apos;s free plan lets Google read what is sent and use it to improve its products.
