@@ -241,3 +241,17 @@ textarea.input {
 tr:has([data-gone]) {
   display: none;
 }
+
+/* a money figure that has just changed lights up once, so the eye finds what moved */
+@keyframes tick-up {
+  from { background-color: var(--color-gain-soft); }
+}
+@keyframes tick-down {
+  from { background-color: var(--color-loss-soft); }
+}
+@utility tick-up {
+  animation: tick-up 1.2s ease-out;
+}
+@utility tick-down {
+  animation: tick-down 1.2s ease-out;
+}

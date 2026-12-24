@@ -3,24 +3,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { brokerStatus, loadPortfolio } from "@/app/brokerActions";
-import { BROKER_NAMES, type BrokerId, type BrokerStatus, type Holding, type Order, type Portfolio } from "@/lib/brokers/types";
-import { Empty, ErrorNote, Kpi, SectionHead } from "./ui";
-
-const money = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const count = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 });
-const clock = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const day = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
-
-const amount = (value: number | null) => (value === null ? "–" : money.format(value));
-const tone = (value: number | null) => (value === null || value === 0 ? "" : value > 0 ? "text-gain" : "text-loss");
-const signed = (value: number | null) => (value === null ? "–" : (value > 0 ? "+" : "") + money.format(value));
-const Signed = ({ value }: { value: number | null }) => <span className={tone(value)}>{signed(value)}</span>;
-
-/** "2026-12-24 09:31:05" as "24 Dec, 09:31:05". Anything else is shown as the broker wrote it. */
-function orderTime(at: string) {
-  const m = /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)$/.exec(at);
-  return m ? `${day.format(new Date(`${m[1]}T00:00:00Z`))}, ${m[2]}` : at || "–";
-}
+import { BROKER_NAMES, type BrokerId, type BrokerStatus, type Holding, type Portfolio } from "@/lib/brokers/types";
+import { Lines, Orders, rejected, type OrderView } from "./portfolio/Blotter";
+import { amount, clock, money, Signed, signed, tone } from "./portfolio/format";
+import { extremes, PnlCurve, usePnlHistory } from "./portfolio/PnlCurve";
+import { Empty, ErrorNote } from "./ui";
 
 /** How often one account is read again. ICICI allows 5,000 calls a day, shared with the live market pages. */
 export const refreshEvery = (id: BrokerId) => (id === "icici" ? 60_000 : 15_000);
@@ -42,7 +29,7 @@ export function sum(values: (number | null)[]) {
   return { total: known.length || !values.length ? known.reduce((a, b) => a + b, 0) : null, left: values.length - known.length };
 }
 
-type Loaded = { portfolio?: Portfolio; error?: string; loading: boolean; at?: string };
+type Loaded = { portfolio?: Portfolio; error?: string; loading: boolean; at?: string; ms?: number };
 type Account = { id: BrokerId; name: string; status: BrokerStatus; data: Loaded | undefined };
 type Part = "holdings" | "positions" | "funds" | "orders";
 
@@ -70,75 +57,59 @@ function missing(unread: string[], waiting: string[], unpriced = 0) {
 
 /** Says "none" only when every account has answered. */
 function Nothing({ what, unread, waiting }: { what: string; unread: string[]; waiting: string[] }) {
-  if (waiting.length) return <p className="hint">Reading {waiting.join(", ")}…</p>;
-  if (unread.length) return <p className="hint">{unread.join(", ")}: {what} could not be read.</p>;
-  return <p className="hint">No {what}.</p>;
+  if (waiting.length) return <p className="hint py-4">Reading {waiting.join(", ")}…</p>;
+  if (unread.length) return <p className="hint py-4">{unread.join(", ")}: {what} could not be read.</p>;
+  return <p className="hint py-4">No {what}.</p>;
 }
 
-type Column = [title: string, classes?: string];
-/** On a phone the broker moves under the symbol, so the figures that matter fit sooner. */
-const WIDE = "hidden sm:table-cell";
+const Stat = ({ label, children, note }: { label: string; children: React.ReactNode; note?: string }) => (
+  <div className="min-w-0">
+    <dt className="text-[13.5px] text-mute">{label}</dt>
+    <dd className="figure text-[17px] font-semibold">{children}</dd>
+    {note && <dd className="hint">{note}</dd>}
+  </div>
+);
 
-function Table({ label, head, width, children }: { label: string; head: Column[]; width: string; children: React.ReactNode }) {
+/** One broker's money: what can be used, and how much of it is tied up. */
+function Funds({ account }: { account: Account }) {
+  const funds = account.data?.portfolio?.funds;
+  const main = funds?.find((f) => f.label !== "Margin in use");
+  const used = funds?.find((f) => f.label === "Margin in use")?.value;
+  // A share is only meaningful where the main figure is what is left to trade with.
+  const share = main?.label === "Available to trade" && used !== undefined && used >= 0 && main.value >= 0 && used + main.value > 0
+    ? Math.round((used / (used + main.value)) * 100) : null;
   return (
-    <div className="max-h-[420px] overflow-auto">
-      <table aria-label={label} className={`w-full text-[14.5px] ${width}`}>
-        <thead className="sticky top-0 bg-panel text-left text-mute">
-          <tr>
-            {head.map(([title, classes]) => <th key={title} scope="col" className={`py-1.5 pr-3 font-medium ${classes ?? ""}`}>{title}</th>)}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
+    <div role="group" aria-label={`${account.name} balance`} className="space-y-2 border-b border-line-soft pb-4 last:border-b-0 last:pb-0">
+      <p className="flex items-baseline justify-between gap-3 text-[14.5px]">
+        <span className="font-semibold">{account.name} <span className="font-normal text-mute">{account.status.account}</span></span>
+        <span className="figure text-[13px] text-mute">{account.data?.at ?? (account.data?.error ? "Not read" : "Reading…")}</span>
+      </p>
+      {main && (
+        <p>
+          <span className="figure text-[26px] font-bold leading-tight">₹{money.format(main.value)}</span>
+          <span className="block text-[13.5px] text-mute">{main.label}</span>
+        </p>
+      )}
+      {used !== undefined && (
+        <div>
+          {share !== null && (
+            <div role="meter" aria-label={`${account.name} margin in use`} aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-raise">
+              <span className="block h-full rounded-full bg-accent" style={{ width: `${share}%` }} />
+            </div>
+          )}
+          <p className="mt-1 text-[13.5px] text-dim">Margin in use <span className="figure">₹{money.format(used)}</span>{share !== null && ` (${share}%)`}</p>
+        </div>
+      )}
+      {funds?.filter((f) => f !== main && f.label !== "Margin in use").map((f) => (
+        <p key={f.label} className="flex justify-between gap-3 text-[13.5px] text-dim"><span>{f.label}</span><span className="figure">₹{money.format(f.value)}</span></p>
+      ))}
+      {account.data?.portfolio && funds === null && <p className="hint">Balance could not be read.</p>}
+      {account.data?.error && <ErrorNote>{account.data.error} {account.data.portfolio && `Showing figures from ${account.data.at}.`}</ErrorNote>}
     </div>
   );
 }
 
-const Instrument = ({ symbol, extra, broker }: { symbol: string; extra: string[]; broker: string }) => (
-  <th scope="row" className="py-1.5 pr-3 text-left font-medium">
-    {symbol} <span className="font-normal text-mute">{extra.filter(Boolean).join(" · ")}</span>
-    <span className="hint block font-normal sm:hidden">{broker}</span>
-  </th>
-);
-
-function Lines({ label, rows }: { label: string; rows: (Holding & { broker: string })[] }) {
-  return (
-    <Table label={label} width="min-w-[480px]" head={[["Symbol"], ["Profit or loss", "text-right"], ["Quantity", "text-right"], ["Average cost", "text-right"], ["Last price", "text-right"], ["Broker", WIDE]]}>
-      {rows.map((r, i) => (
-        <tr key={`${r.broker}-${r.symbol}-${r.product}-${i}`} className="border-t border-line">
-          <Instrument symbol={r.symbol} extra={[r.exchange, r.product]} broker={r.broker} />
-          <td className="figure pr-3 text-right"><Signed value={r.pnl} /></td>
-          <td className="figure pr-3 text-right">{count.format(r.quantity)}</td>
-          <td className="figure pr-3 text-right">{amount(r.average)}</td>
-          <td className="figure pr-3 text-right">{amount(r.last)}</td>
-          <td className={`${WIDE} pr-3`}>{r.broker}</td>
-        </tr>
-      ))}
-    </Table>
-  );
-}
-
-function Orders({ rows }: { rows: (Order & { broker: string })[] }) {
-  return (
-    <Table label="Today's orders" width="min-w-[760px]" head={[["Symbol"], ["Status"], ["Side"], ["Filled / quantity", "text-right"], ["Order price", "text-right"], ["Filled at", "text-right"], ["Time (IST)"], ["Broker", WIDE]]}>
-      {rows.map((o, i) => (
-        <tr key={`${o.broker}-${o.id}-${i}`} className="border-t border-line align-top">
-          <Instrument symbol={o.symbol} extra={[o.exchange, o.product, o.type]} broker={o.broker} />
-          <td className={`py-1.5 pr-3 ${o.status.startsWith("Reject") ? "text-loss" : ""}`}>
-            {o.status || "–"}
-            {o.note && <span className="hint block w-[18ch] sm:w-[26ch]">{o.note}</span>}
-          </td>
-          <td className="py-1.5 pr-3">{o.side || "–"}</td>
-          <td className="figure py-1.5 pr-3 text-right">{count.format(o.filled)} / {count.format(o.quantity)}</td>
-          <td className="figure py-1.5 pr-3 text-right">{o.price === null ? "Market" : money.format(o.price)}</td>
-          <td className="figure py-1.5 pr-3 text-right">{amount(o.average)}</td>
-          <td className="figure py-1.5 pr-3 whitespace-nowrap">{orderTime(o.at)}</td>
-          <td className={`${WIDE} py-1.5`}>{o.broker}</td>
-        </tr>
-      ))}
-    </Table>
-  );
-}
+type Tab = "positions" | "orders" | "holdings";
 
 export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
   const [list, setList] = useState(initial ?? []);
@@ -159,7 +130,9 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
       const result = await loadPortfolio(id);
       if (result.ok) {
         setList(result.data.statuses);
-        setData((d) => ({ ...d, [id]: { loading: false, portfolio: result.data.portfolio ?? undefined, at: clock.format(new Date()) } }));
+        // Taken outside the updater, which React may run again on a later render; a time that moved would loop.
+        const ms = Date.now(), at = clock.format(ms);
+        setData((d) => ({ ...d, [id]: { loading: false, portfolio: result.data.portfolio ?? undefined, at, ms } }));
         if (result.data.statuses.find((s) => s.id === id)?.loggedInUntil) setEnded(null);
       } else {
         tried.failed = true;
@@ -202,26 +175,43 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
     };
   }, [ids, auto, read]);
 
-  if (!initial) return <ErrorNote>Could not load your saved brokers. Reload the page.</ErrorNote>;
+  const [tab, setTab] = useState<Tab>("positions");
+  const [view, setView] = useState<OrderView>("all");
 
   const waitingLogin = list.filter((s) => s.saved && !s.loggedInUntil);
   const marketOnly = connected.length > readable.length;
   const accounts: Account[] = readable.map((s) => ({ id: s.id, name: BROKER_NAMES[s.id], status: s, data: data[s.id] }));
-  const positions = gather(accounts, "positions"), holdings = gather(accounts, "holdings");
-  const funds = gather(accounts, "funds"), orders = gather(accounts, "orders");
+  const positions = gather(accounts, "positions"), holdings = gather(accounts, "holdings"), orders = gather(accounts, "orders");
 
   const positionPnl = sum(positions.rows.map((p) => p.pnl));
+  const answered = (g: { unread: string[]; waiting: string[] }) => accounts.length > g.unread.length + g.waiting.length;
+  const total = answered(positions) ? positionPnl.total : null;
+  const openPnl = sum(positions.rows.filter((p) => p.quantity !== 0).map((p) => p.pnl));
+  const closedPnl = sum(positions.rows.filter((p) => p.quantity === 0).map((p) => p.pnl));
   const held = totals(holdings.rows);
-  const margin = accounts.map((a) => ({ name: a.name, value: a.data?.portfolio?.funds?.find((f) => f.label === "Margin in use")?.value ?? null }));
-  const marginUsed = sum(margin.map((m) => m.value));
-  const answered = (g: { rows: unknown[]; unread: string[]; waiting: string[] }) => accounts.length > g.unread.length + g.waiting.length;
+
+  // A point goes on the line only when every account's latest read worked, so a failed read is never a fall in P&L.
+  const whole = positions.rows.length > 0 && !positions.unread.length && !positions.waiting.length && accounts.every((a) => !a.data?.error);
+  const india = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const historyKey = accounts.length ? `${india}|${accounts.map((a) => `${a.id}:${a.status.account || a.status.masked}`).join("|")}` : "";
+  const history = usePnlHistory(historyKey, whole ? positionPnl.total : null, Math.max(0, ...accounts.map((a) => a.data?.ms ?? 0)));
+  const range = extremes(history);
+
   const notes = [...new Set(accounts.flatMap((a) => a.data?.portfolio?.notes ?? []))];
   const busy = accounts.some((a) => a.data?.loading);
+  const read_at = accounts.map((a) => a.data?.at).filter(Boolean).sort().pop();
   // After a failed read the last figures stay on the page, so they are named as old.
   const old = accounts.filter((a) => a.data?.error && a.data.portfolio).map((a) => `${a.name} as of ${a.data!.at} IST`);
+  const refused = orders.rows.filter(rejected).sort((a, b) => b.at.localeCompare(a.at));
+  const failed = refused.filter((o) => /reject|fail/i.test(o.status));
+  // Open positions first; the order stays put between updates so rows do not jump under the eye.
+  const placed = [...positions.rows].sort((a, b) => Number(a.quantity === 0) - Number(b.quantity === 0));
+  const tabs: [Tab, string, number][] = [["positions", "Positions", positions.rows.length], ["orders", "Orders", orders.rows.length], ["holdings", "Holdings", holdings.rows.length]];
+
+  if (!initial) return <ErrorNote>Could not load your saved brokers. Reload the page.</ErrorNote>;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {ended && <ErrorNote>{ended}</ErrorNote>}
       {waitingLogin.length > 0 && (
         <section className="panel flex flex-wrap items-center gap-3" aria-label="Logins needed">
@@ -243,65 +233,85 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
         )
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-[14.5px]">
-              <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
-              Update by itself while this tab is open
-            </label>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => accounts.forEach((a) => void read(a.id))}>
-              {busy ? "Reading…" : "Refresh now"}
-            </button>
-            <p className="hint">Every 15 seconds. ICICI Direct every 60.</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p className="mr-auto flex items-center gap-2 text-[14px] text-dim">
+              <span aria-hidden className={`size-2 rounded-full ${auto && !old.length ? "animate-pulse bg-accent" : "bg-mute"}`} />
+              <span className="figure">{auto ? "Updating every 15 s (ICICI 60 s)" : "Updates paused"}{read_at ? `. Last read ${read_at} IST` : ""}</span>
+            </p>
+            <button type="button" className="btn btn-sm" onClick={() => setAuto(!auto)}>{auto ? "Pause" : "Resume"}</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => accounts.forEach((a) => void read(a.id))}>{busy ? "Reading…" : "Refresh"}</button>
           </div>
-
-          <section className="panel grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Totals">
-            <Kpi label="Positions P&L" value={answered(positions) ? <Signed value={positionPnl.total} /> : "–"}
-              note={missing(positions.unread, positions.waiting, positionPnl.left)} />
-            <Kpi label="Holdings P&L" value={answered(holdings) ? <Signed value={holdings.rows.length ? held.pnl : 0} /> : "–"}
-              note={missing(holdings.unread, holdings.waiting, held.left)} />
-            <Kpi label="Holdings value" value={answered(holdings) ? amount(holdings.rows.length ? held.value : 0) : "–"}
-              note={missing(holdings.unread, holdings.waiting, held.left)} />
-            <Kpi label="Margin in use" value={answered(funds) ? amount(marginUsed.total) : "–"}
-              note={marginUsed.left ? `${margin.filter((m) => m.value === null).map((m) => m.name).join(", ")} not included.` : undefined} />
-          </section>
-
-          <section className="panel" aria-label="Account balance">
-            <SectionHead title="Account balance">As each broker names and reports it, in rupees.</SectionHead>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {accounts.map((a) => (
-                <div key={a.id} className="min-w-0 space-y-2" role="group" aria-label={`${a.name} balance`}>
-                  <p className="text-[15px] font-semibold">
-                    {a.name} {a.status.account && <span className="font-normal text-mute">{a.status.account}</span>}
-                  </p>
-                  {a.data?.portfolio?.funds?.filter((f) => f.label !== "Margin in use").map((f) => <Kpi key={f.label} label={f.label} value={amount(f.value)} />)}
-                  {a.data?.portfolio && a.data.portfolio.funds === null && <p className="hint">Balance could not be read.</p>}
-                  <p className="hint">{a.data?.at ? `Read at ${a.data.at} IST.` : a.data?.error ? "Not read yet." : "Reading…"}</p>
-                  {a.data?.error && <ErrorNote>{a.data.error} {a.data.portfolio && `Showing figures from ${a.data.at}.`}</ErrorNote>}
-                </div>
-              ))}
-            </div>
-          </section>
-
           {old.length > 0 && <p role="status" className="text-[14.5px] text-caution">Not up to date: {old.join(", ")}.</p>}
           {notes.map((note) => <p key={note} className="text-[14.5px] text-caution">{note}</p>)}
 
-          <section className="panel space-y-3" aria-label="Positions">
-            <SectionHead title="Positions">Open and closed today, with each broker&apos;s own P&amp;L.</SectionHead>
-            {positions.rows.length ? <Lines label="Positions" rows={positions.rows} /> : <Nothing what="positions" unread={positions.unread} waiting={positions.waiting} />}
-            {positions.rows.length > 0 && missing(positions.unread, positions.waiting) && <p className="hint">{missing(positions.unread, positions.waiting)}</p>}
-          </section>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <section className="panel min-w-0 space-y-4" aria-label="Profit and loss">
+              <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+                <div>
+                  <h2 className="text-[14.5px] font-medium text-dim">Positions P&amp;L</h2>
+                  <p className={`figure text-[44px] font-bold leading-[1.05] md:text-[56px] ${tone(total)}`}>{total === null ? "–" : signed(total)}</p>
+                </div>
+                <dl className="flex flex-wrap gap-x-7 gap-y-2">
+                  <Stat label="Open positions">{answered(positions) ? <Signed value={openPnl.total} /> : "–"}</Stat>
+                  <Stat label="Closed positions">{answered(positions) ? <Signed value={closedPnl.total} /> : "–"}</Stat>
+                </dl>
+              </div>
+              {missing(positions.unread, positions.waiting, positionPnl.left) && <p className="hint">{missing(positions.unread, positions.waiting, positionPnl.left)}</p>}
+              {(history.length > 0 || positions.rows.length > 0) && <PnlCurve points={history} />}
+              {range && history.length > 1 && (
+                <dl className="grid grid-cols-3 gap-3 border-t border-line-soft pt-3">
+                  <Stat label="Highest seen"><span className={tone(range.high)}>{signed(range.high)}</span></Stat>
+                  <Stat label="Lowest seen"><span className={tone(range.low)}>{signed(range.low)}</span></Stat>
+                  <Stat label="Down from high"><span className={tone(range.fromHigh)}>{signed(range.fromHigh)}</span></Stat>
+                </dl>
+              )}
+            </section>
 
-          <section className="panel space-y-3" aria-label="Orders">
-            <SectionHead title="Today's orders">Every order in the account, wherever it was placed. A broker does not say which strategy sent it.</SectionHead>
-            {orders.rows.length ? <Orders rows={[...orders.rows].sort((a, b) => b.at.localeCompare(a.at))} /> : <Nothing what="orders today" unread={orders.unread} waiting={orders.waiting} />}
-            {orders.rows.length > 0 && missing(orders.unread, orders.waiting) && <p className="hint">{missing(orders.unread, orders.waiting)}</p>}
-            {accounts.some((a) => a.id === "icici") && <p className="hint">ICICI Direct&apos;s list covers NSE and NFO. Its BSE orders are not shown.</p>}
-          </section>
+            <section className="panel min-w-0 space-y-4" aria-label="Account balance">
+              <div className="space-y-4">{accounts.map((a) => <Funds key={a.id} account={a} />)}</div>
+              <dl className="grid grid-cols-2 gap-3 border-t border-line pt-4">
+                <Stat label="Holdings value" note={missing(holdings.unread, holdings.waiting, held.left)}>
+                  {answered(holdings) ? `₹${amount(holdings.rows.length ? held.value : 0)}` : "–"}
+                </Stat>
+                <Stat label="Holdings P&L">{answered(holdings) ? <Signed value={holdings.rows.length ? held.pnl : 0} /> : "–"}</Stat>
+              </dl>
+            </section>
+          </div>
 
-          <section className="panel space-y-3" aria-label="Holdings">
-            <SectionHead title="Holdings">Shares held in the demat account.</SectionHead>
-            {holdings.rows.length ? <Lines label="Holdings" rows={holdings.rows} /> : <Nothing what="holdings" unread={holdings.unread} waiting={holdings.waiting} />}
-            {holdings.rows.length > 0 && missing(holdings.unread, holdings.waiting) && <p className="hint">{missing(holdings.unread, holdings.waiting)}</p>}
+          {failed.length > 0 && (
+            <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-loss/35 bg-loss-soft px-4 py-3">
+              <p className="mr-auto min-w-0 text-[14.5px]">
+                <b className="font-semibold text-loss">{failed.length === 1 ? "1 order rejected" : `${failed.length} orders rejected`}.</b>{" "}
+                {failed[0].side} {failed[0].symbol}{failed[0].note && `: ${failed[0].note}`}
+              </p>
+              <button type="button" className="btn btn-sm" onClick={() => { setTab("orders"); setView("rejected"); }}>Show</button>
+            </div>
+          )}
+
+          <section className="panel min-w-0 !pt-2" aria-label="Account activity">
+            <div role="tablist" aria-label="Account activity" className="mb-3 flex gap-6 border-b border-line">
+              {tabs.map(([id, title, n]) => (
+                <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="activity" onClick={() => setTab(id)}
+                  className={`-mb-px cursor-pointer border-b-2 py-3 text-[15.5px] font-semibold ${tab === id ? "border-accent text-text" : "border-transparent text-mute hover:text-text"}`}>
+                  {title} <span className="figure ml-1 rounded-full bg-raise px-2 py-0.5 text-[13px] text-dim">{n}</span>
+                </button>
+              ))}
+            </div>
+            <div id="activity" role="tabpanel" aria-labelledby={`tab-${tab}`} className="max-h-[560px] overflow-auto">
+              {tab === "positions" && (positions.rows.length ? <Lines label="Positions" rows={placed} direction /> : <Nothing what="positions" unread={positions.unread} waiting={positions.waiting} />)}
+              {tab === "orders" && (orders.rows.length
+                ? <Orders rows={[...orders.rows].sort((a, b) => b.at.localeCompare(a.at))} view={view} onView={setView} />
+                : <Nothing what="orders today" unread={orders.unread} waiting={orders.waiting} />)}
+              {tab === "holdings" && (holdings.rows.length ? <Lines label="Holdings" rows={holdings.rows} direction={false} /> : <Nothing what="holdings" unread={holdings.unread} waiting={holdings.waiting} />)}
+            </div>
+            {tab === "positions" && positions.rows.length > 0 && missing(positions.unread, positions.waiting) && <p className="hint mt-3">{missing(positions.unread, positions.waiting)}</p>}
+            {tab === "orders" && (
+              <p className="hint mt-3">
+                Every order in the account, wherever it was placed. A broker does not say which strategy sent it.
+                {accounts.some((a) => a.id === "icici") && " ICICI Direct's list covers NSE and NFO; its BSE orders are not shown."}
+              </p>
+            )}
+            {tab === "holdings" && holdings.rows.length > 0 && missing(holdings.unread, holdings.waiting) && <p className="hint mt-3">{missing(holdings.unread, holdings.waiting)}</p>}
           </section>
         </>
       )}
