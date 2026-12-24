@@ -1,10 +1,11 @@
 # Connector: run a strategy on a futures platform
 
 The connector is a small program on **your own computer**. It watches live bars, applies the same rules as the
-backtest (`services/engine/engine/live.py`) and places orders on NinjaTrader 8 or TopstepX. The website never
-sends an order: at most it tells your computer to run or stop.
+backtest (`services/engine/engine/live.py`) and places orders on NinjaTrader 8, TopstepX, Quantower (simulator
+only) or MetaTrader 5 (demo only). The website never sends an order: at most it tells your computer to run or stop.
 
-**Status:** tested against stand in platforms only. It has not run on a real NinjaTrader or TopstepX account yet.
+**Status:** tested against stand in platforms only. It has not run inside a real NinjaTrader, TopstepX, Quantower
+or MetaTrader yet.
 
 ## Before you start
 
@@ -33,6 +34,49 @@ Start on `Sim101`, NinjaTrader's simulator. Any other account needs `"armed": tr
    The key is never stored in a file.
 
 Start on a practice account.
+
+## Quantower (Trading Simulator only)
+
+It refuses every account except the Trading Simulator's (`Account (USD)`). The simulator needs a paid Quantower
+licence (Multi-Asset or All-in-One); the free version has the Strategy Runner but not the simulator, and the
+Quantower that Topstep includes has neither.
+
+1. Build `quantower\TradingLabsStrategy.cs` as a strategy with the Quantower Algo extension for Visual Studio. It
+   has only been compiled against stand in types, so tell us if your build reports errors.
+2. In Quantower start the Trading Simulator with netting set to One Position.
+3. In Strategy Runner add `Trading Labs bridge`, choose the simulator account and the contract, press Run.
+4. In `settings.json` set `"platform": "quantower"`, `"account": "Account (USD)"` and `"instrument"` to the contract
+   name exactly as Quantower shows it. Run `python -m connector settings.json`.
+
+The simulator makes a new account each time it starts. The daily loss limit counts fills since the bridge strategy
+started, plus the open position.
+
+## MetaTrader 5 (demo only)
+
+It refuses any login the terminal does not report as a demo. **Some prop firms report their accounts as demo even
+when money rides on them**, so check which login the terminal is on. MetaTrader firms offer CFDs, not futures. The
+Reserve Bank of India lists MetaTrader 4 and 5 as unauthorised for forex (Alert List, November 2025).
+
+1. `pip install MetaTrader5` (Windows only).
+2. In the terminal, log in to the demo account and switch on Algo Trading.
+3. In `settings.json` set `"platform": "mt5"`, `"account"` (the login number), `"armed": true` and:
+
+   ```json
+   "instrument": "NAS100",
+   "market": "NQ",
+   "lots_per_contract": 0.1,
+   "tick_size": 0.01,
+   "server_time": { "tz": "America/New_York", "plus_hours": 7 }
+   ```
+
+   The values above are examples, not defaults. `instrument` is your broker's symbol, `market` the tested market it
+   stands for, `lots_per_contract` how much one "contract" in `limits` buys, and `tick_size` the symbol's. Check all
+   three in the terminal under the symbol's Specification: a CFD lot is not worth what a futures contract is.
+   `server_time` is the broker's clock, which stamps bars and deals: many brokers use New York plus 7 hours. The
+   program checks it against a live price and does not trade until they agree.
+
+Where it differs: bars are the broker's bid prices; the stop and target are the position's SL and TP, set about a
+second after the fill; if the program dies, a resting entry order stays without a stop, so cancel it by hand.
 
 ## Run and Stop from the website
 

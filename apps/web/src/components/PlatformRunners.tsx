@@ -11,7 +11,7 @@ export type RunnerView = {
 };
 export type Choice = { runId: string; version: number; label: string };
 
-const PLATFORM: Record<string, string> = { ninjatrader: "NinjaTrader", topstepx: "TopstepX" };
+const PLATFORM: Record<string, string> = { ninjatrader: "NinjaTrader", topstepx: "TopstepX", quantower: "Quantower", mt5: "MetaTrader 5" };
 
 function stateLine(r: RunnerView): { text: string; tone: string } {
   if (!r.connected) return { text: r.seen ? `Not connected. Last heard from ${r.seen}.` : "Not connected.", tone: "text-caution" };
