@@ -10,11 +10,6 @@ import { SECTIONS } from "@/lib/nav";
 import { BookStudy } from "./BookStudy";
 import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
-import { DuringDay } from "./live/DuringDay";
-import { ForecastRecord } from "./live/ForecastRecord";
-import { MorningCard } from "./live/MorningCard";
-import { Next15 } from "./live/Next15";
-import { NextSession } from "./live/NextSession";
 import { GarchPanel } from "./live/GarchPanel";
 import { PriceSimulation } from "./live/PriceSimulation";
 import { SessionPanel } from "./live/SessionPanel";
@@ -24,7 +19,7 @@ import { OrderBook } from "./OrderBook";
 import { TabRow } from "./SectionTabs";
 
 const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
-const HOME = "/app/markets", PAST = "/app/markets/past", NEXT = "/app/markets/next", GARCH = "/app/markets/garch", MONTE = "/app/markets/montecarlo";
+const HOME = "/app/markets", PAST = "/app/markets/past", GARCH = "/app/markets/garch", MONTE = "/app/markets/montecarlo";
 const OPTION_VIEWS: Record<string, View> = {
   [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth", "/app/markets/positioning": "Positioning",
 };
@@ -157,7 +152,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && path !== NEXT && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
@@ -167,17 +162,9 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
 
         <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
           {children}
-          {ready && path === NEXT && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <><MorningCard /><Next15 /><DuringDay /><ForecastRecord /></>}
-          {ready && path === NEXT && (at.venue === "us" ? <StoredNext key={at.symbol} product={at.symbol} />
-            : sessions ? <NextSession key={series} {...sessions} name={label} india={at.venue === "india"} />
-            : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
-          {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
-            : sessions ? study(sessions)
-            : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
-          {ready && path === "/app/markets/volatility" && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <VixRealised />}
           {ready && view && (
             <>
-              {path === HOME && (at.venue === "us" ? <StoredUS key={at.symbol} product={at.symbol} />
+              {path === HOME && (at.venue === "us" ? <><StoredUS key={at.symbol} product={at.symbol} /><StoredNext key={`next:${at.symbol}`} product={at.symbol} /></>
                 : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
                 : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
@@ -190,6 +177,10 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
             </>
           )}
+          {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
+            : sessions ? study(sessions)
+            : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
+          {ready && path === "/app/markets/volatility" && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <VixRealised />}
         </div>
       </div>
     </div>

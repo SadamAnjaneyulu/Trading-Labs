@@ -26,6 +26,7 @@ export type BaseCost = {
 
 const US_COMMISSION = "Tradovate Free plan, per side: commission $0.39, clearing $0.19 (Tradovate commissions page, as of 7 Dec 2026)";
 const NFA = "NFA fee $0.01 per side from 1 Jul 2026 (NFA)";
+const EMINI = "Round trip $5.14 = 2 x ($1.39 CME exchange and NFA fees + $0.19 clearing + $0.99 commission). Tradovate Free plan (Tradovate commissions page, read 24 Dec 2026).";
 const SLIP = "Slippage is an assumption, not a published figure: 2 ticks per market fill.";
 const INDIA =
   "Charges read 20 Dec 2026: STT 0.05% of sell value (NSE, Finance Act 2026, from 1 Apr 2026), stamp duty 0.002% of buy value, SEBI fee Rs 10 per crore each side, GST 18% on brokerage, exchange and SEBI fees, brokerage Rs 20 per order (Zerodha charges page).";
@@ -40,6 +41,36 @@ export const BASE_COSTS: Record<string, BaseCost> = {
     name: "Micro E-mini S&P 500", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
     tickSize: 0.25, pointValue: 5, costPerContract: 1.88, slippagePoints: 0.5,
     source: `CME contract specs: $5 per point, tick 0.25. Round trip $1.88 = 2 x ($0.35 CME exchange fee + $0.01 NFA + $0.19 clearing + $0.39 commission). ${US_COMMISSION}; ${NFA}. ${SLIP}`,
+  },
+  ES: {
+    name: "E-mini S&P 500", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.25, pointValue: 50, costPerContract: 5.14, slippagePoints: 0.5,
+    source: `CME contract specs: $50 per point, tick 0.25. ${EMINI} ${SLIP}`,
+  },
+  NQ: {
+    name: "E-mini Nasdaq-100", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.25, pointValue: 20, costPerContract: 5.14, slippagePoints: 0.5,
+    source: `CME contract specs: $20 per point, tick 0.25. ${EMINI} ${SLIP}`,
+  },
+  YM: {
+    name: "E-mini Dow", assetClass: "Index future", exchange: "CBOT", currency: "USD", timezone: "America/Chicago",
+    tickSize: 1, pointValue: 5, costPerContract: 5.14, slippagePoints: 2,
+    source: `CME contract specs: $5 per point, tick 1. ${EMINI} ${SLIP}`,
+  },
+  RTY: {
+    name: "E-mini Russell 2000", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.1, pointValue: 50, costPerContract: 5.14, slippagePoints: 0.2,
+    source: `CME contract specs: $50 per point, tick 0.10. ${EMINI} ${SLIP}`,
+  },
+  MYM: {
+    name: "Micro E-mini Dow", assetClass: "Index future", exchange: "CBOT", currency: "USD", timezone: "America/Chicago",
+    tickSize: 1, pointValue: 0.5, costPerContract: 1.88, slippagePoints: 2,
+    source: `CME contract specs: $0.50 per point, tick 1. Round trip $1.88 = 2 x ($0.36 exchange and NFA fees + $0.19 clearing + $0.39 commission). ${US_COMMISSION}. ${SLIP}`,
+  },
+  M2K: {
+    name: "Micro E-mini Russell 2000", assetClass: "Index future", exchange: "CME", currency: "USD", timezone: "America/Chicago",
+    tickSize: 0.1, pointValue: 5, costPerContract: 1.88, slippagePoints: 0.2,
+    source: `CME contract specs: $5 per point, tick 0.10. Round trip $1.88 = 2 x ($0.36 exchange and NFA fees + $0.19 clearing + $0.39 commission). ${US_COMMISSION}. ${SLIP}`,
   },
   MGC: {
     name: "Micro Gold", assetClass: "Commodity future", exchange: "COMEX", currency: "USD", timezone: "America/Chicago",
@@ -63,9 +94,9 @@ export const BASE_COSTS: Record<string, BaseCost> = {
   },
 };
 
-/** Base costs for a lake symbol, by its exact key or a common alias (NIFTY, SENSEX). */
+/** Base costs for a lake symbol, by its exact key, a common alias (NIFTY, SENSEX) or its prices as traded (ES_RAW). */
 export function baseCostFor(symbol: string): BaseCost | null {
-  const s = symbol.trim().toUpperCase();
+  const s = symbol.trim().toUpperCase().replace(/_RAW$/, "");
   return BASE_COSTS[s] ?? BASE_COSTS[`${s}FUT`] ?? null;
 }
 

@@ -1,7 +1,8 @@
 # Brokers
 
-`/app/brokers` lets any signed in user connect their own broker and see holdings, positions and funds. It only
-reads. There is no code that places, changes or cancels an order.
+Two pages. `/app/brokers` is where any signed in user connects and disconnects their own brokers.
+`/app/portfolio` shows the account balance, positions and P&L, today's orders and holdings from those brokers. Both
+only read. There is no code that places, changes or cancels an order.
 
 | Broker | What the user gives | Login ends (IST) | Notes |
 | --- | --- | --- | --- |
@@ -48,10 +49,22 @@ AES-256-GCM under a key derived from `BROKER_ENCRYPTION_KEY` (or `AUTH_SECRET`),
 broker, and never sent back to the browser. Passwords and PINs are typed only on the broker's
 own page. A Groww TOTP secret, if saved, belongs to that API key and not to the account login. Disconnect deletes the row. Changing the secret means users save their keys again.
 
-Portfolios are read on demand and are not stored. **Refresh every minute** is optional for each connected account.
-It runs while the tab is visible and the login is valid. After a failed read, the previous snapshot stays labeled
-and automatic refresh waits for a successful manual refresh. P&L belongs to the account. A position alone cannot
-identify the strategy that opened it. ICICI market-only logins can open the [market monitor](LIVE_MARKET.md) directly.
+Portfolios are read on demand and are not stored. ICICI market-only logins (no secret key) are not read; they can
+open the [market monitor](LIVE_MARKET.md) directly.
+
+## The Portfolio page
+
+- **Updates.** Every 15 seconds while the tab is visible, ICICI Direct every 60, because its 5,000 calls a day are
+  shared with the live market pages. The box above the totals turns this off. After a failed read the last figures
+  stay, are named as not up to date, and the broker is tried again after a minute.
+- **Balance.** Shown per broker under the broker's own label. Balances are not added together: the brokers report
+  different things (available to trade, clear cash, bank balance).
+- **P&L.** Positions P&L is each broker's figure for today's positions; where a broker sends none the site works it
+  out from average and last price (ICICI: open positions only). Holdings P&L covers rows with both a cost and a price.
+- **Orders.** Today's order book, read with GET: Zerodha `/orders`, Upstox `/order/retrieve-all`, Dhan `/orders`,
+  Groww `/order/list` (CASH and FNO), ICICI `/order` (NSE and NFO; BSE orders are not read). ICICI does not state the
+  filled quantity, so it is the quantity less pending and cancelled, and zero when there is no fill price. Earlier days
+  are not shown, and a broker does not say which strategy sent an order.
 
 ## Not verified
 

@@ -15,7 +15,8 @@ const stored = "venue=us&product=future&symbol=ES&date=2026-01-05";
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.auth.mockResolvedValue({ user: { id: "viewer" } });
+  process.env.ADMIN_EMAILS = "desk@example.com";
+  mocks.auth.mockResolvedValue({ user: { id: "viewer", email: "desk@example.com" } });
   mocks.lockStart.mockResolvedValue(null);
   mocks.lakeBars.mockResolvedValue({ columns: {} });
 });
@@ -26,6 +27,12 @@ describe("live bars route", () => {
     const response = await GET(request(stored));
     expect(response.status).toBe(401);
     expect(mocks.lockStart).not.toHaveBeenCalled();
+    expect(mocks.lakeBars).not.toHaveBeenCalled();
+  });
+
+  it("shows licensed US futures bars to admins only", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: "guest", email: "guest@example.com" } });
+    expect((await GET(request(stored))).status).toBe(403);
     expect(mocks.lakeBars).not.toHaveBeenCalled();
   });
 

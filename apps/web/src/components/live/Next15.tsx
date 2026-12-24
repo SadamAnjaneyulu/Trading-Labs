@@ -65,9 +65,11 @@ function Answer({ data: d }: { data: Reading }) {
 }
 
 /** Up or down and how far, for the next 15 minutes. It asks ICICI, so it starts only when asked to. */
-export function Next15() {
-  const [on, setOn] = useState(false);
-  const { data, error } = useReading<Reading>("/api/markets/next15", on);
+export function Next15({ shared }: { shared?: { data?: Reading; error?: string } }) {
+  const [asked, setOn] = useState(false);
+  const own = useReading<Reading>("/api/markets/next15", asked && !shared);
+  const on = asked || !!shared;
+  const { data, error } = shared ?? own;
   return (
     <section className="panel space-y-4" aria-label="Next 15 minutes">
       <h2 className="panel-title">Next 15 minutes</h2>

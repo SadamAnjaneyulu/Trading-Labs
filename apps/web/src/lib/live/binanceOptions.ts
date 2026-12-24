@@ -1,3 +1,4 @@
+import { nearExpiries } from "./view";
 import type { Chain, Closes, Level, Quote, Right, Slice } from "./types";
 
 export const BINANCE_ASSETS = ["BTC", "ETH", "SOL", "BNB", "XRP", "DOGE"] as const;
@@ -68,8 +69,10 @@ export function nearest(quotes: TickerQuote[], expiry: string, price: number, co
 }
 
 /** The chosen expiry with books where they were read, then the expiries after it from the ticker. */
-/** Up to six expiries: the chosen one, and others spread evenly from the nearest to the furthest, so the surface shows them all. */
-export function surfaceExpiries(expiries: string[], chosen: string, count = 6): string[] {
+/** Up to six near expiries for the surface: the chosen one, and others spread evenly across the near ones. */
+export function surfaceExpiries(all: string[], chosen: string, count = 6, now = Date.now()): string[] {
+  const near = nearExpiries(all, 2, now);
+  const expiries = near.includes(chosen) || !all.includes(chosen) ? near : [...near, chosen];
   if (expiries.length <= count) return expiries;
   const at = expiries.indexOf(chosen), spread = (n: number) => Array.from({ length: n }, (_, k) => Math.round((k * (expiries.length - 1)) / (n - 1)));
   const even = spread(count);

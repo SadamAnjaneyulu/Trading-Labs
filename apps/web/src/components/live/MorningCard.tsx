@@ -81,9 +81,11 @@ function Result({ open }: { open: string }) {
 }
 
 /** What a desk can be told at 09:15: how far Nifty can go today. */
-export function MorningCard() {
-  const [typed, setTyped] = useState("");
+export function MorningCard({ open }: { /** Today's open when the page already has it. */ open?: number } = {}) {
+  const [own, setTyped] = useState<string | null>(null);
   const [asked, ask] = useState({ open: "", time: 0 });     // each press reads again, even with the same open
+  const typed = own ?? (open ? String(open) : "");
+  const read = asked.open || (open ? String(open) : "");
   return (
     <section className="panel space-y-4" aria-label="The 9:15 card">
       <h2 className="panel-title">At 9:15</h2>
@@ -93,7 +95,7 @@ export function MorningCard() {
         </label>
         <button type="submit" className="btn-primary">Show today</button>
       </form>
-      {asked.open ? <Result key={asked.time} open={asked.open} /> : <p className="hint">Enter the open to see how far Nifty can go today.</p>}
+      {read ? <Result key={`${asked.time}:${read}`} open={read} /> : <p className="hint">Enter the open to see how far Nifty can go today.</p>}
     </section>
   );
 }
