@@ -1,5 +1,5 @@
 name: NSE history
-run-name: "NSE history: ${{ inputs.action || 'from the branch' }}"
+run-name: "NSE history: ${{ inputs.action }}"
 
 # Pulls NSE's end of day files into the private Hugging Face bucket. See docs/NSE_HISTORY.md.
 # Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY (not for sample).
@@ -19,9 +19,6 @@ on:
       datasets:
         description: "all, or some of fo,participant_oi,participant_vol,equity"
         default: "all"
-  push:                                   # temporary, until this file is on main: the file names the action
-    branches: [claude/project-thread-bgyicg]
-    paths: [.github/nse-run]
 
 concurrency:
   group: nse-history                      # one writer of the ledger
@@ -49,5 +46,4 @@ jobs:
           INPUT_ACTION: ${{ inputs.action }}
           INPUT_DATASETS: ${{ inputs.datasets }}
         run: |
-          read -r ACTION DATASETS < <(if [ -n "$INPUT_ACTION" ]; then echo "$INPUT_ACTION $INPUT_DATASETS"; else cat .github/nse-run; fi)
-          python -m engine.nse_history "$ACTION" --datasets "${DATASETS:-all}" --max-minutes 270
+          python -m engine.nse_history "$INPUT_ACTION" --datasets "${INPUT_DATASETS:-all}" --max-minutes 270

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import duckdb
 from typing import Literal
@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import __version__, desk
-from . import lab
+from . import lab, nse_history
 from .funded import (HARD_CAP_DAYS, SIZES, EvalRules, PayoutRules, compare_sizes, pool_from_days, pool_from_trade_days,
                      simulate_evaluation, simulate_funded)
 from .metrics import compute_metrics
@@ -434,6 +434,12 @@ class ExpiryQuery(Strict):
     market: str = Field(min_length=1, max_length=64)
     underlying: str = Field(min_length=1, max_length=64)
     expiry: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+@app.get("/lake/nse")
+def lake_nse():
+    """How far NSE's end of day files are stored: days and dates per file, no market data."""
+    return {"datasets": nse_history.coverage(Lake.from_env()), "as_of": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
 @app.post("/lake/option-expiry")

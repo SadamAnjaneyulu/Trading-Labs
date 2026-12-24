@@ -452,6 +452,12 @@ export type TradeMonteCarlo = {
   }[];
 };
 
+/** How far NSE's end of day files are stored. Days and dates only. */
+export interface NseStored {
+  datasets: Record<string, { days: number; first: string | null; last: string | null; bad: number }>;
+  as_of: string;
+}
+
 export const engine = {
   sessionProfile: (b: { market: string; symbol: string; before: string }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
@@ -498,6 +504,7 @@ export const engine = {
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
   lakeHoldings: () => get<Holdings>("/lake/holdings", 60),
+  lakeNse: () => get<NseStored>("/lake/nse", 60),
   lakeOptionExpiry: (b: { market: string; underlying: string; expiry: string }) => post<ExpiryStrikes>("/lake/option-expiry", b),
   lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number; hours?: string }) =>
     post<BarsResult>("/lake/bars", b),

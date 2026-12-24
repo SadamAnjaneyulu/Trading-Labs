@@ -452,7 +452,8 @@ def coverage(lake: Lake) -> dict:
         inside = [m for m in led[d]["missing"] if done and done[0] < m < done[-1]]
         out[d] = {"days": len(done), "first": done[0] if done else None, "last": done[-1] if done else None,
                   "missing_weekdays_inside": sum(date.fromisoformat(m).weekday() < 5 for m in inside),
-                  "bad": len(led[d]["bad"])}
+                  # a day answered with another day's file is a holiday, not a file that could not be read
+                  "bad": sum(not why.startswith("holds ") for why in led[d]["bad"].values())}
     return out
 
 

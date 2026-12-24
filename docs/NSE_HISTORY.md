@@ -34,6 +34,10 @@ A day's file is out only after that day's close. Use it from the next session, n
 server's last change time; for old days it can be a later re-upload, so it is not proof of when the file first
 appeared. Prices in `equity` are not adjusted for splits or bonuses.
 
+## On the site
+
+The Data page shows admins (`ADMIN_EMAILS`) the days and date range stored for each file. No prices or positions.
+
 ## Running
 
 From the Actions tab: `sample` first (stores nothing), then `download`. A run stops itself before GitHub's six hour

@@ -1,6 +1,7 @@
 """The NSE puller against made up files: no network and no real prices."""
 import gzip
 import io
+import json
 import zipfile
 from datetime import date, timedelta
 
@@ -213,3 +214,16 @@ def test_an_unexpected_error_still_saves_what_was_done(tmp_path):
     with pytest.raises(RuntimeError):
         nh.download(lake, nh.Client(get=get, sleep=lambda s: None), ("fo",), date(2024, 7, 8), say=quiet)
     assert nh.coverage(lake)["fo"]["days"] == 1
+
+
+def test_the_site_reads_coverage_and_no_market_data(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from engine.api import app
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path))
+    empty = TestClient(app).get("/lake/nse").json()
+    assert empty["datasets"]["fo"] == {"days": 0, "first": None, "last": None, "missing_weekdays_inside": 0, "bad": 0}
+    nh.download(Lake(str(tmp_path)), client(FakeNse(SESSIONS)), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
+    got = TestClient(app).get("/lake/nse").json()
+    assert got["datasets"]["fo"] == {"days": 2, "first": "2024-07-05", "last": "2024-07-08", "missing_weekdays_inside": 0, "bad": 0}
+    assert got["as_of"] and "NIFTY" not in json.dumps(got)
