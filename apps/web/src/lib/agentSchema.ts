@@ -9,13 +9,13 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
   list_market_data: "Stored series and dates. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
-  list_instruments: "The user's saved point value, time zone and execution settings, plus base costs.",
+  list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
-    "Tests one strategy, stopping at the first fail. Finds the data, holds back the newest days, fills in costs, counts tries. Needs entry, exit, and a template with params or code. " +
-    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction). " +
+    "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Needs entry, exit, and a template with params or code. " +
+    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
     "Each needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
-    "Code: PARAMS = {...} and strategy(bars, ex). bars is a pandas DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +
-    "Use numpy, not row loops. Return [{entry_time, exit_time, pnl}], times being the ts of the bars filled on, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
+    "Code: PARAMS = {...} and strategy(bars, ex). bars: DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +
+    "Use numpy, not row loops. Return [{entry_time, exit_time, pnl}], times = ts of the fill bars, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
     "m = ex['point_value'] * ex['contracts'], ex['slippage_points'] against you on both fills. Settings are in ex['params'].",
   run_backtest: "Discovery: a template of test_idea over a parameter grid, seven metrics per combination. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
@@ -24,12 +24,12 @@ const SHORT: Partial<Record<ToolName, string>> = {
   study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
-    "Needed before run_python_strategy: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
-  run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full in and out of sample validation.",
+    "Needed first: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
+  run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
   series_stats: "Hurst, variance ratios, half life, range, gaps, up days.",
   compare_series: "Correlation, beta, lead or lag of two symbols.",
-  get_example_code: "Example strategy code by name; no name lists them.",
+  get_example_code: "Example code; no name lists them.",
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
   start_bulk_backtest: "A large search run on GitHub Actions. In sample days only: kill gates, then more checks on the survivors. Returns a run id.",
   get_bulk_backtest: "Status and results of a bulk run.",

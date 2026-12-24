@@ -149,7 +149,7 @@ export function ignoredCosts(base: TradePair[], probes: Record<string, TradePair
 }
 
 /** Templates with no exit of their own: without a session close, a trade could stay open until the data ends. */
-const DAY_TRADES = new Set(["opening_range_breakout", "gap", "time_slot"]);
+const DAY_TRADES = new Set(["opening_range_breakout", "gap", "time_slot", "band_fade"]);
 
 /**
  * A template needs every exit named. An exit the idea does not mention is not there, so it is filled in as none rather
@@ -163,6 +163,8 @@ export function fillTemplate(template: string, given: Record<string, unknown>, o
     ...((given.target_type ?? "none") === "none" ? { target_value: 0 } : {}),
     intraday: overnight === undefined ? DAY_TRADES.has(template) : !overnight,
   };
+  // The textbook Bollinger settings, when the user named no others.
+  if (template === "band_fade") Object.assign(plain, { length: 20, mult: 2, target_value: 0 });
   const filled = Object.keys(plain).filter((k) => given[k] === undefined);
   return { params: { ...plain, ...given }, filled };
 }

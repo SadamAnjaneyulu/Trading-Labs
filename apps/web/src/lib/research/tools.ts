@@ -565,6 +565,9 @@ function theirReason(reason: string, words: string) {
   return plain(reason).trim() !== "" && plain(words).includes(plain(reason));
 }
 
+const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)\b|\b(last|past|previous|since|till|until|upto|up to)\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|\b(in[\s-]sample|out[\s-]of[\s-]sample|split|dates?|today|yesterday)\b|\d{1,2}[/-]\d{1,2}/i;
+const SETTINGS_SAID = /\b(lots?|point value|contracts?|qty|quantity|shares|capital|costs?|brokerage|commission|slippage|fees?|charges|taxes|intrabar|stop first|target first|rupees|rs|inr|usd|dollars?|lakhs?|crores?)\b|[$₹]/i;
+
 /**
  * What only the user's own words can settle or refuse for test_idea: a range length, a side or holding rule the model
  * left out, and a setting that says something else. A queued job runs without the words, so this also runs on queuing.
@@ -572,6 +575,9 @@ function theirReason(reason: string, words: string) {
 function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"]["input"]>) {
   const { template } = a;
   if (!words) return;
+  // Models fill in dates, a lot size or costs nobody gave, and the test then fails or runs on them. The desk works these out.
+  if (!DATES_SAID.test(words)) { delete a.start; delete a.end; delete a.is_end; }
+  if (!SETTINGS_SAID.test(words)) delete a.execution;
   if (a.because && !theirReason(a.because, words)) delete a.because;
   // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
   if (ALL_STOCKS.test(a.symbol) && template === "opening_range_breakout" && !/\d+\s*-?\s*m(in(ute)?s?)?\s*(candle|bar|close|chart|time\s?frame)/i.test(words)) a.timeframe = "5m";

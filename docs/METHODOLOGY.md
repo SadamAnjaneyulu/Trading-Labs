@@ -185,6 +185,10 @@ The agent first decides which one a message asks for:
 
 Capital, costs and the split are never asked for.
 
+## Band fade (template band_fade)
+
+Bands of `mult` standard deviations around the simple average of the `length` bars before the current one, so nothing from the current or a later bar sets them. A resting order waits at each band: short when price trades above the upper one, long below the lower one, filled at the band, or at the open when the bar opens past it. A stop in points or percent is measured from the band. `target_type mid` is the average as it stood at entry. On the bar that filled, a target counts only if the bar closed beyond it, because it may have been reached before the fill; a stop on that bar counts. No order is left in when the bar opens past the stop, and a bar through both bands is skipped.
+
 ## What followed a condition (study_condition)
 
 Edge research on any condition you can put in words, such as "the day opens more than 1% up" or "a bar three times the
