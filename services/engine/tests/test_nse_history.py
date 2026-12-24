@@ -251,13 +251,10 @@ def test_title_dates_are_read_however_written():
 def test_verify_finds_a_wrong_day_title_and_prints_no_positions(tmp_path):
     lake = Lake(str(tmp_path))
 
-    class Stale(FakeNse):
-        def __call__(self, url):
-            if "participant_oi_08072024" in url:
-                return 200, participant_file(date(2024, 7, 5), "participant_oi"), None
-            return super().__call__(url)
-
-    nh.download(lake, client(Stale(SESSIONS)), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
+    nh.download(lake, client(FakeNse(SESSIONS)), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
+    # a file stored before the loader compared title dates
+    lake.store.put(nh.raw_key("participant_oi", date(2024, 7, 8)),
+                   gzip.compress(participant_file(date(2024, 7, 5), "participant_oi")))
     nh.rebuild(lake, say=quiet)
     said = []
     nh.verify(lake, say=said.append)
@@ -266,3 +263,21 @@ def test_verify_finds_a_wrong_day_title_and_prints_no_positions(tmp_path):
     assert "participant_vol: 2 files, 0 with another day's title" in text
     assert "2024-07 udiff future oi" in text and "2024-07 legacy option volume" in text
     assert "NIFTY" not in text
+
+
+def test_a_participant_file_of_another_day_is_not_stored():
+    old = participant_file(date(2024, 7, 5), "participant_oi").replace(b"Jul 05, 2024", b"Jul 05 2024")
+    assert nh.check("participant_oi", date(2024, 7, 5), old)[1] == 5
+    with pytest.raises(nh.OtherDay):
+        nh.check("participant_oi", date(2024, 7, 8), old)
+
+
+def test_web_pages_instead_of_files_end_the_run(tmp_path):
+    fake_calls = []
+
+    def get(url):
+        fake_calls.append(url)
+        return 200, b"<!DOCTYPE html><html></html>", None
+
+    r = nh.download(Lake(str(tmp_path)), nh.Client(get=get, sleep=lambda s: None), nh.DATASETS, TODAY, say=quiet)
+    assert "web pages" in r["stopped"] and len(fake_calls) == 3

@@ -159,6 +159,11 @@ def _day_of(value: str) -> date | None:
     return None
 
 
+def _titled(text: str) -> date | None:
+    """The date in a participant file's "as on" title line, None when it has no readable one."""
+    return title_date(next((ln for ln in text.splitlines()[:3] if "as on" in ln.lower()), ""))
+
+
 def _header(rows: list[list[str]], *needed: str) -> int:
     for i, r in enumerate(rows[:5]):
         low = {_column(c) for c in r}                # 2012 files say CLIENT_TYPE, later ones Client Type
@@ -218,6 +223,9 @@ def _check(dataset: str, day: date, body: bytes) -> tuple[bytes, int]:
             raise BadFile("no readable date")
     else:
         i = _header(rows, "Client Type")
+        inside = _titled(_text(body))
+        if inside is not None and inside != day:
+            raise OtherDay(f"holds {inside}, not {day}")
         data = [r for r in rows[i + 1:] if r[0].upper() in ("CLIENT", "DII", "FII", "PRO", "TOTAL")]
         if len(data) < 5:
             raise BadFile("a participant is missing")
@@ -326,7 +334,7 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
     missing = {d: set(led[d]["missing"]) for d in datasets}
     count = {d: {"stored": 0, "missing": 0, "bad": 0, "failed": 0} for d in datasets}
     day, floor = today, max(since or date.min, min(STARTS[d] for d in datasets))
-    unsaved, bad_run, stopped = 0, 0, None
+    unsaved, bad_run, pages, stopped = 0, 0, 0, None
 
     def keep():
         for d in datasets:
@@ -377,10 +385,13 @@ def download(lake: Lake, client: Client, datasets, today: date, since: date | No
                     count[d]["bad"] += 1
                     unsaved += 1
                     bad_run += seen is None     # a day already known to be bad says nothing new about NSE
+                    pages = pages + 1 if str(e).startswith("a web page") else 0
+                    if pages >= 3:
+                        raise Blocked(f"NSE is sending web pages instead of files, last {d} {iso}")
                     if bad_run >= 20:
                         raise Blocked(f"20 files in a row were not what was asked for, the last: {e}")
                     continue
-                bad_run = 0
+                bad_run = pages = 0
                 lake.store.put(raw_key(d, day), kept)
                 led[d]["done"][iso] = {"rows": rows, "published": modified}
                 led[d]["bad"].pop(iso, None)
@@ -468,7 +479,7 @@ INDEX_SIDES = ("future_index_long", "future_index_short", "option_index_call_lon
 
 def title_date(line: str) -> date | None:
     """The "as on" date in a participant file's title, however it is written."""
-    for pattern, order in ((r"([A-Za-z]{3,9})\.? *(\d{1,2}) *, *(\d{4})", (1, 0, 2)),
+    for pattern, order in ((r"([A-Za-z]{3,9})\.? *(\d{1,2})[ ,]+(\d{4})", (1, 0, 2)),
                            (r"(\d{1,2})[- ]([A-Za-z]{3,9})[-, ]+(\d{4})", (0, 1, 2)),
                            (r"(\d{1,2})[-/](\d{1,2})[-/](\d{4})", (0, 1, 2))):
         m = re.search(pattern, line)
@@ -488,9 +499,9 @@ def _titles(lake: Lake, led: dict, say) -> None:
             raws = pool.map(lambda x: lake.store.get(raw_key(d, date.fromisoformat(x))), days)
             wrong, undated, shapes = [], 0, {}
             for day, raw in zip(days, raws):
-                lines = _text(gzip.decompress(raw)).splitlines()[:3] if raw else []
-                title = next((ln for ln in lines if "as on" in ln.lower()), "")
-                found = title_date(title)
+                text = _text(gzip.decompress(raw)) if raw else ""
+                title = next((ln for ln in text.splitlines()[:3] if "as on" in ln.lower()), "")
+                found = _titled(text)
                 if found is None:
                     undated += 1
                     key = re.sub(r"\d", "#", title[:160]) or "(no title line)"
@@ -546,11 +557,19 @@ def _units(lake: Lake, led: dict, say) -> None:
             totals[key] = r
         else:
             parts.setdefault(key, []).append(r)
-    off = sorted({day.isoformat() for (day, rep), t in totals.items() for c in INDEX_SIDES
-                  if abs(sum(p.get(c) or 0 for p in parts.get((day, rep), [])) - (t.get(c) or 0)) > 1})
+    gaps: dict[str, float] = {}                 # day: largest share of a TOTAL the four participants miss it by
+    for (day, rep), t in totals.items():
+        for c in INDEX_SIDES:
+            gap = abs(sum(p.get(c) or 0 for p in parts.get((day, rep), [])) - (t.get(c) or 0))
+            if gap > 1:
+                gaps[day.isoformat()] = max(gaps.get(day.isoformat(), 0), gap / max(t.get(c) or 0, 1))
+    off = sorted(gaps)
     uneven = sorted({day.isoformat() for (day, rep), t in totals.items()
                      if abs((t.get("future_index_long") or 0) - (t.get("future_index_short") or 0)) > 1})
     say(f"days where the four participants do not add up to TOTAL: {len(off)} " + " ".join(off[-10:]))
+    for year in sorted({x[:4] for x in off}):
+        inside = sorted(gaps[x] for x in off if x.startswith(year))
+        say(f"    {year}: {len(inside)} days, median gap {inside[len(inside) // 2]:.3%}, largest {inside[-1]:.3%}")
     say(f"days where index futures long and short totals differ: {len(uneven)} " + " ".join(uneven[-10:]))
 
     ratios: dict[tuple, list[float]] = {}
