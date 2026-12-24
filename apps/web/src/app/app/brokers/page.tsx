@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { BrokerDesk } from "@/components/BrokerDesk";
@@ -25,8 +26,8 @@ export default async function BrokersPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="Brokers">
-        Review holdings, positions and P&amp;L from your broker. Connections are read-only. ICICI Direct also supplies the Indian prices under Markets.
+      <PageHeader title="Brokers" actions={<Link className="btn btn-sm" href="/app/portfolio">Open Portfolio</Link>}>
+        Connect and manage your brokers here. Connections are read-only. Balance, P&amp;L and orders are under Portfolio. ICICI Direct also supplies the Indian prices under Markets.
       </PageHeader>
       <BrokerDesk initial={initial} redirects={redirects} justConnected={isBroker(connected) ? connected : null} loginError={reason} />
     </>

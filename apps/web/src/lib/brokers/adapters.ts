@@ -2,12 +2,13 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { login as growwLogin, sessionEnd as sixIst } from "@/lib/growwVendor";
 import { BrokerError, request, type Init } from "./http";
-import { fields, gain, holding, list, num, price, qty, text, type Fields } from "./parse";
-import type { BrokerId, Fund, Holding, Keys, Portfolio, Position, Session } from "./types";
+import { fields, gain, holding, list, newest, num, order, price, qty, text, type Fields } from "./parse";
+import type { BrokerId, Fund, Holding, Keys, Order, Portfolio, Position, Session } from "./types";
 
 /**
  * Read only broker clients. The only POSTs are the logins and Dhan's price lookup. There is no code here
- * that places, changes or cancels an order, and brokers.test.ts checks every address that gets called.
+ * that places, changes or cancels an order. The order books are read with GET only, at the same addresses
+ * where a POST would place one, and brokers.test.ts checks every address and method that gets called.
  */
 
 export type Opened = { session: Session; endsAt: Date; account: string };
@@ -67,18 +68,19 @@ async function call(name: string, url: string, init: Init): Promise<unknown> {
 }
 
 /**
- * Reads the three parts side by side. One that fails is left unread with a note. When all of them fail for
+ * Reads the four parts side by side. One that fails is left unread with a note. When all of them fail for
  * want of a login, the login is over.
  */
 async function read(
   holdings: () => Promise<Holding[]>,
   positions: () => Promise<Position[]>,
   funds: () => Promise<Fund[]>,
+  orders: () => Promise<Order[]>,
   notes: string[] = [],
 ): Promise<Portfolio> {
-  const results = await Promise.allSettled([holdings(), positions(), funds()] as const);
+  const results = await Promise.allSettled([holdings(), positions(), funds(), orders()] as const);
   const failures = results.flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
-  if (failures.length === 3) {
+  if (failures.length === results.length) {
     const login = failures.find((e) => e instanceof BrokerError && e.login);
     throw login ?? failures[0];
   }
@@ -87,7 +89,16 @@ async function read(
     notes.push(`${label} could not be read. ${r.reason instanceof BrokerError ? r.reason.message : "Try again."}`);
     return null;
   };
-  return { holdings: part(results[0], "Holdings"), positions: part(results[1], "Positions"), funds: part(results[2], "Funds"), notes };
+  return { holdings: part(results[0], "Holdings"), positions: part(results[1], "Positions"), funds: part(results[2], "Funds"), orders: part(results[3], "Orders"), notes };
+}
+
+/** An order book a broker splits by market. A market that fails is left out with a note; all failing is a failure. */
+async function books(name: string, markets: readonly string[], one: (market: string) => Promise<Order[]>, notes: string[]) {
+  const results = await Promise.allSettled(markets.map(one));
+  const failed = results.flatMap((r, i) => (r.status === "rejected" ? [{ market: markets[i], reason: r.reason }] : []));
+  if (failed.length === markets.length) throw failed[0].reason;
+  for (const f of failed) notes.push(`${name}'s ${f.market} orders could not be read.`);
+  return newest(results.flatMap((r) => (r.status === "fulfilled" ? r.value : [])));
 }
 
 const fund = (label: string, value: unknown): Fund[] => (num(value) === null ? [] : [{ label, value: num(value)! }]);
@@ -128,6 +139,11 @@ const zerodha: Adapter = {
         const equity = fields(fields(await get("/user/margins")).equity);
         return [...fund("Available to trade", equity.net), ...fund("Margin in use", fields(equity.utilised).debits)];
       },
+      async () => newest(list(await get("/orders")).map((o) => order({
+        id: text(o.order_id), symbol: text(o.tradingsymbol), exchange: text(o.exchange), product: text(o.product),
+        side: o.transaction_type, type: text(o.order_type), quantity: qty(o.quantity), filled: qty(o.filled_quantity),
+        price: price(o.price), average: price(o.average_price), status: o.status, at: o.order_timestamp, note: o.status_message,
+      }))),
     );
   },
 };
@@ -161,6 +177,11 @@ const upstox: Adapter = {
         const equity = fields(fields(await get("/user/get-funds-and-margin")).equity);
         return [...fund("Available to trade", equity.available_margin), ...fund("Margin in use", equity.used_margin)];
       },
+      async () => newest(list(await get("/order/retrieve-all")).map((o) => order({
+        id: text(o.order_id), symbol: text(o.trading_symbol) || text(o.tradingsymbol), exchange: text(o.exchange), product: text(o.product),
+        side: o.transaction_type, type: text(o.order_type), quantity: qty(o.quantity), filled: qty(o.filled_quantity),
+        price: price(o.price), average: price(o.average_price), status: o.status, at: o.order_timestamp, note: o.status_message,
+      }))),
     );
   },
 };
@@ -229,6 +250,11 @@ const dhan: Adapter = {
         // The misspelling is Dhan's.
         return [...fund("Available to trade", f.availabelBalance), ...fund("Margin in use", f.utilizedAmount), ...fund("Withdrawable", f.withdrawableBalance)];
       },
+      async () => newest((await dhanList(session.token, "/orders")).map((o) => order({
+        id: text(o.orderId), symbol: text(o.tradingSymbol) || text(o.securityId), exchange: text(o.exchangeSegment), product: text(o.productType),
+        side: o.transactionType, type: text(o.orderType), quantity: qty(o.quantity), filled: qty(o.filledQty),
+        price: price(o.price), average: price(o.averageTradedPrice), status: o.orderStatus, at: o.createTime, note: o.omsErrorDescription,
+      }))),
       notes,
     );
   },
@@ -320,6 +346,21 @@ const groww: Adapter = {
         const m = await get("/margins/detail/user");
         return [...fund("Clear cash", m.clear_cash), ...fund("Margin in use", m.net_margin_used)];
       },
+      () => books("Groww", ["CASH", "FNO"], async (segment) => {
+        const rows: Fields[] = [];
+        // 100 a page. Five pages is more than a day of one person's orders.
+        for (let page = 0; page < 5; page++) {
+          const batch = list((await get(`/order/list?${new URLSearchParams({ segment, page: String(page), page_size: "100" })}`)).order_list);
+          rows.push(...batch);
+          if (batch.length < 100) break;
+          if (page === 4) notes.push(`Only the first 500 Groww ${segment} orders are shown.`);
+        }
+        return rows.map((o) => order({
+          id: text(o.groww_order_id), symbol: text(o.trading_symbol), exchange: text(o.exchange), product: text(o.product),
+          side: o.transaction_type, type: text(o.order_type), quantity: qty(o.quantity), filled: qty(o.filled_quantity),
+          price: price(o.price), average: price(o.average_fill_price), status: o.order_status, at: o.created_at, note: o.remark,
+        }));
+      }, notes),
       notes,
     );
   },
@@ -345,7 +386,7 @@ const icici: Adapter = {
   },
   portfolio(keys, session, now) {
     if (!keys.secret) return Promise.resolve({
-      holdings: null, positions: null, funds: null,
+      holdings: null, positions: null, funds: null, orders: null,
       notes: ["ICICI signs every portfolio request with your secret key. Without it this connection only serves live market data."],
     });
     async function get(path: string, params: Record<string, string> = {}): Promise<unknown> {
@@ -366,6 +407,11 @@ const icici: Adapter = {
       throw new BrokerError(`ICICI Direct refused the request.${said(reply)}`);
     }
     const notes: string[] = [];
+    // ICICI's order list is asked by exchange and date. Its documents name NSE and NFO only.
+    const today = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+    const contract = (p: Fields) =>
+      [text(p.stock_code), text(p.expiry_date), Number(text(p.strike_price)) ? text(p.strike_price) : "", /call|put/i.test(text(p.right)) ? text(p.right) : ""]
+        .filter(Boolean).join(" ");
     return read(
       async () => {
         const demat = list(await get("/dematholdings"));
@@ -384,9 +430,8 @@ const icici: Adapter = {
       async () => list(await get("/portfoliopositions")).map((p): Position => {
         const quantity = (/sell/i.test(text(p.action)) ? -1 : 1) * Math.abs(qty(p.quantity));
         const average = price(p.average_price), last = price(p.ltp);
-        const contract = [text(p.stock_code), text(p.expiry_date), text(p.strike_price) === "0" ? "" : text(p.strike_price), /call|put/i.test(text(p.right)) ? text(p.right) : ""];
         return {
-          symbol: contract.filter(Boolean).join(" "), exchange: text(p.exchange_code), product: text(p.product_type),
+          symbol: contract(p), exchange: text(p.exchange_code), product: text(p.product_type),
           quantity: quantity || 0, average, last, pnl: quantity ? gain(quantity, average, last) : null,
         };
       }),
@@ -395,6 +440,14 @@ const icici: Adapter = {
         return [...fund("Bank balance", f.total_bank_balance), ...fund("Unallocated", f.unallocated_balance),
           ...fund("Allocated to equity", f.allocated_equity), ...fund("Allocated to F&O", f.allocated_fno)];
       },
+      () => books("ICICI Direct", ["NSE", "NFO"], async (exchange) =>
+        list(await get("/order", { exchange_code: exchange, from_date: `${today}T00:00:00.000Z`, to_date: `${today}T23:59:59.000Z` })).map((o) => order({
+          id: text(o.order_id), symbol: contract(o), exchange: text(o.exchange_code), product: text(o.product_type),
+          side: o.action, type: text(o.order_type), quantity: qty(o.quantity),
+          // ICICI states what is pending or cancelled, not what filled. With no fill price nothing has filled.
+          filled: price(o.average_price) === null ? 0 : Math.max(0, qty(o.quantity) - qty(o.pending_quantity) - qty(o.cancelled_quantity)),
+          price: price(o.price), average: price(o.average_price), status: o.status, at: o.order_datetime, note: "",
+        })), notes),
       notes,
     );
   },
