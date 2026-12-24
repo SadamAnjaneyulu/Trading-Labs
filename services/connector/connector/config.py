@@ -33,6 +33,7 @@ class Config:
     host: str
     port: int
     token_file: Path
+    username: str                   # TopstepX login name; the API key comes from TOPSTEPX_API_KEY, never a file
 
 
 def load(path: str | Path) -> Config:
@@ -50,7 +51,8 @@ def load(path: str | Path) -> Config:
             session=Session(se["tz"], clock(se["open"]), clock(se["close"])), limits=limits,
             history_days=int(raw.get("history_days", 15)), host=raw.get("host", "127.0.0.1"),
             port=int(raw.get("port", 36987)),
-            token_file=Path(raw.get("token_file") or Path.home() / "Documents" / "NinjaTrader 8" / "TradingLabs.token"))
+            token_file=Path(raw.get("token_file") or Path.home() / "Documents" / "NinjaTrader 8" / "TradingLabs.token"),
+            username=raw.get("username", ""))
     except KeyError as e:
         raise ConfigError(f"{path}: the setting {e} is missing") from None
     except (ValueError, TypeError) as e:
@@ -61,9 +63,16 @@ def load(path: str | Path) -> Config:
         raise ConfigError("live running needs intraday = true")
     if cfg.bar_minutes < 1 or cfg.tick_size <= 0:
         raise ConfigError("bar_minutes and tick_size must be positive")
-    if cfg.platform != "ninjatrader":
-        raise ConfigError(f"platform {cfg.platform!r} is not supported yet")
-    if cfg.account != PRACTICE_ACCOUNT and not cfg.armed:
+    if cfg.platform not in ("ninjatrader", "topstepx"):
+        raise ConfigError(f"platform {cfg.platform!r} is not supported")
+    if cfg.platform == "topstepx":
+        if not cfg.username:
+            raise ConfigError("the setting 'username' is missing (your TopstepX login name)")
+        if "api_key" in raw:
+            raise ConfigError("do not put the API key in the settings file; set TOPSTEPX_API_KEY instead")
+        if not cfg.armed:
+            raise ConfigError('every TopstepX account needs "armed": true, the practice account too')
+    elif cfg.account != PRACTICE_ACCOUNT and not cfg.armed:
         raise ConfigError(f"account {cfg.account!r} is not the practice account {PRACTICE_ACCOUNT}. "
                           'It can place real orders, so set "armed": true to allow it.')
     return cfg
