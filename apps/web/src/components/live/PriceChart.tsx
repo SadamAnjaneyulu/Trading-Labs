@@ -2,11 +2,18 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  CandlestickSeries, createChart, CrosshairMode, LineSeries, LineStyle,
+  CandlestickSeries, createChart, CrosshairMode, HistogramSeries, LineSeries, LineStyle,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from "lightweight-charts";
-import { atOf, distance, loadDrawings, pointsNeeded, saveDrawings, TOOLS, type Drawing, type Point, type Tool } from "@/lib/live/drawings";
-import { Countdown, Drawings, scaleX } from "./chartPrimitives";
+import {
+  atOf, clicksNeeded, COLOURS, distance, dragPoint, finish, loadDrawings, logicalOf, saveDrawings, snap,
+  type Drawing, type Point, type Shape, type Tool,
+} from "@/lib/live/drawings";
+import { ema, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
+import type { LayoutData } from "@/lib/live/layouts";
+import { Countdown, Drawings, scaleX, VolumeProfile } from "./chartPrimitives";
+import { ChartSidebar } from "./chartSidebar";
+import { IndicatorMenu, LayoutMenu, type Indicator, type Indicators } from "./chartMenus";
 import { barStart, offsetMs, TIMEFRAMES, tfName, tfShort, ZONES, type ChartVenue } from "@/lib/live/candles";
 import type { SessionBar } from "@/lib/live/sessionBars";
 
@@ -29,7 +36,10 @@ export function useChartChoice(key: string, timeframe: number, allowed: readonly
     set(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* nothing to remember it in */ }
   };
-  return { ...state, setStyle: (style: ChartStyle) => save({ ...state, style }), setTf: (tf: number) => save({ ...state, tf }) };
+  return {
+    ...state, setStyle: (style: ChartStyle) => save({ ...state, style }), setTf: (tf: number) => save({ ...state, tf }),
+    set: (next: { style: ChartStyle; tf: number }) => { if (allowed.includes(next.tf)) save(next); },
+  };
 }
 
 const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2 text-[14px] sm:px-2.5 ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
@@ -93,41 +103,57 @@ function useColours() {
 }
 const token = (name: string, fallback: string) => getComputedStyle(document.documentElement).getPropertyValue(`--color-${name}`).trim() || fallback;
 
-const ICONS: Record<Tool | "remove" | "clear", string> = {
-  cursor: "M5 3l10 8-4.5.5 2.5 5-2 1-2.5-5L5 15.500z",
-  trend: "M4 15L16 5M4 15h.01M16 5h.01",
-  ray: "M3 16L17 4M13 4h4v4",
-  level: "M3 10h14M7 10h.01",
-  box: "M4 6h12v8H4z",
-  fib: "M3 4h14M3 8h14M3 11h14M3 16h14",
-  remove: "M5 6h10M8 6V4h4v2M6 6l1 10h6l1-10",
-  clear: "M4 4l12 12M16 4L4 16",
-};
+const newId = () => Math.random().toString(36).slice(2, 10);
+const shares = (n: number) => (n >= 1e7 ? `${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)} L` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toFixed(n < 10 ? 3 : 0));
+const dayOfBar = (at: number, venue: ChartVenue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
-function ToolButton({ icon, label, on, onClick, disabled }: { icon: keyof typeof ICONS; label: string; on?: boolean; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button type="button" title={label} aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick}
-      className={`flex h-9 w-9 flex-none cursor-pointer items-center justify-center rounded-[4px] disabled:cursor-default disabled:opacity-35 ${on ? "bg-accent-soft text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICONS[icon]} /></svg>
-    </button>
-  );
+type Lines = "vwap" | "up1" | "down1" | "up2" | "down2" | "fast" | "slow";
+type Held = {
+  chart: IChartApi; series: ISeriesApi<"Candlestick"> | ISeriesApi<"Line">; volume: ISeriesApi<"Histogram">; lines: Record<Lines, ISeriesApi<"Line">>;
+};
+type Drag = { id: string; index: number | null; logical: number; price: number; original: Drawing; before: Drawing[]; after: Drawing[] | null };
+
+/** What is worked out from volume: VWAP along the session, this session's profile and the session before. */
+function study(fine: SessionBar[], venue: ChartVenue) {
+  const days = [...new Set(fine.map((b) => dayOfBar(b.at, venue)))];
+  const of = (day: string | undefined) => (day ? fine.filter((b) => dayOfBar(b.at, venue) === day) : []);
+  const today = of(days.at(-1)), before = of(days.at(-2));
+  return { points: vwap(fine, (at) => dayOfBar(at, venue)), profile: volumeProfile(today), before, earlier: volumeProfile(before) };
 }
 
-const newId = () => Math.random().toString(36).slice(2, 10);
+/** The levels the session before left behind. They are finished, so they do not move. */
+function previousLevels(before: SessionBar[], earlier: Profile | null): Level[] {
+  if (!before.length) return [];
+  return [
+    { label: "Prev high", price: Math.max(...before.map((b) => b.high)) },
+    { label: "Prev low", price: Math.min(...before.map((b) => b.low)) },
+    { label: "Prev close", price: before.at(-1)!.close },
+    ...(earlier ? [{ label: "Prev POC", price: earlier.poc }, { label: "Prev VAH", price: earlier.vah }, { label: "Prev VAL", price: earlier.val }] : []),
+  ];
+}
 
 /**
- * Prices as candles or a line. Drag to move in time or price, use the wheel or pinch to zoom, drag the price
- * scale to stretch it, double click a scale to reset it. Every level is a line with its price on the scale.
+ * Prices as candles or a line, with volume, VWAP and a volume profile, drawing tools down the side and saved layouts.
+ * Drag to move in time or price, use the wheel or pinch to zoom, drag the price scale to stretch it, double click a
+ * scale to reset it. Every level is a line with its price on the scale.
  */
-export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, live, drawKey }: {
+export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], fit, live, drawKey, controls, extras, indicators, flip, volumeNote, layout }: {
   bars: SessionBar[]; style: ChartStyle; tf: number; venue: ChartVenue; label: string;
+  /** The finest bars held, for VWAP and the volume profile. The drawn bars are used when absent. */ fine?: SessionBar[];
   levels?: Level[];
   /** When this text changes the view goes back to the newest bars. */ fit: string;
   /** Shows the exchange clock and the time left in the bar. */ live?: boolean;
   /** Names the instrument whose drawings these are. Without it there are no drawing tools. */ drawKey?: string;
+  /** Timeframe and chart type, shown first in the chart's own bar. */ controls?: React.ReactNode;
+  /** A second row in that bar. */ extras?: React.ReactNode;
+  indicators?: Indicators; flip?: (name: Indicator) => void;
+  /** Where the volume comes from, or why there is none. */ volumeNote?: string;
+  /** The parts of a saved layout the page holds. Without it there is no Layouts menu. */
+  layout?: { read: () => Pick<LayoutData, "tf" | "style" | "indicators" | "overlays">; apply: (data: LayoutData) => void };
 }) {
+  const frame = useRef<HTMLElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const chart = useRef<{ chart: IChartApi; series: ISeriesApi<"Candlestick"> | ISeriesApi<"Line"> } | null>(null);
+  const chart = useRef<Held | null>(null);
   const shown = useRef("");
   const levelsNow = useRef<Level[]>(levels);
   levelsNow.current = levels;
@@ -136,49 +162,134 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
   const last = bars.at(-1)!;
   const digits = last.close < 1 ? 6 : last.close < 10 ? 4 : 2;
   const now = useNow();
+  const step = tf * 60_000;
+  const at = bars.map((b) => b.at);
 
-  // Drawing: a tool is picked at the side, points are clicked on the chart, and the lines are kept in this browser.
+  // ------------------------------------------------------------ drawings
   const [tool, setTool] = useState<Tool>("cursor");
   const [kept, setKept] = useState<{ key: string; list: Drawing[] }>({ key: "", list: [] });
+  const [history, setHistory] = useState<Drawing[][]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ first: Point; to: Point } | null>(null);
-  const marks = useRef<{ drawings: Drawings; countdown: Countdown } | null>(null);
+  const [clicks, setClicks] = useState<Point[]>([]);
+  const [pointer, setPointer] = useState<Point | null>(null);
+  const [writing, setWriting] = useState<{ point: Point; x: number; y: number; text: string } | null>(null);
+  const [mode, setMode] = useState({ magnet: false, locked: false, hidden: false });
+  const marks = useRef<{ drawings: Drawings; countdown: Countdown; profile: VolumeProfile } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const drawings = drawKey && kept.key === drawKey ? kept.list : [];
   useEffect(() => {
     setKept({ key: drawKey ?? "", list: drawKey ? loadDrawings(drawKey) : [] });
+    setHistory([]);
     setSelected(null);
-    setDraft(null);
+    setClicks([]);
+    setWriting(null);
     setTool("cursor");
   }, [drawKey]);
-  const keep = (list: Drawing[]) => {
-    if (!drawKey) return;
-    setKept({ key: drawKey, list });
-    saveDrawings(drawKey, list);
-  };
-  const pick = (next: Tool) => { setTool(next); setDraft(null); setSelected(null); };
+  const show = (list: Drawing[]) => { if (drawKey) { setKept({ key: drawKey, list }); saveDrawings(drawKey, list); } };
+  const keep = (list: Drawing[], before = drawings) => { setHistory((old) => [...old.slice(-49), before]); show(list); };
+  const pick = (next: Tool) => { setTool(next); setClicks([]); setWriting(null); setSelected(null); if (next !== "cursor") setMode((m) => ({ ...m, hidden: false })); };
   const removeSelected = () => { keep(drawings.filter((d) => d.id !== selected)); setSelected(null); };
+  const undo = () => {
+    const before = history.at(-1);
+    if (!before) return;
+    setHistory(history.slice(0, -1));
+    setSelected(null);
+    show(before);
+  };
   useEffect(() => {
-    if (!selected) return;
+    if (!drawKey) return;
     const press = (e: KeyboardEvent) => {
-      if ((e.key === "Delete" || e.key === "Backspace") && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as Element).tagName)) removeSelected();
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as Element).tagName)) return;
+      if ((e.key === "Delete" || e.key === "Backspace") && selected && !mode.locked) removeSelected();
+      else if (e.key === "Escape") pick("cursor");
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && history.length) { e.preventDefault(); undo(); }
     };
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
   });
-  const clicked = useRef<(at: { x: number; y: number }) => void>(() => {});
-  clicked.current = (at) => {
-    if (tool !== "cursor") return;
-    const hit = drawings.find((d) => {
-      const on = marks.current?.drawings.place(d.points);
-      return on && distance(d.tool, on, at) <= 7;
-    });
-    setSelected(hit?.id ?? null);
+
+  /** The pointer as a place on the price pane, a bar number and a price. */
+  const under = (e: React.PointerEvent) => {
+    const held = chart.current, x = held && scaleX(held.chart);
+    if (!held || !x || !box.current) return null;
+    const rect = box.current.getBoundingClientRect();
+    const xy = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const price = held.series.coordinateToPrice(xy.y);
+    if (price == null) return null;
+    return { xy, logical: (xy.x - x.zero) / x.step, price: price as number };
+  };
+  const pointAt = (e: React.PointerEvent): Point | null => {
+    const p = under(e);
+    if (!p) return null;
+    const bar = bars[Math.round(p.logical)];
+    return { at: atOf(at, p.logical, step), price: mode.magnet && bar ? snap(bar, p.price) : p.price };
+  };
+  const add = (tool: Shape, points: Point[], text?: string) => {
+    const made: Drawing = { id: newId(), tool, points: finish(tool, points), ...(tool === "text" ? { text } : { color: COLOURS[0] }) };
+    keep([...drawings, made]);
+    setSelected(made.id);
+    setClicks([]);
+    setTool("cursor");
+  };
+  const place = (e: React.PointerEvent) => {
+    const point = pointAt(e), seen = under(e);
+    if (!point || !seen || tool === "cursor") return;
+    e.preventDefault();
+    if (tool === "text") { setWriting({ point, ...seen.xy, text: "" }); return; }
+    const next = [...clicks, point];
+    if (next.length >= clicksNeeded(tool)) add(tool, next);
+    else { setClicks(next); setPointer(point); }
+  };
+  const written = () => {
+    if (writing?.text.trim()) add("text", [writing.point], writing.text.trim().slice(0, 80));
+    else setTool("cursor");
+    setWriting(null);
   };
 
+  // With the pointer tool, a press on a drawing selects it and drags it, or one of its handles.
+  const hold = (on: boolean) => chart.current?.chart.applyOptions({ handleScroll: !on, handleScale: !on });
+  const grab = (e: React.PointerEvent) => {
+    if (tool !== "cursor" || mode.hidden || !drawings.length || !box.current?.contains(e.target as Node)) return;
+    const p = under(e);
+    if (!p) return;
+    let found: { d: Drawing; index: number | null } | null = null;
+    for (const d of [...drawings].reverse()) {
+      const on = marks.current?.drawings.place(d.points);
+      if (!on) continue;
+      const index = on.findIndex((h) => Math.hypot(h.x - p.xy.x, h.y - p.xy.y) <= 9);
+      if (index >= 0 || distance(d.tool, on, p.xy) <= 8) { found = { d, index: index >= 0 ? index : null }; break; }
+    }
+    setSelected(found?.d.id ?? null);
+    if (!found || mode.locked) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    hold(true);
+    drag.current = { id: found.d.id, index: found.index, logical: p.logical, price: p.price, original: found.d, before: drawings, after: null };
+  };
+  const move = (e: React.PointerEvent) => {
+    if (tool !== "cursor") { if (clicks.length) setPointer(pointAt(e)); return; }
+    const held = drag.current, p = held && under(e);
+    if (!held || !p) return;
+    const shift = p.logical - held.logical, lift = p.price - held.price;
+    const next = held.index != null ? dragPoint(held.original, held.index, pointAt(e)!)
+      : { ...held.original, points: held.original.points.map((q) => ({ at: atOf(at, logicalOf(at, q.at, step) + shift, step), price: q.price + lift })) };
+    held.after = held.before.map((d) => (d.id === held.id ? next : d));
+    setKept((old) => ({ ...old, list: held.after! }));
+  };
+  const drop = () => {
+    const held = drag.current;
+    if (!held) return;
+    drag.current = null;
+    hold(false);
+    if (held.after) keep(held.after, held.before);
+  };
+
+  // ------------------------------------------------------------ the chart
   useEffect(() => {
     const made = createChart(box.current!, {
       autoSize: true,
-      layout: { background: { color: token("panel", "#ffffff") }, textColor: token("dim", "#555555"), fontSize: 13 },
+      layout: { background: { color: token("panel", "#ffffff") }, textColor: token("dim", "#555555"), fontSize: 12 },
       grid: { vertLines: { color: token("line-soft", "#eeeeee") }, horzLines: { color: token("line-soft", "#eeeeee") } },
       rightPriceScale: { borderColor: token("line", "#dddddd") },
       timeScale: { borderColor: token("line", "#dddddd"), rightOffset: 6, secondsVisible: false },
@@ -195,20 +306,46 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
     const series = style === "line"
       ? made.addSeries(LineSeries, { ...options, color: token("accent", "#0b5f7a"), lineWidth: 2 })
       : made.addSeries(CandlestickSeries, { ...options, upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
+    const volume = made.addSeries(HistogramSeries, { priceScaleId: "volume", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
+    made.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+    const line = (color: string, width: 1 | 2, dashed = false, title = "") => made.addSeries(LineSeries, {
+      color, lineWidth: width, lineStyle: dashed ? LineStyle.Dashed : LineStyle.Solid, title,
+      priceLineVisible: false, lastValueVisible: !!title, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
+    });
+    const gold = token("second", "#9e5406"), band = token("line-strong", "#b4c1c7"), calm = token("calm", "#2b8fd9"), storm = token("storm", "#e07f0a");
+    const lines = {
+      vwap: line(gold, 2, false, "VWAP"), up1: line(band, 1), down1: line(band, 1), up2: line(band, 1, true), down2: line(band, 1, true),
+      fast: line(calm, 1), slow: line(storm, 1),
+    };
     made.subscribeCrosshairMove((e) => setHover(typeof e.time === "number" ? e.time : null));
-    made.subscribeClick((e) => { if (e.point) clicked.current(e.point); });
-    const layers = { drawings: new Drawings(), countdown: new Countdown() };
+    const layers = { drawings: new Drawings(), countdown: new Countdown(), profile: new VolumeProfile() };
+    series.attachPrimitive?.(layers.profile);
     series.attachPrimitive?.(layers.drawings);
     series.attachPrimitive?.(layers.countdown);
     marks.current = layers;
-    chart.current = { chart: made, series };
+    chart.current = { chart: made, series, volume, lines };
     shown.current = "";
     return () => { chart.current = null; marks.current = null; made.remove(); };
   }, [style, theme]);
 
   // The library reads times as UTC, so they are moved to the exchange clock before it sees them.
   const times = bars.map((b) => Math.floor((b.at + offsetMs(b.at, venue)) / 1000) as UTCTimestamp);
-  const reading = (hover != null && bars[times.indexOf(hover as UTCTimestamp)]) || last;
+  const found = hover == null ? -1 : times.indexOf(hover as UTCTimestamp);
+  const reading = found >= 0 ? bars[found] : last;
+
+  const studied = indicators && tf < 1440 ? study(fine ?? bars, venue) : null;
+  const hasVolume = bars.some((b) => (b.volume ?? 0) > 0);
+  // VWAP at the end of each drawn bar.
+  const along: ({ vwap: number; sd: number; day: string } | undefined)[] = new Array(bars.length);
+  if (studied) {
+    let j = 0;
+    const points = studied.points;
+    for (let i = 0; i < bars.length; i++) {
+      const end = bars[i + 1]?.at ?? Infinity;
+      while (j < points.length && points[j].at < bars[i].at) j++;
+      while (j < points.length && points[j].at < end) along[i] = points[j++];
+    }
+  }
 
   useEffect(() => {
     const held = chart.current;
@@ -217,21 +354,51 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
     held.chart.timeScale().applyOptions({ timeVisible: tf < 1440 });
     if (style === "line") (held.series as ISeriesApi<"Line">).setData(bars.map((b, i) => ({ time: times[i], value: b.close })));
     else (held.series as ISeriesApi<"Candlestick">).setData(bars.map((b, i) => ({ time: times[i], open: b.open, high: b.high, low: b.low, close: b.close })));
+
+    const withVolume = !!indicators?.volume && hasVolume;
+    const up = token("gain", "#0a7446"), down = token("loss", "#be2e27");
+    held.volume.setData(withVolume ? bars.map((b, i) => ({ time: times[i], value: b.volume ?? 0, color: (b.close < b.open ? down : up) + "66" })) : []);
+    held.series.priceScale().applyOptions({ scaleMargins: { top: 0.14, bottom: withVolume ? 0.2 : 0.06 } });
+
+    const sessions = (value: (i: number) => number | undefined, color: string) => bars.flatMap((_, i) => {
+      const v = value(i);
+      if (v == null) return [];
+      // A point's colour paints the stretch to the next one, so the last point of a session is not joined to the next.
+      return [{ time: times[i], value: v, color: along[i + 1] && along[i + 1]!.day !== along[i]!.day ? "transparent" : color }];
+    });
+    const deviation = (k: number) => sessions((i) => (indicators?.bands && along[i] ? along[i]!.vwap + k * along[i]!.sd : undefined), token("line-strong", "#b4c1c7"));
+    held.lines.vwap.setData(sessions((i) => (indicators?.vwap ? along[i]?.vwap : undefined), token("second", "#9e5406")));
+    held.lines.up1.setData(deviation(1));
+    held.lines.down1.setData(deviation(-1));
+    held.lines.up2.setData(deviation(2));
+    held.lines.down2.setData(deviation(-2));
+    const closes = bars.map((b) => b.close);
+    for (const [name, length] of [["fast", 9], ["slow", 21]] as const) {
+      held.lines[name].setData(indicators?.ema ? ema(closes, length).map((value, i) => ({ time: times[i], value })) : []);
+    }
+    marks.current?.profile.set(indicators?.profile && studied?.profile ? {
+      profile: studied.profile, inArea: token("accent", "#0b5f7a"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
+    } : null);
+
     if (shown.current !== fit) {
       shown.current = fit;
       held.chart.priceScale("right").applyOptions({ autoScale: true });
       held.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-1, bars.length - 120), to: bars.length + 6 });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `times` follows `bars`
-  }, [bars, style, theme, fit, tf, venue, digits]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `times` and `studied` follow `bars` and `fine`
+  }, [bars, fine, style, theme, fit, tf, venue, digits, indicators]);
 
-  // The lines, with the one being placed, and the time left in the bar.
-  const step = tf * 60_000;
-  const preview = draft && tool !== "cursor" ? [{ id: "draft", tool, points: [draft.first, draft.to] } as Drawing] : [];
+  // The drawings, with the one being placed, and the time left in the bar.
+  const preview: Drawing[] = [];
+  if (tool !== "cursor" && tool !== "text" && clicks.length && pointer) {
+    const points = [...clicks, pointer];
+    if (points.length === clicksNeeded(tool)) preview.push({ id: "draft", tool, points: finish(tool, points), color: COLOURS[0] });
+    else preview.push({ id: "draft", tool: "trend", points, color: COLOURS[0] });
+  }
   useEffect(() => {
     marks.current?.drawings.set({
-      drawings: [...drawings, ...preview], selected, times: bars.map((b) => b.at), step,
-      ink: token("text", "#222222"), chosen: token("accent", "#0b5f7a"),
+      drawings: mode.hidden ? [] : [...drawings, ...preview], selected, times: at, step,
+      ink: token("text", "#222222"), gain: token("gain", "#0a7446"), loss: token("loss", "#be2e27"),
     });
   });
   const left = live ? barLeft(now, last.at, tf, venue) : null;
@@ -242,35 +409,24 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
     } : null);
   }, [left, last.close, last.open, style, theme]);
 
-  /** The time and price under the pointer. */
-  const pointAt = (e: React.PointerEvent<HTMLDivElement>): Point | null => {
-    const held = chart.current, x = held && scaleX(held.chart);
-    if (!held || !x) return null;
-    const box = e.currentTarget.getBoundingClientRect();
-    const price = held.series.coordinateToPrice(e.clientY - box.top);
-    if (price == null) return null;
-    return { at: atOf(bars.map((b) => b.at), (e.clientX - box.left - x.zero) / x.step, step), price };
-  };
-  const place = (e: React.PointerEvent<HTMLDivElement>) => {
-    const point = pointAt(e);
-    if (!point || tool === "cursor") return;
-    if (pointsNeeded(tool) === 2 && !draft) { setDraft({ first: point, to: point }); return; }
-    keep([...drawings, { id: newId(), tool, points: draft ? [draft.first, point] : [point] }]);
-    setDraft(null);
-    setTool("cursor");
-  };
-
-  const key = levels.map((l) => `${l.label}:${l.price}`).join("|");
+  const behind = indicators?.previous && studied ? previousLevels(studied.before, studied.earlier) : [];
+  const key = [...levels, ...behind].map((l) => `${l.label}:${l.price}`).join("|");
   useEffect(() => {
     const held = chart.current;
     if (!held) return;
     // On a phone the names would cover the candles, so only the price is shown there. The list below names them.
     const narrow = window.innerWidth < 640;
-    const lines = levelsNow.current.map((l) => held.series.createPriceLine({
-      price: l.price, title: narrow ? "" : l.label, color: token(l.strong ? "accent" : "mute", "#777777"),
-      lineStyle: l.strong ? LineStyle.Solid : LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true,
-    }));
+    const lines = [
+      ...levelsNow.current.map((l) => held.series.createPriceLine({
+        price: l.price, title: narrow ? "" : l.label, color: token(l.strong ? "accent" : "mute", "#777777"),
+        lineStyle: l.strong ? LineStyle.Solid : LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true,
+      })),
+      ...behind.map((l) => held.series.createPriceLine({
+        price: l.price, title: narrow ? "" : l.label, color: token("line-strong", "#999999"), lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: false,
+      })),
+    ];
     return () => { if (chart.current === held) for (const line of lines) held.series.removePriceLine(line); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` names every line
   }, [key, style, theme]);
 
   const reset = () => {
@@ -279,44 +435,85 @@ export function PriceChart({ bars, style, tf, venue, label, levels = [], fit, li
     held.chart.priceScale("right").applyOptions({ autoScale: true });
     held.chart.timeScale().setVisibleLogicalRange({ from: Math.max(-1, bars.length - 120), to: bars.length + 6 });
   };
+  const full = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void frame.current?.requestFullscreen?.();
+  };
+  const read = (): LayoutData => ({ ...layout!.read(), instrument: drawKey ?? "", drawings });
+  const apply = (data: LayoutData) => {
+    layout!.apply(data);
+    if (data.instrument === drawKey) { keep(data.drawings); setSelected(null); }
+  };
+
   const change = reading.close - reading.open;
+  const here = along[found >= 0 ? found : bars.length - 1];
+  const chosen = drawings.find((d) => d.id === selected);
+  const hint = tool === "cursor" ? null : tool === "level" || tool === "vline" || tool === "text" ? "Click the chart to place it."
+    : tool === "long" || tool === "short" ? (clicks.length ? "Now click the stop." : "Click the entry price.")
+    : clicks.length ? `Click point ${clicks.length + 1}.` : "Click the first point.";
   return (
-    <figure className="min-w-0 space-y-2">
-      <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="num text-[14.5px] text-dim">
-          <span className="mr-3 font-medium text-text">{stamp(reading.at, venue, tf)}</span>
-          O {price(reading.open)} · H {price(reading.high)} · L {price(reading.low)} · C <span className={change < 0 ? "text-loss" : "text-gain"}>{price(reading.close)}</span>
-        </span>
-        <span className="ml-auto flex flex-wrap items-center gap-3">
-          {live && now > 0 && <span className="num text-[14.5px] text-dim">Time now <b className="font-semibold text-text">{clockText(now, venue, true)}</b> {ZONES[venue]}</span>}
+    <figure ref={frame} className="group/chart min-w-0 overflow-hidden rounded-[10px] border border-line bg-panel [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen]:rounded-none">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line bg-desk px-2 py-1.5">
+        {controls}
+        {indicators && flip && <IndicatorMenu on={indicators} flip={flip} />}
+        {layout && <LayoutMenu current={read} apply={apply} />}
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {live && now > 0 && <span className="num text-[13.5px] text-dim max-sm:hidden">{clockText(now, venue, true)} {ZONES[venue]}</span>}
           <button type="button" className="btn btn-sm" onClick={reset}>Reset view</button>
+          <button type="button" className="btn btn-sm max-sm:hidden" onClick={full}>Full screen</button>
         </span>
-      </figcaption>
-      <div className="flex h-[520px] w-full overflow-hidden rounded-[6px] border border-line max-lg:h-[380px]">
+        {extras && <div className="w-full border-t border-line pt-1.5">{extras}</div>}
+      </div>
+      <div className="flex h-[620px] w-full max-lg:h-[440px] group-[:fullscreen]/chart:h-auto group-[:fullscreen]/chart:flex-1">
         {drawKey && (
-          <div role="toolbar" aria-label="Drawing tools" aria-orientation="vertical" className="flex w-11 flex-none flex-col items-center gap-0.5 overflow-y-auto border-r border-line py-1">
-            {TOOLS.map(([t, name]) => <ToolButton key={t} icon={t} label={name} on={tool === t} onClick={() => pick(t)} />)}
-            <ToolButton icon="remove" label="Delete the selected drawing" disabled={!selected} onClick={removeSelected} />
-            <ToolButton icon="clear" label="Delete all drawings" disabled={!drawings.length} onClick={() => { keep([]); setSelected(null); setDraft(null); }} />
-          </div>
+          <ChartSidebar tool={tool} pick={pick} {...mode} toggle={(which) => setMode((m) => ({ ...m, [which]: !m[which] }))}
+            canUndo={history.length > 0} undo={undo} selected={!!selected && !mode.locked} remove={removeSelected}
+            count={drawings.length} clear={() => { keep([]); setSelected(null); setClicks([]); }} />
         )}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-0 flex-1" onPointerDownCapture={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>
           <div ref={box} role="img" aria-label={label} className="h-full w-full" />
+          <div className="num pointer-events-none absolute left-2 top-1.5 z-[5] max-w-[calc(100%-90px)] space-y-0.5 text-[12.5px] text-dim">
+            <p>
+              <span className="mr-2 hidden font-semibold text-text sm:inline">{stamp(reading.at, venue, tf)}</span>
+              O {price(reading.open)} · H {price(reading.high)} · L {price(reading.low)} · C <span className={change < 0 ? "text-loss" : "text-gain"}>{price(reading.close)}</span>
+              {hasVolume && reading.volume ? <> · Vol {shares(reading.volume)}</> : null}
+            </p>
+            {indicators && (indicators.vwap || indicators.profile) && (
+              <p>
+                {indicators.vwap && here && <span className="mr-3">VWAP <b className="font-semibold text-second">{price(here.vwap)}</b></span>}
+                {indicators.profile && studied?.profile && <span>Profile so far: POC <b className="font-semibold text-text">{price(studied.profile.poc)}</b><span className="hidden sm:inline"> · VAH {price(studied.profile.vah)} · VAL {price(studied.profile.val)}</span></span>}
+              </p>
+            )}
+          </div>
           {tool !== "cursor" && (
-            <div data-testid="draw-surface" className="absolute inset-0 z-10 cursor-crosshair touch-none"
-              onPointerDown={place} onPointerMove={(e) => { if (!draft) return; const to = pointAt(e); if (to) setDraft({ first: draft.first, to }); }} />
+            <div data-testid="draw-surface" className="absolute inset-0 z-10 cursor-crosshair touch-none" onPointerDown={place} />
+          )}
+          {hint && <p role="status" className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-[6px] bg-accent px-3 py-1 text-[13px] font-medium text-on-accent">{hint}</p>}
+          {writing && (
+            <form className="absolute z-20" style={{ left: writing.x, top: writing.y - 16 }} onSubmit={(e) => { e.preventDefault(); written(); }}>
+              <input autoFocus aria-label="Note text" className="input w-[220px]" maxLength={80} value={writing.text}
+                onChange={(e) => setWriting({ ...writing, text: e.target.value })} onBlur={written}
+                onKeyDown={(e) => { if (e.key === "Escape") { setWriting(null); setTool("cursor"); } }} />
+            </form>
+          )}
+          {chosen && !mode.hidden && !mode.locked && chosen.tool !== "long" && chosen.tool !== "short" && chosen.tool !== "ruler" && (
+            <div role="group" aria-label="Drawing colour" className="absolute right-20 top-1.5 z-20 flex items-center gap-1 rounded-[8px] border border-line-strong bg-panel p-1 shadow">
+              {COLOURS.map((c) => <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={chosen.color === c} style={{ background: c }}
+                className={`h-5 w-5 cursor-pointer rounded-full ${chosen.color === c ? "ring-2 ring-text ring-offset-1 ring-offset-panel" : ""}`}
+                onClick={() => keep(drawings.map((d) => (d.id === chosen.id ? { ...d, color: c } : d)))} />)}
+            </div>
           )}
         </div>
       </div>
-      {levels.length > 0 && (
-        <ul className="num flex flex-wrap gap-x-5 gap-y-1 text-[14px] text-dim">
-          {[...levels].sort((a, b) => b.price - a.price).map((l) => <li key={l.label}>{l.label} <b className="font-semibold text-text">{price(l.price)}</b></li>)}
-        </ul>
-      )}
-      <p className="hint">
-        {tool !== "cursor" ? (tool === "level" ? "Click the price for the line." : draft ? "Click the second point." : "Click the first point.")
-          : <>Drag to move. Scroll or pinch to zoom. Drag the price scale to stretch it, and double click it to reset.{drawKey && " Drawings are saved on this device for this instrument."}</>}
-      </p>
+      <div className="space-y-1 border-t border-line px-3 py-2">
+        {levels.length > 0 && (
+          <ul className="num flex flex-wrap gap-x-5 gap-y-1 text-[14px] text-dim">
+            {[...levels].sort((a, b) => b.price - a.price).map((l) => <li key={l.label}>{l.label} <b className="font-semibold text-text">{price(l.price)}</b></li>)}
+          </ul>
+        )}
+        {volumeNote && <p className="hint">{volumeNote}</p>}
+        <p className="hint">Drag to move. Scroll or pinch to zoom. Drag the price scale to stretch it, and double click it to reset.{drawKey && " Drawings are kept on this device; save a layout to keep them with your account."}</p>
+      </div>
     </figure>
   );
 }

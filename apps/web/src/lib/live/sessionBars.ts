@@ -2,7 +2,8 @@ import { indices, usEquities, usFutures } from "./session";
 import { market } from "./breeze";
 import type { BarsResult } from "../engine";
 
-export type SessionBar = { at: number; open: number; high: number; low: number; close: number };
+/** `volume` is left out where nothing is traded, as on an index. */
+export type SessionBar = { at: number; open: number; high: number; low: number; close: number; volume?: number };
 
 type ProviderInstrument =
   | { venue: "india"; product: "cash"; symbol: string }
@@ -64,16 +65,17 @@ function number(value: unknown): number {
   return typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
 }
 
-function bar(at: number, prices: unknown[], start: number, end: number): SessionBar | null {
-  return at % MINUTE !== 0 || at < start || at + MINUTE > end ? null : priced(at, prices);
+function bar(at: number, prices: unknown[], start: number, end: number, volume?: unknown): SessionBar | null {
+  return at % MINUTE !== 0 || at < start || at + MINUTE > end ? null : priced(at, prices, volume);
 }
 
-function priced(at: number, prices: unknown[]): SessionBar | null {
+function priced(at: number, prices: unknown[], volume?: unknown): SessionBar | null {
   if (!Number.isSafeInteger(at)) return null;
   const [open, high, low, close] = prices.map(number);
   if (![open, high, low, close].every((price) => Number.isFinite(price) && price > 0)) return null;
   if (high < Math.max(open, close) || low > Math.min(open, close)) return null;
-  return { at, open, high, low, close };
+  const traded = number(volume);
+  return traded > 0 ? { at, open, high, low, close, volume: traded } : { at, open, high, low, close };
 }
 
 function sortedBars(rows: SessionBar[]): SessionBar[] {
@@ -136,16 +138,24 @@ export async function breezeCandles(params: URLSearchParams, login: BreezeLogin)
   return packet.Success.filter((row): row is Record<string, unknown> => !!row && typeof row === "object");
 }
 
-/** The finished one minute bars of one India session. An empty list means ICICI has none for that day. */
-export async function dayBars(instrument: India, login: BreezeLogin, day: string, now = Date.now()): Promise<SessionBar[]> {
-  const start = Date.parse(`${day}T09:15:00+05:30`);
-  const end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
+/** The finished one minute bars of regular hours between two India dates. One call holds two sessions. */
+export async function minuteBars(instrument: India, login: BreezeLogin, from: string, to: string, now = Date.now()): Promise<SessionBar[]> {
   const rows: SessionBar[] = [];
-  for (const row of await breezeRows(instrument, login, "1minute", day, day)) {
-    const parsed = bar(breezeAt(row.datetime), [row.open, row.high, row.low, row.close], start, end);
+  for (const row of await breezeRows(instrument, login, "1minute", from, to)) {
+    const at = breezeAt(row.datetime);
+    if (!Number.isFinite(at)) continue;
+    const day = istDay(at);
+    if (day < from || day > to) continue;
+    const start = Date.parse(`${day}T09:15:00+05:30`), end = Math.min(now, Date.parse(`${day}T15:30:00+05:30`));
+    const parsed = bar(at, [row.open, row.high, row.low, row.close], start, end, row.volume);
     if (parsed) rows.push(parsed);
   }
   return sortedBars(rows);
+}
+
+/** The finished one minute bars of one India session. An empty list means ICICI has none for that day. */
+export async function dayBars(instrument: India, login: BreezeLogin, day: string, now = Date.now()): Promise<SessionBar[]> {
+  return minuteBars(instrument, login, day, day, now);
 }
 
 /** One-minute bars of today, or of the last session when today has none yet or the market is shut. */
@@ -195,7 +205,7 @@ async function cryptoBars(instrument: Extract<Instrument, { venue: "crypto" }>, 
     if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
     for (const row of body) {
       if (!Array.isArray(row)) continue;
-      const parsed = bar(number(row[0]), row.slice(1, 5), from, until);
+      const parsed = bar(number(row[0]), row.slice(1, 5), from, until, row[5]);
       if (parsed) rows.push(parsed);
     }
   }
@@ -238,7 +248,7 @@ export async function historyBars(instrument: ProviderInstrument, tf: number, lo
     const rows: SessionBar[] = [];
     for (const row of body) {
       if (!Array.isArray(row)) continue;
-      const parsed = priced(number(row[0]), row.slice(1, 5));
+      const parsed = priced(number(row[0]), row.slice(1, 5), row[5]);
       if (parsed) rows.push(parsed);
     }
     return { bars: sortedBars(rows), source };
@@ -254,7 +264,7 @@ export async function historyBars(instrument: ProviderInstrument, tf: number, lo
       const clockNow = new Date(at + IST_OFFSET).toISOString().slice(11, 16);
       if (!(clockNow >= "09:00" && clockNow < "15:30")) continue;
     }
-    const parsed = priced(at, [row.open, row.high, row.low, row.close]);
+    const parsed = priced(at, [row.open, row.high, row.low, row.close], row.volume);
     if (parsed) rows.push(parsed);
   }
   return { bars: sortedBars(rows), source: "ICICI Breeze" };
@@ -269,11 +279,11 @@ export async function storedHistory(instrument: StoredInstrument, tf: number, re
     market, symbol, timeframe: "1m", start: new Date(end - (days + 2) * DAY_MS).toISOString(), end: new Date(end).toISOString(),
     resample_minutes: tf < 1440 ? tf : 1440, hours: "09:30-16:00 America/New_York", limit: 20_000,
   });
-  const { ts = [], session_date: held = [], open, high, low, close } = columns;
+  const { ts = [], session_date: held = [], open, high, low, close, volume } = columns;
   const rows: SessionBar[] = [];
   for (const [i, stamp] of ts.entries()) {
     if (typeof stamp !== "string" || String(held[i]) > date) continue;
-    const parsed = priced(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]]);
+    const parsed = priced(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]], volume?.[i]);
     if (parsed) rows.push(parsed);
   }
   return { bars: sortedBars(rows), source: "Stored market data" };
@@ -291,11 +301,11 @@ export async function storedSessionBars(instrument: StoredInstrument, read: (que
   if (end - start < MINUTE) return { bars: [], source };
 
   const { columns } = await read({ market, symbol, timeframe: "1m", start: new Date(start).toISOString(), end: new Date(end).toISOString(), limit: 1800 });
-  const { ts = [], session_date: days = [], open, high, low, close } = columns;
+  const { ts = [], session_date: days = [], open, high, low, close, volume } = columns;
   const rows: SessionBar[] = [];
   for (const [i, stamp] of ts.entries()) {
     if (typeof stamp !== "string" || days[i] !== date) continue;
-    const parsed = bar(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]], start, end);
+    const parsed = bar(Date.parse(stamp), [open?.[i], high?.[i], low?.[i], close?.[i]], start, end, volume?.[i]);
     if (parsed) rows.push(parsed);
   }
   return { bars: sortedBars(rows), source };

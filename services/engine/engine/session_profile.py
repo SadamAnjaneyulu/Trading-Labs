@@ -11,6 +11,7 @@ from pydantic import Field
 
 from .api import Strict, app
 from .lake import Lake
+from .recent import MOST, Bars, topped
 
 Market = Literal["nse", "bse", "binance", "binance-perp"]
 INDIA_MARKETS = {"nse", "bse"}
@@ -100,6 +101,7 @@ class SessionProfileIn(Strict):
     market: Market
     symbol: str = Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")
     before: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    recent: Bars | None = Field(None, max_length=MOST)      # finished sessions the store may lack, see recent.py
 
 
 @app.post("/options/session-profile")
@@ -110,6 +112,8 @@ def options_session_profile(body: SessionProfileIn):
         start = datetime.combine(before - timedelta(days=LOOKBACK_DAYS), time.min, zone)
         end = datetime.combine(before, time.min, zone)
         table = Lake.from_env().read_bars(body.market, body.symbol, "1m", start.isoformat(), end.isoformat())
+        if body.market in INDIA_MARKETS:
+            table = topped(table, body.recent, before)
         return session_profile(table, body.market, before)
     except (ValueError, OverflowError) as err:
         raise HTTPException(422, str(err))

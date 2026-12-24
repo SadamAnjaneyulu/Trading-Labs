@@ -21,10 +21,17 @@ describe("reads of past sessions", () => {
     const r = await ask("market=nse&symbol=NIFTY&days=4");
     expect(await r.json()).toEqual({ before: "2025-03-03", locked_from: "2025-03-03" });
   });
-  it("stop before today otherwise", async () => {
-    const data = await (await ask("market=nse&symbol=NIFTY&days=4")).json();
-    expect(data.locked_from).toBeNull();
-    expect(data.before).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  it("leave out the India session in progress, and count it once it has closed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const at = async (iso: string, market = "nse") => {
+      vi.setSystemTime(new Date(iso));
+      return (await (await ask(`market=${market}&symbol=NIFTY&days=4`)).json()).before;
+    };
+    expect(await at("2026-12-24T15:29:00+05:30")).toBe("2026-12-24");
+    expect(await at("2026-12-24T15:30:00+05:30")).toBe("2026-12-25");
+    expect(await at("2026-12-25T00:10:00+05:30")).toBe("2026-12-25");
+    expect(await at("2026-12-24T20:00:00+05:30", "cme")).toBe("2026-12-24");       // only India is known to have closed
+    vi.useRealTimers();
   });
   it("need a signed in user and sound input", async () => {
     expect((await ask("market=nse&symbol=NIFTY&days=99")).status).toBe(400);

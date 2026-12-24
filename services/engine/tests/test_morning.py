@@ -126,3 +126,62 @@ def test_the_update_fits_and_counts_nothing_held_back(data):
     wild.l[650:t] *= 0.9
     a = ask_(d)
     assert ask_(wild) == a and a["fitted_to"] == d.dates[649].isoformat()
+
+
+def test_recent_sessions_join_the_stored_ones_only_without_a_gap():
+    from datetime import date, datetime, timezone
+
+    from engine.recent import RecentBar, added, topped
+
+    def bar(day, hour, minute, price=100.0):
+        at = datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc).timestamp() - 19_800       # IST
+        return RecentBar(at=int(at * 1000), open=price, high=price + 1, low=price - 1, close=price)
+
+    stored = added.__globals__["pa"].table({
+        "ts": [datetime(2026, 12, 21, 3, 45, tzinfo=timezone.utc)], "session_date": [date(2026, 12, 21)],
+        "open": [90.0], "high": [91.0], "low": [89.0], "close": [90.0], "volume": [0.0], "open_interest": [None],
+    }, schema=added.__globals__["BARS_SCHEMA"])
+    recent = [bar(21, 9, 15), bar(21, 9, 16), bar(22, 9, 15, 110), bar(22, 15, 45), bar(23, 9, 15, 120)]
+
+    out = topped(stored, recent, date(2026, 12, 23))
+    # The half downloaded 21st is replaced, the 22nd is added, after hours is dropped and the 23rd is not read yet.
+    assert out["session_date"].to_pylist() == [date(2026, 12, 21)] * 2 + [date(2026, 12, 22)]
+    assert out["close"].to_pylist() == [100.0, 100.0, 110.0]
+    # Without the stored day among them there could be a missing session in between, so nothing is added.
+    assert added(stored, [bar(23, 9, 15)], date(2026, 12, 24)).num_rows == 0
+    assert topped(stored, None, date(2026, 12, 24)) is stored
+
+
+def test_the_card_reads_recent_days_the_store_lacks(monkeypatch):
+    from datetime import datetime, timezone
+
+    import pyarrow as pa
+
+    from engine.lake import BARS_SCHEMA
+    from engine.recent import RecentBar
+
+    d = days(800)
+    price = {i: float(d.c[i, -1]) for i in range(d.n)}
+
+    def minutes(i):
+        opening = datetime.combine(d.dates[i], datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
+        return [RecentBar(at=int((opening + 60 * m) * 1000), open=price[i], high=price[i] + 1, low=price[i] - 1,
+                          close=price[i]) for m in range(375)]
+
+    def table(bars, i):
+        return pa.table({
+            "ts": [datetime.fromtimestamp(b.at / 1000, timezone.utc) for b in bars], "session_date": [d.dates[i]] * len(bars),
+            **{k: [getattr(b, k) for b in bars] for k in ("open", "high", "low", "close", "volume")},
+            "open_interest": [None] * len(bars)}, schema=BARS_SCHEMA)
+
+    held = ds.Days(d.dates[:798], d.o[:798], d.h[:798], d.l[:798], d.c[:798], d.bars[:798])
+    vix = {x: 15.0 for x in held.dates}
+    stored_bars = table(minutes(797), 797)
+    monkeypatch.setattr(morning, "_stored", lambda today: (held, vix))
+    monkeypatch.setitem(morning._BARS, d.dates[799], stored_bars)
+
+    recent = morning.Recent(nifty=minutes(797) + minutes(798), vix=minutes(798))
+    days_, vix_, bars = morning._read(d.dates[799], recent)
+    assert days_.dates == d.dates[:799] and days_.c.shape == (799, ds.BARS_A_DAY)
+    assert vix_[d.dates[798]] == price[798] and bars.num_rows == 750
+    assert morning._read(d.dates[799], None)[0] is held

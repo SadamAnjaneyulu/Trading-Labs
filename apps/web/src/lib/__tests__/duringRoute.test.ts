@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.fn(), lock = vi.fn(), bars = vi.fn(), intraday = vi.fn(async (b: object) => ({ ...b })), next15 = vi.fn(async (b: object) => ({ ...b }));
 const kept = vi.fn();
+vi.mock("@/lib/live/recent", () => ({ niftyRecent: async () => undefined }));
 vi.mock("@/lib/live/record", () => ({ keep: (...a: unknown[]) => kept(...a) }));
 vi.mock("@/auth", () => ({ auth: () => session() }));
 vi.mock("@/lib/brokers/store", () => ({ breezeLive: async () => ({ appKey: "k", sessionToken: "t" }) }));

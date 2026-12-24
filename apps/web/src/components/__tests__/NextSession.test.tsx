@@ -12,10 +12,11 @@ const bars = Array.from({ length: 12 }, (_, i) => ({ at: start + i * 60_000, ope
 const chart = vi.hoisted(() => {
   const series = { setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn(() => ({})), removePriceLine: vi.fn(), attachPrimitive: vi.fn() };
   const scale = { applyOptions: vi.fn(), setVisibleLogicalRange: vi.fn() };
+  Object.assign(series, { priceScale: () => scale });
   return { series, scale, addSeries: vi.fn(() => series) };
 });
 vi.mock("lightweight-charts", () => ({
-  CandlestickSeries: "Candlestick", LineSeries: "Line", CrosshairMode: { Normal: 0 }, LineStyle: { Solid: 0, Dashed: 2 },
+  CandlestickSeries: "Candlestick", LineSeries: "Line", HistogramSeries: "Histogram", CrosshairMode: { Normal: 0 }, LineStyle: { Solid: 0, Dashed: 2 },
   createChart: () => ({ addSeries: chart.addSeries, timeScale: () => chart.scale, priceScale: () => chart.scale, subscribeCrosshairMove: vi.fn(), subscribeClick: vi.fn(), remove: vi.fn() }),
 }));
 
@@ -50,11 +51,11 @@ describe("bars for drawing", () => {
   it("draws candles or a line with a priced line at every level", () => {
     const props = { bars, tf: 1, venue: "india" as const, label: "Price", fit: "a", levels: [{ price: 105, label: "1 in 10 above" }] };
     const { rerender } = render(<PriceChart {...props} style="candles" />);
-    expect(chart.addSeries).toHaveBeenLastCalledWith("Candlestick", expect.anything());
+    expect(chart.addSeries).toHaveBeenCalledWith("Candlestick", expect.anything());
     expect(chart.series.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({ price: 105, title: "1 in 10 above", axisLabelVisible: true }));
     rerender(<PriceChart {...props} style="line" />);
-    expect(chart.addSeries).toHaveBeenLastCalledWith("Line", expect.anything());
-    expect(chart.series.setData).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ value: 101 })]));
+    expect(chart.addSeries).toHaveBeenCalledWith("Line", expect.objectContaining({ lineWidth: 2 }));
+    expect(chart.series.setData).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ value: 101 })]));
     expect(screen.getByText("1 in 10 above")).toBeTruthy();
   });
 });

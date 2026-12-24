@@ -45,7 +45,8 @@ export function group(bars: SessionBar[], tf: number, venue: ChartVenue): Sessio
       last.high = Math.max(last.high, b.high);
       last.low = Math.min(last.low, b.low);
       last.close = b.close;
-    } else out.push({ at, open: b.open, high: b.high, low: b.low, close: b.close });
+      if (b.volume) last.volume = (last.volume ?? 0) + b.volume;
+    } else out.push({ ...b, at });
   }
   return out;
 }
@@ -71,6 +72,7 @@ export function joinBars(bars: SessionBar[], tf: number): Candle[] {
       last.high = Math.max(last.high, b.high);
       last.low = Math.min(last.low, b.low);
       last.close = b.close;
+      if (b.volume) last.volume = (last.volume ?? 0) + b.volume;
     } else out.push({ ...b, at: bars[0].at + slot * tf * minute, slot });
   }
   return out;

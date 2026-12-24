@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { engine, EngineError } from "@/lib/engine";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
+import { breezeCode, recentSessions } from "@/lib/live/recent";
 import { sessionDay } from "@/lib/live/session";
 
 export const maxDuration = 120;
@@ -24,7 +25,8 @@ export async function GET(req: Request) {
   const locked = await lockStart(userId, {market, symbol});
   const before = [day, locked, today].filter((d): d is string => !!d).sort()[0];
   try {
-    return reply(await withEngineSlot(userId, () => engine.sessionProfile({market, symbol, before}), Date.now() + 8000));
+    const recent = market === "nse" || market === "bse" ? await recentSessions(userId, breezeCode(symbol)) : undefined;
+    return reply(await withEngineSlot(userId, () => engine.sessionProfile({market, symbol, before, recent}), Date.now() + 8000));
   } catch (e) {
     return reply({error: e instanceof EngineError ? e.message : "Historical ranges are temporarily unavailable."}, 502);
   }

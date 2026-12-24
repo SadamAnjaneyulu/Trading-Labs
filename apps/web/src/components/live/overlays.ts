@@ -21,5 +21,10 @@ export function useOverlays() {
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* nothing to remember it in */ }
     return next;
   });
-  return [on, flip] as const;
+  const replace = (saved: Record<string, boolean>) => set(() => {
+    const next = Object.fromEntries(Object.entries(FIRST).map(([k, v]) => [k, typeof saved[k] === "boolean" ? saved[k] : v])) as typeof FIRST;
+    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* nothing to remember it in */ }
+    return next;
+  });
+  return [on, flip, replace] as const;
 }
