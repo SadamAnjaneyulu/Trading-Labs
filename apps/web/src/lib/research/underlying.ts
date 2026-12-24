@@ -6,17 +6,24 @@ import { INDICES, parseFuture } from "@/lib/holdings";
 
 type Inst = { market: string; symbol: string };
 
-/** Markets that are the same venue: Breeze's bars are kept apart from the exchange's own. */
-const VENUES = [["nse", "nse_breeze"], ["bse", "bse_breeze"], ["binance", "binance-perp"]];
+/** Markets that are the same venue: Breeze's bars are kept apart from the exchange's own; CBOT is CME's exchange. */
+const VENUES = [["nse", "nse_breeze"], ["bse", "bse_breeze"], ["binance", "binance-perp"], ["cme", "cbot"]];
+
+/** Every name one US index trades under: the stitched series, the prices as traded and the micro contract. */
+const US_INDEX = [["ES", "MES"], ["NQ", "MNQ"], ["YM", "MYM"], ["RTY", "M2K"]]
+  .map((names) => names.flatMap((n) => [n, `${n}_RAW`]));
 
 const markets = (market: string) => VENUES.find((v) => v.includes(market)) ?? [market];
-const base = (symbol: string) => parseFuture(symbol)?.underlying ?? symbol;
+const family = (market: string, symbol: string) =>
+  markets(market)[0] === "cme" ? US_INDEX.find((f) => f.includes(symbol)) : undefined;
+const base = (market: string, symbol: string) => family(market, symbol)?.[0] ?? parseFuture(symbol)?.underlying ?? symbol;
 
-export const underlying = (a: Inst) => `${markets(a.market)[0]}/${base(a.symbol)}`;
+export const underlying = (a: Inst) => `${markets(a.market)[0]}/${base(a.market, a.symbol)}`;
 
 /** Every market and symbol the same prices can be stored under. `dated` stands for any expiry. */
 export function twins(a: Inst) {
-  const symbol = base(a.symbol);
+  const symbol = base(a.market, a.symbol), names = family(a.market, symbol);
+  if (names) return markets(a.market).flatMap((market) => names.map((name) => ({ market, symbol: name, dated: false })));
   return markets(a.market).flatMap((market) => [
     { market, symbol, dated: false },
     { market, symbol: `${symbol}FUT`, dated: false },
@@ -24,13 +31,16 @@ export function twins(a: Inst) {
   ]);
 }
 
-/** Indices that rise and fall together, so a result on one tells what the others did. They share one split. */
-const TOGETHER: Inst[] = [{ market: "nse", symbol: "NIFTY" }, { market: "nse", symbol: "BANKNIFTY" }, { market: "bse", symbol: "SENSEX" }];
+/** Indices that rise and fall together, so a result on one tells what the others did. Each group shares one split. */
+const TOGETHER: Inst[][] = [
+  [{ market: "nse", symbol: "NIFTY" }, { market: "nse", symbol: "BANKNIFTY" }, { market: "bse", symbol: "SENSEX" }],
+  US_INDEX.map(([symbol]) => ({ market: "cme", symbol })),
+];
 
 /** The instrument with every other one that moves with it, itself first. */
 export const sameMove = (a: Inst): Inst[] => {
-  const own = underlying(a);
-  return TOGETHER.some((t) => underlying(t) === own) ? [a, ...TOGETHER.filter((t) => underlying(t) !== own)] : [a];
+  const own = underlying(a), group = TOGETHER.find((g) => g.some((t) => underlying(t) === own));
+  return group ? [a, ...group.filter((t) => underlying(t) !== own)] : [a];
 };
 
 /** An NSE share: not an index and not a future. */

@@ -854,8 +854,8 @@ describe("the test card", () => {
     expect(h.db.oosLock.create).not.toHaveBeenCalled();
   });
   it("cannot run for a future the desk knows nothing about, and asks for its point value", async () => {
-    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "cme", symbol: "ES", timeframe: "1m" }], options: [] }));
-    const r = await runTool({ ...drafting, words: drafting.words.replace("NIFTY", "ES") }, "test_idea", { ...sent, market: "cme", symbol: "ES", hours: "09:30-16:00 America/New_York" });
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "cme", symbol: "CL", timeframe: "1m" }], options: [] }));
+    const r = await runTool({ ...drafting, words: drafting.words.replace("NIFTY", "CL") }, "test_idea", { ...sent, market: "cme", symbol: "CL", hours: "09:30-16:00 America/New_York" });
     expect(r.data).toMatchObject({ problems: [{ field: "execution.point_value" }] });
   });
 });

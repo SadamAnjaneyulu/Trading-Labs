@@ -172,7 +172,8 @@ async function earliestLock(userId: string, a: { market: string; symbol: string 
 
 /**
  * The earliest lock on any bar size of the instrument, or of one that moves on the same prices (spot and perpetual,
- * an index and its futures): they all show the same days. Nifty, Bank Nifty and Sensex move together, so they share one.
+ * an index and its futures): they all show the same days. Nifty, Bank Nifty and Sensex move together, so they share one,
+ * and so do the US index futures.
  */
 export const lockStart = (userId: string, a: { market: string; symbol: string }) => earliestLock(userId, a, sameMove(a).flatMap(seriesFilters));
 
