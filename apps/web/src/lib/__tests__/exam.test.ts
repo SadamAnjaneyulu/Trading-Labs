@@ -79,12 +79,12 @@ const FRESH = { first: "2024-11-18", last: "2025-07-09" };
 describe("the days nobody has seen", () => {
   it("leaves Nifty one stretch, 18 Nov 2024 to 9 Jul 2025, and the few days after the last run", async () => {
     const left = daysLeft(await allSeen("u"), { market: "nse", symbol: "NIFTY", rule: "gap" }, "2024-11-15", "2026-12-23", false).left;
-    expect(left).toEqual([{ first: "2024-11-15", last: "2025-07-09" }, { first: "2026-12-19", last: "2026-12-23" }]);
+    expect(left).toEqual([{ first: "2024-11-15", last: "2025-07-09" }, { first: "2026-12-23", last: "2026-12-23" }]);
   });
 
   it("leaves a band fade none there, because the wrong-rule runs on Bank Nifty and Sensex showed those days", async () => {
     const left = daysLeft(await allSeen("u"), { market: "nse", symbol: "NIFTY", rule: "band_fade" }, "2024-11-15", "2026-12-23", false).left;
-    expect(left).toEqual([{ first: "2026-12-19", last: "2026-12-23" }]);
+    expect(left).toEqual([{ first: "2026-12-23", last: "2026-12-23" }]);
   });
 
   it("asks about a rule in code on a related index, and never about another market", () => {
@@ -191,8 +191,8 @@ describe("the final exam", () => {
     runs.push(run("bf", "band_fade", "NIFTY", { passed: 5, params: { mult: 2 } }));
     const c = await examChoices("u", "bf", false);
     expect(c.unseen).toEqual([]);
-    expect(c.looks).toMatchObject([{ first: "2025-07-10", last: "2026-12-18" }]);
-    const id = await sitExam("u", { runId: "bf", first: "2025-07-10", last: "2026-12-18", different: false });
+    expect(c.looks).toMatchObject([{ first: "2025-07-10", last: "2026-12-22" }]);
+    const id = await sitExam("u", { runId: "bf", first: "2025-07-10", last: "2026-12-22", different: false });
     const r = runs.find((x) => x.id === id);
     expect(r.summary.steps[5]).toMatchObject({ status: "contaminated" });
     expect(evidenceFromRun(r)).toMatchObject({ validation: { oos: "contaminated" } });
