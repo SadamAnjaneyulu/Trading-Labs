@@ -7,6 +7,7 @@ jobs:
   diagnose:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # second pass: curve shapes side by side
     env:
       LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
       S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co

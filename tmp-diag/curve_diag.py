@@ -143,25 +143,39 @@ def main():
             s = {"F": F, "T": T, "K": K[ok], "mid": mid[ok], "call": is_call[ok], "iv": iv[ok]}
             atm = float(s["iv"][np.argmin(np.abs(np.log(s["K"] / F)))])
             s["atm"] = atm
-            curve = op.fit_curve(F, s["K"], s["iv"], T, RATE)
-            price = op.black76(F, s["K"], T, op.curve_iv(curve, F, s["K"]), RATE, s["call"])
-            rows.append({"dte": (expiry - today).days, "n": int(ok.sum()), "svi": measure(s, price),
-                         "quartic": measure(s, smooth(s, 4))})
+            lines = {"svi": op.black76(F, s["K"], T, op.curve_iv(op.fit_curve(F, s["K"], s["iv"], T, RATE), F, s["K"]), RATE, s["call"]),
+                     "quartic": smooth(s, 4), "sextic": smooth(s, 6)}
+            kept = op._CURVE_STARTS
+            op._CURVE_STARTS = kept + tuple((a, b, rho, m, w) for a, b, rho, m, w in
+                                            ((0.6, 0.3, -0.8, 1.0, 1.0), (0.6, 0.3, 0.5, -1.0, 1.0),
+                                             (0.9, 0.05, 0.0, 0.0, 0.2), (0.3, 1.0, -0.3, 0.0, 3.0),
+                                             (0.95, 0.5, -0.9, 0.3, 0.3)))
+            real = op._least_squares
+            op._least_squares = lambda f, x, iters=60: real(f, x, 300)
+            lines["svi_harder"] = op.black76(F, s["K"], T, op.curve_iv(op.fit_curve(F, s["K"], s["iv"], T, RATE), F, s["K"]), RATE, s["call"])
+            op._CURVE_STARTS, op._least_squares = kept, real
+            row = {"dte": (expiry - today).days, "n": int(ok.sum())}
+            for name, price in lines.items():
+                got = op.implied_vol(price, F, s["K"], T, RATE, s["call"])
+                pts, vol = np.abs(s["mid"] - price), np.abs(got - s["iv"]) * 100
+                typical = float(np.nanmedian(vol))
+                row[name] = {"points": float(np.median(pts)), "vol": typical,
+                             "flagged": {str(h): float(np.mean(pts > np.maximum(h, 3 * np.median(pts)))) for h in (0.1, 0.25, 0.5)}}
+            rows.append(row)
 
     def summary(part):
         out = {"snapshots": len(part)}
-        for name in ("svi", "quartic"):
-            out[name] = {}
-            for key in part[0][name]:
-                v = np.array([r[name][key] for r in part])
-                out[name][key] = [round(float(np.nanpercentile(v, q)), 3) for q in (50, 75, 90, 95)]
-            # How many snapshots the page's rule (over a third of strikes outside half the spread) would reject.
-            out[name]["rejected_at_half_spread"] = {
-                str(h): round(float(np.mean([r[name][f"outside_{h}"] > 1 / 3 for r in part])), 3) for h in (0.1, 0.25, 0.5, 1.0, 2.0)}
+        for name in ("svi", "svi_harder", "quartic", "sextic"):
+            pts = np.array([r[name]["points"] for r in part]); vol = np.array([r[name]["vol"] for r in part])
+            out[name] = {"points_50_90": [round(float(np.percentile(pts, q)), 3) for q in (50, 90)],
+                         "vol_50_90": [round(float(np.nanpercentile(vol, q)), 3) for q in (50, 90)],
+                         "share_vol_within": {str(t): round(float(np.mean(vol <= t)), 3) for t in (0.15, 0.25, 0.5)},
+                         "share_points_within": {str(t): round(float(np.mean(pts <= t)), 3) for t in (0.5, 1.0)},
+                         "mean_share_flagged_3x": {h: round(float(np.mean([r[name]["flagged"][h] for r in part])), 3) for h in ("0.1", "0.25", "0.5")}}
         return out
 
-    result = {"skipped": skipped, "percentiles": [50, 75, 90, 95], "all": summary(rows)}
-    for label, lo, hi in (("expiry_day", 0, 0), ("dte_1", 1, 1), ("dte_2_4", 2, 4), ("dte_5_plus", 5, 99)):
+    result = {"skipped": skipped, "all": summary(rows)}
+    for label, lo, hi in (("expiry_day", 0, 0), ("dte_1_4", 1, 4), ("dte_5_plus", 5, 99)):
         part = [r for r in rows if lo <= r["dte"] <= hi]
         if part:
             result[label] = summary(part)
