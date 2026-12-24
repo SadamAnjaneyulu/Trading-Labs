@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.fn(), lock = vi.fn(), morning = vi.fn(async (b: object) => ({ ...b }));
+const kept = vi.fn();
+vi.mock("@/lib/live/record", () => ({ keep: (...a: unknown[]) => kept(...a) }));
 vi.mock("@/auth", () => ({ auth: () => session() }));
 vi.mock("@/lib/engine", () => ({ EngineError: class extends Error {}, engine: { morning: (b: object) => morning(b) } }));
 vi.mock("@/lib/research/tools", () => ({ lockStart: (...a: unknown[]) => lock(...a) }));
@@ -19,6 +21,7 @@ describe("the 9:15 card's read", () => {
     expect(lock).toHaveBeenCalledWith("u1", { market: "nse", symbol: "NIFTY" });
     expect(data).toMatchObject({ frozen_before: "2024-11-18", locked_from: "2024-11-18", open: 24000 });
     expect(data.today > "2024-11-18").toBe(true);
+    expect(kept).toHaveBeenCalledWith("u1", expect.objectContaining({ kind: "morning" }), "2024-11-18");
   });
   it("fits up to yesterday when nothing is held back", async () => {
     const data = await (await ask("open=24000")).json();

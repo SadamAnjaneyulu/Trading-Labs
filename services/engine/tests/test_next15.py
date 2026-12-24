@@ -126,6 +126,8 @@ def test_the_route(data, monkeypatch):
     r = TestClient(app).post("/markets/next15", json=body)
     assert r.status_code == 200, r.text
     assert r.json()["as_at"] == "11:45"
+    made = r.json()["made"]                  # what the forecast record keeps beside each forecast
+    assert made["engine"] and len(made["inputs"]) == 64
 
 
 @pytest.mark.parametrize("module", ["morning", "next15", "straddle_study", "api"])

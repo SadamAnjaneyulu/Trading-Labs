@@ -583,3 +583,35 @@ model Lesson {
 
   @@index([userId])
 }
+
+/// A forecast the site showed, saved before its horizon ended. The first one for a moment wins and is never edited;
+/// only the outcome columns are filled in afterwards.
+model ForecastRecord {
+  id           String    @id @default(cuid())
+  userId       String
+  kind         String // "morning" | "during" | "next15"
+  instrument   String // "nse:NIFTY"
+  day          String // India session date, YYYY-MM-DD
+  asAt         String // the forecast used no price after this India time, "09:15" for the morning card
+  horizonEnd   String // India time the forecast runs to
+  price        Float // the price it was made from
+  sdPoints     Float // one expected standard deviation, in points
+  upChance     Float?
+  detail       Json // levels or ranges exactly as shown
+  stale        Boolean   @default(false) // the stored days were behind when it was shown
+  engine       String // engine version
+  inputs       String // fingerprint of what it was worked out from
+  frozenBefore String // nothing was fitted on this date or later
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  dayOpen      Float?
+  outHigh      Float?
+  outLow       Float?
+  outClose     Float?
+  moveSd       Float? // (close - price) / sdPoints
+  brier        Float?
+  outcomeAt    DateTime? @db.Timestamptz(3)
+  tradeResult  Float? // stays empty until a forecast earns a paper strategy
+
+  @@unique([userId, kind, instrument, day, asAt, price])
+  @@index([userId, createdAt])
+}

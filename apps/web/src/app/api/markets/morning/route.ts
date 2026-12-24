@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { auth } from "@/auth";
 import { engine, EngineError } from "@/lib/engine";
+import { keep } from "@/lib/live/record";
 import { sessionDay } from "@/lib/live/session";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
@@ -24,6 +25,7 @@ export async function GET(req: Request) {
   const held = locked && locked < today ? locked : null;
   try {
     const data = await withEngineSlot(userId, () => engine.morning({ today, frozen_before: held ?? today, open: input.data.open }), Date.now() + 8000);
+    keep(userId, { kind: "morning", data }, held ?? today);
     return reply({ ...data, locked_from: held });
   } catch (e) {
     return reply({ error: e instanceof EngineError ? e.message : "The card could not be worked out just now. Try again." }, 502);
