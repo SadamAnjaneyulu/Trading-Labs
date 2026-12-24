@@ -289,7 +289,8 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
 
 # ---------------------------------------------------------------- the fair curve
 # One expiry's smile as a sixth degree curve in x = ln(K / F) / (atm sqrt(T)), strike distance in standard
-# deviations, weighted by vega so that strikes whose price barely depends on volatility do not steer it. It is
+# deviations. Each volatility miss is multiplied by vega before squaring, which makes it about the miss in
+# price, the unit the gaps are in; so strikes whose price barely depends on volatility do not steer it. It is
 # the line quotes are compared with; Heston stays for simulation. Chosen on 358 stored Nifty snapshots by how
 # well each shape guesses a quote it was not fitted to (median miss in points: sixth degree 0.19, fourth 0.28,
 # SVI 0.43; Heston was 1.06 even with the quote included). It says nothing about strikes beyond the quoted ones.
