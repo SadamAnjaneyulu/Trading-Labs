@@ -33,7 +33,7 @@ import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { contradicted, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
+import { contradicted, wantsMidTarget, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -535,6 +535,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   ctx = { ...ctx, t0: Date.now() };
   args = await shaped(ctx.userId, name, args);
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
+  if (name === "run_backtest") args = await agentGrid(ctx, args);
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
   // A crypto test given no fee is charged the exchange's published one, and the run says so.
@@ -602,6 +603,41 @@ function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"][
   if (wrong) throw new ToolInputError(wrong, RETRYING);
 }
 
+/** A target smaller than what a round trip costs cannot win. It runs only if the user typed that target. */
+function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string) {
+  if (params.target_type !== "points") return;
+  const costs = e.cost_per_contract / e.point_value + 2 * e.slippage_points;
+  for (const target of [params.target_value].flat().map(Number)) {
+    if (target > costs || new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words)) continue;
+    throw new ToolInputError(
+      `A ${target} point target cannot win here: one round trip costs about ${Math.round(costs * 10) / 10} points. Nothing ran and no try was counted. Tell the user this and ask which target they want.`,
+      `Not run: a ${target} point target is smaller than the ${Math.round(costs * 10) / 10} points a round trip costs.`,
+    );
+  }
+}
+
+/**
+ * The agent's grid, made runnable and honest, before anything is filled in: what the user did not say is dropped, India's
+ * bars are built from the stored 1 minute ones, held back days stay shut and a middle band target is not swapped.
+ */
+async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
+  const a = { ...((args ?? {}) as Record<string, unknown>) };
+  if (ctx.via !== "agent" || typeof a.market !== "string" || typeof a.symbol !== "string" || typeof a.timeframe !== "string") return args;
+  const words = ctx.words ?? "";
+  if (a.template === "band_fade" && wantsMidTarget(words) && (a.params as { target_type?: unknown } | undefined)?.target_type !== "mid")
+    throw new ToolInputError("Nothing ran. The user's target is the middle of the band: set target_type to mid and target_value to 0, or ask them before changing it.");
+  if (words && !DATES_SAID.test(words)) { delete a.start; delete a.end; }
+  if (words && !SETTINGS_SAID.test(words)) delete a.execution;
+  const crypto = isCryptoMarket(a.market.toLowerCase());
+  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, crypto ? [] : (await engine.lakeHoldings()).series);
+  if ("error" in found) throw new ToolInputError(found.error);
+  const lock = await lockStart(ctx.userId, found);
+  if (!lock)
+    throw new ToolInputError(`Nothing ran. No days of ${instrument(found)} are held back yet. Call test_idea with this rule and the same lists of values: it sets the newest days aside and searches the rest.`);
+  const end = typeof a.end === "string" && Date.parse(a.end) < Date.parse(lock) ? a.end : dayBefore(lock);
+  return { ...a, ...found, end };
+}
+
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
   if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
@@ -645,6 +681,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_backtest": {
       const a = parse(name, args);
+      if (ctx.via === "agent" && a.execution && !isCryptoMarket(a.market)) refuseHopeless(a.params as Record<string, unknown>, a.execution, ctx.words ?? "");
       await enforceLock(ctx.userId, a);
       const before = await searchSize(ctx.userId, a);
       const r: BacktestResult = await slot(() => engine.backtest(a));
@@ -745,6 +782,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
         ctx.sources = sources;
+        if (ctx.via === "agent") refuseHopeless(params as Record<string, unknown>, execution, words);
 
         const request: IdeaRequest = {
           ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,

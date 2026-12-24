@@ -37,7 +37,7 @@ describe("settings nobody gave", () => {
     expect(fillExecution("binance", "BTCUSDT", {}, null, 50_000)).toMatchObject({ execution: { fee_pct: 0.1, days_per_year: 365, capital: 50_000, slippage_points: 5 }, sources: { fee_pct: "published exchange fee" } });
     expect(fillExecution("nse", "RELIANCE", {}, null, 1400, true).execution.fee_pct).toBe(0.111);
     expect(fillExecution("nse", "RELIANCE", {}, null, 1400, false).execution.fee_pct).toBe(0.053);
-    expect(fillExecution("nse", "BANKNIFTY", {}, null, 50_000).execution).toMatchObject({ fee_pct: 0.03, cost_per_contract: 0 });
+    expect(fillExecution("nse", "FINNIFTY", {}, null, 50_000).execution).toMatchObject({ fee_pct: 0.03, cost_per_contract: 0 });
     expect(fillExecution("nse", "RELIANCE", { cost_per_contract: 1 }, null, 1400).execution.fee_pct).toBe(0);
     expect(fillExecution("fx", "EURUSD", {}, null, 1.1).sources.cost_per_contract).toBe("no published cost, so before costs");
   });

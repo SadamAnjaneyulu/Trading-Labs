@@ -145,6 +145,14 @@ function statedSize(words: string, kind: "stop" | "target"): Said<Size> | null {
 
 const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${v} points`, pct: (v) => `${v}%`, r: (v) => `${v} times the risk`, range: () => "the other side of the range" };
 
+const MID_TARGET = /(?:\btp\b|\btarget|take[\s-]*profit)\s*(?:is\s+|at\s+|=\s*|:\s*)?(?:the\s+)?(?:mid(?:dle)?\b|mean\b)/gi;
+
+/** The user's latest word on the target is the middle of the band. */
+export function wantsMidTarget(words: string): boolean {
+  const mid = lastSaid(words, MID_TARGET, () => true), size = statedSize(words, "target");
+  return mid !== null && (size === null || mid.at > size.at);
+}
+
 /**
  * A setting that says something other than what the user typed. A model that drops "long only" or writes a 3 point stop
  * for 30 would test another rule and report it as theirs.
@@ -152,6 +160,8 @@ const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${
 export function contradicted(params: Record<string, unknown>, words: string): string | null {
   const bad: string[] = [];
   const said = statedSettings(words);
+  if ("mult" in params && "length" in params && wantsMidTarget(words) && params.target_type !== "mid")
+    bad.push("the user's target is the middle of the band, so set target_type to mid and target_value to 0");
   if (said.direction && params.direction !== said.direction) bad.push(`the user said ${said.direction === "both" ? "both directions" : `${said.direction} only`} and params.direction is ${String(params.direction)}`);
   if (said.intraday !== undefined && params.intraday !== said.intraday) bad.push(said.intraday ? "the user's trade closes with its day, so set overnight to false" : "the user holds overnight, so set overnight to true");
   for (const k of ["stop", "target"] as const) {

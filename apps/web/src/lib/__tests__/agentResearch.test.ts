@@ -116,6 +116,12 @@ describe("out of sample lock", () => {
   });
 });
 
+/** A grid from the agent needs days already held back, and stored bars to build from. */
+function heldBackFrom(day: string) {
+  h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date(`${day}T00:00:00Z`) }));
+  h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+}
+
 describe("search size", () => {
   const run = (status: string, ...ideas: [string, number[]][]) => ({ summary: { status }, grid: { ideas: ideas.map(([symbol, a]) => ({ ...s, symbol, params: { a, b: [1, 2] } })) } });
   it("counts a bulk run's combinations on this series only, and not a run that never started", () => {
@@ -123,6 +129,7 @@ describe("search size", () => {
     expect(bulkCombinations(runs, s)).toEqual({ combinations: 6, runs: 1 });
   });
   it("shows them on the next backtest", async () => {
+    heldBackFrom("2026-01-01");
     h.db.searchRun.findMany = vi.fn(async () => [run("done", ["NIFTY", [1, 2, 3]])]);
     h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
     const r = await runTool(ctx, "run_backtest", { ...s, hours: "09:15-15:30 Asia/Kolkata", template: "gap", params: { gap_pct: 1 }, execution: ex });
@@ -238,6 +245,7 @@ describe("site control tools", () => {
 
 describe("lot size check", () => {
   it("refuses a wrong lot size before the test runs", async () => {
+    heldBackFrom("2026-01-01");
     h.engine.backtest = vi.fn();
     await expect(runTool(ctx, "run_backtest", { ...s, template: "ma_cross", params: {}, execution: { ...ex, point_value: 50 } })).rejects.toThrow(/NIFTY point value is 65/);
     expect(h.engine.backtest).not.toHaveBeenCalled();
@@ -666,6 +674,7 @@ describe("test_idea", () => {
   });
 
   it("fills missing settings for the agent's other tools, and leaves them required for outside callers", async () => {
+    heldBackFrom("2026-01-01");
     h.engine.lakeBars = vi.fn(async () => ({ rows: 1, truncated: true, columns: { open: [12000] } }));
     h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
     const ask = { ...s, template: "gap", params: { gap_pct: 1 } };

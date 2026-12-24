@@ -11,6 +11,9 @@ import type { Meter } from "./meter";
 import { allStocksCall, bandPlan, namedSetup, readyToRun, ruleSoFar, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
+import { codeAnswer, guard, looksLikeResult } from "./answer";
+import { ownMessages } from "./pasted";
+import { evidence } from "./evidence";
 import { STOPPED } from "./chatView";
 import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
@@ -91,7 +94,8 @@ async function runBand(plan: BandPlan, runTool: ToolRunner, record: (s: AgentSte
   }
   const [first] = plan.calls;
   const rule = `Understood: ${first.entry}, each index with its own bands, ${first.params.direction === "both" ? "long and short" : `${first.params.direction} only`}, ${first.timeframe.replace("m", " minute")} bars. Exit: ${first.exit}.`;
-  return { ok: true, text: `${rule}\n\n## Result\n${lines.join("\n")}\n\nThe tables above each have the numbers.\n\nI assumed: ${plan.assumed.join("; ")}.`, providers: [], steps };
+  const results = codeAnswer(steps);
+  return { ok: true, text: `${rule}\n\n${results ?? `Nothing ran.\n\n${lines.join("\n")}`}\n\nI assumed: ${plan.assumed.join("; ")}.`, providers: [], steps };
 }
 
 /** Pinned settings. Change them only on purpose, since they decide how the agent behaves. */
@@ -476,7 +480,7 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
 /** What a model is sent first: the rules, the day and the chat. */
 function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = []): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
-  const soFar = ruleSoFar(chat.filter((m) => m.role === "user").map((m) => m.content));
+  const soFar = ruleSoFar(ownMessages(chat));
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
@@ -516,9 +520,18 @@ export async function firstStep(history: ChatMessage[], provider: Provider, env:
 /** Passes words on to the page, holding back the start until it cannot be the out of scope marker. */
 function gate(live: Words): Words {
   const marker = "OUT_OF_SCOPE";
-  let held = "", open = false;
+  let held = "", open = false, shut = false, all = "";
   return {
     text(delta) {
+      // Words that look like a result are not streamed: the finished answer is checked first.
+      all += delta;
+      if (shut) return;
+      if (looksLikeResult(all)) {
+        shut = true;
+        if (open) live.reset();
+        open = false;
+        return;
+      }
       if (open) return live.text(delta);
       held += delta;
       const start = held.trimStart();
@@ -527,7 +540,8 @@ function gate(live: Words): Words {
       live.text(held);
     },
     reset() {
-      held = "";
+      held = all = "";
+      shut = false;
       if (open) live.reset();
       open = false;
     },
@@ -586,8 +600,10 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const all = allStocksCall(chat.filter((m) => m.role === "user").map((m) => m.content));
   if (all) return await stopped() ? { ok: false, error: STOPPED, steps } : runAllStocks(all, runTool, record, steps);
 
-  const said = history.filter((m) => m.role === "user").map((m) => m.content);
-  const band = bandPlan(said);
+  const said = ownMessages(history);
+  // "B" answers the band test's own bar size question, and no other question.
+  const otherB = said.some((w) => /^\s*b\s*[).]?\s*$/i.test(w)) && !history.some((m) => m.role === "assistant" && m.content.includes("One thing you did not say: the bar size"));
+  const band = otherB ? null : bandPlan(said);
   // A later "yes" after the tests have run is for the model: the same idea is not tested twice unasked.
   const bandDone = !namedSetup("band_fade", said.at(-1) ?? "") && history.some((m) => m.role === "assistant" && /test_idea [^\n]*"template":"band_fade"[^\n]*\(run id/.test(m.content));
   if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
@@ -598,6 +614,8 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const now = new Date();
   const messages = opening(chat, now, page, lessons);
   const providers: Provider[] = [];
+  /** What the tools sent back, to check the model's numbers against. */
+  const outputs: string[] = [];
   const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
   const deadline = now.getTime() + AI_SETTINGS.questionBudgetMs;
   let checked = chat.some((m) => m.role === "assistant" && m.content.includes("check_strategy_code"));
@@ -617,7 +635,8 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     const asked = chat[chat.length - 1].content;
     const everyStock = wantsAllStocks(asked);
     const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked));
-    const words = live && !mayNudge ? gate(live) : undefined;
+    // After a tool has given numbers the model's words are checked whole before any of them are shown.
+    const words = live && !mayNudge && evidence(steps).kind !== "tested" ? gate(live) : undefined;
     const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words, meter);
     if (!got) {
       const status = health.problems.size
@@ -654,7 +673,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     }
     if (!toolCalls.length || last) {
       if (!content) return { ok: false, error: "The agent stopped without an answer. Try asking again more simply.", steps };
-      return { ok: true, text: content, providers, steps };
+      return { ok: true, text: guard(content, steps, outputs, said), providers, steps };
     }
     words?.reset(); // What came with a tool call is not the answer.
     const calls = toolCalls.slice(0, 3);
@@ -692,6 +711,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
           record({ tool: call.function.name, args, ok: false, error: msg, ...(say ? { say } : {}), ...(closed ? { closed } : {}) });
         }
       }
+      outputs.push(forModel);
       messages.push({ role: "tool", tool_call_id: call.id, content: forModel.slice(0, AI_SETTINGS.maxToolChars) });
     }
   }

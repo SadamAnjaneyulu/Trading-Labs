@@ -7,6 +7,7 @@ import type { AgentStep, Provider } from "@/lib/ai";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
 import { TeachButton } from "./TeachButton";
+import { FROM_RUNS } from "@/lib/answer";
 import { loadResults, Result } from "./LazyResult";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
@@ -337,10 +338,12 @@ export function useAgentChat(): Chat {
 }
 
 /** Says what stands behind an answer, from the steps that ran and not from the model's words. */
-function Basis({ steps }: { steps?: AgentStep[] }) {
+function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
   const e = evidence(steps);
+  if (text.includes(FROM_RUNS))
+    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
   if (e.kind === "tested")
-    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
+    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14px] text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
   return (
     <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14.5px] text-mute">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
@@ -525,7 +528,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               <div className="mb-1.5 text-[14px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
-              {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} />}
+              {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} text={m.content} />}
               {edit && edit.id === m.id && edit.chat === chatId ? (
                 <div className="flex flex-col gap-2">
                   <textarea
