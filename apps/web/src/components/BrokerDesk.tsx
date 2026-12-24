@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { connectBroker, disconnectBroker, saveBrokerKeys, startBrokerLogin } from "@/app/brokerActions";
+import { connectBroker, disconnectBroker, saveBrokerKeys } from "@/app/brokerActions";
 import { BROKER_IDS, BROKER_NAMES, type BrokerId, type BrokerStatus } from "@/lib/brokers/types";
+import { logIn } from "./brokerLogin";
 import { ErrorNote, Saved } from "./ui";
 
 type Guide = {
@@ -122,7 +123,7 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
   }
 
   return (
-    <section className="panel min-w-0 space-y-3" aria-label={`Connect ${name}`}>
+    <section id={status.id} className="panel min-w-0 scroll-mt-32 space-y-3 target:border-accent" aria-label={`Connect ${name}`}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="panel-title mb-0">{name}</h3>
         <span className={`chip ${chip.tone}`}>{chip.label}</span>
@@ -244,18 +245,12 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
   }
 
   async function login(id: BrokerId) {
-    if (GUIDES[id].login === "saved") return change(() => connectBroker(id));
     setBusy(true);
     setError(null);
-    try {
-      const result = await startBrokerLogin(id);
-      if (result.ok) window.location.assign(result.data.url);
-      else setError(result.error);
-    } catch {
-      setError("Could not reach the server. Try again.");
-    } finally {
-      setBusy(false);
-    }
+    const result = await logIn(id, GUIDES[id].login === "saved");
+    if (result.statuses) setList(result.statuses);
+    if (result.error) setError(result.error);
+    setBusy(false);
   }
 
   const live = list.some((s) => s.loggedInUntil);
