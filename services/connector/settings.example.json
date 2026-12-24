@@ -1,0 +1,19 @@
+{
+  "platform": "ninjatrader",
+  "account": "Sim101",
+  "armed": false,
+  "instrument": "MNQ 03-27",
+  "tick_size": 0.25,
+  "strategy": {
+    "template": "opening_range_breakout",
+    "bar_minutes": 5,
+    "params": {
+      "range_bars": 3, "direction": "both",
+      "stop_type": "range", "stop_value": 0,
+      "target_type": "r", "target_value": 2,
+      "intraday": true
+    }
+  },
+  "session": { "tz": "America/Chicago", "open": "17:00", "close": "16:00" },
+  "limits": { "contracts": 1, "max_contracts": 1, "daily_loss": 200, "flat_by": "15:05" }
+}
