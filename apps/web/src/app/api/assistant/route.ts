@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
+import { dbMeter } from "@/lib/meterDb";
 import { readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
@@ -37,8 +38,8 @@ export async function POST(req: Request) {
 
   const answer = async (live?: AgentLive) => {
     const work = paper
-      ? readPaper(paper, paper.note, agentEnv()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
-      : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live);
+      ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
+      : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter());
     const reply = await work.catch((e): AgentReply => {
       console.error("agent failed", e);
       return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };

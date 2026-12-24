@@ -6,6 +6,6 @@ export function isAdminEmail(email: string | null | undefined): boolean {
 
 /** The in app agent has a model to talk to. */
 export function agentReady(): boolean {
-  return Boolean(process.env.GROQ_API_KEY?.trim() || process.env.NVIDIA_API_KEY?.trim() ||
+  return Boolean(process.env.GROQ_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim() ||
     (process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim()));
 }

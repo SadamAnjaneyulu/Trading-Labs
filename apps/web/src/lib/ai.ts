@@ -6,7 +6,8 @@ import { PROVIDER_NAMES, type Provider } from "./agentProviders";
 import { BASE_TOOLS, groupOf, isToolGroup, offeredTools, startingGroups, TOOL_GROUPS, useGroup } from "./agentGroups";
 import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
-import { estimateTokens, fitMessages, type WireMessage } from "./agentTokens";
+import { estimateTokens, fitMessages, messagesTokens, type WireMessage } from "./agentTokens";
+import type { Meter } from "./meter";
 import { allStocksCall, bandPlan, namedSetup, readyToRun, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
@@ -16,7 +17,9 @@ import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } fr
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type { Provider } from "./agentProviders";
 
-type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
+type ToolCall = { id: string; type: "function"; function: { name: string; arguments: string };
+  /** Gemini signs its tool calls here and wants the signature back. */
+  extra_content?: unknown };
 
 /** A page that follows the answer as it is made. `reset` takes back the words sent since the last one: they were not the answer. */
 export type AgentLive = { text: (delta: string) => void; reset: () => void; step: (step: AgentStep) => void };
@@ -96,8 +99,12 @@ export const AI_SETTINGS = {
   groqModel: "openai/gpt-oss-120b",
   /** Used only when the main models are out of quota: Groq counts each model's allowance separately. */
   groqSmallModel: "openai/gpt-oss-20b",
-  /** NVIDIA ended its free gpt-oss endpoints. This one is free and documents tools and low reasoning effort. */
-  nvidiaModel: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  /** Free Gemini models. Google uses free plan prompts to improve its products. */
+  geminiModel: "gemini-3.8-flash",
+  geminiLiteModel: "gemini-3.5-flash-lite",
+  /** Gemini allows far more per minute, so it gets more of the conversation. Its thinking counts as output. */
+  geminiRequestTokens: 24_000,
+  geminiOutputTokens: 4_000,
   cloudflareModel: "@cf/openai/gpt-oss-120b",
   temperature: 0.2,
   reasoningEffort: "low" as const,
@@ -185,7 +192,7 @@ export function trimHistory(messages: ChatMessage[], maxChars = AI_SETTINGS.maxI
   return out;
 }
 
-type Env = { GROQ_API_KEY?: string; NVIDIA_API_KEY?: string; CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string };
+type Env = { GROQ_API_KEY?: string; GEMINI_API_KEY?: string; CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string };
 type Target = { provider: Provider; url: string; token: string; model: string; extra: Record<string, unknown> };
 
 /** "broken" is a streamed reply that could not be read: the same provider is asked again without streaming. */
@@ -208,8 +215,10 @@ function targets(env: Env): Target[] {
   const t: Target[] = [];
   if (env.GROQ_API_KEY)
     t.push({ provider: "groq", url: "https://api.groq.com/openai/v1/chat/completions", token: env.GROQ_API_KEY, model: AI_SETTINGS.groqModel, extra: { include_reasoning: false } });
-  if (env.NVIDIA_API_KEY)
-    t.push({ provider: "nvidia", url: "https://integrate.api.nvidia.com/v1/chat/completions", token: env.NVIDIA_API_KEY, model: AI_SETTINGS.nvidiaModel, extra: {} });
+  if (env.GEMINI_API_KEY) {
+    const gemini = { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", token: env.GEMINI_API_KEY, extra: {} };
+    t.push({ ...gemini, provider: "gemini", model: AI_SETTINGS.geminiModel }, { ...gemini, provider: "gemini_lite", model: AI_SETTINGS.geminiLiteModel });
+  }
   if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN)
     t.push({
       provider: "cloudflare",
@@ -220,6 +229,25 @@ function targets(env: Env): Target[] {
   return t;
 }
 
+const isGemini = (p: Provider) => p === "gemini" || p === "gemini_lite";
+
+/**
+ * Gemini refuses a tool call it did not sign, such as one another model made earlier in this question, unless it
+ * carries Google's documented stand in. The other providers do not know the field at all.
+ */
+function forProvider(messages: WireMessage[], provider: Provider): WireMessage[] {
+  return messages.map((m) => {
+    if (m.role !== "assistant" || !("tool_calls" in m) || !m.tool_calls) return m;
+    const calls = (m.tool_calls as ToolCall[]).map(({ extra_content, ...c }, i) => {
+      if (!isGemini(provider)) return c;
+      // Only the first call of a step is signed.
+      const signed = extra_content ?? (i === 0 ? { google: { thought_signature: "skip_thought_signature_validator" } } : undefined);
+      return signed ? { ...c, extra_content: signed } : c;
+    });
+    return { ...m, tool_calls: calls };
+  });
+}
+
 /** Some chat templates accept a system message only in first place, so the opening ones become one. */
 function joinSystem(messages: WireMessage[]): WireMessage[] {
   const n = messages.findIndex((m) => m.role !== "system");
@@ -227,7 +255,8 @@ function joinSystem(messages: WireMessage[]): WireMessage[] {
   return [{ role: "system", content: messages.slice(0, n).map((m) => m.content).join("\n\n") }, ...messages.slice(n)];
 }
 
-type ModelReply = { content: string; toolCalls: ToolCall[] };
+type Usage = { prompt_tokens?: number; completion_tokens?: number };
+type ModelReply = { content: string; toolCalls: ToolCall[]; usage?: Usage };
 
 type Tools = ReturnType<typeof offeredTools> | null;
 
@@ -236,12 +265,14 @@ const late = () => new ProviderError("did not answer in time");
 
 type Chunk = {
   error?: unknown;
-  choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[];
+  choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[] }; finish_reason?: string | null }[];
+  usage?: Usage | null;
+  x_groq?: { usage?: Usage };
 };
 
 /** A reply sent as server sent events: words are passed on as they land and tool calls are put back together. */
 async function readStream(res: Response, onText: (delta: string) => void, signal: AbortSignal) {
-  let content = "", finish: string | undefined, done = false, buffer = "";
+  let content = "", finish: string | undefined, done = false, buffer = "", usage: Usage | undefined;
   const calls: ToolCall[] = [];
   const take = (line: string) => {
     if (done || !line.startsWith("data:")) return;
@@ -249,14 +280,18 @@ async function readStream(res: Response, onText: (delta: string) => void, signal
     if (data === "[DONE]") { done = true; return; }
     const j = JSON.parse(data) as Chunk;
     if (j.error) throw new ProviderError("could not form a valid tool call", badToolCall(JSON.stringify(j.error)) ? "retry" : "broken");
+    usage = j.usage ?? j.x_groq?.usage ?? usage;
     const choice = j.choices?.[0];
     if (choice?.delta?.content) {
       content += choice.delta.content;
       onText(choice.delta.content);
     }
     for (const d of choice?.delta?.tool_calls ?? []) {
-      const i = d.index ?? (d.id ? calls.length : Math.max(0, calls.length - 1));
+      let i = d.index ?? (d.id ? calls.length : Math.max(0, calls.length - 1));
+      // Some providers number parallel calls alike: a new id is a new call.
+      if (d.id && calls[i]?.id && calls[i].id !== d.id) i = calls.length;
       const call = (calls[i] ??= { id: "", type: "function", function: { name: "", arguments: "" } });
+      if (d.extra_content) call.extra_content = d.extra_content;
       if (d.id) call.id = d.id;
       if (d.function?.name) call.function.name = d.function.name;
       call.function.arguments += d.function?.arguments ?? "";
@@ -279,13 +314,22 @@ async function readStream(res: Response, onText: (delta: string) => void, signal
     throw signal.aborted ? late() : new ProviderError("sent a reply that could not be read", "broken");
   }
   if (!done && !finish) throw new ProviderError("stopped in the middle of its reply", "broken");
-  return { content, toolCalls: calls.filter((c) => c.id && c.function.name), finish };
+  // A call sent without an id is given one, so its result can point back to it.
+  calls.forEach((c, i) => { if (c.function.name && !c.id) c.id = `call_${i}_${Date.now().toString(36)}`; });
+  return { content, toolCalls: calls.filter((c) => c.id && c.function.name), finish, usage };
 }
 
-async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, timeout: number, requestTokens: number,
+/** The conversation cut to what this provider takes, and what that costs about. */
+function prepare(t: Target, messages: WireMessage[], tools: Tools, requestTokens: number) {
+  const output = isGemini(t.provider) ? AI_SETTINGS.geminiOutputTokens : AI_SETTINGS.maxOutputTokens;
+  const toolTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
+  const fitted = fitMessages(messages, requestTokens - output - toolTokens);
+  return { fitted, output, tokens: messagesTokens(fitted) + toolTokens };
+}
+
+async function callModel(t: Target, request: ReturnType<typeof prepare>, tools: Tools, fetcher: typeof fetch, timeout: number,
   onText?: (delta: string) => void): Promise<ModelReply> {
-  const fixed = AI_SETTINGS.maxOutputTokens + (tools ? estimateTokens(JSON.stringify(tools)) : 0);
-  const fitted = fitMessages(messages, requestTokens - fixed);
+  const { fitted, output } = request;
   const signal = AbortSignal.timeout(timeout);
   let res: Response;
   try {
@@ -294,10 +338,10 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
       headers: { "content-type": "application/json", authorization: `Bearer ${t.token}` },
       body: JSON.stringify({
         model: t.model,
-        messages: t.provider === "nvidia" ? joinSystem(fitted) : fitted,
+        messages: forProvider(isGemini(t.provider) ? joinSystem(fitted) : fitted, t.provider),
         temperature: AI_SETTINGS.temperature,
         reasoning_effort: AI_SETTINGS.reasoningEffort,
-        [t.provider === "nvidia" ? "max_tokens" : "max_completion_tokens"]: AI_SETTINGS.maxOutputTokens,
+        [isGemini(t.provider) ? "max_tokens" : "max_completion_tokens"]: output,
         stream: Boolean(onText),
         ...(tools ? { tools, tool_choice: "auto" } : {}),
         ...t.extra,
@@ -320,19 +364,21 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
     const body = await res.text().catch(() => "");
     // Kept in the server log: without the refused reply the cause cannot be found.
     console.warn(`[agent] ${t.provider} refused the request: ${body.slice(0, 1_000)}`);
+    // Google answers a bad key with 400.
+    if (/API_KEY_INVALID|API key not valid/i.test(body)) throw new ProviderError("key was refused, check it in Vercel");
     throw new ProviderError("could not form a valid tool call", badToolCall(body) ? "retry" : onText ? "broken" : "dead");
   }
   if (!res.ok) throw new ProviderError(`error ${res.status}`);
 
-  let content: string, toolCalls: ToolCall[], finish: string | undefined;
+  let content: string, toolCalls: ToolCall[], finish: string | undefined, usage: Usage | undefined;
   // A provider may answer in one piece even when asked to stream.
   const streamed = Boolean(onText && res.body && res.headers.get("content-type")?.includes("text/event-stream"));
   if (streamed) {
-    ({ content, toolCalls, finish } = await readStream(res, onText!, signal));
+    ({ content, toolCalls, finish, usage } = await readStream(res, onText!, signal));
     content = content.trim();
   } else {
     const j = (await res.json().catch(() => null)) as
-      | { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[] }
+      | { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] }; finish_reason?: string }[]; usage?: Usage }
       | null;
     const choice = j?.choices?.[0];
     content = typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
@@ -341,10 +387,11 @@ async function callModel(t: Target, messages: WireMessage[], tools: Tools, fetch
       c?.type === "function" && typeof c.id === "string" && typeof c.function?.name === "string" &&
       typeof c.function.arguments === "string") : [];
     finish = choice?.finish_reason;
+    usage = j?.usage;
   }
   if (!content && !toolCalls.length)
     throw new ProviderError(finish === "length" ? "ran out of room before answering" : "sent an empty answer", streamed ? "broken" : "dead");
-  return { content, toolCalls };
+  return { content, toolCalls, usage };
 }
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -354,11 +401,36 @@ type Health = { dead: Set<Provider>; readyAt: Map<Provider, number>; retried: Se
   /** Providers whose streamed reply could not be read in this question. */
   plain: Set<Provider> };
 
+/** One call, counted against the provider's allowance and recorded however it ends. */
+async function metered(meter: Meter | undefined, t: Target, request: ReturnType<typeof prepare>, tools: Tools, fetcher: typeof fetch, timeout: number,
+  onText?: (delta: string) => void): Promise<ModelReply> {
+  const slot = await meter?.reserve(t.provider, t.model, request.tokens);
+  if (slot && "wait" in slot) {
+    if (slot.wait <= AI_SETTINGS.maxWaitMs) throw new ProviderError("is at its free limit for this minute", "retry", slot.wait);
+    throw new ProviderError("has used up its free allowance for today");
+  }
+  const start = Date.now();
+  const record = (outcome: string, reply?: ModelReply) => slot?.done({
+    outcome, ms: Date.now() - start,
+    tokensIn: reply?.usage?.prompt_tokens ?? request.tokens,
+    tokensOut: reply?.usage?.completion_tokens ?? (reply ? estimateTokens(reply.content + reply.toolCalls.map((c) => c.function.arguments).join("")) : 0),
+    estimated: reply?.usage?.prompt_tokens === undefined,
+  });
+  try {
+    const reply = await callModel(t, request, tools, fetcher, timeout, onText);
+    await record("ok", reply);
+    return reply;
+  } catch (e) {
+    await record(e instanceof ProviderError ? e.message : "failed");
+    throw e;
+  }
+}
+
 /**
  * The first provider that answers. One that asks for a short wait is used again after it, so a per minute limit
  * slows a question down instead of ending it. Any other failure rules a provider out for the rest of the question.
  */
-async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, deadline: number, wait: typeof pause, words?: Words) {
+async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: Tools, fetcher: typeof fetch, deadline: number, wait: typeof pause, words?: Words, meter?: Meter) {
   const size = new Map<Provider, number>();
   for (;;) {
     const live = ts.filter((t) => !h.dead.has(t.provider));
@@ -377,7 +449,8 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
     if (timeout <= 0) return null;
     try {
       const onText = words && !h.plain.has(t.provider) ? words.text : undefined;
-      return { reply: await callModel(t, messages, tools, fetcher, timeout, size.get(t.provider) ?? AI_SETTINGS.requestTokens, onText), provider: t.provider };
+      const budget = size.get(t.provider) ?? (isGemini(t.provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
+      return { reply: await metered(meter, t, prepare(t, messages, tools, budget), tools, fetcher, timeout, onText), provider: t.provider };
     } catch (e) {
       const err = e instanceof ProviderError ? e : new ProviderError("failed");
       words?.reset();
@@ -397,6 +470,43 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
         if (err.kind === "too_large") size.set(t.provider, AI_SETTINGS.requestTokens - 1_200);
       }
     }
+  }
+}
+
+/** What a model is sent first: the rules, the day and the chat. */
+function opening(chat: ChatMessage[], now: Date, page?: string): WireMessage[] {
+  const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
+  // The long part never changes, so providers can reuse it. What changes comes after it.
+  return [
+    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}` },
+    ...chat,
+  ];
+}
+
+const NO_KEY = "Set GROQ_API_KEY or GEMINI_API_KEY in the Vercel web project, then redeploy.";
+
+export type FirstStep =
+  | { content: string; calls: { name: string; args: unknown }[] }
+  | { waitMs: number }
+  | { error: string };
+
+/** The providers that have a key, in the order they are tried. */
+export const configured = (env: Env): Provider[] => targets(env).map((t) => t.provider);
+
+/** What one provider does first with a question, exactly as the agent would ask it. No tool is run. */
+export async function firstStep(question: string, provider: Provider, env: Env, fetcher: typeof fetch = fetch, meter?: Meter): Promise<FirstStep> {
+  const t = targets(env).find((x) => x.provider === provider);
+  if (!t) return { error: "has no key set" };
+  const tools = offeredTools(startingGroups("", question), false);
+  const request = prepare(t, opening([{ role: "user", content: question }], new Date()), tools,
+    isGemini(provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
+  try {
+    const reply = await metered(meter, t, request, tools, fetcher, AI_SETTINGS.timeoutMs);
+    return { content: reply.content, calls: reply.toolCalls.map((c) => ({ name: c.function.name, args: parseArgs(c.function.arguments) })) };
+  } catch (e) {
+    if (e instanceof ProviderError && e.waitMs !== undefined) return { waitMs: e.waitMs };
+    return { error: e instanceof ProviderError ? e.message : "failed" };
   }
 }
 
@@ -430,10 +540,10 @@ function parseArgs(raw: string): unknown {
 }
 
 /** Reads an attached paper into versions to test. No tools: the paper's text can make nothing happen. */
-export async function readPaper(paper: { name: string; text: string }, note: string, env: Env, fetcher: typeof fetch = fetch, wait: typeof pause = pause): Promise<AgentReply> {
+export async function readPaper(paper: { name: string; text: string }, note: string, env: Env, fetcher: typeof fetch = fetch, wait: typeof pause = pause, meter?: Meter): Promise<AgentReply> {
   const fail = (error: string): AgentReply => ({ ok: false, error, steps: [] });
   const ts = targets(env);
-  if (!ts.length) return fail("Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.");
+  if (!ts.length) return fail(NO_KEY);
   const cut = excerpt(paper.text);
   if (cut.total < 500) return fail("That file has almost no readable text. A scanned PDF is pictures of pages, which cannot be read yet.");
   const messages: WireMessage[] = [
@@ -444,7 +554,7 @@ export async function readPaper(paper: { name: string; text: string }, note: str
   const deadline = Date.now() + AI_SETTINGS.questionBudgetMs;
   // A reply that is not the asked for JSON is asked for once more.
   for (let tries = 0; tries < 2; tries++) {
-    const got = await callAny(ts, health, messages, null, fetcher, deadline, wait);
+    const got = await callAny(ts, health, messages, null, fetcher, deadline, wait, undefined, meter);
     if (!got) break;
     const reading = parseReading(got.reply.content);
     if (!reading) continue;
@@ -460,7 +570,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   /** True once the user pressed Stop: nothing more is asked of the model and no further tool starts. */
   stopped: () => Promise<boolean> = async () => false,
   /** Follows the answer while it is made. Without it the models are asked for whole replies. */
-  live?: AgentLive): Promise<AgentReply> {
+  live?: AgentLive,
+  /** Counts and records model calls. */
+  meter?: Meter): Promise<AgentReply> {
   const chat = trimHistory(history);
   const steps: AgentStep[] = [];
   const record = (s: AgentStep) => { steps.push(s); live?.step(s); };
@@ -476,16 +588,10 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
 
   const ts = targets(env);
-  if (!ts.length) return { ok: false, error: "Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.", steps };
+  if (!ts.length) return { ok: false, error: NO_KEY, steps };
 
   const now = new Date();
-  const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
-  // The long part never changes, so providers can reuse it. What changes comes after it.
-  const messages: WireMessage[] = [
-    { role: "system", content: SYSTEM_PROMPT },
-    { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}` },
-    ...chat,
-  ];
+  const messages = opening(chat, now, page);
   const providers: Provider[] = [];
   const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
   const deadline = now.getTime() + AI_SETTINGS.questionBudgetMs;
@@ -507,13 +613,13 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     const everyStock = wantsAllStocks(asked);
     const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked));
     const words = live && !mayNudge ? gate(live) : undefined;
-    const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words);
+    const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words, meter);
     if (!got) {
       const status = health.problems.size
         ? [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ") + "."
         : "The model time budget ran out.";
       const next = env.GROQ_API_KEY && ts.every((t) => t.provider.startsWith("groq"))
-        ? " Wait a minute and retry. To raise the limit, add NVIDIA_API_KEY to the Vercel web project and redeploy."
+        ? " Wait a minute and retry. To raise the limit, add GEMINI_API_KEY to the Vercel web project and redeploy."
         : " Retry in a few minutes.";
       return { ok: false, error: status + next, steps };
     }

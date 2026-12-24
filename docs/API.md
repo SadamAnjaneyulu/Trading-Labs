@@ -122,4 +122,4 @@ Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, 
 - One call may run for up to 300 seconds (Vercel Hobby). A 500 combination validation with walk forward, two cost levels and Monte Carlo on 40,000 bars took about 10 seconds on a test machine.
 - Two engine runs at a time per user. Calls through `submit_job` queue instead of being refused, and run one at a time per user.
 - `run_python_strategy` needs Vercel Sandbox, which only runs on Vercel and has a free monthly allowance.
-- The in app agent runs on free models (Groq first, then NVIDIA, then Cloudflare), which cap the size of a request, so it loads tool groups as it needs them. Claude Code, Codex or Gemini use your own subscription, see every tool at once and reason better.
+- The in app agent runs on free models (Groq first, then Gemini, then Cloudflare), which cap the size of a request, so it loads tool groups as it needs them. Claude Code, Codex or Gemini use your own subscription, see every tool at once and reason better.

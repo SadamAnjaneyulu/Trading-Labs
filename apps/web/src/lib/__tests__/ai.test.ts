@@ -135,46 +135,66 @@ describe("runAgent", () => {
     expect(r).toMatchObject({ ok: true, text: "I can study how Nifty stocks move with the index." });
   });
 
-  it("preserves completed tool calls across Groq quota fallback to NVIDIA NIM", async () => {
-    const urls: string[] = [];
+  const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+  it("carries the whole chat and its tool calls from Groq to Gemini", async () => {
+    let calls = 0;
+    const history: ChatMessage[] = [{ role: "user", content: "Look at Nifty" }, { role: "assistant", content: "Which bars?" }, { role: "user", content: "5 minute" }];
     const f: typeof fetch = async (url, init) => {
-      urls.push(String(url));
-      if (urls.length === 1) return reply({ content: "", tool_calls: [
-        { id: "test", type: "function", function: { name: "run_backtest", arguments: "{}" } },
-      ] });
-      if (urls.length === 2) return new Response("{}", { status: 429 });
-      expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
+      if (++calls === 1) return reply({ content: "", tool_calls: [{ id: "test", type: "function", function: { name: "run_backtest", arguments: "{}" } }] });
+      if (calls === 2) return new Response("{}", { status: 429 });
+      expect(url).toBe(GEMINI_URL);
       const body = JSON.parse(String(init?.body));
-      expect(body.model).toBe(AI_SETTINGS.nvidiaModel);
-      expect(body.max_tokens).toBe(AI_SETTINGS.maxOutputTokens);
+      expect(body.model).toBe(AI_SETTINGS.geminiModel);
+      expect(body.max_tokens).toBe(AI_SETTINGS.geminiOutputTokens);
       expect(body.max_completion_tokens).toBeUndefined();
-      // Values the NVIDIA model page documents: one opening system message, low effort, tools.
-      expect(body.reasoning_effort).toBe("low");
-      expect(body.tools.length).toBeGreaterThan(0);
       expect(body.messages.filter((m: { role: string }) => m.role === "system")).toHaveLength(1);
-      expect(body.messages[0].content).toContain("Today is ");
+      expect(body.messages.slice(1, 4)).toEqual(history);
+      // Gemini did not make this call, so it carries the stand in signature.
+      expect(body.messages.at(-2).tool_calls[0].extra_content).toEqual({ google: { thought_signature: "skip_thought_signature_validator" } });
       expect(body.messages.at(-1)).toEqual({ role: "tool", tool_call_id: "test", content: "180 trades" });
       return reply({ content: "The backtest produced 180 trades." });
     };
-    const executed: string[] = [];
-    const r = await runAgent(q, { ...GROQ, NVIDIA_API_KEY: "nim" }, async name => {
-      executed.push(name);
-      return { forModel: "180 trades", forUser: { trades: 180 } };
-    }, f);
-    expect(r).toMatchObject({ ok: true, providers: ["groq", "nvidia"], steps: [{ ok: true, result: { trades: 180 } }] });
-    expect(executed).toEqual(["run_backtest"]);
+    const r = await runAgent(history, { ...GROQ, GEMINI_API_KEY: "g" }, async () => ({ forModel: "180 trades", forUser: { trades: 180 } }), f);
+    expect(r).toMatchObject({ ok: true, providers: ["groq", "gemini"], steps: [{ ok: true, result: { trades: 180 } }] });
   });
 
-  it("runs NVIDIA as the only model and refuses calls to tools outside the chat allowlist", async () => {
+  it("sends Gemini's signature back to Gemini and keeps it from Groq", async () => {
     let calls = 0;
-    const f: typeof fetch = async (url) => {
-      expect(url).toBe("https://integrate.api.nvidia.com/v1/chat/completions");
-      return ++calls === 1 ? reply({ tool_calls: [{
-        id: "blocked", type: "function", function: { name: "delete_strategy", arguments: "{}" },
-      }] }) : reply({ content: "That research tool is unavailable." });
+    const signed = { google: { thought_signature: "abc" } };
+    const f: typeof fetch = async (url, init) => {
+      const body = JSON.parse(String(init?.body));
+      if (++calls === 1) return new Response("{}", { status: 429, headers: { "retry-after": "30" } });
+      if (calls === 2) return reply({ tool_calls: [{ id: "a", type: "function", function: { name: "list_market_data", arguments: "{}" }, extra_content: signed } as never] });
+      if (calls === 3) {
+        expect(url).toBe(GEMINI_URL);
+        expect(body.messages.at(-2).tool_calls[0].extra_content).toEqual(signed);
+        return new Response("{}", { status: 500 });
+      }
+      if (String(url).includes("groq")) expect(JSON.stringify(body.messages)).not.toContain("extra_content");
+      return reply({ content: "done" });
     };
-    const r = await runAgent(q, { NVIDIA_API_KEY: "nim" }, noTools, f);
-    expect(r).toMatchObject({ ok: true, providers: ["nvidia", "nvidia"], steps: [{ error: "tool unavailable" }] });
+    const r = await runAgent(q, { ...GROQ, GEMINI_API_KEY: "g" }, noTools, f, undefined, async () => {});
+    expect(r).toMatchObject({ ok: true, text: "done" });
+  });
+
+  it("tries Flash, then Flash-Lite, then Cloudflare, then the small Groq model", async () => {
+    const models: string[] = [];
+    const f: typeof fetch = async (_u, init) => {
+      models.push(JSON.parse(String(init?.body)).model);
+      return new Response("{}", { status: 500 });
+    };
+    await runAgent(q, { ...GROQ, GEMINI_API_KEY: "g", CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t" }, noTools, f);
+    expect(models).toEqual([AI_SETTINGS.groqModel, AI_SETTINGS.geminiModel, AI_SETTINGS.geminiLiteModel, AI_SETTINGS.cloudflareModel, AI_SETTINGS.groqSmallModel]);
+  });
+
+  it("refuses calls to tools outside the chat allowlist", async () => {
+    let calls = 0;
+    const f: typeof fetch = async () => ++calls === 1
+      ? reply({ tool_calls: [{ id: "blocked", type: "function", function: { name: "delete_strategy", arguments: "{}" } }] })
+      : reply({ content: "That research tool is unavailable." });
+    const r = await runAgent(q, { GEMINI_API_KEY: "g" }, noTools, f);
+    expect(r).toMatchObject({ ok: true, providers: ["gemini", "gemini"], steps: [{ error: "tool unavailable" }] });
   });
 
   it("falls back to Cloudflare when Groq hits its limit", async () => {

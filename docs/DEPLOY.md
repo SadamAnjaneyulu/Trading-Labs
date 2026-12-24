@@ -117,11 +117,11 @@ To restore a backup: download it from `backups/` in the bucket, then `gpg -d fil
 
 The in-desk agent is available to `ADMIN_EMAILS`. It answers questions about financial markets, quantitative research and Trading Labs. The model itself decides whether a request is about markets or the desk, so short answers and rough wording are fine.
 
-The desk tries the configured providers in order: Groq (GPT-OSS 120B), NVIDIA (Nemotron 3.5 Super VL 120B), Cloudflare (GPT-OSS 120B), then a smaller Groq model. Limits and costs depend on the account and plan attached to each key.
+The desk tries the configured providers in order: Groq (GPT-OSS 120B), Gemini 3.8 Flash, Gemini 3.5 Flash-Lite, Cloudflare (GPT-OSS 120B), then a smaller Groq model. It counts calls and tokens per provider in the `AgentCall` table (no prompts, answers or keys) and skips a provider that has used its free allowance. **Settings > Agent models** shows calls, failures, time and tokens, and runs fixed test questions on each model. The allowances it assumes are in `apps/web/src/lib/meter.ts`.
 
-1. Keep or add `GROQ_API_KEY` in the Vercel **trading-labs** web project. The model's free tier is published on [Groq's rate-limit page](https://console.groq.com/docs/rate-limits).
-2. For the NVIDIA fallback, sign in at [build.nvidia.com](https://build.nvidia.com/settings/api-keys), generate an API key (it starts with `nvapi-`) and add it as a secret named `NVIDIA_API_KEY` in the **trading-labs** web project's Production environment. The desk uses it when Groq reaches its quota or fails. NVIDIA's free endpoints are for trial use, it can log prompts and answers, and it retires free models without much notice: if the desk reports `NVIDIA NIM error 404` or `410`, check the [model page](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) and change `nvidiaModel` in `apps/web/src/lib/ai.ts`.
-3. For an optional Cloudflare Workers AI fallback, add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers AI access.
+1. Keep or add `GROQ_API_KEY` in the Vercel **trading-labs** web project. The free tier is on [Groq's rate-limit page](https://console.groq.com/docs/rate-limits).
+2. For Gemini, create a key at [Google AI Studio](https://aistudio.google.com) and add it as `GEMINI_API_KEY`, Production, marked Sensitive. Do not turn on billing. On the free plan Google uses what is sent to improve its products and people may read it ([terms](https://ai.google.dev/gemini-api/terms)).
+3. For Cloudflare Workers AI, add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` ([steps](https://developers.cloudflare.com/workers-ai/get-started/rest-api/)).
 4. Redeploy the web project after changing environment variables. Open **Research → Agent** and test a market question.
 
 AI written code runs in Vercel Sandbox, which the Hobby plan includes free (5 active CPU hours and 5,000 sandboxes a month, then it pauses until the next month, no bill). The first code run builds a base sandbox named `tl-python-base` with numpy and pandas, which takes about 15 seconds; later runs fork it. The web project authenticates to Sandbox with its Vercel OIDC token, so no key is needed.
