@@ -19,7 +19,7 @@ import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseRelationship, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -28,7 +28,7 @@ import type { FutureTest } from "@/lib/codeRunner";
 import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } from "./coverage";
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
-import { checkLock, dayBefore } from "./oosLock";
+import { checkLock, dayBefore, endInstant } from "./oosLock";
 import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
@@ -1161,6 +1161,38 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const fingerprint = makeFingerprint({ engine: r.fingerprint, request: a, result: r });
       const runId = await ledger(ctx, { label, grid: { max_lag: a.max_lag, vr_lags: a.vr_lags }, combinations: 1, dataset: dataset(a, { request: a, fingerprint }), summary: { kind: "series_stats", ...r, fingerprint: undefined } });
       return { summary: summariseSeriesStats(r), data: { ...r, kind: "series_stats" }, runId };
+    }
+    case "compare_series": {
+      const a = parse(name, args);
+      const stored = isCryptoMarket(a.market.toLowerCase()) && isCryptoMarket(a.other_market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series;
+      const find = (market: string, symbol: string, held = stored) => {
+        const found = resolveSeries({ market, symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes, hours: a.hours }, isCryptoMarket(market.toLowerCase()) ? [] : held);
+        if ("error" in found) throw new ToolInputError(found.error);
+        return found;
+      };
+      let one = find(a.market, a.symbol), two = find(a.other_market, a.other_symbol);
+      if (one.timeframe !== two.timeframe) {
+        // One may also be stored as daily bars: read both from a size they share.
+        const sizes = (symbol: string) => new Set(stored.filter((s) => s.symbol.toLowerCase() === symbol.toLowerCase()).map((s) => s.timeframe));
+        const [x, y] = [sizes(one.symbol), sizes(two.symbol)];
+        const shared = stored.filter((s) => x.has(s.timeframe) && y.has(s.timeframe));
+        if (shared.length) { one = find(a.market, a.symbol, shared); two = find(a.other_market, a.other_symbol, shared); }
+      }
+      if (one.timeframe !== two.timeframe || one.resample_minutes !== two.resample_minutes || one.hours !== two.hours)
+        throw new ToolInputError(`${instrument(one)} and ${instrument(two)} are not stored with the same bar size and trading hours, so their bars cannot be matched at ${a.timeframe}.`);
+      // Both series' held back days stay closed. With no lock yet, the engine leaves the newest 30% unread.
+      const locks = [await lockStart(ctx.userId, one), await lockStart(ctx.userId, two)].filter((l): l is string => Boolean(l)).sort();
+      const last = locks.length ? dayBefore(locks[0]) : null, asked = endInstant(a.end ?? "");
+      const end = last && (asked === null || asked > Date.parse(`${last}T00:00:00Z`)) ? last : a.end;
+      const request = { ...one, other_market: two.market, other_symbol: two.symbol, start: a.start, end, max_lag: a.max_lag, share: locks.length || a.end ? undefined : SPLIT_SHARE };
+      const r = await slot(() => engine.relationship(request));
+      const pair: [string, string] = [instrument(one), instrument(two)];
+      const fingerprint = makeFingerprint({ engine: r.fingerprint, request, result: r });
+      const runId = await ledger(ctx, {
+        label: `Correlation: ${one.symbol} and ${two.symbol} ${barSize(one)}`, grid: { other: pair[1], max_lag: a.max_lag }, combinations: r.tests,
+        dataset: dataset({ ...one, start: a.start, end }, { request, fingerprint }), summary: { kind: "relationship", ...r, pair, fingerprint: undefined },
+      });
+      return { summary: summariseRelationship(r, ...pair), data: { ...r, pair, kind: "relationship" }, runId };
     }
     case "get_example_code": {
       const a = parse(name, args);

@@ -190,6 +190,21 @@ export type VarianceRatio = { q: number; ratio: number | null; z: number | null;
 export type SeriesStatsResult = {
   level: "bars" | "sessions"; points: number; max_lag: number; hurst: number | null; variance_ratios: VarianceRatio[];
   half_life: { slope: number | null; t_stat: number | null; half_life: number | null; unit: string }; fingerprint?: EngineFingerprint;
+  /** Absent on runs stored before it was added. */
+  days?: DayStats;
+};
+export type DayStats = {
+  sessions: number; range_pct_median: number | null; range_pct_90: number | null; move_pct_median_abs: number | null; move_pct_90_abs: number | null;
+  up_day_share: number | null; open_to_close_up_share: number | null; gap_pct_median_abs: number | null; gap_fill_share: number | null;
+};
+export type RelationshipResult = {
+  returns: number; sessions: number; first_session: string; last_session: string; corr: number | null; beta: number | null; r_squared: number | null;
+  daily_corr: number | null; days: number; max_lag: number; tests: number;
+  lags: { lag: number; n: number; corr: number | null; p_adjusted: number | null; first_half: number | null; second_half: number | null }[];
+  years: { year: number; returns: number; corr: number | null }[];
+  /** The two series, added by the desk. */
+  pair?: [string, string];
+  fingerprint?: EngineFingerprint;
 };
 export type EventRow = {
   horizon: number | "close"; events: number; sessions: number; mean_pct: number | null; median_pct: number | null; up_pct: number | null;
@@ -465,6 +480,7 @@ export const engine = {
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),
   deepStats: (b: BacktestRequest & { is_end?: string }) => post<DeepStatsResult>("/research/deep-stats", b),
   seriesStats: (b: unknown) => post<SeriesStatsResult>("/research/series-stats", b),
+  relationship: (b: unknown) => post<RelationshipResult>("/research/relationship", b),
   codeCheck: (b: { code: string }) => post<CodeCheckResult>("/code/check", b),
   codeGrid: (b: unknown) => post<BacktestResult | ValidateResult>("/research/code-grid", b),
   parseTrades: (b: { trades_csv: string }) =>

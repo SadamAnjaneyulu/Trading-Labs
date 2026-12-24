@@ -32,7 +32,8 @@ from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_effic
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
 from .checks import MAX_SEARCH, Sessions, plan_window, run_checks, run_code_checks
 from .events import event_study
-from .deepstats import deep_backtest, series_stats
+from .deepstats import day_stats, deep_backtest, series_stats
+from .relationship import relationship
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
 from .orderbook import order_book_study
@@ -730,7 +731,8 @@ def research_series_stats(body: SeriesStatsIn):
         raise HTTPException(422, "each vr_lags value must be 2 to 500")
     t = _load_bars(body)
     try:
-        r = series_stats(Bars.from_table(t), body.level, body.max_lag, body.vr_lags)
+        b = Bars.from_table(t)
+        r = {**series_stats(b, body.level, body.max_lag, body.vr_lags), "days": day_stats(b)}
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
@@ -752,6 +754,33 @@ class ValidateIn(BacktestIn):
     pbo_blocks: int = Field(16, ge=4, le=20, multiple_of=2)
     seed: int = Field(0, ge=0, le=2**32 - 1)
     prior_trials: int = Field(0, ge=0, le=10**7)
+
+
+class RelationshipIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    other_market: str = Field(min_length=1, max_length=64)
+    other_symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    max_lag: int = Field(ge=0, le=60)
+    share: float | None = Field(None, gt=0, le=1)
+
+
+@app.post("/research/relationship")
+def research_relationship(body: RelationshipIn):
+    """Correlation, beta and lead or lag between two series, on the bars both have."""
+    t = _load_bars(body)
+    other = _load_bars(body.model_copy(update={"market": body.other_market, "symbol": body.other_symbol}))
+    daily = (body.resample_minutes or 0) >= 1440 or body.timeframe == "1d"
+    try:
+        r = relationship(Bars.from_table(t), Bars.from_table(other), daily=daily, max_lag=body.max_lag, share=body.share)
+    except BacktestError as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
 
 
 @app.post("/research/validate")

@@ -365,6 +365,7 @@ const STEP_NAMES: Record<string, string> = {
   get_example_code: "Read example strategy code",
   get_run_trades: "Listed one combination's trades and deeper stats",
   series_stats: "Ran random walk and mean reversion tests",
+  compare_series: "Compared two instruments",
   order_book_study: "Ran an order book study",
   study_condition: "Measured what followed your condition",
   run_python_strategy: "Ran AI written code in a sandbox",

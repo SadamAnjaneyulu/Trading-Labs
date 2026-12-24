@@ -22,7 +22,7 @@ export function stepsNote(steps?: AgentStep[]): string {
 }
 
 /** Tools that test something new. Checks, trade lists and other looks at an earlier run stay with that run's idea. */
-const NEW_TESTS = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "time_of_day_profile", "order_book_study", "start_bulk_backtest", "study_condition"]);
+const NEW_TESTS = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "time_of_day_profile", "order_book_study", "start_bulk_backtest", "study_condition", "compare_series"]);
 export const testedNew = (steps: AgentStep[] = []) => steps.some((s) => s.ok && NEW_TESTS.has(s.tool));
 
 /**

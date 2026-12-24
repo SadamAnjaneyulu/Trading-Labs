@@ -16,6 +16,7 @@ export const TOOL_GROUPS = {
   study: ["study_condition", "order_book_study", "series_stats", "list_templates"],
   results: ["list_research_runs", "get_research_run", "get_run_trades", "score_trades", "rerun_research_run"],
   strategies: ["list_strategies", "get_strategy", "save_strategy"],
+  compare: ["compare_series"],
   ml: ["train_ml_model"],
   bulk: ["start_bulk_backtest", "get_bulk_backtest"],
   jobs: ["estimate_run", "submit_job", "get_job", "cancel_job"],
@@ -67,8 +68,14 @@ export function offeredTools(loaded: ToolGroup[], checked: boolean) {
 }
 
 /** The starting groups: backtests, plus whatever the last answer used, so a follow up need not load it again. */
-export function startingGroups(lastAnswer: string): ToolGroup[] {
+/** A question these words ask gets its tool at once: a small model says it cannot rather than load a group. */
+const ASKED_FOR: [ToolGroup, RegExp][] = [
+  ["compare", /\b(correlat\w*|co-?integrat\w*|beta|relationship between|leads?\b.{0,30}\blags?|lead[ -]lag|moves? (with|before|together))/i],
+  ["study", /\b(daily range|average (daily )?(range|move)|gap (fill|stat)\w*|how often|hurst|mean[ -]revert\w*|random walk)/i],
+];
+
+export function startingGroups(lastAnswer: string, asked = ""): ToolGroup[] {
   const used = TOOL_NAMES.filter((n) => new RegExp(`^${n} `, "m").test(lastAnswer));
   const extra = GROUP_NAMES.filter((g) => g !== "backtest" && (TOOL_GROUPS[g] as readonly string[]).some((t) => used.includes(t as ToolName)));
-  return ["backtest", ...extra];
+  return ["backtest", ...extra, ...ASKED_FOR.filter(([, re]) => re.test(asked)).map(([group]) => group)];
 }

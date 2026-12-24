@@ -1,8 +1,9 @@
 import { ParameterPlot, LinePlot } from "./Plots";
+import { leadText } from "@/lib/research/format";
 import { UniverseCard } from "./UniverseCard";
 import type { UniverseView } from "@/lib/research/universeTypes";
 import { EquityCharts } from "./ResultCharts";
-import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult, MlResult, MarketFit } from "@/lib/engine";
+import type { BulkResult, BacktestExecution, BacktestMetrics, BacktestResult, DeepStats, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, RelationshipResult, DayStats, TimeProfileResult, ValidateResult, MlResult, MarketFit } from "@/lib/engine";
 import { alphaNote, num, pct, pf } from "@/lib/format";
 import { BacktestRunTable, cell, LABELS, paramLayout, stop, target, TEMPLATE_NAMES } from "./BacktestRunTable";
 import type { FundedRun } from "@/lib/engine";
@@ -528,6 +529,40 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
 }
 
 /** Random walk and mean reversion tests on one market. */
+function RelationshipCard({ r }: { r: RelationshipResult }) {
+  const [a, b] = r.pair ?? ["first", "second"];
+  return (
+    <div className="mt-3 space-y-3">
+      <StatGrid
+        items={[
+          ["Correlation", num(r.corr, 3), "same bar"],
+          ["Daily correlation", num(r.daily_corr, 3), `${r.days} days`],
+          ["Beta", num(r.beta, 3), `${a} to ${b}`],
+          ["R squared", num(r.r_squared, 3), `${r.returns.toLocaleString("en-US")} returns`],
+        ]}
+      />
+      {r.max_lag > 0 && <LinePlot title="Correlation at each lag" labels={r.lags.map((l) => `${l.lag}`)} values={r.lags.map((l) => l.corr)} hint={`A positive lag means ${b} moved first.`} />}
+      {r.years.length > 1 && <LinePlot title="Correlation by year" labels={r.years.map((y) => `${y.year}`)} values={r.years.map((y) => y.corr)} />}
+      <p className="text-[14.5px] text-dim">{leadText(r, a, b)}</p>
+      <p className="hint">{r.first_session} to {r.last_session}. The newest days were not read. P values are adjusted for the {r.tests} lags checked.</p>
+    </div>
+  );
+}
+
+function DayStatsGrid({ d }: { d: DayStats }) {
+  const share = (v: number | null) => (v == null ? "n/a" : `${(v * 100).toFixed(1)}%`);
+  return (
+    <StatGrid
+      items={[
+        ["Daily range", `${num(d.range_pct_median)}%`, `9 in 10 under ${num(d.range_pct_90)}%`],
+        ["Daily move", `${num(d.move_pct_median_abs)}%`, `9 in 10 under ${num(d.move_pct_90_abs)}%`],
+        ["Up days", share(d.up_day_share), `above the open ${share(d.open_to_close_up_share)}`],
+        ["Opening gap", `${num(d.gap_pct_median_abs)}%`, `filled same day ${share(d.gap_fill_share)}`],
+      ]}
+    />
+  );
+}
+
 export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
   const h = r.hurst;
   const lean = h == null ? "" : h < 0.45 ? "leans mean reverting" : h > 0.55 ? "leans trending" : "close to a random walk";
@@ -540,6 +575,7 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
           ["Prices", r.points.toLocaleString("en-US"), r.level === "sessions" ? "one per session" : "every bar"],
         ]}
       />
+      {r.days && <DayStatsGrid d={r.days} />}
       {r.variance_ratios.length > 1 && (
         <LinePlot title="Variance ratio by lag" labels={r.variance_ratios.map((v) => `q ${v.q}`)} values={r.variance_ratios.map((v) => v.ratio)} hint="A random walk sits at 1." />
       )}
@@ -621,6 +657,7 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
   if (tool === "run_python_strategy") return <CodeRunCard r={result as CodeRunData} />;
   if (tool === "get_run_trades" && (result as { kind?: string }).kind === "run_trades") return <DeepStatsCard r={result as RunTradesData} />;
   if (tool === "series_stats") return <SeriesStatsCard r={result as SeriesStatsResult} />;
+  if (tool === "compare_series") return <RelationshipCard r={result as RelationshipResult} />;
   if (tool === "get_research_run") return <StoredRows rows={(result as { summary?: { rows?: object[] } }).summary?.rows} />;
   if (tool === "run_funded_lab") return <StoredRows rows={fundedRows((result as { runs?: FundedRun[] }).runs ?? [])} />;
   if (tool === "get_bulk_backtest") return <StoredRows rows={(result as Partial<BulkResult>).rows?.map(({ i, idea, ...x }) => ({ version: i + 1, idea: idea + 1, ...x }))} />;

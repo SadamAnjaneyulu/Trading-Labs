@@ -3,7 +3,7 @@ import type { AgentStep } from "@/lib/ai";
 /** Tools that compute something new from market or trade data. A code check is not a test of an idea. */
 const TESTS = new Set([
   "test_idea", "run_backtest", "validate_strategy", "run_checks", "time_of_day_profile", "order_book_study", "run_python_strategy", "train_ml_model",
-  "series_stats", "score_trades", "run_funded_lab", "rerun_research_run", "get_run_trades", "study_condition",
+  "series_stats", "score_trades", "run_funded_lab", "rerun_research_run", "get_run_trades", "study_condition", "compare_series",
 ]);
 const QUEUED = new Set(["start_bulk_backtest", "submit_job"]);
 
@@ -29,6 +29,7 @@ export function notChecked(tool: string, result: unknown): string | null {
       ? "A bias study, not a strategy: no costs, trades or gates."
       : "In sample only, no out of sample split. A bias study, not a strategy: no costs, trades or gates.";
   if (tool === "study_condition") return "In sample only. A study, not a strategy: no costs, trades or gates.";
+  if (tool === "compare_series") return "A correlation study, not a strategy: no costs, trades or gates.";
   if (tool === "series_stats") return "A statistics test, not a strategy: no costs, trades or gates.";
   return null;
 }

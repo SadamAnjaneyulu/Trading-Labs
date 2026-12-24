@@ -454,7 +454,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const deadline = now.getTime() + AI_SETTINGS.questionBudgetMs;
   let checked = chat.some((m) => m.role === "assistant" && m.content.includes("check_strategy_code"));
 
-  const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "");
+  const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat[chat.length - 1].content);
 
   // A queued job only starts once this answer has been sent, so waiting for it here would never end.
   let waiting = false;

@@ -8,7 +8,7 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
-  list_market_data: "Stored series and their dates. Search by name, such as 'NIFTY FUT'. Says how to read crypto.",
+  list_market_data: "Stored series and dates. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
   list_instruments: "The user's saved point value, time zone and execution settings, plus base costs.",
   test_idea:
     "Tests one strategy, stopping at the first fail. Finds the data, holds back the newest days, fills in costs, counts tries. Needs entry, exit, and a template with params or code. " +
@@ -27,8 +27,9 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "Needed before run_python_strategy: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full in and out of sample validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
-  series_stats: "Hurst exponent, variance ratios and half life of mean reversion on one series.",
-  get_example_code: "Example strategy code: no name gives the list, a name gives the code.",
+  series_stats: "Hurst, variance ratios, half life, range, gaps, up days.",
+  compare_series: "Correlation, beta, lead or lag of two symbols.",
+  get_example_code: "Example strategy code by name; no name lists them.",
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
   start_bulk_backtest: "A large search run on GitHub Actions. In sample days only: kill gates, then more checks on the survivors. Returns a run id.",
   get_bulk_backtest: "Status and results of a bulk run.",

@@ -79,7 +79,7 @@ export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: Che
 }
 
 /** Runs that show returns up to their last day, statistics and order book studies included: a rule can be built from them. */
-const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book"]);
+const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book", "relationship"]);
 
 /**
  * Earlier runs that already showed sessions after is_end, up to the last held back one: those can no longer count as
