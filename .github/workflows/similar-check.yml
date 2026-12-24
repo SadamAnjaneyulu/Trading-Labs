@@ -41,6 +41,16 @@ jobs:
           t = analogs.Table(days, prev, date(2024, 11, 18), date(2025, 7, 9))
           print("read and built in", round(time.time() - start, 1), "s")
           print("stored sessions", days.n, "with a previous close", sum(d in prev for d in days.dates), "usable", t.n, "from", t.dates[0], "to", t.dates[-1])
+          # The 09:15 price is one print. Does the lean survive measured from 09:30?
+          for gap in (65, -65):
+              opened = t.last_close + gap
+              for unit, half in (("pct", t.last_close * 0.0005), ("points", round(t.last_close * 0.0005))):
+                  g = (t.price[:, 0] / t.prev - 1) * 100 if unit == "pct" else t.price[:, 0] - t.prev
+                  want = gap / t.last_close * 100 if unit == "pct" else gap
+                  width = 0.05 if unit == "pct" else half
+                  hit = (g >= want - width - 1e-9) & (g <= want + width + 1e-9)
+                  later = t.close > t.price[:, 1]
+                  print("gap", gap, unit, "from 09:30: days", int(hit.sum()), "closed higher", int(later[hit].sum()), "all days", round(float(later.mean()), 3))
           for gap in (65, -65):
               start = time.time()
               r = analogs.answer(t, 0, "pct", "since_open", gap, 0, None)
