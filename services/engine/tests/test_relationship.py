@@ -49,4 +49,5 @@ def test_day_stats_count_gaps_and_fills():
     b = Bars(np.arange(6), np.array([0, 0, 1, 1, 2, 2], np.int32), [date(2024, 1, d) for d in (1, 2, 3)],
              o, o + 1, np.array([99, 99, 99, 109, 89, 89], float), o)
     r = day_stats(b)
+    assert r["range_pct_mean"] == pytest.approx(sum((max(b.h[i:j + 1]) - min(b.l[i:j + 1])) / b.o[i] * 100 for i, j in zip(*b.session_bounds())) / 3)
     assert r["sessions"] == 3 and r["gap_fill_share"] == pytest.approx(0.5) and r["up_day_share"] == pytest.approx(0.5)

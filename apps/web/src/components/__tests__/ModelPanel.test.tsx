@@ -15,3 +15,13 @@ it("stops at once when the model is overloaded, and says so", async () => {
   expect((await screen.findByText(/^Stopped: Gemini Flash is overloaded/)).textContent).toContain("Press Test later");
   expect(fetcher).toHaveBeenCalledOnce();
 });
+
+it("goes on after one slow answer and stops after two in a row", async () => {
+  const slow = { error: "did not answer in time" }, answers = [slow, { passed: false, did: "x" }, slow, slow];
+  const fetcher = vi.fn(async () => Response.json(answers.shift()));
+  vi.stubGlobal("fetch", fetcher);
+  render(<ModelPanel providers={["cloudflare"]} stats={[]} cases={["one", "two"]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Test" }));
+  await screen.findByText(/^Stopped: Cloudflare Workers AI did not answer in time/);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});

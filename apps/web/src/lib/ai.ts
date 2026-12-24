@@ -8,13 +8,15 @@ import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, messagesTokens, type WireMessage } from "./agentTokens";
 import { OVERLOADED, TOO_LATE, type Meter } from "./meter";
-import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
+import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, setupsNamed, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
 import { codeAnswer, guard, looksLikeResult } from "./answer";
 import { plainError } from "./plainError";
 import { ownMessages, pastedRule } from "./pasted";
 import { evidence } from "./evidence";
+import { draftSent } from "./draft";
+import { studyNote } from "./studyAsk";
 import { CARD_TEXT, isCard } from "./card";
 import { STOPPED } from "./chatView";
 import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
@@ -48,6 +50,9 @@ export type AgentReply =
 /** Said to a model that asked questions when the message already held a whole strategy. Once per question. */
 export const NUDGE = "[App note, not from the user. The message names a standard setup and its exit, so nothing about the rule is missing. Call test_idea now. Ask only if the instrument or bar size is missing, or a rule truly means two things.]";
 
+/** Said to a model that asked about a rule whose setup is named but which has gaps: the card shows them for the user to fill. */
+export const NUDGE_CARD = "[App note, not from the user. Their rule goes on a card, which they check and complete before anything runs. Call test_idea now with all they said, and what they picked from your options. Leave out what is missing: the card asks for it.]";
+
 /** Said to a model that answered a request for every stock without running anything. */
 export const NUDGE_ALL = "[App note, not from the user. test_idea runs the opening range breakout on every stock in one call: market nse, symbol ALL. Call it now. Never say one stock at a time. If some other rule was asked, say only the opening range breakout runs across all stocks.]";
 
@@ -65,6 +70,31 @@ export const FROM_WORDS = "I filled this card from your words alone, without an 
 export const MODELS_DOWN = "The free AI models did not answer, so I filled this card from your words alone.";
 const TEST_WORDS = /\b(back[\s-]?test|test|strategy|stop|sl|target|entry|breakout|rule)\b/i;
 const ASKS = /\?|\bwhich option\b|let me know|\boption [A-D]\b/i;
+/** It asked, or called the message off topic, instead of working. */
+const holdsBack = (content: string) => ASKS.test(content) || content.trim() === "OUT_OF_SCOPE";
+
+/** A question about a setup, not a request to test it. */
+const EXPLAINS = /^\s*(what|why|how|when|which|who|explain|tell me|is|are|does|did)\b/i;
+const PICKS = /^\s*(?:[a-d]|\d)\b[\s.),]*(?:$|and\b)/i;
+
+/**
+ * What to tell a model, once, that answers a request with a question although the desk can go on. `card` is true for a
+ * rule: if the model still asks, the card is filled from the user's words. Used by the chat and by the model test alike.
+ */
+function reminderFor(history: ChatMessage[]): { note: string; card: boolean } | null {
+  const newest = history[history.length - 1].content;
+  if (wantsAllStocks(newest)) return { note: NUDGE_ALL, card: false };
+  const said = plainWords([pastedRule(history), ...ownMessages(history)].join("\n"));
+  // After a test has run, the newest words may be about its result.
+  const tested = history.some((m) => m.role === "assistant" && /\(run id/.test(m.content));
+  const goOn = newest.length < 120 && (saysRun(newest) || /\b(test|run)\b/i.test(newest));
+  const pasted = pastedRule([{ role: "user", content: newest }]) !== "";
+  if (readyToRun(newest) || (!tested && readyToRun(said) && (goOn || pasted))) return { note: NUDGE, card: true };
+  const study = studyNote(newest);
+  if (study) return { note: study, card: false };
+  const gaps = !tested && !EXPLAINS.test(newest) && setupsNamed(said).length === 1 && (goOn || pasted || PICKS.test(newest) || TEST_WORDS.test(newest));
+  return gaps ? { note: NUDGE_CARD, card: true } : null;
+}
 
 /** Keeps what a tool gave, with every card it drafted. The same card is not kept twice when a model asks for it twice. */
 function keep(steps: AgentStep[], record: (s: AgentStep) => void, tool: string, args: unknown, out: ToolOutput) {
@@ -560,21 +590,43 @@ const LOOK_UPS = new Set(["load_tools", "list_market_data", "list_instruments"])
  * the one wanted. `looks` counts the look ups before it.
  */
 export async function firstDecision(history: ChatMessage[], provider: Provider, env: Env, lookedUp: string, right: (s: Decision) => boolean,
-  fetcher: typeof fetch = fetch, meter?: Meter, lessons: string[] = []): Promise<(Decision & { looks: number }) | { waitMs: number } | { error: string }> {
+  fetcher: typeof fetch = fetch, meter?: Meter, lessons: string[] = []): Promise<(Decision & { looks: number; reminded: boolean; fromWords: boolean }) | { waitMs: number } | { error: string }> {
   const t = targets(env).find((x) => x.provider === provider);
   if (!t) return { error: "has no key set" };
   const chat = trimHistory(history);
   const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat.at(-1)?.content);
   const messages = opening(chat, new Date(), undefined, lessons);
+  const reminder = reminderFor(history);
+  const reading = { words: plainWords(ownMessages(history).join("\n")), pasted: pastedRule(history) || undefined, latest: history.at(-1)?.content };
+  /** A test is judged by the card it becomes, since that is what the user sees and runs. */
+  const onCard = (c: Decision["calls"][number]) => (c.name === "test_idea" ? { ...c, args: draftSent(c.args, reading).args } : c);
+  let reminded = false, again = false, looks = 0;
   try {
-    for (let looks = 0; ; looks++) {
+    for (;;) {
       const tools = offeredTools(loaded, false);
       const request = prepare(t, messages, tools, isGemini(provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
-      const reply = await metered(meter, t, request, tools, fetcher, timeoutFor(provider));
-      const step = { content: reply.content, calls: reply.toolCalls.map((c) => ({ name: c.function.name, args: parseArgs(c.function.arguments) })) };
-      if (right(step) || looks === 2 || !step.calls.length) return { ...step, looks };
+      const reply = await metered(meter, t, request, tools, fetcher, timeoutFor(provider)).catch((e: unknown) => {
+        // The chat asks once more after a badly written call, so the test does too.
+        if (again || !(e instanceof ProviderError) || e.kind !== "retry" || e.waitMs !== undefined) throw e;
+        again = true;
+        return null;
+      });
+      if (!reply) continue;
+      const step = { content: reply.content, calls: reply.toolCalls.map((c) => onCard({ name: c.function.name, args: parseArgs(c.function.arguments) })) };
+      const how = { looks, reminded, fromWords: false };
+      if (right(step)) return { ...step, ...how };
+      if (!step.calls.length && reminder && holdsBack(step.content)) {
+        if (!reminded) {
+          reminded = true;
+          messages.push({ role: "assistant", content: reply.content }, { role: "user", content: reminder.note });
+          continue;
+        }
+        if (reminder.card) return { content: step.content, calls: [onCard({ name: "test_idea", args: {} })], ...how, fromWords: true };
+      }
+      if (looks === 2 || !step.calls.length) return { ...step, ...how };
       const decided = step.calls.filter((c) => !LOOK_UPS.has(c.name));
-      if (decided.length) return { ...step, calls: decided, looks };
+      if (decided.length) return { ...step, calls: decided, ...how };
+      looks++;
       messages.push({ role: "assistant", content: reply.content, tool_calls: reply.toolCalls });
       reply.toolCalls.forEach((c, i) => messages.push({ role: "tool", tool_call_id: c.id, content: c.function.name === "load_tools" ? loadGroup(loaded, step.calls[i].args) : lookedUp }));
     }
@@ -712,6 +764,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   // A queued job only starts once this answer has been sent, so waiting for it here would never end.
   let waiting = false;
   let nudged = false, rescoped = false, reminded = false;
+  const reminder = reminderFor(history);
   const halted = (): AgentReply => ({ ok: false, error: STOPPED, steps });
 
   for (let step = 0; step < AI_SETTINGS.maxSteps; step++) {
@@ -721,7 +774,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     // A reply that may be replaced by the nudge below is not shown until it is known to stand.
     const asked = chat[chat.length - 1].content;
     const everyStock = wantsAllStocks(asked);
-    const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked) || (wholeRule && (goOn || pastedRule([{ role: "user", content: asked }]) !== "")));
+    const mayNudge = !last && !nudged && !steps.length && reminder !== null;
     // After a tool has given numbers the model's words are checked whole before any of them are shown.
     const words = live && !mayNudge && evidence(steps).kind !== "tested" ? gate(live) : undefined;
     const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words, meter);
@@ -740,7 +793,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     }
     providers.push(got.provider);
     const { content, toolCalls } = got.reply;
-    if (content.trim() === "OUT_OF_SCOPE") {
+    if (content.trim() === "OUT_OF_SCOPE" && !(mayNudge && !toolCalls.length)) {
       // A small model sometimes refuses a market question. One that plainly names the market is asked again.
       if (!rescoped && !last && MARKET_WORDS.test(asked)) {
         rescoped = true;
@@ -749,9 +802,9 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       }
       return { ok: true, text: SCOPE_REPLY, providers, steps };
     }
-    if (!toolCalls.length && mayNudge && (everyStock || ASKS.test(content))) {
+    if (!toolCalls.length && mayNudge && (everyStock || holdsBack(content))) {
       nudged = true;
-      messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });
+      messages.push({ role: "assistant", content }, { role: "user", content: reminder.note });
       continue;
     }
     // Saying a test is running does not run one.
@@ -763,7 +816,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       continue;
     }
     // Told that nothing is missing, it still asks: the words are enough for the card.
-    if (!toolCalls.length && nudged && !everyStock && !steps.length && ASKS.test(content)) {
+    if (!toolCalls.length && nudged && reminder?.card && !steps.length && ASKS.test(content)) {
       const card = await cardFromWords(FROM_WORDS, runTool, record, steps);
       if (card) return card;
     }

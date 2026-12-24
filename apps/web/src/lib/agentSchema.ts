@@ -27,7 +27,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "Needed first: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
-  series_stats: "Hurst, variance ratios, half life, range, gaps, up days.",
+  series_stats: "Average daily range, gaps, up days, Hurst, half life.",
   compare_series: "Correlation, beta, lead or lag of two symbols.",
   get_example_code: "Example code; no name lists them.",
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
@@ -98,7 +98,8 @@ export function agentTools(names: readonly ToolName[]) {
   return names.map((name) => {
     const schema = toolJsonSchema(name) as { required?: string[]; properties?: Record<string, { required?: string[]; description?: string }> };
     // The desk works these out from the instrument (fillStudy).
-    if (name === "time_of_day_profile") schema.required = ["market", "symbol", "group", "bucket_minutes"];
+    if (name === "time_of_day_profile") schema.required = ["market", "symbol", "group"];
+    if (name === "series_stats") schema.required = ["market", "symbol"];
     // The desk fills in what the user did not give (fillExecution), so the model is not made to ask for it.
     if (schema.properties?.execution) {
       schema.required = schema.required?.filter((k) => k !== "execution");

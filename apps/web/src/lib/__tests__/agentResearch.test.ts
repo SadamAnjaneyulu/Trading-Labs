@@ -349,6 +349,21 @@ describe("edge research by time of day", () => {
     });
   });
 
+  it("takes slots as long as the bars when no slot was named", async () => {
+    await runTool(ctx, "time_of_day_profile", { market: "nse", symbol: "NIFTY", timeframe: "15m", group: "time_of_day" });
+    expect(h.engine.timeProfile.mock.calls[0][0]).toMatchObject({ bucket_minutes: 15, resample_minutes: 15 });
+  });
+
+  it("answers the daily range from the instrument alone and leaves the held back days closed", async () => {
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-06-02T00:00:00Z") }));
+    h.engine.seriesStats = vi.fn(async () => ({ level: "sessions", points: 700, max_lag: 20, hurst: 0.5, variance_ratios: [], half_life: { slope: null, t_stat: null, half_life: null, unit: "sessions" },
+      days: { sessions: 700, range_pct_mean: 1.11, range_pct_median: 0.9, range_pct_90: 2, move_pct_median_abs: 1, move_pct_90_abs: 2, up_day_share: 0.5, open_to_close_up_share: 0.5, gap_pct_median_abs: 0.1, gap_fill_share: 0.5 } }));
+    const r = await runTool(ctx, "series_stats", { market: "nse", symbol: "nifty" });
+    expect(h.engine.seriesStats.mock.calls[0][0]).toEqual({ market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 1440, hours: "09:15-15:30 Asia/Kolkata", end: "2025-06-01", level: "sessions", max_lag: 20, vr_lags: [2, 4, 8, 16] });
+    expect(r.summary).toContain("average range 1.11%");
+    expect(r.summary).toContain("held back");
+  });
+
   it("stops before the held back days and says so", async () => {
     h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-06-02T00:00:00Z") }));
     const r = await runTool(ctx, "time_of_day_profile", ask);

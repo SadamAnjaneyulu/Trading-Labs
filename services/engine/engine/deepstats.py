@@ -176,7 +176,7 @@ def day_stats(b: Bars) -> dict:
     stat = lambda x, f: _f(f(x)) if len(x) else None
     return {
         "sessions": int(len(o)),
-        "range_pct_median": stat(rng, np.median), "range_pct_90": stat(rng, lambda x: np.percentile(x, 90)),
+        "range_pct_mean": stat(rng, np.mean), "range_pct_median": stat(rng, np.median), "range_pct_90": stat(rng, lambda x: np.percentile(x, 90)),
         "move_pct_median_abs": stat(np.abs(move), np.median), "move_pct_90_abs": stat(np.abs(move), lambda x: np.percentile(x, 90)),
         "up_day_share": stat(move > 0, np.mean), "open_to_close_up_share": stat(c > o, np.mean),
         "gap_pct_median_abs": stat(np.abs(gap), np.median), "gap_fill_share": stat(filled[some], np.mean),

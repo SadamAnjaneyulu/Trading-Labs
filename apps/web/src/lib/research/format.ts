@@ -250,7 +250,7 @@ const share = (v: number | null) => (v == null ? "n/a" : `${(v * 100).toFixed(1)
 
 function daysLine({ days: d }: SeriesStatsResult): string {
   if (!d) return "";
-  return `A normal day over ${d.sessions} sessions: range ${n2(d.range_pct_median)}% (9 days in 10 under ${n2(d.range_pct_90)}%), close to close move ${n2(d.move_pct_median_abs)}% either way (9 in 10 under ${n2(d.move_pct_90_abs)}%), up days ${share(d.up_day_share)}, closes above the open ${share(d.open_to_close_up_share)}, opening gap ${n2(d.gap_pct_median_abs)}%, gaps filled the same day ${share(d.gap_fill_share)}.\n`;
+  return `A normal day over ${d.sessions} sessions: ${d.range_pct_mean == null ? "" : `average range ${n2(d.range_pct_mean)}% of the open, `}middle day's range ${n2(d.range_pct_median)}% (9 days in 10 under ${n2(d.range_pct_90)}%), close to close move ${n2(d.move_pct_median_abs)}% either way (9 in 10 under ${n2(d.move_pct_90_abs)}%), up days ${share(d.up_day_share)}, closes above the open ${share(d.open_to_close_up_share)}, opening gap ${n2(d.gap_pct_median_abs)}%, gaps filled the same day ${share(d.gap_fill_share)}.\n`;
 }
 
 /** The lag, other than the same bar, that correlates most strongly and survives the adjustment for looking at many. */

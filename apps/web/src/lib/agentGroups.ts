@@ -5,6 +5,7 @@
 import { agentTools } from "./agentSchema";
 import { estimateTokens } from "./agentTokens";
 import { TOOL_NAMES, type ToolName } from "./research/specs";
+import { COMPARES, DAY_SHAPE } from "./studyAsk";
 
 export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies readonly ToolName[];
 
@@ -74,8 +75,8 @@ export function offeredTools(loaded: ToolGroup[], checked: boolean) {
 /** The starting groups: backtests, plus whatever the last answer used, so a follow up need not load it again. */
 /** A question these words ask gets its tool at once: a small model says it cannot rather than load a group. */
 const ASKED_FOR: [ToolGroup, RegExp][] = [
-  ["compare", /\b(correlat\w*|co-?integrat\w*|beta|relationship between|leads?\b.{0,30}\blags?|lead[ -]lag|moves? (with|before|together))/i],
-  ["study", /\b(daily range|average (daily )?(range|move)|gap (fill|stat)\w*|how often|hurst|mean[ -]revert\w*|random walk)/i],
+  ["compare", COMPARES],
+  ["study", DAY_SHAPE],
 ];
 
 export function startingGroups(lastAnswer: string, asked = ""): ToolGroup[] {
