@@ -39,13 +39,24 @@ describe("saving a shown forecast", () => {
 
 describe("what happened", () => {
   it("reads only the bars inside the forecast's time", () => {
-    const out = outcomeOf(waiting, [...bars, minute("10:15", 30000)]);
+    const out = outcomeOf(waiting, [...bars, minute("10:15", 30000)], istAt("2026-12-23", "10:20"));
     expect(out).toMatchObject({ dayOpen: 23989, outClose: 24015, outHigh: 24017, outLow: 23998 });
     expect(out!.moveSd).toBeCloseTo(15 / 24);
     expect(out!.brier).toBeCloseTo((1 - 0.54) ** 2);
   });
   it("waits when the bars stop short", () => {
-    expect(outcomeOf(waiting, bars.slice(0, 8))).toBeNull();
+    expect(outcomeOf(waiting, bars.slice(0, 8), istAt("2026-12-23", "10:20"))).toBeNull();
+  });
+  it("waits for a late bar while the day runs, and does without it once the market has shut", () => {
+    const late = bars.slice(0, -2);                        // ends at 10:12
+    expect(outcomeOf(waiting, late, istAt("2026-12-23", "10:16"))).toBeNull();
+    expect(outcomeOf(waiting, late, istAt("2026-12-23", "16:05"))).toMatchObject({ outClose: 24013 });
+  });
+  it("closes a forecast that never gets bars, so it cannot block the others", async () => {
+    findMany.mockResolvedValue([waiting]);
+    dayBars.mockResolvedValue([]);
+    await settle("u1", { appKey: "k", sessionToken: "t" }, istAt("2026-12-31", "10:00"));
+    expect(update).toHaveBeenCalledWith({ where: { id: "r1" }, data: { outcomeAt: new Date(istAt("2026-12-31", "10:00")) } });
   });
   it("fills due forecasts and leaves the rest", async () => {
     findMany.mockResolvedValue([waiting, { ...waiting, id: "r2", horizonEnd: "15:30" }]);

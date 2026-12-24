@@ -10,6 +10,7 @@ export type Shown = { kind: "morning"; data: Morning } | { kind: "during"; data:
 const INSTRUMENT = "nse:NIFTY";
 const MINUTE = 60_000;
 const DAYS_PER_CALL = 3;          // ICICI history calls made to fill outcomes, one for each day
+const GIVE_UP_DAYS = 7;           // after this long, a forecast with no bars is closed with no outcome
 
 /** An India session date and time as epoch milliseconds. */
 export const istAt = (day: string, clock: string) => Date.parse(`${day}T${clock}:00+05:30`);
@@ -51,11 +52,13 @@ export function keep(userId: string, shown: Shown, frozenBefore: string) {
 export type Pending = { day: string; asAt: string; horizonEnd: string; price: number; sdPoints: number; upChance: number | null };
 
 /** What happened between the forecast's moment and its horizon, or null when the bars do not reach that far. */
-export function outcomeOf(r: Pending, bars: SessionBar[]) {
+export function outcomeOf(r: Pending, bars: SessionBar[], now: number) {
   const from = istAt(r.day, r.asAt), to = istAt(r.day, r.horizonEnd);
   const inside = bars.filter((b) => b.at >= from && b.at < to);
   const last = inside.at(-1);
-  if (!last || last.at < to - 3 * MINUTE || !(r.sdPoints > 0)) return null;      // ICICI can miss a minute or two
+  // ICICI can miss a minute or two. While the day is running that may only be a late bar, so wait for it.
+  const shut = now > istAt(r.day, "16:00");
+  if (!last || !(r.sdPoints > 0) || last.at < to - 3 * MINUTE || (!shut && bars[bars.length - 1].at < to - MINUTE)) return null;
   return {
     dayOpen: bars[0].open,
     outHigh: Math.max(...inside.map((b) => b.high)),
@@ -84,8 +87,10 @@ export async function settle(userId: string, login: BreezeLogin | undefined, now
       throw e;
     }
     for (const r of due.filter((x) => x.day === day)) {
-      const out = outcomeOf(r, bars);
-      if (out) await db.forecastRecord.update({ where: { id: r.id }, data: { ...out, outcomeAt: new Date(now) } });
+      const out = outcomeOf(r, bars, now);
+      // A holiday, or a gap at ICICI that has not healed: close it, so it does not hold up the others for ever.
+      const lost = now - istAt(r.day, "15:30") > GIVE_UP_DAYS * 86_400_000;
+      if (out || lost) await db.forecastRecord.update({ where: { id: r.id }, data: { ...out, outcomeAt: new Date(now) } });
     }
   }
   return null;

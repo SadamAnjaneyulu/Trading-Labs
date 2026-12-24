@@ -16,10 +16,10 @@ export async function GET() {
   const [rows, saved, settled] = await Promise.all([
     db.forecastRecord.findMany({
       where: { userId }, orderBy: { createdAt: "desc" }, take: 30,
-      select: { id: true, kind: true, day: true, asAt: true, horizonEnd: true, price: true, sdPoints: true, upChance: true, outClose: true, moveSd: true, stale: true },
+      select: { id: true, kind: true, day: true, asAt: true, horizonEnd: true, price: true, sdPoints: true, upChance: true, outClose: true, moveSd: true, stale: true, dayOpen: true, createdAt: true, outcomeAt: true },
     }),
     db.forecastRecord.count({ where: { userId } }),
-    db.forecastRecord.count({ where: { userId, outcomeAt: { not: null } } }),
+    db.forecastRecord.count({ where: { userId, outClose: { not: null } } }),
   ]);
   return reply({ rows, saved, settled, waiting });
 }
