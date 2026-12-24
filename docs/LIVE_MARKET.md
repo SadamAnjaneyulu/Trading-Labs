@@ -90,6 +90,19 @@ Indian markets only, on the Volatility view. **Load the day** reads ICICI's 1 mi
 
 The maths is `services/engine/engine/skew.py`; the fetch is `apps/web/src/lib/live/day.ts`. It has not been run against a live ICICI login, and whether ICICI returns today's candles while the market is open is not yet known.
 
+**Live readings** (added 24 December 2026). Each options tab opens with one plain line or card that moves with the feed, and goes blank when prices are older than 30 seconds.
+
+- Option chain: which strike stands furthest from the fair curve, or that none does.
+- Volatility: the one day move option prices imply, and whether puts or calls cost more.
+- GARCH: the move since the last daily close as a share of a usual day. The price now is the option implied forward less the carry to expiry, so it is not the index print.
+- Monte Carlo: paths from the price now, drawn from real past days five in a row with the drift taken out, over 1 to 20 sessions. The daily closes are ICICI's or Binance's finished days, used as inputs only.
+- Monte Carlo: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal), so nothing is simulated. Touching starts at today's price; finishing is judged around the option implied forward. These are option implied odds and have not been checked against outcomes.
+- GARCH also shows what tomorrow's usual move becomes if today ends at the price now.
+
+The pages built from stored days (GARCH history, Monte Carlo from past days, India VIX against what Nifty did) and the Heston numbers are folded under "More" where a live reading exists. Stocks and US markets have no live reading, so their pages stay open.
+
+The volatility surface keeps to expiries within 45 days, or the two nearest where there are fewer (Bank Nifty is monthly). Options exist for indexes only; stocks have no option readings.
+
 **Fair curve.** Gaps are measured from a sixth degree curve through one expiry's out of the money implied volatilities, in strike distance counted in standard deviations (`ln(K/F) / (ATM IV √T)`), fitted to make the misses in price small (each volatility miss is multiplied by vega). It needs twelve quotes and says nothing about strikes beyond them. It replaced Heston as the comparison line on 24 December 2026. On 180 stored Nifty snapshots Heston's typical gap was 1.06 points; its shape could not follow the smile. On 358 snapshots, guessing a quote the curve was not fitted to, the typical miss was 0.19 points for this curve, 0.28 for a fourth degree one and 0.43 for SVI. Those snapshots use last trades, not bid and ask, from June 2023 to November 2024, Nifty only. The curve is not forced to be free of arbitrage, and a price gap is an in-sample residual. The curve is trusted when its typical (median) miss is within half the typical bid ask gap. A strike is flagged only when it is outside its own half gap and also over 3 times the typical miss, so a quote can sit outside its spread without a flag. The desk suppresses flags on stale or disconnected feeds, too few strikes or forward pairs, or an untrusted curve. This mark replaced the one third rule on 24 December 2026 at the user's choice. It is easier to pass, and it has not been checked on real bid and ask quotes, which are not stored.
 
 **Heston** is fitted as well and only feeds Monte Carlo, and only when no more than a third of comparable quotes are outside their spread and no parameter is at a limit. With one expiry, it fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.

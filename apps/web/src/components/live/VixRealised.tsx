@@ -3,6 +3,7 @@
 import type { VixPart, VixRealised as View } from "@/lib/engine";
 import { LinePlot } from "../Plots";
 import { ErrorNote } from "../ui";
+import { More } from "./More";
 import { useSeries } from "./useSeries";
 
 const day = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -32,6 +33,10 @@ function Row({ p }: { p: VixPart }) {
 }
 
 export function VixRealised() {
+  return <More label="India VIX against what Nifty then did"><Vix /></More>;
+}
+
+function Vix() {
   const { data, error } = useSeries<View & { locked_from: string | null }>("/api/markets/vix?market=nse&symbol=NIFTY&horizon=21");
   const title = <h2 className="text-[22px] font-semibold leading-snug">India VIX against what Nifty then did</h2>;
   if (error) return <section className="space-y-3">{title}<ErrorNote>{error}</ErrorNote></section>;

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Forecast, Level, Row } from "@/lib/live/types";
 import { atTheMoney, curveTrust, hestonTrust, mispricings } from "@/lib/live/view";
+import { More } from "./More";
 import { num, pct01 } from "@/lib/format";
 import { Kpi } from "../ui";
 
@@ -240,7 +241,7 @@ export function FitPanel({ analysis, slice, actionable = curveTrust(slice).ok }:
         </div>
       )}
       <p className="hint">The curve is fitted to these same quotes, so a gap says one quote is out of line with its neighbours. It is not a forecast, and it has not been tested for profit after costs.</p>
-      <h4 className="pt-2 text-sm font-semibold">Heston, for Monte Carlo</h4>
+      <More label="Heston numbers, used by Monte Carlo">
       {fit && (
         <>
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -257,6 +258,7 @@ export function FitPanel({ analysis, slice, actionable = curveTrust(slice).ok }:
         </>
       )}
       <p className="hint">{hestonTrust(analysis, slice).why}</p>
+      </More>
     </section>
   );
 }
@@ -274,8 +276,9 @@ export function GarchAgainstIv({ forecast, slice, yearDays }: { forecast: Foreca
 
 export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forecast: Forecast; slice: AnalyzedSlice; closesNote: string; yearDays: 252 | 365 }) {
   const { models, edges } = forecast;
+  const [heston, setHeston] = useState(false);
   const tallest = Math.max(...Object.values(models).flatMap((m) => m.histogram), 1e-9);
-  const names = Object.keys(models) as ("garch" | "heston")[];
+  const names = (Object.keys(models) as ("garch" | "heston")[]).filter((n) => n === "garch" || heston);
   const label = { garch: "GARCH", heston: "Heston" };
   const rows = forecast.strikes.map((k, i) => {
     const row = slice.rows.find((r) => r.strike === k);
@@ -284,7 +287,10 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
   });
   return (
     <section className="panel space-y-4">
-      <h3 className="font-semibold">Simulated prices at expiry, {slice.expiry.slice(0, 10)}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Simulated prices at expiry, {slice.expiry.slice(0, 10)}</h3>
+        {models.heston && <label className="flex items-center gap-2 text-sm text-dim"><input type="checkbox" checked={heston} onChange={(e) => setHeston(e.target.checked)} />More: show Heston too</label>}
+      </div>
       <div className="grid gap-4 md:grid-cols-2">
         {names.map((name) => {
           const m = models[name]!;
@@ -323,7 +329,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
       </div>
       <p className="hint">
         {forecast.paths.toLocaleString("en-IN")} paths per model. Bins use log prices, with tails included in the end bins. GARCH(1,1) with normal shocks, fitted to {closesNote}, with no drift: its value says what an option is worth if that volatility comes true.
-        Heston values use the parameters fitted to the market above, so they should sit near the market price. {yearDays === 252 ? "Exchange holidays are not counted." : ""} Neither model knows about events ahead.
+        {heston && "Heston values use the parameters fitted to the market above, so they should sit near the market price. "} {yearDays === 252 ? "Exchange holidays are not counted." : ""} Neither model knows about events ahead.
       </p>
     </section>
   );

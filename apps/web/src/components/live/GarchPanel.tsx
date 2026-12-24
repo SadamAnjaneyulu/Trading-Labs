@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { HeldBack } from "./HeldBackNote";
+import { hasLive, More } from "./More";
 import { afterMove, day, firstShown, garchHeadline, monthTicks, PERIODS, type GarchView } from "@/lib/live/garch";
 import { Bars3D, type Bars } from "../Bars3D";
 import { ErrorNote, Metrics, Note, Verdict } from "../ui";
@@ -22,8 +23,13 @@ export function Choice<T extends string | number>({ label, options, value, onCha
   );
 }
 
-/** The daily volatility of one stored series as GARCH(1,1) sees it. It reads past days only, so it works with the market closed. */
+/** The daily volatility of one stored series as GARCH(1,1) sees it. Folded away where the tab has a live reading. */
 export function GarchPanel({ market, symbol }: { market: string; symbol: string }) {
+  const stored = <GarchStored market={market} symbol={symbol} />;
+  return hasLive(market, symbol) ? <More label="GARCH history from stored days">{stored}</More> : stored;
+}
+
+function GarchStored({ market, symbol }: { market: string; symbol: string }) {
   const { data, error } = useSeries<GarchView>("/api/markets/garch?" + new URLSearchParams({ market, symbol, ahead: "60" }));
   return (
     <section className="space-y-8" aria-label="GARCH volatility from past days">
