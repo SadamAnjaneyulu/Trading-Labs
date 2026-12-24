@@ -29,6 +29,8 @@ async function ask(turns: Turn[], ...answers: (() => Response)[]): Promise<{ r: 
 const u = (content: string): Turn => ({ role: "user", content });
 const down = () => new Response("{}", { status: 500 });
 const RULE = "Test an opening range breakout on nifty 5 minute bars, 15 minute range, stop at the other side of the range, target 2x the stop";
+/** A word the desk does not know keeps the rule with the model. */
+const LOOSE = `${RULE} carefully`;
 
 beforeEach(() => {
   h.db.instrument = { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) };
@@ -45,14 +47,29 @@ describe("a card always comes", () => {
     expect(cards.flatMap((c) => c.problems)).toEqual([]);
   });
   it("when every model is down", async () => {
-    const { r, cards } = await ask([u(RULE)], down);
+    const { r, cards } = await ask([u(LOOSE)], down);
     expect(r).toMatchObject({ ok: true, text: expect.stringContaining(MODELS_DOWN) });
     expect(cards).toMatchObject([{ args: { symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { range_bars: 3, stop_type: "range", target_type: "r", target_value: 2 } }, problems: [] }]);
   });
   it("when the model keeps asking what the user already said", async () => {
-    const { r, cards } = await ask([u(RULE)], () => say("Which option do you prefer, A or B?"));
+    const { r, cards } = await ask([u(LOOSE)], () => say("Which option do you prefer, A or B?"));
     expect(r).toMatchObject({ ok: true, text: expect.stringContaining(FROM_WORDS) });
     expect(cards).toHaveLength(1);
+  });
+  it("with no model call at all when the words are the whole rule", async () => {
+    const { r, cards, asked } = await ask([u(RULE.replace("nifty", "nifty and sensex"))], down);
+    expect(asked).toBe(0);
+    expect(r).toMatchObject({ ok: true, providers: [], text: expect.stringContaining(FROM_WORDS) });
+    expect(cards.map((c) => [c.args.symbol, c.problems, (c.args.params as { intraday: boolean }).intraday])).toEqual([["NIFTY", [], true], ["SENSEX", [], true]]);
+  });
+  it("when the model types its call as text and starts nothing", async () => {
+    const { cards, asked } = await ask([u(LOOSE)], () => say('{"template":"opening_range_breakout","symbol":"NIFTY"}'));
+    expect([asked, cards.length]).toEqual([2, 1]);
+  });
+  it("from the option the user picked", async () => {
+    const { cards } = await ask([u("Test an opening range breakout on Nifty"), { role: "assistant", content: "Which bar size and range? A) 5 minute bars, 15 minute range (recommended) B) 15 minute bars, 30 minute range" }, u("A")],
+      () => call({ market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { range_bars: 15, direction: "both" } }));
+    expect(cards[0].args).toMatchObject({ timeframe: "5m", params: { range_bars: 3 } });
   });
   it("but not for a question that is no test", async () => {
     const { r, cards } = await ask([u("How is the weather in the market today?")], down);

@@ -8,7 +8,8 @@ import { ConventionsPanel } from "@/components/ConventionsPanel";
 import { conventionsFile } from "@/lib/research/conventions";
 import { ModelPanel } from "@/components/ModelPanel";
 import { agentEnv } from "@/lib/agentEnv";
-import { configured } from "@/lib/ai";
+import { configured, needsNoModel } from "@/lib/ai";
+import { usedToday } from "@/lib/meter";
 import { db } from "@/lib/db";
 import { CASES, summarise } from "@/lib/modelCases";
 import { LessonList } from "@/components/LessonList";
@@ -35,7 +36,8 @@ export default async function Settings() {
       <SettingsClient signOutAction={doSignOut} user={{ name: session?.user?.name ?? "", email: session?.user?.email ?? "" }} />
       {isAdminEmail(session?.user?.email) && (
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <ModelPanel providers={configured(agentEnv())} stats={summarise(calls)} cases={CASES.map((c) => c.name)} />
+          <ModelPanel providers={configured(agentEnv())} stats={summarise(calls)} cases={CASES.flatMap((c, index) => (needsNoModel(c.history) ? [] : [{ name: c.name, index }]))} all={CASES.length}
+            used={Object.fromEntries(configured(agentEnv()).map((p) => [p, usedToday(calls.filter((c) => c.provider === p), p, new Date())]))} />
           <LessonList lessons={lessons} />
           <ApiKeysPanel />
           <ConventionsPanel template={conventionsFile()} />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstDecision, runAgent } from "../ai";
-import { neurons, OVERLOADED, restFor, TOO_LATE, waitFor, type CallRow, type Meter } from "../meter";
+import { neurons, OVERLOADED, restFor, TEST_SHARE, TOO_LATE, usedToday, waitFor, type CallRow, type Meter } from "../meter";
 import { CASES, LOOKED_UP, storedName, summarise, type StatRow } from "../modelCases";
 
 const now = new Date("2026-12-24T10:00:00Z");
@@ -29,6 +29,17 @@ describe("waitFor", () => {
     expect(neurons(1_000_000, 1_000_000)).toBe(100_000);
     const rows = [ago(3_600, { tokensIn: 320_000 })];
     expect(waitFor(rows, "cloudflare", 7_000, now)).toBe(14 * 3_600_000);
+  });
+  it("knows Groq's 100 requests a day, however small they are", () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ago(7_200 - i, { tokensIn: 10 }));
+    expect(waitFor(rows, "groq", 100, now)).toBe(22 * 3_600_000);
+    expect(waitFor(rows.slice(1), "groq", 100, now)).toBe(0);
+  });
+  it("stops a test at half of the day and leaves the rest to the chat", () => {
+    const rows = [ago(3_600, { tokensIn: 160_000 })];
+    expect(usedToday(rows, "cloudflare", now)).toBeCloseTo(0.51, 2);
+    expect(waitFor(rows, "cloudflare", 3_000, now, TEST_SHARE)).toBe(14 * 3_600_000);
+    expect(waitFor(rows, "cloudflare", 3_000, now)).toBe(0);
   });
   it("queues behind calls still running, but not lost ones", () => {
     const busy = [ago(5, { outcome: "pending" }), ago(5, { outcome: "pending" })];
@@ -81,6 +92,11 @@ describe("metered calls", () => {
 
   const tool = (name: string, args: object) => new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ id: "1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] }));
   const byName = (name: string) => CASES.find((c) => c.name === name)!;
+  it("tells a test that the rest of the day is kept for the chat", async () => {
+    const c = byName("RSI rule");
+    expect(await firstDecision(c.history, "groq", keys, LOOKED_UP, c.passes, async () => { throw new Error("must not call"); }, { reserve: async () => ({ wait: 9e6, kept: true }) }))
+      .toEqual({ error: expect.stringContaining("kept for the chat") });
+  });
   const decide = async (name: string, ...answers: Response[]) => {
     const bodies: { tools: { function: { name: string; description: string } }[]; messages: { role: string; content: string }[] }[] = [], c = byName(name);
     const step = await firstDecision(c.history, "gemini_lite", keys, LOOKED_UP, c.passes, async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return answers.shift()!; });
@@ -142,6 +158,23 @@ describe("metered calls", () => {
     // Words cannot repair a wrong instrument the user never named, or the wrong rule.
     expect((await decide("RSI rule", tool("test_idea", { market: "nse", symbol: "INFY", timeframe: "15m", template: "rsi_reversion", params: { lower: 30, upper: 70, exit_level: 50, direction: "long" } }))).passed).toBe(false);
     expect((await decide("Moving average cross", tool("test_idea", { market: "nse", symbol: "NIFTY", timeframe: "15m", template: "gap", params: {} }))).passed).toBe(false);
+  });
+  // The replies that failed later on 24 December 2026.
+  it.each([
+    ["Lead and lag", tool("compare_series", { market: "nse", symbol: "NIFTY_BANK", other_market: "nse", other_symbol: "NIFTY 50", timeframe: "5m", start: null, end: null })],
+    ["RSI rule", tool("test_idea", { market: "nse", symbol: "RELIANCE", timeframe: "15m", code: "PARAMS = {}\ndef strategy(bars, ex):\n    return []" })],
+    ["Bitcoin time of day bias", tool("time_of_day_profile", { market: "binance", symbol: "BTC", timeframe: "1h", bucket_minutes: 60, group: "time_of_day", tz: null })],
+  ])("repairs what the model sent: %s", async (name, sent) => {
+    const { passed, step } = await decide(name, sent);
+    expect([passed, JSON.stringify(step).includes("null")]).toEqual([true, false]);
+  });
+  it("lets Groq accept null for a setting left out, and records which one it refused", async () => {
+    const c = byName("Bitcoin time of day bias"), bodies: { tools: { function: { name: string; parameters: { properties: Record<string, { type: unknown }> } } }[] }[] = [];
+    const refused = () => new Response(JSON.stringify({ error: { code: "tool_use_failed", message: "tool call validation failed: errors: [`/end`: expected string, but got null]", failed_generation: "secret words" } }), { status: 400 });
+    const step = await firstDecision(c.history, "groq", keys, LOOKED_UP, c.passes, async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return refused(); });
+    expect(step).toEqual({ error: "could not form a valid tool call (end: expected string, but got null)" });
+    const { end, symbol } = bodies[0].tools.find((t) => t.function.name === "time_of_day_profile")!.function.parameters.properties;
+    expect([end.type, symbol.type]).toEqual([["string", "null"], "string"]);
   });
   it("asks once more after a badly written call, as the chat does", async () => {
     const bad = () => new Response('{"error":{"code":"tool_use_failed"}}', { status: 400 });

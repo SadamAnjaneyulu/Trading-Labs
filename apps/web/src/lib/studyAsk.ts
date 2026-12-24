@@ -24,3 +24,11 @@ export function studyNote(words: string): string | null {
   if (DAY_SHAPE.test(words)) return `${START} Call series_stats now with the instrument: it gives the daily range, gaps and up days over all open days. ${END}`;
   return null;
 }
+
+const MINUTES = "(\\d{1,3})\\s*-?\\s*(?:m|mins?|minutes?)\\b";
+/** The slot length of a study by the clock: "every 5 minutes", or "5 minute returns". Null when the words give none, or two. */
+export function slotSaid(words: string): number | null {
+  const read = (re: string) => new Set([...words.matchAll(new RegExp(re, "gi"))].map((m) => Number(m[1])).filter((n) => n > 0));
+  const every = read(`\\bevery\\s+${MINUTES}`), named = every.size ? every : read(`\\b${MINUTES}[\\s-]*(?:returns?|retruns?|slots?|buckets?)`);
+  return named.size === 1 ? [...named][0] : null;
+}

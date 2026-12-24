@@ -66,6 +66,8 @@ describe("hours written loosely", () => {
 });
 
 describe("a model that asks although the message holds the whole strategy", () => {
+  // A word the desk does not know keeps the rule with the model.
+  const LOOSE = `${ASKED} carefully`;
   const reply = (message: object) => new Response(JSON.stringify({ choices: [{ message, finish_reason: "stop" }] }), { status: 200 });
   const call = { content: null, tool_calls: [{ id: "1", type: "function", function: { name: "test_idea", arguments: "{}" } }] };
 
@@ -77,7 +79,7 @@ describe("a model that asks although the message holds the whole strategy", () =
       return reply(answers[sent.length - 1]);
     }) as unknown as typeof fetch;
     const run = vi.fn(async () => ({ forModel: "ok" }));
-    const r = await runAgent([{ role: "user", content: ASKED }], { GROQ_API_KEY: "k" }, run, fetcher);
+    const r = await runAgent([{ role: "user", content: LOOSE }], { GROQ_API_KEY: "k" }, run, fetcher);
     expect(sent[1]).toContain(NUDGE.slice(0, 40));
     expect(run).toHaveBeenCalledOnce();
     expect(r).toMatchObject({ ok: true, text: "Understood: ..." });
@@ -102,7 +104,7 @@ describe("a model that asks although the message holds the whole strategy", () =
     let pressed = false;
     const fetcher = vi.fn(async () => reply(call)) as unknown as typeof fetch;
     const run = vi.fn(async () => { pressed = true; return { forModel: "ok" }; });
-    const r = await runAgent([{ role: "user", content: ASKED }], { GROQ_API_KEY: "k" }, run, fetcher, undefined, undefined, async () => pressed);
+    const r = await runAgent([{ role: "user", content: LOOSE }], { GROQ_API_KEY: "k" }, run, fetcher, undefined, undefined, async () => pressed);
     expect(fetcher).toHaveBeenCalledOnce();
     expect(r).toMatchObject({ ok: false, error: "Stopped at your request.", steps: [{ tool: "test_idea", ok: true }] });
   });
