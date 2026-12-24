@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { db } from "./db";
 import { editPlan, ruleLine } from "./runEdit";
+import { connected, strategyFromRun, versions, type Status } from "./platform";
 import { glance, runTitle, verdict } from "./runView";
 import { DEFAULT_GATES, type DeskMetrics, type GateThresholds, type Validation } from "./constants";
 
@@ -123,6 +124,30 @@ const rulesOf = (run: { summary: unknown; dataset: unknown }) => {
   const p = editPlan(run);
   return p ? ruleLine(p) : null;
 };
+
+/** Computers running the connector, and the stored tests that could be run on them. */
+export async function listPlatforms() {
+  const userId = await requireUserId();
+  const rows = await db.platformRunner.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+  if (!rows.length) return { runners: [], choices: [] };
+  const runs = await db.searchRun.findMany({
+    where: { userId, deletedAt: null, OR: ["cme", "cbot", "nymex", "comex"].map((m) => ({ dataset: { path: ["request", "market"], equals: m } })) },
+    orderBy: { createdAt: "desc" },
+    take: 40,
+  });
+  const choices = runs.flatMap((run) =>
+    Array.from({ length: Math.min(versions(run), 10) }, (_, i) => {
+      const got = strategyFromRun(run, i + 1);
+      return got.ok ? [{ runId: run.id, version: i + 1, label: `${run.createdAt.toISOString().slice(0, 10)} ${got.label}` }] : [];
+    }).flat(),
+  );
+  const runners = rows.map((r) => ({
+    id: r.id, name: r.name, platform: r.platform, account: r.account, instrument: r.instrument, label: r.label, running: r.running,
+    connected: connected(r.seenAt), seen: r.seenAt ? r.seenAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST" : null,
+    status: r.status as Status,
+  }));
+  return { runners, choices: choices.slice(0, 100) };
+}
 
 /** The newest run whose numbers this strategy carries. */
 export async function getStrategyRun(strategyId: string) {
