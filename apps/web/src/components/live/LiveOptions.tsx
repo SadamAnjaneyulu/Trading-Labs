@@ -11,6 +11,7 @@ import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note, Verdict } from "../ui";
 import { DayTable } from "./DayTable";
+import { DaySize, IntradaySim } from "./IntradaySim";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
 import { LiveOdds, LivePaths, MoveGauge, TomorrowSize } from "./LiveRead";
 import { Positioning } from "./Positioning";
@@ -94,8 +95,8 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
 const ABOUT: Record<Exclude<View, "Day">, string> = {
   Pricing: "Live bid and ask at each strike beside a fair price from a curve through the smile, with Greeks.",
   Volatility: "What a usual day is priced at right now, which side costs more, and the near expiries.",
-  Garch: "How much of a usual day the price has used so far, live.",
-  MonteCarlo: "The odds of touching a price from where it is now, live.",
+  Garch: "How big a usual day is, and how much of it the price has used so far.",
+  MonteCarlo: "Where the price can still go today, and how often a target is reached before a stop.",
   Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
@@ -177,6 +178,10 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const close = feed.closes?.closes.at(-1);
   const step = slice ? Math.min(...slice.rows.slice(1).map((r, i) => r.strike - slice.rows[i].strike).filter((d) => d > 0)) : 0;
   const waiting = <p className="panel hint" role="status">Waiting for fresh option prices. This reading is live, so it is blank while the market is shut.</p>;
+  // These two read the underlying's own bars, so they stay up when option quotes stop, as after the close.
+  const gauge = daySigma != null && spot != null && !!close;
+  const fromBars = shown === "MonteCarlo" ? <IntradaySim key={`${where}/${symbol}`} where={where} symbol={symbol} paused={paused} />
+    : shown === "Garch" && !gauge ? <DaySize key={`${where}/${symbol}`} where={where} symbol={symbol} paused={paused} /> : null;
 
   const menu = !view && (
     <div className="flex flex-wrap gap-1" role="group" aria-label="Option view">
@@ -212,7 +217,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
     );
   }
 
-  if (feed.login && !slice) return <div className="space-y-4">{menu}<section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{loginHint}</p></section></div>;
+  if (feed.login && !slice) return <div className="space-y-4">{menu}{fromBars ?? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{loginHint}</p></section>}</div>;
   return (
     <div className="space-y-4">
       {menu}
@@ -241,7 +246,9 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
       {error && <ErrorNote>{error}</ErrorNote>}
       {data?.skipped.map((s) => <p key={s.expiry} className="hint text-caution">{s.expiry.slice(0, 10)}: {s.why}</p>)}
 
-      {!slice ? <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{shown === "Volatility" ? `The surface is drawn from live quotes, so there is nothing to show until they arrive.${where === "india" ? " Indian options quote from 9:15 to 15:30 IST on trading days." : ""}` : "It appears here once quotes arrive."}</p></section> : (
+      {fromBars}
+
+      {!slice ? fromBars ? <p className="panel hint">The readings from option prices appear once quotes arrive.</p> : <section className="panel space-y-2"><h3 className="font-semibold">{VIEWS[shown]}</h3><p className="text-sm text-dim">{ABOUT[shown]}</p><p className="hint">{shown === "Volatility" ? `The surface is drawn from live quotes, so there is nothing to show until they arrive.${where === "india" ? " Indian options quote from 9:15 to 15:30 IST on trading days." : ""}` : "It appears here once quotes arrive."}</p></section> : (
         <>
           <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
             <Kpi label="Implied forward" value={slice.forward < 100 ? num(slice.forward, slice.forward < 10 ? 5 : 2) : slice.forward.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} note={`${slice.forward_strikes} call-put pairs`} />
@@ -284,14 +291,14 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           {shown === "Garch" && (daySigma != null && spot != null && close && feed.closes
             ? <MoveGauge symbol={symbol} now={spot} close={close} closeDay={feed.closes.last} priced={daySigma}
                 history={sameExpiry ? sameExpiry.data.vol_to_expiry * Math.sqrt(sameExpiry.data.T / Math.max(sameExpiry.data.days_left, 1)) : null} />
-            : waiting)}
+            : null)}
           {shown === "Garch" && daySigma != null && spot != null && close && sameExpiry && <TomorrowSize fit={sameExpiry.data.garch} now={spot} close={close} />}
           {shown === "MonteCarlo" && (daySigma != null && spot != null && slice.atm_iv
             ? <>
               {feed.closes && <LivePaths closes={feed.closes.closes} now={spot} />}
               <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
             </>
-            : waiting)}
+            : <p className="panel hint">The odds read from option prices need live option quotes, so they are blank while the market is shut.</p>)}
           {(shown === "Garch" || shown === "MonteCarlo") && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
             {sameExpiry && feed.closes
