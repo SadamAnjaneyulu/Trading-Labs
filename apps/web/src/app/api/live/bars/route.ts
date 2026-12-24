@@ -2,6 +2,7 @@ import "server-only";
 import { auth } from "@/auth";
 import { breezeLive } from "@/lib/brokers/store";
 import { engine, EngineError } from "@/lib/engine";
+import { licensedRefusal } from "@/lib/licensed";
 import { SessionBarsError, sessionBars, sessionInstrument, storedSessionBars } from "@/lib/live/sessionBars";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
@@ -12,12 +13,14 @@ const reply = (body: unknown, status = 200) => Response.json(body, { status, hea
 
 /** Returns completed 1-minute OHLC bars in the current exchange session. */
 export async function GET(req: Request) {
-  const userId = (await auth())?.user?.id;
+  const session = await auth(), userId = session?.user?.id;
   if (!userId) return reply({ error: "Sign in to view session bars." }, 401);
   const instrument = sessionInstrument(new URL(req.url).searchParams);
   if (!instrument) return reply({ error: "Choose a valid market, instrument and session date or contract expiry where required." }, 400);
   try {
     if (instrument.venue === "us") {
+      const refused = licensedRefusal(instrument.market, session.user?.email);
+      if (refused) return reply({ error: refused }, 403);
       const lockedFrom = await lockStart(userId, instrument);
       if (lockedFrom && instrument.date >= lockedFrom) {
         return reply({ error: `${instrument.symbol} has its out of sample window locked from ${lockedFrom}. Choose an earlier session.` }, 403);

@@ -157,7 +157,9 @@ describe("published base costs", () => {
     }
     expect(baseCostFor("nifty")?.pointValue).toBe(65);
     expect(baseCostFor("MNQ")?.costPerContract).toBeCloseTo(2 * (0.35 + 0.01 + 0.19 + 0.39));
-    expect(baseCostFor("ES")).toBeNull();
+    expect(baseCostFor("ES")).toMatchObject({ pointValue: 50, costPerContract: 5.14 });
+    expect(baseCostFor("es_raw")?.pointValue).toBe(50);
+    expect(baseCostFor("CL")).toBeNull();
   });
 });
 

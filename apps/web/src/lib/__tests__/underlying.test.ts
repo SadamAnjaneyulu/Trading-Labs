@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sawAfter } from "@/lib/checks";
-import { datasetFilters, seriesFilters, underlying } from "@/lib/research/underlying";
+import { datasetFilters, sameMove, seriesFilters, underlying } from "@/lib/research/underlying";
 import { bulkCombinations } from "@/lib/research/grid";
 
 describe("series that move on the same prices", () => {
@@ -13,6 +13,16 @@ describe("series that move on the same prices", () => {
     expect(same("nse", "BANKNIFTY")).not.toBe(same("nse", "NIFTY"));
     expect(same("bse", "SENSEX")).not.toBe(same("nse", "SENSEX"));
     expect(same("binance", "ETHUSDT")).not.toBe(same("binance", "BTCUSDT"));
+  });
+
+  it("treats a US index's stitched series, traded prices and micro as one, and the US indices as moving together", () => {
+    for (const [m, s] of [["cme", "ES_RAW"], ["cme", "MES"], ["cbot", "ES"]]) expect(same(m, s)).toBe(same("cme", "ES"));
+    expect(same("cbot", "YM")).toBe(same("cme", "MYM_RAW"));
+    expect(same("cme", "NQ")).not.toBe(same("cme", "ES"));
+    expect(seriesFilters({ market: "cme", symbol: "MES" })).toContainEqual({ series: { startsWith: "cme/ES_RAW/" } });
+    expect(sameMove({ market: "cbot", symbol: "YM" }).map(underlying).sort()).toEqual(["cme/ES", "cme/NQ", "cme/RTY", "cme/YM"]);
+    expect(sameMove({ market: "cme", symbol: "CL" })).toHaveLength(1);
+    expect(sameMove({ market: "nse", symbol: "NIFTY" })).toHaveLength(3);
   });
 
   it("filters the database on every one of them, from either side", () => {

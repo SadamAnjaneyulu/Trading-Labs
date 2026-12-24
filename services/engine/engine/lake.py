@@ -162,6 +162,26 @@ class Lake:
             written = self._write_years(t, years, market, symbol, timeframe)
         return {"rows_by_year": written, "rows_in": table.num_rows}
 
+    def replace_bars(self, table: pa.Table, market: str, symbol: str, timeframe: str) -> None:
+        """Write a series whole, dropping what was stored before: for a series whose past prices change."""
+        if market in ON_DEMAND:
+            raise LakeError(f"{market} is read live from Binance and is never stored; use another market key")
+        t = _dedupe_sort(validate_bars(conform(table, BARS_SCHEMA)), ["ts"])
+        years = pc.year(t["session_date"])
+        kept = set()
+        for y in sorted(set(years.to_pylist())):
+            part = t.filter(pc.equal(years, y))
+            key = self.bars_partition(market, symbol, timeframe, y)
+            data = _parquet_bytes(part)
+            self.store.put(key, data)
+            _seen_stats.pop((self.root, key, len(data)), None)
+            self.store.put(key.replace("data.parquet", "stats.json"), _stats_json(part))
+            kept.add(int(y))
+        for y, key in self._year_keys(market, symbol, timeframe):
+            if y not in kept:
+                self.store.delete(key)
+                self.store.delete(key.replace("data.parquet", "stats.json"))
+
     def _write_years(self, t: pa.Table, years, market: str, symbol: str, timeframe: str) -> dict:
         written = {}
         for y in sorted(set(years.to_pylist())):
