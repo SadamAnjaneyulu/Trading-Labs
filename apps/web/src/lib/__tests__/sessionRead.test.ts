@@ -31,14 +31,20 @@ describe("session context", () => {
     expect(readSession(bars.slice(1), "india")?.gap).toBe(true);
     expect(readSession(bars.filter((_,i) => i !== 7), "india")?.regime).toBe("Missing bars");
   });
-  it("does not infer skew from a missing wing or from a lone maturity", () => {
-    const s: AnalyzedSlice = {expiry:"2026-12-24", forward:100, forward_strikes:3, T:.01, atm_iv:.2, rows:[
-      {strike:98, otm:"P", call:null, put:null, iv:.24}, {strike:102, otm:"C", call:null, put:null, iv:.20},
-    ]};
-    expect(smileNote(s)).toContain("put IV is 4.00 points higher");
-    expect(smileNote({...s, rows:s.rows.slice(1)})).toContain("needs quoted");
+  it("states skew as two prices with no view on direction", () => {
+    const s: AnalyzedSlice = {expiry:"2026-12-24", forward:25000, forward_strikes:3, T:.01, atm_iv:.12, rows:[],
+      skew:{atm:.12, put:.13, call:.11, put_strike:24712.4, call_strike:25260, skew:1/6},
+      skew_prev:{atm:.12, put:.125, call:.111, put_strike:24700, call_strike:25250, skew:.12}};
+    const note = smileNote(s);
+    expect(note).toContain("put (near 24,712) has 13.0% volatility");
+    expect(note).toContain("call (near 25,260) has 11.0%");
+    expect(note).toContain("is 17%; at the previous close it was 12%");
+    expect(note).toContain("not a forecast of direction");
+    expect(note).not.toMatch(/traders|risk/i);
+    expect(smileNote({...s, skew_prev:null})).not.toContain("previous close");
+    expect(smileNote({...s, skew:null})).toContain("do not reach");
     expect(surfaceNote([s])).toContain("two");
-    expect(surfaceNote([s,{...s, T:.1, expiry:"2027-01-08", atm_iv:.15}])).toContain("near expiry carries more");
+    expect(surfaceNote([s,{...s, T:.1, expiry:"2027-01-08", atm_iv:.10}])).toContain("near expiry carries more");
   });
   it("extracts listed contracts without combining products or past dates", () => {
     const rows = ["1,FUTIDX,NIFTY,FUTURE,29-Dec-2026", "2,FUTIDX,NIFTY,FUTURE,22-Dec-2026",

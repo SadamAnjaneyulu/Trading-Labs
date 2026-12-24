@@ -92,20 +92,17 @@ export function readSession(bars: SessionBar[], venue: Venue) {
   return { last, gap, regime, explanation, rv, efficiency, hi, lo, change: last.close / first.open - 1 };
 }
 
-/** Compare quoted wings at roughly equal log distance. Never infer direction from IV. */
+/** The two 25 delta volatilities and the skew between them, as prices. Never a view on direction. */
 export function smileNote(slice: AnalyzedSlice) {
-  const candidates = slice.rows.filter(r => r.iv != null && r.iv > 0).map(r => ({
-    k: r.strike, iv: r.iv!, distance: Math.log(r.strike / slice.forward),
-  }));
-  const target = Math.max(.005, (slice.atm_iv ?? 0) * Math.sqrt(slice.T));
-  const pairs = candidates.filter(r => r.distance < -.001).flatMap(put =>
-    candidates.filter(r => r.distance > .001 && Math.abs(put.distance + r.distance) <= .2 * r.distance)
-      .map(call => ({ put, call, score: Math.abs(put.distance + target) + Math.abs(call.distance - target) })));
-  const pair = pairs.sort((a, b) => a.score - b.score)[0];
-  if (!pair) return "A skew comparison needs quoted puts and calls at similar distances from the forward.";
-  const diff = (pair.put.iv - pair.call.iv) * 100;
-  return Math.abs(diff) < .1 ? "Matched put and call wings are within 0.1 volatility points of each other."
-    : `At strikes ${pair.put.k} and ${pair.call.k}, ${diff > 0 ? "put" : "call"} IV is ${Math.abs(diff).toFixed(2)} points higher. Traders are pricing more ${diff > 0 ? "downside" : "upside"} risk. This alone cannot predict direction.`;
+  const now = slice.skew;
+  if (!now) return "Skew needs prices on both sides out to 25 delta. These quotes do not reach that far.";
+  const vol = (v: number) => `${(100 * v).toFixed(1)}%`;
+  const share = (v: number) => `${(100 * v).toFixed(0)}%`;
+  const at = (strike: number) => Math.round(strike).toLocaleString("en-IN");
+  const was = slice.skew_prev;
+  return `At this expiry the 25 delta put (near ${at(now.put_strike)}) has ${vol(now.put)} volatility and the 25 delta call ` +
+    `(near ${at(now.call_strike)}) has ${vol(now.call)}. Skew, put minus call as a share of at the money volatility, is ${share(now.skew)}` +
+    `${was ? `; at the previous close it was ${share(was.skew)}` : ""}. It is what protection costs, not a forecast of direction.`;
 }
 
 export function surfaceNote(slices: AnalyzedSlice[]) {

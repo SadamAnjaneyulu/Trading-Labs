@@ -251,7 +251,7 @@ def test_fractional_variances_stay_in_chronological_order():
 
 def test_the_previous_close_gives_each_contracts_earlier_volatility():
     prev_at, expiry = "2026-03-01T15:30:00+05:30", "2026-03-10T15:30:00+05:30"
-    strikes = np.arange(21600.0, 22450.0, 100.0)
+    strikes = np.arange(21200.0, 22650.0, 100.0)    # out to 25 delta on both sides
 
     def price(F, at, vol, call):
         T = (datetime.fromisoformat(expiry) - datetime.fromisoformat(at)).total_seconds() / (365 * 86400)
@@ -267,5 +267,10 @@ def test_the_previous_close_gives_each_contracts_earlier_volatility():
         side = row["call" if row["otm"] == "C" else "put"]
         assert side["iv_prev"] == pytest.approx(0.20, abs=1e-4) and side["iv"] == pytest.approx(0.15, abs=1e-3)
         assert side["oi_change"] == -50 and side["oi"] == 1000
+    # One volatility for every strike, today and at the close: no skew either time.
+    slice_ = out["slices"][0]
+    assert slice_["skew"]["skew"] == pytest.approx(0, abs=1e-3) and slice_["skew"]["atm"] == pytest.approx(0.15, abs=1e-3)
+    assert slice_["skew_prev"]["atm"] == pytest.approx(0.20, abs=1e-3)
     without = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, 0.06, heston=False)
+    assert without["slices"][0]["skew_prev"] is None
     assert "iv_prev" not in without["slices"][0]["rows"][0]["call"]
