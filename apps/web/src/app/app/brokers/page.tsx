@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { BrokerDesk } from "@/components/BrokerDesk";
 import { PageHeader } from "@/components/ui";
 import { ERROR_COOKIE, redirectUri } from "@/lib/brokers/flow";
+import { renewFor } from "@/lib/brokers/session";
 import { statuses } from "@/lib/brokers/store";
 import { BROKER_IDS, isBroker, type BrokerId } from "@/lib/brokers/types";
 
@@ -19,6 +20,7 @@ export default async function BrokersPage({ searchParams }: { searchParams: Prom
   const request = await headers();
   const redirects = Object.fromEntries(BROKER_IDS.map((id) => [id, redirectUri(request, id)])) as Record<BrokerId, string>;
   const reason = isBroker(failed) ? (await cookies()).get(ERROR_COOKIE)?.value ?? "The login did not finish. Try again." : null;
+  await renewFor(userId);
   const initial = await statuses(userId, BROKER_IDS).catch(() => null);
 
   return (

@@ -6,6 +6,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { isAdminEmail } from "@/lib/admin";
 import { directUploads } from "@/lib/storage";
+import { readConnection } from "@/lib/brokers/store";
 import { GrowwError, listing, login } from "@/lib/growwVendor";
 import { seal, secureGroww, nextSession, indiaDate } from "@/lib/growwSession";
 import { dispatch, stopRecording } from "@/lib/growwCollector";
@@ -13,8 +14,9 @@ import type { GrowwInput, GrowwStatus } from "@/lib/growwTypes";
 import type { Result } from "./actions";
 
 const config = z.object({
-  apiKey:z.string().trim().min(16).max(8192).regex(/^[!-~]+$/),
-  secret:z.string().trim().min(8).max(1024).regex(/^[!-~]+$/),
+  // Both left empty means "use the Groww keys saved on the Brokers page".
+  apiKey:z.union([z.literal(""),z.string().trim().min(16).max(8192).regex(/^[!-~]+$/)]),
+  secret:z.union([z.literal(""),z.string().trim().min(8).max(1024).regex(/^[!-~]+$/)]),
   depth:z.string().regex(/^(NSE|BSE):[A-Z0-9][A-Z0-9&_-]{0,49}$/).nullable(),
   underlying:z.string().regex(/^(NSE|BSE):[A-Z0-9][A-Z0-9&_-]{0,29}$/).nullable(),
 }).strict().refine(x => x.depth || x.underlying);
@@ -61,15 +63,22 @@ export async function connectGroww(input:GrowwInput) {
     const parsed=config.safeParse(input);
     if (!parsed.success) throw new GrowwError("Check the Groww API key, the secret and the symbols, such as NSE:RELIANCE.");
     if (!directUploads() || !secureGroww()) throw new GrowwError("Configure the private storage bucket and server secret first.");
-    const {apiKey,secret,depth,underlying}=parsed.data;
+    const {depth,underlying}=parsed.data;
+    let {apiKey,secret}=parsed.data, totp:boolean|undefined;
+    if (!apiKey && !secret) {
+      const saved=(await readConnection(userId,"groww"))?.keys;
+      if (!saved?.key || !saved.secret) throw new GrowwError("Enter your Groww API key and secret, or save them on the Brokers page first.");
+      ({key:apiKey,secret,totp}=saved as {key:string;secret:string;totp?:boolean});
+    } else if (!apiKey || !secret) throw new GrowwError("Enter both the Groww API key and the secret.");
+    const credentials={apiKey,secret,...(totp?{totp}:{})};
     const {expiries:dates}=await listing(depth,underlying);
-    const {token,endsAt}=await login({apiKey,secret});
+    const {token,endsAt}=await login(credentials);
     const generation=randomUUID();
     const now=new Date();
     const nextAt=nextSession(now);
     const data={generation,depth,underlying,session:seal(userId,token),sessionEnds:endsAt,expiries:dates,expiryDay:indiaDate(now),nextAt,
       claim:null,leaseUntil:null,failures:0,message:"",lastSample:null,
-      encrypted:seal(userId,{apiKey,secret}),masked:"••••"+apiKey.slice(-4)};
+      encrypted:seal(userId,credentials),masked:"••••"+apiKey.slice(-4)};
     await db.$transaction(async tx => {
       await tx.growwConnection.upsert({where:{userId},create:{userId,...data},update:data});
       await tx.growwRecording.updateMany({where:{userId,sealed:false},data:{sealed:true}});

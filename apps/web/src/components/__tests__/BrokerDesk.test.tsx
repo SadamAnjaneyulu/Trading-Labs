@@ -26,14 +26,16 @@ it("totals only the holdings that have both a cost and a price", () => {
 
 it("saves a broker's keys and then offers its login", async () => {
   actions.saveBrokerKeys.mockResolvedValue({ ok: true, data: all({ zerodha: { saved: true, masked: "••••1234", hasSecret: true } }) });
+  actions.startBrokerLogin.mockResolvedValue({ ok: false, error: "stay" });
   render(<BrokerDesk initial={all()} redirects={redirects} justConnected={null} loginError={null} />);
   const zerodha = card("Zerodha");
   fireEvent.change(zerodha.getByLabelText("API key"), { target: { value: "key-1234" } });
   fireEvent.change(zerodha.getByLabelText("API secret"), { target: { value: "secret-1" } });
-  fireEvent.click(zerodha.getByRole("button", { name: "Save" }));
+  fireEvent.click(zerodha.getByRole("button", { name: "Save and log in" }));
   await waitFor(() => expect(card("Zerodha").getByRole("button", { name: "Log in to Zerodha" })).toBeTruthy());
   expect(actions.saveBrokerKeys).toHaveBeenCalledWith("zerodha", { key: "key-1234", secret: "secret-1" });
   expect(card("Zerodha").queryByLabelText("API key")).toBeNull();
+  await waitFor(() => expect(actions.startBrokerLogin).toHaveBeenCalledWith("zerodha"));
 });
 
 it("reads and shows the portfolio of a logged in broker", async () => {
@@ -66,4 +68,17 @@ it("refreshes only when opted in and suspends after a failed portfolio read", as
   expect(screen.getByText(/Auto-refresh suspended/)).toBeTruthy();
   await tick();
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(2);
+});
+
+it("saves a Groww TOTP token and says what each broker still needs from the user", async () => {
+  actions.saveBrokerKeys.mockResolvedValue({ ok: true, data: all({ groww: { saved: true, renews: true, problem: "Groww refused the login." } }) });
+  render(<BrokerDesk initial={all()} redirects={redirects} justConnected={null} loginError={null} />);
+  const groww = card("Groww");
+  fireEvent.change(groww.getByLabelText("TOTP token"), { target: { value: "token-1" } });
+  fireEvent.change(groww.getByLabelText("TOTP secret"), { target: { value: "JBSWY3DPEHPK3PXP" } });
+  fireEvent.click(groww.getByRole("button", { name: "Save and connect" }));
+  await waitFor(() => expect(card("Groww").getByText("Needs attention")).toBeTruthy());
+  expect(actions.saveBrokerKeys).toHaveBeenCalledWith("groww", { key: "token-1", secret: "JBSWY3DPEHPK3PXP", totp: true });
+  expect(card("Dhan").getByText(/The site renews it for you/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Reconnect Groww" })).toBeTruthy();
 });

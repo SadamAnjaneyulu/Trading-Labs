@@ -1,9 +1,11 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { validateRows, type Kind } from "./market";
+import { totpCode } from "./totp";
 
 /** Read-only calls to Groww's trading API. Nothing here can place an order. */
-export type Credentials = { apiKey: string; secret: string };
+/** With `totp`, the key is Groww's TOTP token and the secret is its authenticator secret. */
+export type Credentials = { apiKey: string; secret: string; totp?: boolean };
 export type Session = { token: string; endsAt: Date };
 type Fields = Record<string, unknown>;
 // Groww's quote carries the last trade time but no time for the book itself, so the clock is always ours.
@@ -52,14 +54,21 @@ export function sessionEnd(now: Date): Date {
   return end;
 }
 
-export async function login({ apiKey, secret }: Credentials): Promise<Session> {
+export async function login({ apiKey, secret, totp }: Credentials): Promise<Session> {
   const timestamp = String(Math.floor(Date.now() / 1000));
+  let proof;
+  try {
+    proof = totp ? { key_type: "totp", totp: totpCode(secret) }
+      : { key_type: "approval", timestamp, checksum: createHash("sha256").update(secret + timestamp).digest("hex") };
+  } catch {
+    throw new GrowwError("The TOTP secret is not valid. Copy it again from Groww's API keys page.", true);
+  }
   let packet;
   try {
     packet = await call(`${API}/token/api/access`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ key_type: "approval", timestamp, checksum: createHash("sha256").update(secret + timestamp).digest("hex") }),
+      body: JSON.stringify(proof),
     });
   } catch (e) {
     // A refused login can come back as a bad request too.

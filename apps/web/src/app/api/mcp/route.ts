@@ -1,6 +1,7 @@
 import "server-only";
 import { authenticate } from "@/lib/apiKeys";
-import { handleMcp } from "@/lib/mcp";
+import { handleMcp, SUPPORTED_VERSIONS } from "@/lib/mcp";
+import { apiLog, requestId } from "@/lib/apiReply";
 import { runTool } from "@/lib/research/tools";
 import { toolError } from "@/lib/research/errors";
 
@@ -21,13 +22,29 @@ export async function POST(req: Request) {
   if (!a.ok) return unauthorized(a.status, a.error);
   const len = Number(req.headers.get("content-length") ?? "0");
   if (len > MAX_BODY) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, { status: 413 });
+  // The transport requires a 400 for a protocol version the server does not speak.
+  const version = req.headers.get("mcp-protocol-version");
+  if (version && !SUPPORTED_VERSIONS.includes(version))
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `Unsupported MCP protocol version. Supported: ${SUPPORTED_VERSIONS.join(", ")}` } }, { status: 400 });
+  const id = requestId();
   const body = await req.json().catch(() => undefined);
   const out = await handleMcp(body, {
-    call: (name, args) => runTool({ userId: a.userId, via: "mcp", client: `key ${a.keyName}` }, name, args),
+    call: async (name, args) => {
+      const started = Date.now();
+      const done = (ok: boolean) => apiLog({ id, via: "mcp", key: a.keyName, tool: name, ms: Date.now() - started, ok });
+      try {
+        const r = await runTool({ userId: a.userId, via: "mcp", client: `key ${a.keyName}` }, name as Parameters<typeof runTool>[1], args);
+        done(true);
+        return r;
+      } catch (e) {
+        done(false);
+        throw e;
+      }
+    },
     errorOf: toolError,
   });
   if (out === null) return new Response(null, { status: 202 });
-  return Response.json(out, { headers: { "cache-control": "no-store" } });
+  return Response.json(out, { headers: { "cache-control": "no-store", "x-request-id": id } });
 }
 
 // Stateless server: no server sent event stream and no sessions to end.
