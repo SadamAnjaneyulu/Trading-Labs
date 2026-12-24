@@ -81,6 +81,25 @@ def test_an_unknown_position_stops_trading_but_is_not_closed():
     assert [o for o in p.working.values() if o.kind == "stop"], "our own stop stays in place"
 
 
+def test_a_position_closed_elsewhere_takes_our_stop_with_it():
+    r, p, _, _ = started()
+    sent = len(p.sent)
+    for _ in range(3):
+        r.on_account(0, 0.0)
+    assert r.halted and len(p.sent) == sent and not p.working and r.position() == 0
+
+
+def test_a_missing_stop_is_only_sent_again_while_the_account_holds_the_trade():
+    r, p, _, _ = started()
+    sent, held = len(p.sent), r.position()
+    r.on_working(set(), held)
+    assert len(p.sent) > sent and not r.halted and p.sent[sent].kind == "stop"
+    r, p, _, _ = started()
+    sent = len(p.sent)
+    r.on_working(set(), 0)          # closed by hand while the program was off
+    assert r.halted and len(p.sent) == sent and r.position() == 0
+
+
 def test_a_fill_for_an_order_it_never_sent_stops_trading():
     r, p, _, _ = started()
     r.on_fill("manual-order", 20000.0, 1, 0)

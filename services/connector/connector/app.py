@@ -49,6 +49,8 @@ class App:
         self._deadline = None
         self._resumed = False
         self._stop_why = None
+        self._working = None            # (resting orders, orders known then), waiting for the account's position
+        self._position = None           # the account's contracts, as last reported since connecting
         self.day_pnl = None
         self.recent = recent_fills(self.fills_file)
 
@@ -85,7 +87,8 @@ class App:
             exec_id, tag, price, qty, ts, replay = event[1:]
             r.on_fill(tag, price, qty, ts, exec_id, replay)
         elif kind == "working":
-            r.on_working(set(event[1]))
+            self._working = (set(event[1]), set(r.orders))
+            self._check_working()
         elif kind == "synced":
             if not self._resumed:       # after a restart, take back entry orders from a bar that has passed
                 self._resumed = True
@@ -96,16 +99,26 @@ class App:
                 self._stop_why = None
             log.info("connected: %d bars of history", len(self.builder.bars))
         elif kind == "disconnected":
-            self.ready = False
+            self.ready, self._working, self._position = False, None, None
             log.warning("lost the platform. Stops and targets already there stay in place.")
         elif kind == "reject":
             r.on_reject(event[1], event[2])
         elif kind == "account":
             self.day_pnl = event[2]
+            self._position = event[1]
+            self._check_working()
             if self.ready:
                 r.on_account(event[1], event[2])
         elif kind == "status":
             log.info("platform: %s", event[1])
+
+    def _check_working(self) -> None:
+        """A missing stop is only put back once the account says the trade is still there."""
+        if self._working is None or self._position is None:
+            return
+        tags, known = self._working
+        self._working = None
+        self.runner.on_working(tags | (set(self.runner.orders) - known), self._position)     # newer ones are on their way
 
     def tick(self, now: int) -> None:
         """Call about once a second."""

@@ -79,7 +79,10 @@ connector opened and cancel its orders. Delete `STOP` before the next run.
 ## What protects you
 
 - A stop (and target) rests at the platform after every fill, so it works if your computer dies.
-- After a restart it reads today's fills and resting orders first, and replaces a missing stop.
+- After a restart it reads today's fills and resting orders first, and replaces a missing stop, but only if the
+  account still holds the trade.
+- If you close its trade by hand, it cancels its own stop and target, so they cannot open a new position, and
+  stops.
 - A position it does not recognise, or a fill from a hand placed order in the same instrument, stops it.
 - A bar seen more than 15 seconds late gets no entry.
 - NinjaTrader only: if the connector goes silent, the add-on flattens the instrument after the flat-by time.

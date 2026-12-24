@@ -310,9 +310,14 @@ class Runner:
         elif o.role in ("exit", "undo"):
             self.halt(f"an exit order was rejected ({why}): CHECK THE ACCOUNT NOW", flatten=False)
 
-    def on_working(self, tags: set[str]) -> None:
-        """The orders resting at the platform, sent after a (re)connect and the replayed fills.
-        Puts back a stop or target that has gone missing."""
+    def on_working(self, tags: set[str], position: int) -> None:
+        """The orders resting at the platform after a (re)connect, and the contracts the account holds.
+        Puts back a stop or target that has gone missing, but only while the account still holds the trade:
+        on a flat account that order would open a new position."""
+        held = self.position()
+        if held and not (position * held > 0 and abs(position) >= abs(held)):
+            self._not_held(position)
+            return
         for trade_id, t in list(self.trades.items()):
             if not t.qty or any(o.trade == trade_id and o.role in ("exit", "undo") and not o.done
                                 for o in self.orders.values()):
@@ -338,10 +343,20 @@ class Runner:
             self.flatten("daily loss limit")
         busy = any(not o.done and o.role in ("exit", "undo", "entry") for o in self.orders.values())
         self._mismatches = 0 if busy or position == self.position() else self._mismatches + 1
-        if self._mismatches >= 3 and not self.halted:
-            # Not ours to close: it may be a trade placed by hand.
+        if self._mismatches >= 3:
+            self._not_held(position)
+
+    def _not_held(self, position: int) -> None:
+        """The account and this program disagree. Nothing is bought or sold: it may be a trade placed by hand."""
+        if not self.halted:
             self.halt(f"the account holds {position} contracts but the connector expects {self.position()}",
                       flatten=False)
+        if position == 0 and self.trades:       # closed elsewhere: our stop and target could only open a new one
+            for tag, o in list(self.orders.items()):
+                if o.role in ("stop", "target"):
+                    self._cancel(tag)
+            self.trades.clear()
+            self.save(self.state())
 
     def on_clock(self, now: int) -> None:
         if self.flatten_at is not None and now >= self.flatten_at:

@@ -137,7 +137,7 @@ def test_a_session_over_the_socket_with_restart(tmp_path):
     # The program dies and starts again. The add-on repeats the fill and lists only the stop: the target comes back.
     platform.close()
     app, platform = connect()
-    addon.send(f"FILL|e1|{tag}|101.25|1|{minute(0)}|1", f"WORKING|{stop[1]}", "SYNCED")
+    addon.send(f"FILL|e1|{tag}|101.25|1|{minute(0)}|1", f"WORKING|{stop[1]}", "SYNCED", "ACCOUNT|1|0")
     pump(app, platform, minute(1), lambda: app.ready)
     addon.wait(lambda: len(addon.orders()) == 1, "the target sent again")
     assert app.runner.position() == 1 and addon.orders()[0][2:6] == ["-1", "1", "limit", "121.0"]
