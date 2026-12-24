@@ -10,7 +10,7 @@ export type CallRow = { at: Date; outcome: string; tokensIn: number; tokensOut: 
 export type CallResult = { outcome: string; ms: number; tokensIn: number; tokensOut: number; estimated: boolean };
 
 /** `wait` in milliseconds when the provider is full, otherwise `done` to record how the call ended. */
-export type Reservation = { wait: number } | { done: (result: CallResult) => Promise<void> };
+export type Reservation = { wait: number; busy?: boolean } | { done: (result: CallResult) => Promise<void> };
 export type Meter = { reserve: (provider: Provider, model: string, tokens: number) => Promise<Reservation> };
 
 type Limit = {
@@ -46,6 +46,15 @@ function intoDay(zone: string, now: Date): number {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(now);
   const n = (type: string) => Number(parts.find((p) => p.type === type)!.value);
   return ((n("hour") * 60 + n("minute")) * 60 + n("second")) * 1000 + now.getUTCMilliseconds();
+}
+
+export const OVERLOADED = "is overloaded", TOO_LATE = "did not answer in time";
+/** A provider that was overloaded is left alone this long, so each new question does not wait for it to fail again. */
+const REST = 10 * MINUTE;
+/** How long an overloaded provider still rests. 0 when its newest finished call did not end that way. */
+export function restFor(rows: CallRow[], now: Date): number {
+  const last = rows.filter((r) => r.outcome !== "pending").sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+  return last && (last.outcome.startsWith(OVERLOADED) || last.outcome === TOO_LATE) ? Math.max(0, last.at.getTime() + REST - now.getTime()) : 0;
 }
 
 /** How long until a call of about `tokens` fits. 0 is now. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { firstStep, runAgent } from "../ai";
-import { neurons, waitFor, type CallRow, type Meter } from "../meter";
-import { CASES, summarise, type StatRow } from "../modelCases";
+import { firstDecision, runAgent } from "../ai";
+import { neurons, OVERLOADED, restFor, TOO_LATE, waitFor, type CallRow, type Meter } from "../meter";
+import { CASES, LOOKED_UP, storedName, summarise, type StatRow } from "../modelCases";
 
 const now = new Date("2026-12-24T10:00:00Z");
 const ago = (seconds: number, extra: Partial<CallRow> = {}): CallRow => ({ at: new Date(now.getTime() - seconds * 1000), outcome: "ok", tokensIn: 100, tokensOut: 0, ...extra });
@@ -42,6 +42,16 @@ const q = [{ role: "user" as const, content: "What data is there?" }];
 const keys = { GROQ_API_KEY: "k", GEMINI_API_KEY: "g" };
 const noTools = async () => ({ forModel: "" });
 
+describe("restFor", () => {
+  it("rests ten minutes after an overload, until a call works again", () => {
+    expect(restFor([ago(60, { outcome: `${OVERLOADED} (error 503)` })], now)).toBe(540_000);
+    expect(restFor([ago(60, { outcome: TOO_LATE }), ago(5, { outcome: "pending" })], now)).toBe(540_000);
+    expect(restFor([ago(60, { outcome: TOO_LATE }), ago(30)], now)).toBe(0);
+    expect(restFor([ago(700, { outcome: TOO_LATE })], now)).toBe(0);
+    expect(restFor([], now)).toBe(0);
+  });
+});
+
 describe("metered calls", () => {
   const recorder = (full: Record<string, number> = {}) => {
     const done: object[] = [];
@@ -69,26 +79,66 @@ describe("metered calls", () => {
     expect(urls).toHaveLength(1);
   });
 
-  it("asks one provider for its first step only", async () => {
-    const step = await firstStep(CASES[0].history, "gemini", keys, async () => new Response(JSON.stringify({
-      choices: [{ message: { tool_calls: [{ id: "1", type: "function", function: { name: "compare_series", arguments: '{"symbol":"NIFTY","other_symbol":"RELIANCE"}' } }] } }],
-    })));
-    expect("calls" in step && CASES[0].passes(step)).toBe(true);
+  const tool = (name: string, args: object) => new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ id: "1", type: "function", function: { name, arguments: JSON.stringify(args) } }] } }] }));
+  const byName = (name: string) => CASES.find((c) => c.name === name)!;
+  const decide = async (name: string, ...answers: Response[]) => {
+    const bodies: { tools: { function: { name: string; description: string } }[]; messages: { role: string; content: string }[] }[] = [], c = byName(name);
+    const step = await firstDecision(c.history, "gemini_lite", keys, LOOKED_UP, c.passes, async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return answers.shift()!; });
+    return { step, bodies, passed: "calls" in step && c.passes(step) };
+  };
+
+  it("follows a model past a look up to what it decides, as the agent does", async () => {
+    const { step, bodies, passed } = await decide("Moving average cross", tool("list_market_data", { search: "NIFTY" }), tool("test_idea", { template: "ma_cross", params: { direction: "long" } }));
+    expect(passed).toBe(true);
+    expect(step).toMatchObject({ looks: 1 });
+    expect(bodies[1].messages.at(-1)).toMatchObject({ role: "tool", content: LOOKED_UP });
+  });
+  it("takes a look up as the answer when that is what was asked, and fails a model that only looks things up", async () => {
+    expect((await decide("What data is there", tool("list_market_data", {}))).bodies).toHaveLength(1);
+    const look = () => tool("list_market_data", { search: "NIFTY" });
+    const { passed, bodies } = await decide("Moving average cross", look(), look(), look());
+    expect([passed, bodies.length]).toEqual([false, 3]);
+  });
+  it("gives a loaded group to the next request and no longer offers it", async () => {
+    const { bodies } = await decide("Moving average cross", tool("load_tools", { group: "ml" }), reply("done"));
+    const offer = (n: number) => bodies[n].tools.find((t) => t.function.name === "load_tools")!.function.description;
+    expect(bodies[1].tools.map((t) => t.function.name)).toContain("train_ml_model");
+    expect([offer(0).includes("train_ml_model"), offer(1).includes("train_ml_model")]).toEqual([true, false]);
+    expect(offer(0)).not.toContain("time_of_day_profile");
+  });
+
+  it("waits as long as Google says in the body, but not for a daily limit", async () => {
+    const limit = (quota: string) => new Response(JSON.stringify({ error: { code: 429, details: [{ quotaId: quota }, { retryDelay: "12.5s" }] } }), { status: 429 });
+    expect((await decide("RSI rule", limit("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"))).step).toEqual({ waitMs: 12_500 });
+    expect((await decide("RSI rule", limit("GenerateRequestsPerDayPerProjectPerModel-FreeTier"))).step).toEqual({ error: "quota reached" });
+  });
+  it("names an overloaded model and a refusal's code", async () => {
+    expect((await decide("RSI rule", new Response("{}", { status: 503 }))).step).toEqual({ error: "is overloaded (error 503)" });
+    expect((await decide("RSI rule", new Response('{"error":{"code":"context_wrong"}}', { status: 400 }))).step).toEqual({ error: "refused the request (context_wrong)" });
+  });
+  it("goes straight to the next model while one rests after being overloaded", async () => {
+    const urls: string[] = [];
+    const meter: Meter = { reserve: async (p) => (p === "groq" ? { wait: 60_000, busy: true } : { done: async () => {} }) };
+    const r = await runAgent(q, keys, noTools, async (u) => { urls.push(String(u)); return reply("ok"); }, undefined, async () => { throw new Error("must not wait"); }, undefined, undefined, meter);
+    expect(r).toMatchObject({ ok: true, providers: ["gemini"] });
+    expect(urls).toHaveLength(1);
   });
 });
 
 describe("summarise", () => {
   const row = (seconds: number, extra: Partial<StatRow>): StatRow =>
-    ({ provider: "groq", outcome: "ok", ms: 1_000, tokensIn: 10, tokensOut: 5, testCase: null, passed: null, ...extra, at: ago(seconds).at });
+    ({ provider: "groq", outcome: "ok", ms: 1_000, tokensIn: 10, tokensOut: 5, passed: null, ...extra, testCase: extra.testCase ? storedName(extra.testCase, extra.testCase === "a" && extra.ms === 1) : null, at: ago(seconds).at });
 
   it("passes a case only when its newest three runs all pass", () => {
     const [s] = summarise([
       row(50, { testCase: "a", passed: false }), row(30, { testCase: "a", passed: true }), row(20, { testCase: "a", passed: true }), row(10, { testCase: "a", passed: true }),
-      row(15, { testCase: "b", passed: true }), row(14, { testCase: "c", passed: false }), row(13, { testCase: "a (with lessons)", passed: false }),
+      row(15, { testCase: "b", passed: true }), row(14, { testCase: "c", passed: false }), row(13, { testCase: "a", ms: 1, passed: false }),
       row(12, { outcome: "quota reached" }),
     ]);
     expect(s).toMatchObject({ calls: 8, failed: 1, lastFailure: "quota reached" });
     expect(s.plain).toEqual({ passed: 1, tested: 2, need: { a: 0, b: 2, c: 0 } });
     expect(s.taught).toEqual({ passed: 0, tested: 1, need: { a: 0 } });
+    // Scores from the old way of testing are left out.
+    expect(summarise([{ ...row(5, {}), testCase: "a", passed: false }])[0].plain.tested).toBe(0);
   });
 });
