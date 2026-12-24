@@ -89,12 +89,20 @@ export type FundedRun = {
   pool_trading_days: number;
   capped_at_hard_limit: boolean;
   used_trade_level?: boolean;
+  /** What the engine could not check for this run. */
+  notes?: string[];
   funded?: PayoutResult;
   /** Only on the first setup, and missing on runs stored before sizes were compared. */
   sizes?: {
     size: number; pass_rate: number; no_edge_pass_rate: number; median_days_to_pass: number | null;
     fail_drawdown: number; timed_out: number; cost_per_funded: number | null;
   }[];
+};
+
+export type TodayMeasure = { pass_rate: number; no_edge_pass_rate: number; fail_drawdown: number; fail_daily_limit: number; median_days_left: number | null };
+export type TodayResult = {
+  rows: { lists: string[]; choose: TodayMeasure; newer: TodayMeasure | null; breach_next_day: number }[];
+  from: string; to: string; cut: string | null; shared_days: number; n_sims: number; notes: string[]; rejected_lines: Record<string, number>;
 };
 
 export type PayoutResult = {
@@ -542,6 +550,7 @@ export const engine = {
   metrics: (b: { trades_csv: string; capital: number; days_per_year: 252 | 365; n_trials: number; trial_sharpe_sd_annual: number }) =>
     post<EngineMetrics>("/metrics", b),
   funded: (b: unknown) => post<{ runs: FundedRun[]; rejected_lines: Record<string, number> }>("/funded/simulate", b),
+  today: (b: unknown) => post<TodayResult>("/funded/today", b),
   pbo: (b: { returns: number[][]; n_blocks: number }) => post<PboResult>("/validate/pbo", b),
   realityCheck: (b: { returns: number[][]; n_boot: number; mean_block: number; periods_per_year: number }) =>
     post<RealityCheck>("/validate/reality-check", b),

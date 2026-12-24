@@ -618,3 +618,15 @@ model ForecastRecord {
   @@unique([userId, kind, instrument, day, asAt, price])
   @@index([userId, createdAt])
 }
+
+/// A prop firm rule page and the numbers last read on it (lib/propFirms/watch.ts). Shared by all users.
+model RulePage {
+  url       String    @id
+  numbers   Json
+  checkedAt DateTime
+  readAt    DateTime?
+  changedAt DateTime?
+  added     Json?
+  removed   Json?
+  error     String?
+}

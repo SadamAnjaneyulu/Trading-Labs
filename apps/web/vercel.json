@@ -7,7 +7,8 @@
   ],
   "crons": [
     { "path": "/api/brokers/renew", "schedule": "0 1 * * *" },
-    { "path": "/api/brokers/renew", "schedule": "0 13 * * *" }
+    { "path": "/api/brokers/renew", "schedule": "0 13 * * *" },
+    { "path": "/api/rules/check", "schedule": "30 0 * * *" }
   ],
   "functions": {
     "src/app/api/live/binance/route.ts": { "regions": ["bom1"] },

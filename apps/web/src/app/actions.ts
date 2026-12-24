@@ -18,6 +18,7 @@ import { currencyFor, SOURCES } from "@/lib/propDesk";
 import { newKey } from "@/lib/apiKeys";
 import { checkDeskSize, storedTradesCsv } from "@/lib/deskTrades";
 import { fundedSchema, rulesSchema, simulateFunded, type PayoutInput, type RulesInput } from "@/lib/fundedRun";
+import { pickToday, simulateAccount, type AccountRunInput } from "@/lib/propFirms/run";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -322,6 +323,14 @@ export type { PayoutInput, RulesInput };
 
 export async function runFundedLab(input: z.input<typeof fundedSchema>) {
   return run(async () => simulateFunded(await requireUserId(), input));
+}
+
+export async function runAccountSim(input: AccountRunInput) {
+  return run(async () => simulateAccount(await requireUserId(), input));
+}
+
+export async function runTodayPick(input: AccountRunInput) {
+  return run(async () => pickToday(await requireUserId(), input));
 }
 
 export async function saveRuleSet(name: string, rules: RulesInput) {
