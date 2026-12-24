@@ -6,6 +6,7 @@ import { requireUserId } from "@/auth";
 import { db } from "@/lib/db";
 import { toolError } from "@/lib/research/errors";
 import { examChoices, freezeIdea, sitExam, sitFrozen, waited, type ExamChoices } from "@/lib/research/exam";
+import { restartStocks, sitStocks, stockChoice, stockProgress, type StockChoice, type StockProgress } from "@/lib/research/stockExam";
 
 /** The user's own presses around the final exam. No agent, API or MCP path calls any of these. */
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -19,8 +20,14 @@ async function act<T>(fn: (userId: string) => Promise<T>): Promise<Result<T>> {
   }
 }
 
-export async function loadExams(runId: string, different: boolean): Promise<Result<ExamChoices>> {
-  return act((userId) => examChoices(userId, id.parse(runId), z.boolean().parse(different)));
+export type Exams = ExamChoices & { stocks: StockChoice };
+
+export async function loadExams(runId: string, different: boolean): Promise<Result<Exams>> {
+  return act(async (userId) => {
+    const run = id.parse(runId), other = z.boolean().parse(different);
+    const choices = await examChoices(userId, run, other);
+    return { ...choices, stocks: await stockChoice(userId, run, other) };
+  });
 }
 
 export async function startExam(input: { runId: string; first: string; last: string; different: boolean }): Promise<Result<{ runId: string }>> {
@@ -29,6 +36,27 @@ export async function startExam(input: { runId: string; first: string; last: str
     revalidatePath("/app", "layout");
     return { runId };
   });
+}
+
+/** Draws the stocks and starts the exam on GitHub. */
+export async function startStocks(input: { runId: string; first: string; last: string; different: boolean }): Promise<Result<null>> {
+  return act(async (userId) => {
+    await sitStocks(userId, z.object({ runId: id, first: z.iso.date(), last: z.iso.date(), different: z.boolean() }).parse(input));
+    revalidatePath("/app", "layout");
+    return null;
+  });
+}
+
+export async function stocksSoFar(examId: string): Promise<Result<StockProgress>> {
+  return act(async (userId) => {
+    const r = await stockProgress(userId, id.parse(examId));
+    if (r.resultId) revalidatePath("/app", "layout");
+    return r;
+  });
+}
+
+export async function restart(examId: string): Promise<Result<null>> {
+  return act(async (userId) => { await restartStocks(userId, id.parse(examId)); return null; });
 }
 
 export async function freeze(runId: string, days: number): Promise<Result<null>> {

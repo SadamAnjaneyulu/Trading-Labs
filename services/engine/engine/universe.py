@@ -277,8 +277,11 @@ def _clean(x):
 
 
 def step(name: str, spec: dict, lake: Lake, env: dict) -> None:
-    """One step of the bulk workflow."""
-    spec = load_spec(spec)
+    run_step(name, load_spec(spec), lake, env, plan, run_shard, reduce)
+
+
+def run_step(name: str, spec: dict, lake: Lake, env: dict, plan, run_shard, reduce) -> None:
+    """One step of the bulk workflow, for this test and for the stock exam. Prints counts only: the logs are public."""
     key = lambda f: f"bulk/{spec['run_id']}/{f}"
     put = lambda f, v: lake.store.put(key(f), json.dumps(_clean(v), allow_nan=False).encode())
     if name == "plan":
@@ -287,7 +290,7 @@ def step(name: str, spec: dict, lake: Lake, env: dict) -> None:
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(f"shards={json.dumps(list(range(p['shards'])))}\nof={p['shards']}\n")
-        print(f"{len(p['stocks'])} stocks, {p['shards']} shards, held back from {p['cut']}")
+        print(f"{len(p['stocks'])} stocks, {p['shards']} shards")
         return
     plan_ = json.loads(lake.store.get(key("plan.json")))
     if name == "shard":

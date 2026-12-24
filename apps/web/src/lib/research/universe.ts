@@ -9,7 +9,8 @@ import type { UniverseHead, UniverseRow, UniverseView } from "./universeTypes";
 
 export const UNIVERSE_LABEL = "All stocks: ";
 const PAGE = 500;
-const SLIPPAGE_PCT = 0.01;
+/** Per fill, for shares. An assumption, as on every instrument. */
+export const SLIPPAGE_PCT = 0.01;
 /** Held back days of an all stocks test lock every NSE share under this one series name. */
 export const ALL_SHARES_SERIES = "nse/*/";
 
@@ -138,6 +139,6 @@ export async function openHeldBack(userId: string, run: { id: string; summary: u
   const { cut, end } = full.head;
   const rereads = await alreadyShown(userId, run.id, cut, end);
   // The days shown, so a later test of any one share says they are no longer fresh. Logged before they are shown.
-  await db.oosLook.create({ data: { userId, series: `${ALL_SHARES_SERIES}1m`, oosFirst: new Date(`${cut}T00:00:00Z`), oosLast: new Date(`${end}T00:00:00Z`), label: `All stocks test ${run.id}` } });
+  await db.oosLook.create({ data: { userId, series: `${ALL_SHARES_SERIES}1m`, oosFirst: new Date(`${cut}T00:00:00Z`), oosLast: new Date(`${end}T00:00:00Z`), label: `All stocks test ${run.id}`, rule: "opening_range_breakout" } });
   await db.searchRun.update({ where: { id: run.id }, data: { summary: { ...s, opened: true, rereads, head: full.head } as object } });
 }

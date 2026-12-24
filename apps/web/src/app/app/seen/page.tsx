@@ -10,7 +10,7 @@ import { examList, seenPage, tradingDays, type SeenInstrument } from "@/lib/rese
 
 export const metadata = { title: "Seen days" };
 
-const RESULT: Record<string, [string, string]> = { waiting: ["Waiting", "text-dim"], pass: ["Passed", "text-gain"], fail: ["Failed", "text-loss"] };
+const RESULT: Record<string, [string, string]> = { waiting: ["Waiting", "text-dim"], running: ["Running", "text-dim"], pass: ["Passed", "text-gain"], fail: ["Failed", "text-loss"] };
 
 export default async function SeenDays() {
   const userId = await requireUserId();
@@ -28,7 +28,7 @@ export default async function SeenDays() {
               <li key={e.id} className="flex items-baseline justify-between gap-4 px-4 py-3">
                 <div className="min-w-0">
                   <Link href={`/app/runs/${e.resultId ?? e.runId}`} className="font-medium hover:underline">{runTitle(`: ${e.label}`).slice(2)}</Link>
-                  <p className="text-[14.5px] text-dim">{e.lastDay ? `${e.days} trading days, ${niceDay(e.firstDay)} to ${niceDay(e.lastDay)}` : `The first ${e.days} trading days from ${niceDay(e.firstDay)}`}</p>
+                  <p className="text-[14.5px] text-dim">{e.lastDay ? `${e.source === "stocks" ? "50 stocks, " : ""}${e.days} trading days, ${niceDay(e.firstDay)} to ${niceDay(e.lastDay)}` : `The first ${e.days} trading days from ${niceDay(e.firstDay)}`}</p>
                 </div>
                 <span className={`font-medium ${RESULT[e.status]?.[1] ?? ""}`}>{RESULT[e.status]?.[0] ?? e.status}</span>
               </li>

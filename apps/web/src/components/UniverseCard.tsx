@@ -52,7 +52,7 @@ function OpenHeldBack({ id }: { id: string }) {
     <div className="mt-3 flex flex-wrap items-center gap-2 text-[14.5px]">
       {sure ? (
         <>
-          <span className="text-caution" role="status">Open them? These days then stop being fresh evidence, for good.</span>
+          <span className="text-caution" role="status">Open them? These days then stop being fresh evidence, for good. No stock is left unopened after that, so no idea can sit the stock exam.</span>
           <button type="button" className="btn btn-sm" autoFocus disabled={pending} onClick={open}>{pending ? "Opening" : "Yes, open"}</button>
           <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={() => setSure(false)}>Keep closed</button>
         </>
