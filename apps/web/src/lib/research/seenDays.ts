@@ -97,6 +97,22 @@ export function daysLeft(all: Seen[], idea: Idea, from: string, to: string, diff
   return { seen, ask, own, left: unseen(from, to, different ? seen : [...seen, ...ask]), shown: unseen(from, to, unseen(from, to, own)) };
 }
 
+/**
+ * What the days from `from` on already showed on shares, for an exam of this kind of rule on stocks nobody has opened.
+ * `same`: this kind has been shown on shares. `ask`: a rule in code was, and may be the same kind. `index`: this kind was
+ * shown on an index, which moves with the stocks. `fresh`: the names of `pool` that no rule, study or exam has opened.
+ */
+export function stocksLeft(all: Seen[], rule: string, pool: string[], drawn: string[], from: string, to: string) {
+  const late = all.filter((s) => s.last >= from && s.first <= to), symbol = (s: Seen) => s.instrument.split("/")[1];
+  const shares = late.filter((s) => isShare({ market: s.instrument.split("/")[0], symbol: symbol(s) }));
+  const opened = new Set([...drawn, ...shares.map(symbol)]);
+  return {
+    same: shares.filter((s) => s.rule === rule), ask: shares.filter((s) => s.rule === "code"),
+    index: late.filter((s) => s.rule === rule && sameMove({ market: s.instrument.split("/")[0], symbol: symbol(s) }).length > 1),
+    fresh: opened.has("*") ? [] : pool.filter((s) => !opened.has(s)),
+  };
+}
+
 const phi = (z: number) => {
   // Zelen and Severo 26.2.17, error below 0.0000001.
   const t = 1 / (1 + 0.2316419 * Math.abs(z));

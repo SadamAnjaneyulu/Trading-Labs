@@ -310,20 +310,23 @@ model FinalExam {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// The gated run that passed steps 1 to 5, whose stored rule and settings are examined
   runId     String
-  /// Hash of the exact rule on its instrument: a changed version is another idea
+  /// Hash of the exact rule on its instrument: a changed version is another idea. For a stock exam it is stocks/<kind of
+  /// rule> instead, so each kind sits it once.
   idea      String
   label     String
   /// market/symbol/timeframe
   series    String
-  /// unseen: days nobody had seen. new_days: days after the idea was frozen.
+  /// unseen: days nobody had seen. new_days: days after the idea was frozen. stocks: 50 stocks nobody had opened.
   source    String
   /// The first calendar day that may count, then the last trading day once it is sat
   firstDay  DateTime  @db.Date
   lastDay   DateTime? @db.Date
   /// Trading days asked for, fixed at the start
   days      Int
-  /// waiting, pass or fail
+  /// waiting (for new days), running (on GitHub), pass or fail
   status    String
+  /// The stocks of a stock exam, drawn at random and stored before it started
+  stocks    Json      @default("[]")
   /// The run that holds the result
   resultId  String?
   /// The user's word that rules on related indices, named here, are a different kind

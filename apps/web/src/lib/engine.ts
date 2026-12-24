@@ -366,6 +366,10 @@ export type ExamResult = {
   first: string; last: string; sessions: number; status: "pass" | "fail"; checks: CheckRow[]; note: string | null;
   metrics: ChecksMetrics; market: MarketFit | null; fingerprint?: EngineFingerprint;
 };
+/** The names a stock exam may draw from, and the days they all have. */
+export type StockPool = { stocks: string[]; ranked: number; ranked_from: string; ranked_to: string; first: string; last: string };
+/** A finished stock exam. The daily result is the average of the group. */
+export type StockExamResult = ExamResult & { kind: "stock_exam"; rows: { symbol: string; trades: number; days: number; return_pct: number; note: string | null }[] };
 /** Trading days in a span. `from` and `until` are the instants its bars start and end, `start` is where to read from so all of it fits. */
 export type SpanDays = { first: string | null; last: string | null; sessions: number; from?: string; until?: string | null; start?: string | null; days?: string[] };
 
@@ -469,6 +473,12 @@ export type TradeMonteCarlo = {
   }[];
 };
 
+/** How far NSE's end of day files are stored. Days and dates only. */
+export interface NseStored {
+  datasets: Record<string, { days: number; first: string | null; last: string | null; bad: number }>;
+  as_of: string;
+}
+
 export const engine = {
   sessionProfile: (b: { market: string; symbol: string; before: string }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
@@ -493,6 +503,8 @@ export const engine = {
   days: (b: unknown) => post<{ last: string | null; spans: SpanDays[] }>("/research/days", b),
   exam: (b: unknown) => post<ExamResult>("/research/exam", b),
   codeExam: (b: unknown) => post<ExamResult>("/research/code-exam", b),
+  stockPool: () => get<StockPool>("/research/stock-pool"),
+  storeStockExam: (id: string, b: unknown) => post<{ stored: true }>(`/research/stock-exam/${encodeURIComponent(id)}`, b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
@@ -519,6 +531,7 @@ export const engine = {
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
   lakeHoldings: () => get<Holdings>("/lake/holdings", 60),
+  lakeNse: () => get<NseStored>("/lake/nse", 60),
   lakeOptionExpiry: (b: { market: string; underlying: string; expiry: string }) => post<ExpiryStrikes>("/lake/option-expiry", b),
   lakeBars: (b: { market: string; symbol: string; timeframe: string; start?: string; end?: string; limit: number; resample_minutes?: number; hours?: string }) =>
     post<BarsResult>("/lake/bars", b),

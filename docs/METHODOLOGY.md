@@ -163,7 +163,8 @@ tool for it. The rule, its settings, the costs and the days are fixed before any
 the used days and the exam's record are saved together. A failure before that uses no days.
 
 **Unseen days** (on the idea's own instrument). A day is seen when a stored run, an earlier final exam or a study outside
-the site read it. For an idea on NIFTY, Bank Nifty or Sensex, a run of the same kind of rule on another of the three counts
+the site read it and showed anything measured on it. A study that only carried a day's prices into a later day's forecast,
+and reported nothing on it, leaves it unseen (the forecast retest and 18 Nov 2024 to 9 Jul 2025). For an idea on NIFTY, Bank Nifty or Sensex, a run of the same kind of rule on another of the three counts
 too, because they move together; when one of the two rules is code, the site cannot tell, so it counts them until the user
 says they are different, and keeps those words on the result. Deleted runs and runs with a wrong rule still count. A whole
 unseen stretch is used at once, by one idea. Stretches under 30 trading days are not offered. Studies outside the site are
@@ -172,6 +173,30 @@ listed in `apps/web/src/lib/research/studies.ts` with their dates; a new study a
 **New days** (after the idea is frozen). The exam is the first 63, 126, 252 or 378 trading days (3, 6, 12 or 18 months of a
 252 day year) stored after the day it was frozen. Any number of ideas may wait for the same days, because none of them
 could be shaped by days that had not happened. It opens only when all of them are stored.
+
+**50 stocks nobody has opened** (`engine/stock_exam.py`, `lib/research/stockExam.ts`). The frozen rule trades 50 NSE shares from
+18 Nov 2024 to the last day they are all stored, through the bulk workflow.
+
+- *One exam for each kind of rule.* On days before 18 Nov 2024 the daily results of two separate groups of 50 stocks matched
+  0.54 to 0.73 for the same rule, 0.61 for a changed version and 0.12 to 0.42 for a different kind. New stocks are a new
+  exam for a new kind of rule only. The kind is the template.
+- *The draw.* 50 names, every set equally likely, stored with the rule before anything runs. They come from the 1,000 most
+  traded of 2023, the last full year before the exam's days, less every share a run, study or earlier exam has shown over
+  these days. Opening the all stocks test's held back days opens them all.
+- *Names after the first one that is not stored are left out.* The download took names A to Z and stopped, then added only
+  the most traded of 2026. A later name is stored because it did well since, which is hindsight. On 24 Dec 2026 that leaves
+  650 of the 1,000.
+- *Who cannot sit it.* Rules in code, rules built outside India, stops or targets in points, and rules that hold overnight:
+  stored stock prices are not adjusted for splits, and 16 of 200 stocks had a jump the size of a split or bonus in 2023 and
+  2024. A split still distorts averages and gaps for a rule that closes the same day, on a few stock days in tens of
+  thousands.
+- *Costs.* 0.053% charges and 0.01% slippage a fill, as in the all stocks test.
+- *The result.* A day is the average of the group and the pass mark is the one below, so stocks that move together count
+  once. On made-up groups that share most of a day's luck, over 519 days, a true Sharpe of 0, 1, 2 and 3 passed 5, 42, 89
+  and 100% of the time. Drawdown is read at each day's close.
+- *What it means.* A pass says the idea works on stocks. It is not a pass on the idea's own instrument, fills no gate, and a
+  fail does not finish the rule there. If the same kind of rule was shown on an index over these days the page says so.
+- Delisted companies are not stored, so results are flattered.
 
 **Days already seen.** When no unseen stretch is left the user may still look. A pass there is marked contaminated and
 proves nothing; a fail is still a fail.

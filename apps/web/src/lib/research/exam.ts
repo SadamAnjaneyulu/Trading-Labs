@@ -22,8 +22,8 @@ import { ToolInputError } from "./tools";
 import { sameMove, underlying } from "./underlying";
 
 const DAY = 86_400_000;
-const date = (d: string) => new Date(`${d}T00:00:00Z`);
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+export const date = (d: string) => new Date(`${d}T00:00:00Z`);
+export const iso = (d: Date) => d.toISOString().slice(0, 10);
 const shift = (d: string, n: number) => iso(new Date(date(d).getTime() + n * DAY));
 const nextDay = (d: string) => shift(d, 1);
 /** The India date. It turns before the next trading day opens anywhere, New York futures included, so a day after it is always new. */
@@ -31,8 +31,8 @@ const today = () => iso(new Date(Date.now() + 5.5 * 3_600_000));
 /** Today's session may still be trading, and half a day is not a day of an exam. */
 const yesterday = () => shift(today(), -1);
 
-type Row = { id: string; label: string; dataset: unknown; summary: unknown };
-type Subject = {
+export type Row = { id: string; label: string; dataset: unknown; summary: unknown };
+export type Subject = {
   run: Row; result: ChecksResult; series: IdeaSeries; start: string; template?: string; code?: string; execution: FilledExecution;
   isEnd: string; rule: string; idea: string; name: string; maxBars: number;
 };
@@ -57,7 +57,7 @@ function subject(run: Row | null): Subject {
   };
 }
 
-const load = async (userId: string, runId: string) => subject(await db.searchRun.findFirst({ where: { id: runId, userId }, select: { id: true, label: true, dataset: true, summary: true } }));
+export const load = async (userId: string, runId: string) => subject(await db.searchRun.findFirst({ where: { id: runId, userId }, select: { id: true, label: true, dataset: true, summary: true } }));
 
 /** Everything that showed days of any instrument, deleted runs included: deleting a run does not unsee it. */
 export async function allSeen(userId: string): Promise<Seen[]> {
@@ -68,7 +68,7 @@ export async function allSeen(userId: string): Promise<Seen[]> {
   return seenList(runs, looks, STUDIES);
 }
 
-const about = (s: Seen) => ({ what: s.what, instrument: s.instrument, first: s.first, last: s.last, runId: s.runId ?? null, source: s.source ?? null, note: s.note ?? null });
+export const about = (s: Seen) => ({ what: s.what, instrument: s.instrument, first: s.first, last: s.last, runId: s.runId ?? null, source: s.source ?? null, note: s.note ?? null });
 export type SeenBy = ReturnType<typeof about>;
 
 export type ExamOption = { first: string; last: string; sessions: number; odds: number | null };
@@ -117,12 +117,12 @@ const alone = <T,>(userId: string, s: IdeaSeries, fn: () => Promise<T>) => {
   return inTurn(userId, `EXAM ${group.toUpperCase()}`, Date.now() + 60_000, fn, () => new ToolInputError("Another final exam on these days is running. Nothing was used. Try again when it is done."));
 };
 
-const slotFor = (userId: string): Slot => (fn) => withEngineSlot(userId, fn, Date.now() + 60_000);
+export const slotFor = (userId: string): Slot => (fn) => withEngineSlot(userId, fn, Date.now() + 60_000);
 
 /** The exams already started for this exact rule. */
 const examsOf = (userId: string, idea: string) => db.finalExam.findMany({ where: { userId, idea }, orderBy: { createdAt: "asc" } });
 
-async function refuseFailed(userId: string, x: Subject) {
+export async function refuseFailed(userId: string, x: Subject) {
   if ((await examsOf(userId, x.idea)).some((e) => e.status === "fail"))
     throw new ToolInputError("This exact rule already failed a final exam. A changed rule is a new idea: run it through steps 1 to 5 first.");
 }
@@ -134,14 +134,19 @@ export async function examChoices(userId: string, runId: string, different: bool
   return (await plan(userId, x, different, slotFor(userId))).choices;
 }
 
-export type ExamState = { id: string; source: string; status: string; days: number; firstDay: string; lastDay: string | null; resultId: string | null; created: string };
+/** Each kind of rule sits the stock exam once, so that exam is stored under the kind and not under the exact rule. */
+export const stockIdea = (rule: string) => `stocks/${rule}`;
+
+/** `of` is set on a stock exam that another idea of the same kind has sat. */
+export type ExamState = { id: string; source: string; status: string; days: number; firstDay: string; lastDay: string | null; resultId: string | null; created: string; of?: string };
 
 /** Exams already started for the rule of this run. Null when the run cannot sit one. Reads the database only. */
 export async function examState(userId: string, run: Row): Promise<ExamState[] | null> {
   let x: Subject;
   try { x = subject(run); } catch { return null; }
-  return (await examsOf(userId, x.idea)).map((e) => ({
-    id: e.id, source: e.source, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null, resultId: e.resultId, created: e.createdAt.toISOString(),
+  const [own, stocks] = await Promise.all([examsOf(userId, x.idea), examsOf(userId, stockIdea(x.rule))]);
+  return [...own, ...stocks].map((e) => ({
+    ...(e.source === "stocks" && e.runId !== run.id ? { of: e.label } : {}), id: e.id, source: e.source, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null, resultId: e.resultId, created: e.createdAt.toISOString(),
   }));
 }
 
@@ -284,4 +289,4 @@ export const tradingDays = cache(async (userId: string, x: SeenInstrument): Prom
 });
 
 export const examList = async (userId: string) =>
-  (await db.finalExam.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 100 })).map((e) => ({ id: e.id, label: e.label, runId: e.runId, resultId: e.resultId, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null }));
+  (await db.finalExam.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 100 })).map((e) => ({ id: e.id, label: e.label, source: e.source, runId: e.runId, resultId: e.resultId, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null }));

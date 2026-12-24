@@ -112,6 +112,8 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | See the exams that fit | Lists unseen stretches with their trading days and the odds of a pass, and the lengths of new days to wait for. Reads dates and bar counts only. | Passed on made-up prices |
 | Mine is a different kind of rule | Shown when a rule on a related index may be the same kind and one of the two is code. Ticking it frees those days and is written on the result. | Tested in code |
 | Choose this, then Yes, use these days | Runs the frozen rule once on those days, stores the result and marks the days as seen, then opens the result. | Passed on made-up prices |
+| Choose this, then Yes, draw 50 stocks | Draws the stocks, stores them with the rule, and starts the exam on GitHub. The page asks GitHub once a minute and shows the link when the result is stored. | Passed on made-up prices, with a stand-in for GitHub |
+| Run it again, same stocks | Shown when the GitHub run broke off before a result. | Passed on made-up prices, with a stand-in for GitHub |
 | Freeze it | Fixes the rule today for the next 63 to 378 trading days. | Passed on made-up prices |
 | Count the days so far, Sit the exam | Counts stored days since the freeze. The exam button appears when all are there. | Tested in code |
 | Add a label | A note on a run, shown wherever the run is listed as having seen days. | Passed on made-up prices |

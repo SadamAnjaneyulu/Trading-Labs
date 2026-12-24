@@ -242,8 +242,8 @@ describe("days after an idea is frozen", () => {
 
 it("is reached only from the signed in user's own actions", () => {
   const root = join(process.cwd(), "src");
-  const users = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes("__tests__") && /\b(sitExam|sitFrozen|freezeIdea|startExam|startFrozen|engine\.(exam|codeExam)|runCodeExam)\b/.test(readFileSync(join(root, f), "utf8")));
-  expect(users.sort()).toEqual(["app/examActions.ts", "components/ExamPanel.tsx", "lib/research/exam.ts", "lib/research/ideaCode.ts"]);
+  const users = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes("__tests__") && /\b(sitExam|sitFrozen|freezeIdea|startExam|startFrozen|engine\.(exam|codeExam|storeStockExam)|runCodeExam|sitStocks|startStocks|stockProgress|stocksSoFar|restartStocks)\b/.test(readFileSync(join(root, f), "utf8")));
+  expect(users.sort()).toEqual(["app/examActions.ts", "components/ExamPanel.tsx", "lib/research/exam.ts", "lib/research/ideaCode.ts", "lib/research/stockExam.ts"]);
 });
 
 it("keeps deleted runs and their labels on the list", () => {

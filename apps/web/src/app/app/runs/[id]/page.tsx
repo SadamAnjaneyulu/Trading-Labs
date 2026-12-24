@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { readUniverse } from "@/lib/research/universe";
 import { UniverseCard } from "@/components/UniverseCard";
+import { StockExamCard } from "@/components/StockExamCard";
+import type { StockExamResult } from "@/lib/engine";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { getGates, getSearchRun, listStrategies } from "@/lib/data";
 import { requireUserId } from "@/auth";
@@ -31,6 +33,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
   if ((run.summary as { kind?: string } | null)?.kind === "universe") return <AllStocks run={run} />;
+  if ((run.summary as { kind?: string } | null)?.kind === "stock_exam") return <StockExam run={run} />;
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
   const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { template?: string; execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string>; exam_of?: string };
@@ -65,6 +68,8 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   ];
   const next = card?.tool === "run_checks" ? carryOn(card.result as ChecksView) : null;
   const exams = card?.tool === "run_checks" && examReady(card.result as ChecksView) ? await examState(run.userId, run) : null;
+  // A stock exam neither passes nor fails the idea on its own instrument.
+  const own = exams?.filter((e) => e.source !== "stocks");
   // An idea is its own source. A later run of it points back to it.
   const source = dataset.of ?? (summary.is_idea ? run.id : null);
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
@@ -88,7 +93,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <div className="mb-4">
           <ChecksCard
             r={{ ...(card.result as ChecksView), code: summary.kind === "checks" ? dataset.request?.code : undefined }}
-            sat={exams?.some((e) => e.status === "fail") ? "fail" : exams?.some((e) => e.status === "pass") ? "pass" : null}
+            sat={own?.some((e) => e.status === "fail") ? "fail" : own?.some((e) => e.status === "pass") ? "pass" : null}
             action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : exams ? <ExamPanel runId={run.id} exams={exams} /> : null}
           />
           {hidden > 0 && <p className="hint mt-1">{hidden === 1 ? "1 strategy is" : `${hidden} strategies are`} not listed: they hold an imported trade list, and a run cannot replace it.</p>}
@@ -143,6 +148,21 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <summary className="cursor-pointer text-[14.5px] text-dim">Everything stored for this run</summary>
         <pre className="mt-2 max-h-96 overflow-auto rounded-[6px] border border-line bg-panel p-3 text-[14px]">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
       </details>
+    </>
+  );
+}
+
+function StockExam({ run }: { run: { id: string; label: string; summary: unknown; dataset: unknown; note: string | null; deletedAt: Date | null } }) {
+  const of = (run.dataset as { exam_of?: string } | null)?.exam_of;
+  return (
+    <>
+      <PageHeader title={runTitle(run.label)}
+        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} editable={false} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
+        Saved by the server when the test ran. The model cannot write or change it.
+      </PageHeader>
+      <RunNote runId={run.id} note={run.note} />
+      {of && <p className="mb-4 text-[14.5px] text-dim">Stock exam of <Link href={`/app/runs/${of}`} className="underline">this run</Link>.</p>}
+      <StockExamCard r={run.summary as StockExamResult & { different?: string[] }} />
     </>
   );
 }
