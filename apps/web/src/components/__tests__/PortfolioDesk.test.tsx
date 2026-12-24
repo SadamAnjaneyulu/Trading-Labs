@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const actions = vi.hoisted(() => ({ brokerStatus: vi.fn(), loadPortfolio: vi.fn() }));
+const actions = vi.hoisted(() => ({ brokerStatus: vi.fn(), loadPortfolio: vi.fn(), connectBroker: vi.fn(), startBrokerLogin: vi.fn() }));
 vi.mock("@/app/brokerActions", () => actions);
 import { PortfolioDesk, totals } from "@/components/PortfolioDesk";
 import { BROKER_IDS, type BrokerId, type BrokerStatus, type Portfolio } from "@/lib/brokers/types";
@@ -90,23 +90,51 @@ it("updates by itself, waits longer after a failed read, and marks the old figur
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(3);
 });
 
-it("drops an account whose login has ended and says where to log in again", async () => {
+it("drops an account whose login has ended and offers to log in again", async () => {
   const list = all({ zerodha: on });
   actions.loadPortfolio.mockResolvedValue({ ok: false, error: "Zerodha refused the login. Log in again." });
   actions.brokerStatus.mockResolvedValue({ ok: true, data: all({ zerodha: { saved: true } }) });
   render(<PortfolioDesk initial={list} />);
   await pass();
   expect(screen.getByRole("alert").textContent).toMatch(/refused the login/);
-  expect(screen.getByRole("link", { name: "Open Brokers" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Log in to Zerodha" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Profit and loss" })).toBeNull();
 });
 
-it("asks ICICI without a secret key for nothing, and offers to connect when there is no broker", async () => {
+it("asks ICICI without a secret key for nothing, and lists every broker when there is no account", async () => {
   render(<PortfolioDesk initial={all({ icici: { saved: true, loggedInUntil: on.loggedInUntil } })} />);
   await pass(60_000);
   expect(actions.loadPortfolio).not.toHaveBeenCalled();
-  expect(screen.getByText(/market prices only/)).toBeTruthy();
+  expect(screen.getByText("Market prices only")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Add the secret key for ICICI Direct" }).getAttribute("href")).toBe("/app/brokers#icici");
   cleanup();
   render(<PortfolioDesk initial={all()} />);
-  expect(screen.getByRole("link", { name: "Connect a broker" }).getAttribute("href")).toBe("/app/brokers");
+  for (const [id, name] of [["zerodha", "Zerodha"], ["upstox", "Upstox"], ["dhan", "Dhan"], ["groww", "Groww"], ["icici", "ICICI Direct"]]) {
+    expect(screen.getByRole("link", { name: `Connect ${name}` }).getAttribute("href")).toBe(`/app/brokers#${id}`);
+  }
+  expect(screen.queryByRole("region", { name: "Profit and loss" })).toBeNull(); // no figures are drawn for no account
+});
+
+it("logs in to a saved broker from the page and then reads its account", async () => {
+  const off = all({ groww: { saved: true }, zerodha: { saved: true }, dhan: { saved: true } });
+  const live = all({ groww: on, zerodha: { saved: true }, dhan: { saved: true } });
+  actions.connectBroker.mockResolvedValue({ ok: true, data: live });
+  actions.startBrokerLogin.mockResolvedValue({ ok: false, error: "Save your Zerodha keys first." });
+  actions.loadPortfolio.mockResolvedValue(reply(live, book({ funds: [{ label: "Clear cash", value: 90 }] })));
+  render(<PortfolioDesk initial={off} />);
+  await pass();
+  // Dhan is logged in by pasting a token, which is done on Brokers.
+  expect(screen.getByRole("link", { name: "Reconnect Dhan" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Log in to Zerodha" }));
+  await pass();
+  expect(screen.getByRole("alert").textContent).toBe("Save your Zerodha keys first.");
+  // Groww logs in from its saved key, with no trip to another page.
+  fireEvent.click(screen.getByRole("button", { name: "Log in to Groww" }));
+  await pass();
+  expect(actions.connectBroker).toHaveBeenCalledWith("groww");
+  expect(within(screen.getByRole("group", { name: "Groww balance" })).getByText("₹90.00")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("region", { name: "Logins needed" }).textContent).toMatch(/Zerodha, Dhan/);
+  // Clear cash is not what is left to trade, so it is not repeated under that name.
+  expect(region("Profit and loss").queryByText("Available to trade")).toBeNull();
 });
