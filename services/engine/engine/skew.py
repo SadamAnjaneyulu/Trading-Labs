@@ -14,6 +14,7 @@ line in total variance between the expiries either side.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from datetime import date, datetime, time, timedelta
 
 import numpy as np
@@ -65,13 +66,13 @@ def chain_smile(K: np.ndarray, call_px: np.ndarray, put_px: np.ndarray, T: float
 def _last(bars: list, minute: int, stale: int | None = STALE, field: int = 1) -> float:
     """The newest value of a bar that had closed by `minute`, no older than `stale` minutes. Bars are
     (start minute, close, open interest) in time order."""
-    found = math.nan
-    for bar in bars:
-        if bar[0] >= minute:
+    for i in range(bisect_left(bars, minute, key=lambda bar: bar[0]) - 1, -1, -1):
+        bar = bars[i]
+        if stale is not None and bar[0] < minute - stale:
             break
-        if len(bar) > field and bar[field] is not None and (stale is None or bar[0] >= minute - stale):
-            found = float(bar[field])
-    return found
+        if len(bar) > field and bar[field] is not None:
+            return float(bar[field])
+    return math.nan
 
 
 def _clock(minute: int) -> str:
