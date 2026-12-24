@@ -80,8 +80,9 @@ def span(d: dict, first: int, last: int) -> float:
 
 
 def contracts(table: tuple, day: int, low: float, high: float) -> list[dict]:
-    """One expiry's contracts near the day's range, each as (minute of the day, close, None) bars."""
-    od, om, strike, call, close = table
+    """One expiry's contracts near the day's range, each as (minute of the day, close, open interest) bars. The
+    interest is None unless the table carries it."""
+    od, om, strike, call, close, *interest = table
     keep = np.flatnonzero((od == day) & (om >= 0) & (om < 375) & (close > 0)
                           & (strike >= low * (1 - STRIKES)) & (strike <= high * (1 + STRIKES)))
     keep = keep[np.lexsort((om[keep], call[keep], strike[keep]))]
@@ -91,7 +92,9 @@ def contracts(table: tuple, day: int, low: float, high: float) -> list[dict]:
     out = []
     for rows in np.split(keep, edges):
         out.append({"strike": float(strike[rows[0]]), "right": "C" if call[rows[0]] else "P",
-                    "bars": [(m, c, None) for m, c in zip((om[rows] + OPEN).tolist(), close[rows].tolist())]})
+                    "bars": [(m, c, None if v != v else v) for m, c, v in zip(
+                        (om[rows] + OPEN).tolist(), close[rows].tolist(),
+                        interest[0][rows].tolist() if interest else [float("nan")] * len(rows))]})
     return out
 
 
