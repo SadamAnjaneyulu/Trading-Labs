@@ -1,0 +1,23 @@
+name: Heston diagnosis (temporary)
+on:
+  push:
+    branches: [claude/project-thread-9mqqaq]
+    paths: [.github/workflows/heston-diag-temp.yml]
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      PYTHONPATH: services/engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r services/engine/requirements.txt
+      - run: python tmp-diag/heston_diag.py
