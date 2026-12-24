@@ -1,6 +1,6 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, Similar days ([what followed days like this one](SIMILAR_DAYS.md), Nifty only), GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
