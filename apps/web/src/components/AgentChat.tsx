@@ -5,10 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
-import { PROVIDER_NAMES } from "@/lib/agentProviders";
+import { providerName } from "@/lib/agentProviders";
 import { TeachButton } from "./TeachButton";
 import { FROM_RUNS } from "@/lib/answer";
-import { CARD_TEXT, isCard, type Card } from "@/lib/card";
+import { CARD_TEXT, isCard, replacedBy, type Card } from "@/lib/card";
 import { TestCard } from "./TestCard";
 import { loadResults, Result } from "./LazyResult";
 import { evidence, notChecked } from "@/lib/evidence";
@@ -49,6 +49,8 @@ type Chat = Live & {
   chatId: string | null;
   /** Asks in the chat on screen, or in a new one with fresh. Returns the chat's id, or null when nothing was sent. */
   send: (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper; card?: string }) => string | null;
+  /** Changes a test card by hand. Gives the card as the desk saved it, or what went wrong. */
+  editCard: (card: string, edits: Record<string, string>) => Promise<Card | string>;
   /** Stops the answer the chat on screen is working on. */
   stop: () => Promise<void>;
   newChat: () => void;
@@ -274,6 +276,21 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
     [path, put, show, watch, reread, loadList],
   );
 
+  const editCard = useCallback(async (card: string, edits: Record<string, string>): Promise<Card | string> => {
+    const id = chatRef.current;
+    if (!id) return "Open the chat again to change this card.";
+    try {
+      const res = await fetch("/api/assistant/card", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, card, edits }) });
+      const j = await res.json();
+      if (!j?.ok) return j?.error ?? "That change was not saved. Try again.";
+      const now = liveRef.current[id];
+      if (now) put(id, { msgs: now.msgs.map((m) => (m.steps?.some((s) => isCard(s.result) && s.result.id === card) ? { ...m, steps: m.steps.map((s) => (isCard(s.result) && s.result.id === card ? { ...s, args: j.card.args, result: j.card } : s)) } : m)) });
+      return j.card as Card;
+    } catch {
+      return "That change was not saved. Check your connection and try again.";
+    }
+  }, [put]);
+
   const newChat = useCallback(() => {
     setStrategyIdea(null);
     show(null);
@@ -327,7 +344,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   const key = chatId ?? NEW;
   const shown = useMemo(() => list?.map((c) => (live[c.id] ? { ...c, busy: live[c.id].busy } : c)) ?? null, [list, live]);
   const value: Chat = {
-    ...(live[key] ?? EMPTY), chatId, send, stop, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
+    ...(live[key] ?? EMPTY), chatId, send, editCard, stop, newChat, open, loadEarlier, isBusy, running: Object.values(live).filter((l) => l.busy).length,
     list: shown, listMore, listErr, unread, remove, loadList, draft: drafts[key] ?? "", setDraft, setErr, dockOpen, setDockOpen, strategyIdea, setStrategyIdea,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
@@ -443,7 +460,7 @@ function PaperTests({ result, busy, onTest }: { result: unknown; busy: boolean; 
 
 /** The conversation and the message box. compact fits the side panel. */
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
-  const { chatId, msgs, busy, opening, err, more, send, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
+  const { chatId, msgs, busy, opening, err, more, send, editCard, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
   const [copied, setCopied] = useState<number | null>(null);
   /** A paper picked but not yet sent. */
   const [paper, setPaper] = useState<{ name: string; text: string } | null>(null);
@@ -534,7 +551,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           {msgs.map((m, i) => (
             <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[6px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-[14px] font-medium text-mute">
-                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
+                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${providerName(m.provider)}` : ""}`}
               </div>
               {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} text={m.content} />}
               {edit && edit.id === m.id && edit.chat === chatId ? (
@@ -576,7 +593,8 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   )}
                   {st.ok && !isCard(st.result) && <LotWarning args={st.args} />}
                   {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
-                  {st.ok && isCard(st.result) ? <TestCard card={st.result} busy={busy} onRun={() => runCard((st.result as Card).id)} /> : st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
+                  {st.ok && isCard(st.result) && replacedBy(st.result, msgs.slice(i + 1).flatMap((x) => (x.steps ?? []).map((s) => s.result))) ? <p className="hint">Replaced by the newer card for {String(st.result.args.symbol)} below.</p>
+                    : st.ok && isCard(st.result) ? <TestCard card={st.result} busy={busy} onRun={() => runCard((st.result as Card).id)} onSave={(edits) => editCard((st.result as Card).id, edits)} /> : st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
                     <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">

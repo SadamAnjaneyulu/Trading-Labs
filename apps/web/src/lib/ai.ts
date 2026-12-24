@@ -8,11 +8,12 @@ import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, messagesTokens, type WireMessage } from "./agentTokens";
 import type { Meter } from "./meter";
-import { allStocksCall, bandPlan, namedSetup, readyToRun, ruleSoFar, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
+import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
 import { codeAnswer, guard, looksLikeResult } from "./answer";
-import { ownMessages } from "./pasted";
+import { plainError } from "./plainError";
+import { ownMessages, pastedRule } from "./pasted";
 import { evidence } from "./evidence";
 import { CARD_TEXT, isCard } from "./card";
 import { STOPPED } from "./chatView";
@@ -30,7 +31,9 @@ export type AgentLive = { text: (delta: string) => void; reset: () => void; step
 type Words = Pick<AgentLive, "text" | "reset">;
 
 /** What a tool gives back: `forModel` goes into the conversation (kept small), `forUser` is shown in the page. */
-export type ToolOutput = { forModel: string; forUser?: unknown; runId?: string };
+export type ToolOutput = { forModel: string; forUser?: unknown; runId?: string;
+  /** Further cards of the same request, one for each other instrument. */
+  more?: ToolOutput[] };
 export type ToolRunner = (name: string, args: unknown) => Promise<ToolOutput>;
 
 export type AgentStep = { tool: string; args: unknown; ok: boolean; result?: unknown; error?: string; runId?: string;
@@ -57,6 +60,34 @@ export const NOTHING_RAN = "No test ran. The model said it was running one and d
 export const NUDGE_SCOPE = "[App note, not from the user. This message is about markets, so it is in scope. Answer it with your tools. If no tool can measure what is asked, say so plainly and offer the closest study you can run.]";
 const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|stocks?|btc|bitcoin|backtest)\b/i;
 
+/** Shown when the card was filled without a model. */
+export const FROM_WORDS = "I filled this card from your words alone, without an AI model.";
+export const MODELS_DOWN = "The free AI models did not answer, so I filled this card from your words alone.";
+const TEST_WORDS = /\b(back[\s-]?test|test|strategy|stop|sl|target|entry|breakout|rule)\b/i;
+const ASKS = /\?|\bwhich option\b|let me know|\boption [A-D]\b/i;
+
+/** Keeps what a tool gave, with every card it drafted. The same card is not kept twice when a model asks for it twice. */
+function keep(steps: AgentStep[], record: (s: AgentStep) => void, tool: string, args: unknown, out: ToolOutput) {
+  for (const o of [out, ...(out.more ?? [])]) {
+    const card = isCard(o.forUser) ? o.forUser : null;
+    const same = card?.problems && steps.some((s) => isCard(s.result) && s.result.args.symbol === card.args.symbol && JSON.stringify([s.result.args.template, s.result.args.params, s.result.code]) === JSON.stringify([card.args.template, card.args.params, card.code]));
+    if (!same) record({ tool, args: card?.args ?? args, ok: true, result: o.forUser, ...(o.runId ? { runId: o.runId } : {}) });
+  }
+}
+
+/** A card filled from the user's words with no model, or null when that is not possible. */
+async function cardFromWords(why: string, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply | null> {
+  try {
+    const out = await runTool("test_idea", {});
+    if (!isCard(out.forUser)) return null;
+    keep(steps, record, "test_idea", {}, out);
+    return { ok: true, text: `${why}\n\n${CARD_TEXT}`, providers: [], steps };
+  } catch (e) {
+    const say = (e as { say?: string } | null)?.say;
+    return say ? { ok: true, text: `**Nothing ran.** ${say}`, providers: [], steps } : null;
+  }
+}
+
 /** The all stocks test started from the user's words, without a model. Its answer is written here, not by a model. */
 async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply> {
   const p = call.params;
@@ -82,23 +113,25 @@ async function runBand(plan: BandPlan, runTool: ToolRunner, record: (s: AgentSte
   if (plan.ask) return { ok: true, text: plan.ask, providers: [], steps };
   const lines: string[] = [];
   for (const call of plan.calls) {
+    if (steps.some((s) => isCard(s.result) && s.result.args.symbol === call.symbol)) continue;
     if (await stopped()) return { ok: false, error: STOPPED, steps };
     try {
       const out = await runTool("test_idea", call);
-      record({ tool: "test_idea", args: call, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+      keep(steps, record, "test_idea", call, out);
       const checks = out.forUser as Parameters<typeof checksVerdict>[0] | undefined;
       lines.push(`- **${call.symbol}**: ${checks?.steps?.length ? checksVerdict(checks).text : "ran."}`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "it failed";
       record({ tool: "test_idea", args: call, ok: false, error: msg });
-      lines.push(`- **${call.symbol}**: did not run. ${msg}`);
+      lines.push(`- **${call.symbol}**: did not run. ${(e as { say?: string }).say ?? plainError(msg)}`);
     }
   }
   const [first] = plan.calls;
   const rule = `Understood: ${first.entry}, each index with its own bands, ${first.params.direction === "both" ? "long and short" : `${first.params.direction} only`}, ${first.timeframe.replace("m", " minute")} bars. Exit: ${first.exit}.`;
   if (steps.some((s) => s.ok && isCard(s.result))) {
     const failed = lines.filter((l) => l.includes("did not run"));
-    return { ok: true, text: [rule, CARD_TEXT, ...failed, `I assumed: ${plan.assumed.join("; ")}.`].join("\n\n"), providers: [], steps };
+    // The rule is not repeated in words: they would go out of date when the user changes the card.
+    return { ok: true, text: [CARD_TEXT, ...failed, `I assumed: ${plan.assumed.join("; ")}.`].join("\n\n"), providers: [], steps };
   }
   const results = codeAnswer(steps);
   return { ok: true, text: `${rule}\n\n${results ?? `Nothing ran.\n\n${lines.join("\n")}`}\n\nI assumed: ${plan.assumed.join("; ")}.`, providers: [], steps };
@@ -172,7 +205,7 @@ Rules:
 - Report total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day, costs used, the try number and the deflated Sharpe.
 - Never call a result best unless the user gave the rule. The top of a search can be luck; a profitable backtest is not proof.
 - Only tool numbers.
-- The page shows tables. Brief, under ## Result (table), Why, Assumptions, Next step. No em dashes, no hyphens as dashes.`;
+- The page shows tables. Be brief. No result headings when nothing ran. No em dashes, no hyphens as dashes.`;
 
 const PAGE_CONTEXT = new Set([
   "desk status", "pipeline", "strategy registry", "metrics lab", "validation tools", "gates",
@@ -614,6 +647,18 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const bandDone = !namedSetup("band_fade", said.at(-1) ?? "") && history.some((m) => m.role === "assistant" && /test_idea [^\n]*"template":"band_fade"[^\n]*\(run id/.test(m.content));
   if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
 
+  // A card waiting on the page: nothing has run since it was drafted.
+  const waitingCard = history.findLastIndex((m) => m.role === "assistant" && m.content.includes("card drafted, not run")) > history.findLastIndex((m) => m.role === "assistant" && /\(run id/.test(m.content));
+  const newest = history[history.length - 1].content;
+  if (waitingCard && onlyChanges(newest)) {
+    if (await stopped()) return { ok: false, error: STOPPED, steps };
+    const changed = await cardFromWords(FROM_WORDS, runTool, record, steps);
+    if (changed) return changed;
+  }
+  // The rule may be spread over messages, or be an old answer the user pasted: "test it" is then not missing anything.
+  const wholeRule = readyToRun(plainWords([pastedRule(history), ...said].join("\n"))) && !history.some((m) => m.role === "assistant" && /\(run id/.test(m.content));
+  const goOn = newest.length < 120 && (saysRun(newest) || /\b(test|run)\b/i.test(newest));
+
   const ts = targets(env);
   if (!ts.length) return { ok: false, error: NO_KEY, steps };
 
@@ -640,11 +685,15 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     // A reply that may be replaced by the nudge below is not shown until it is known to stand.
     const asked = chat[chat.length - 1].content;
     const everyStock = wantsAllStocks(asked);
-    const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked));
+    const mayNudge = !last && !nudged && !steps.length && (everyStock || readyToRun(asked) || (wholeRule && (goOn || pastedRule([{ role: "user", content: asked }]) !== "")));
     // After a tool has given numbers the model's words are checked whole before any of them are shown.
     const words = live && !mayNudge && evidence(steps).kind !== "tested" ? gate(live) : undefined;
     const got = await callAny(ts, health, messages, tools, fetcher, deadline, wait, words, meter);
     if (!got) {
+      if (!steps.some((s) => s.ok) && !everyStock && (TEST_WORDS.test(newest) || wholeRule && goOn || waitingCard)) {
+        const card = await cardFromWords(MODELS_DOWN, runTool, record, steps);
+        if (card) return card;
+      }
       const status = health.problems.size
         ? [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ") + "."
         : "The model time budget ran out.";
@@ -664,7 +713,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       }
       return { ok: true, text: SCOPE_REPLY, providers, steps };
     }
-    if (!toolCalls.length && mayNudge && (everyStock || content.includes("?"))) {
+    if (!toolCalls.length && mayNudge && (everyStock || ASKS.test(content))) {
       nudged = true;
       messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });
       continue;
@@ -676,6 +725,11 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       reminded = true;
       messages.push({ role: "assistant", content }, { role: "user", content: NUDGE_RAN });
       continue;
+    }
+    // Told that nothing is missing, it still asks: the words are enough for the card.
+    if (!toolCalls.length && nudged && !everyStock && !steps.length && ASKS.test(content)) {
+      const card = await cardFromWords(FROM_WORDS, runTool, record, steps);
+      if (card) return card;
     }
     if (!toolCalls.length || last) {
       if (!content) return { ok: false, error: "The agent stopped without an answer. Try asking again more simply.", steps };
@@ -705,7 +759,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
         try {
           const out = await runTool(call.function.name, args);
           forModel = out.forModel;
-          record({ tool: call.function.name, args, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+          keep(steps, record, call.function.name, args, out);
           if (call.function.name === "check_strategy_code") checked = true;
           const status = (out.forUser as { status?: unknown } | undefined)?.status;
           if ((call.function.name === "submit_job" || call.function.name === "get_job") && status === "queued") waiting = true;

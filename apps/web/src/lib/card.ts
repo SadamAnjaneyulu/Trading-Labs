@@ -3,11 +3,24 @@
  * came from, lists what the user asked for that the test cannot hold, and runs it only when the user presses Run.
  * Pure.
  */
-import { describeRule, statedSettings, type Template } from "./research/setups";
+import { describeRule, exitSaid, statedSettings, wantsMidTarget, type Template } from "./research/setups";
 
 export type CardTool = "test_idea" | "run_backtest" | "validate_strategy" | "run_python_strategy" | "train_ml_model" | "start_bulk_backtest";
 export type CardRow = { label: string; value: string; from: string };
-export type Card = { kind: "card"; id: string; tool: CardTool; args: Record<string, unknown>; words: string; rows: CardRow[]; notTested: string[];
+/** One setting the user can change on the card. Its value is always text, as typed. */
+export type CardField = { key: string; label: string; kind: "number" | "text" | "choice"; value: string; options?: [string, string][] };
+/** Why the card cannot run yet, at the setting to change. `fix` is a likely answer, one press away. */
+export type CardProblem = { field: string; text: string; fix?: { label: string; edits: Record<string, string> } };
+export type Card = {
+  /** Cards that can be changed by hand have these. While a problem is left the card does not run. */
+  fields?: CardField[]; problems?: CardProblem[];
+  /** The settings the user typed on the card, which their words no longer override. */
+  edited?: string[];
+  /** The rule read from an old answer the user pasted. */
+  pasted?: string;
+  /** What changed from the card before it. */
+  changes?: string[];
+   kind: "card"; id: string; tool: CardTool; args: Record<string, unknown>; words: string; rows: CardRow[]; notTested: string[];
   /** The rule as the model wrote it, when it is not a built in one. */
   code?: string };
 
@@ -29,6 +42,10 @@ export function aiRows(args: Record<string, unknown>): { rows: CardRow[]; code?:
   };
 }
 
+/** A later card for the same rule and instrument takes this one's place, so an old version is not run by mistake. */
+export const replacedBy = (card: Card, later: unknown[]) =>
+  later.some((x) => isCard(x) && x.id !== card.id && typeof card.args.template === "string" && x.args.template === card.args.template && x.args.symbol === card.args.symbol);
+
 export const CARD_TEXT = "**Nothing has run yet.** Check the card below. Every part says where it came from. Press Run if it is your rule, or tell me what to change.";
 
 export const isCard = (result: unknown): result is Card => (result as { kind?: unknown } | null | undefined)?.kind === "card";
@@ -44,6 +61,7 @@ const UNHELD: { re: RegExp; unless?: Template[] }[] = [
   { re: /\brsi\b/gi, unless: ["rsi_reversion"] },
   { re: /\bgaps?\b/gi, unless: ["gap"] },
   { re: /\bopening[\s-]range\b/gi, unless: ["opening_range_breakout"] },
+  { re: /\b(?:then|and)\s+(?:moves?|closes?|crosses|comes?|goes)\s+(?:back\s+)?(?:above|below|inside|over|under|into)\b[^.,;()\n]{0,20}/gi, unless: ["ma_cross", "rsi_reversion"] },
   { re: /\b(?:half|partial|scale (?:in|out)|pyramid\w*|re-?entry|second entry)\b/gi },
 ];
 
@@ -54,19 +72,49 @@ export function notTested(words: string, template: Template): string[] {
 
 const numbers = (text: string) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 
-/** "your words" when every number in the text was typed by the user; else the ones that were filled in. */
-export function sourceOf(text: string, words: string): string {
-  const typed = new Set(numbers(words));
-  const filled = [...new Set(numbers(text).filter((n) => !typed.has(n)))];
-  return filled.length ? `filled in: ${filled.join(", ")}` : "your words";
+/** Settings a textbook gives, so a value nobody typed is a known default and not a guess. */
+const TEXTBOOK: Partial<Record<Template, number[]>> = { band_fade: [20, 2], rsi_reversion: [14, 30, 70] };
+/** Who else may have given a value: an old answer the user pasted, or a hand edit on the card. */
+export type Given = { pasted?: string; typed?: number[]; textbook?: number[] };
+export const FROM_PASTE = "from your paste, check it", YOU_SET = "you set this", BY_AI = "chosen by the AI";
+/** Shown in the warning color: nobody asked for this value. */
+export const unasked = (from: string) => from.startsWith("filled") || from.startsWith(BY_AI) || from === FROM_PASTE || from === "default";
+
+/** Who gave the numbers in a text: the user, unless one of them is nowhere in what they wrote or typed. */
+export function sourceOf(text: string, words: string, given: Given = {}): string {
+  const mine = new Set(numbers(words)), pasted = new Set(numbers(given.pasted ?? "")), set = new Set(given.typed ?? []);
+  const rest = [...new Set(numbers(text).filter((n) => !mine.has(n)))];
+  const loose = rest.filter((n) => !set.has(n) && !pasted.has(n));
+  if (loose.length) return `${loose.every((n) => given.textbook?.includes(n)) ? "filled in" : BY_AI}: ${loose.join(", ")}`;
+  return rest.some((n) => set.has(n)) ? YOU_SET : rest.length ? FROM_PASTE : "your words";
 }
 
-export function ruleRows(template: Template, params: Record<string, unknown>, words: string): CardRow[] {
+export function ruleRows(template: Template, params: Record<string, unknown>, words: string, given: Given & { edited?: string[];
+  /** An entry number worked out from the words, such as the bars in "15 minutes". */
+  worked?: number } = {}): CardRow[] {
   const { entry, exit } = describeRule(template, params);
-  const said = statedSettings(words);
+  const touched = (...keys: string[]) => keys.some((k) => given.edited?.includes(`params.${k}`));
+  const typed = (given.edited ?? []).map((k) => Number(params[k.replace("params.", "")])).filter(Number.isFinite);
+  const all = { ...given, typed, textbook: TEXTBOOK[template] };
+  const said = statedSettings(words), side = params.direction ?? "both";
+  // A target in words, such as the middle of the band, has no number to look for.
+  const mid = params.target_type === "mid" && !wantsMidTarget(words);
+  const exitFrom = !exit ? "filled in" : touched("stop_type", "target_type", "stop_value", "target_value", "intraday") ? YOU_SET
+    : mid && !wantsMidTarget(given.pasted ?? "") ? `${BY_AI}: the middle of the band`
+    : sourceOf(exit, words, all) !== "your words" ? sourceOf(exit, words, all)
+    : mid ? FROM_PASTE : exitSaid(template, words) ? "your words" : exitSaid(template, given.pasted ?? "") ? FROM_PASTE : "filled in";
   return [
-    { label: "Entry", value: entry, from: sourceOf(entry, words) },
-    { label: "Exit", value: exit || "none", from: exit ? sourceOf(exit, words) : "filled in" },
-    { label: "Side", value: String(params.direction ?? "both"), from: said.direction ? "your words" : "filled in" },
+    { label: "Entry", value: entry, from: sourceOf(entry, `${words}\n${given.worked ?? ""}`, all) },
+    { label: "Exit", value: exit || "none", from: exitFrom },
+    { label: "Side", value: side === "both" ? "long and short" : `${String(side)} only`, from: touched("direction") ? YOU_SET : said.direction ? "your words" : side === "both" ? "filled in" : BY_AI },
   ];
+}
+
+/** Whether the instrument is one the user named. */
+export function instrumentFrom(symbol: string, words: string, given: { pasted?: string; edited?: string[] } = {}): string {
+  if (given.edited?.includes("instrument")) return YOU_SET;
+  const base = symbol.replace(/USD[TC]$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nicknames: Record<string, string> = { BANKNIFTY: "bank[\\s-]?nifty", BTC: "btc|bitcoin", ETH: "eth|ethereum", SOL: "sol|solana" };
+  const re = new RegExp(`(?<![a-z0-9]${symbol === "NIFTY" ? "|bank[\\s-]?" : ""})(?:${nicknames[base] ?? base})(?:usd[tc])?(?![a-z0-9])`, "i");
+  return re.test(words) ? "your words" : re.test(given.pasted ?? "") ? FROM_PASTE : BY_AI;
 }

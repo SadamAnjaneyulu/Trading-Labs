@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { notTested, ruleRows, sourceOf } from "../card";
+import { notTested, replacedBy, ruleRows, sourceOf, type Card } from "../card";
 
 const band = "Test on Nifty, Sensex and Banknifty their own 2SD bands, take the opposite of a touch, sl 50 points from the band and tp is mid of the band";
 const bandParams = { length: 20, mult: 2, direction: "both", stop_type: "points", stop_value: 50, target_type: "mid", target_value: 0, intraday: true };
+
+it("replaces an older card for the same rule and instrument only", () => {
+  const c = (id: string, symbol: string, template?: string) => ({ kind: "card", id, tool: "test_idea", args: { symbol, template }, words: "", rows: [], notTested: [] }) as unknown as Card;
+  const old = c("1", "NIFTY", "gap");
+  expect(replacedBy(old, [c("2", "NIFTY", "gap")])).toBe(true);
+  expect(replacedBy(old, [c("2", "SENSEX", "gap"), c("3", "NIFTY", "ma_cross"), old, { kind: "universe" }])).toBe(false);
+});
 
 describe("where a card's parts came from", () => {
   it("says which numbers nobody typed", () => {
@@ -12,7 +19,7 @@ describe("where a card's parts came from", () => {
     expect(side.from).toBe("filled in");
   });
   it("catches a size the model changed", () => {
-    expect(sourceOf("stop 10 points", band)).toBe("filled in: 10");
+    expect(sourceOf("stop 10 points", band)).toBe("chosen by the AI: 10");
   });
 });
 

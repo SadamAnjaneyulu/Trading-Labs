@@ -1,4 +1,4 @@
-import { ownMessages } from "./pasted";
+import { ownMessages, pastedRule } from "./pasted";
 /**
  * Which earlier results a chat may open. Every chat starts fresh, so a model cannot read what another chat found and
  * shape the next idea with it. A run is open when this chat made it, or when the user wrote its id here. Pure.
@@ -10,6 +10,10 @@ export type ChatAccess = {
   said: string;
   /** What the user wrote since the last test, which is about the idea in hand. */
   asked: string;
+  /** The rule in an earlier answer the user pasted, when their own words give none. */
+  pasted: string;
+  /** The newest message. */
+  latest: string;
 };
 
 type Row = { role: string; content: string; note: string; tested?: boolean };
@@ -17,10 +21,14 @@ type Row = { role: string; content: string; note: string; tested?: boolean };
 /** From the messages the model still gets. The ids come from the notes the app writes, never from the model's words. */
 export function chatAccess(rows: Row[]): ChatAccess {
   const notes = rows.filter((r) => r.role === "assistant").map((r) => r.note).join("\n");
+  const at = rows.findLastIndex((r) => r.tested) + 1;
+  const mine = [...rows.slice(0, at).filter((r) => r.role !== "user"), ...rows.slice(at)];
   return {
     ids: new Set([...notes.matchAll(/ \((?:run|job) id ([\w-]+)\)\]?$/gm)].map((m) => m[1])),
     said: rows.filter((r) => r.role === "user").map((r) => r.content).join("\n"),
-    asked: ownMessages([...rows.slice(0, rows.findLastIndex((r) => r.tested) + 1).filter((r) => r.role !== "user"), ...rows.slice(rows.findLastIndex((r) => r.tested) + 1)]).join("\n"),
+    asked: ownMessages(mine).join("\n"),
+    pasted: pastedRule(mine),
+    latest: rows.findLast((r) => r.role === "user")?.content ?? "",
   };
 }
 

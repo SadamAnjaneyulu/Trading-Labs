@@ -1,14 +1,17 @@
 import "server-only";
 import type { ToolOutput, ToolRunner } from "@/lib/ai";
 import { db } from "@/lib/db";
-import { ClosedRunError, runTool } from "@/lib/research/tools";
+import { ClosedRunError, runTool, type ToolContext } from "@/lib/research/tools";
+import { isCard } from "@/lib/card";
+import { openCards } from "@/lib/runCard";
+import { namedIndices } from "@/lib/research/setups";
 import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
 
 /** Tools that test a rule: queued or not, they are drafted as a card first. */
 const DRAFTED = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model"]);
 
 /** The in app agent uses the same research tools as the API and MCP server, but only the results its own chat may see. */
-export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
+export function makeToolRunner(userId: string, access: ChatAccess, chatId?: string): ToolRunner {
   return async (name, args): Promise<ToolOutput> => {
     for (const id of readsRuns(name, args)) {
       if (mayOpen(access, id)) continue;
@@ -20,12 +23,34 @@ export function makeToolRunner(userId: string, access: ChatAccess): ToolRunner {
     // A queued idea test would run without the card, so it is drafted like any other.
     const queued = args as { tool?: unknown; args?: unknown } | null;
     if (name === "submit_job" && DRAFTED.has(String(queued?.tool))) [name, args] = [String(queued?.tool), queued?.args];
-    const r = await runTool({ userId, via: "agent", words: access.asked, draft: true }, name, args);
+    const ctx = { userId, via: "agent" as const, words: access.asked, pasted: access.pasted, latest: access.latest, draft: true };
+    if (name === "test_idea") return ideaCards({ ...ctx, priors: chatId ? await openCards(userId, chatId) : [] }, args);
+    const r = await runTool(ctx, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
     if (name === "get_strategy") return withoutResults(r, access);
     return { forModel: r.summary, forUser: r.data, runId: r.runId };
   };
+}
+
+/** One card for each index the user named, or for each card their change is about. A model often drafts only the first. */
+async function ideaCards(ctx: ToolContext, args: unknown): Promise<ToolOutput> {
+  const draft = async (sent: unknown): Promise<ToolOutput> => {
+    const r = await runTool(ctx, "test_idea", sent);
+    return { forModel: r.summary, forUser: r.data, runId: r.runId };
+  };
+  const first = await draft(args);
+  if (!isCard(first.forUser) || !first.forUser.args.symbol) return first;
+  const { args: used } = first.forUser;
+  const latest = namedIndices(ctx.latest ?? "");
+  const named = latest.length ? latest : ctx.priors?.length ? ctx.priors.map((c) => ({ market: String(c.args.market), symbol: String(c.args.symbol) })) : namedIndices(`${ctx.pasted ?? ""}\n${ctx.words ?? ""}`);
+  if (!named.some((n) => n.symbol === used.symbol)) return first;
+  const cards = [];
+  for (const n of named) {
+    // A point value belongs to one instrument.
+    cards.push(n.symbol === used.symbol ? first : await draft({ ...(args as object | null), ...used, ...n, execution: { ...(args as { execution?: object } | null)?.execution, point_value: undefined } }));
+  }
+  return { ...cards[0], more: cards.slice(1) };
 }
 
 /** A saved strategy holds the results of the runs attached to it. They stay closed unless the user named it here. */

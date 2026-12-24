@@ -36,8 +36,8 @@ export const readyToRun = (words: string) =>
 
 /** The length of the opening range in bars, from the minutes the user gave. The last mention wins. */
 export function rangeBars(words: string, barMin: number): { bars: number; minutes: number } | { error: string } | null {
-  // "15min breakout" names the range too, when nothing says it more plainly and it is not a candle size.
-  const loose = () => [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+break[\s-]?out(?!\s*(?:candle|bar|close|chart))/gi)].at(-1);
+  // "15 minute range" and "15min breakout" name the range too, when nothing says it more plainly and they are not a candle size.
+  const loose = () => [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:range\b|break[\s-]?out(?!\s*(?:candle|bar|close|chart)))/gi)].at(-1);
   let found: (string | undefined)[] | undefined = [...words.matchAll(/(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:opening[\s-]+range|ORB\b)|(?:opening[\s-]+range|\bORB)\s+(?:of\s+)?(?:the\s+)?(?:first\s+)?(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)\b/gi)].at(-1);
   if (!found && ORB.test(words)) found = loose();
   if (!found) return null;
@@ -150,11 +150,73 @@ const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${
 
 const MID_TARGET = /(?:\btp\b|\btarget|take[\s-]*profit)\s*(?:is\s+|at\s+|=\s*|:\s*)?(?:the\s+)?(?:mid(?:dle)?\b|mean\b)/gi;
 
+/** Dashes, spaces and bold marks as a person would type them, so a rule copied from a formatted answer reads the same. */
+export const plainWords = (words: string) => words.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00a0\u2000-\u200a\u202f]/g, " ").replace(/\*+|`/g, "");
+
 /** The user's latest word on the target is the middle of the band. */
 export function wantsMidTarget(words: string): boolean {
   const mid = lastSaid(words, MID_TARGET, () => true), size = statedSize(words, "target");
   return mid !== null && (size === null || mid.at > size.at);
 }
+
+/** The stop or target the user gave a size, unless it was taken back or moves during the trade: that has no fixed size. */
+function fixedSize(words: string, k: "stop" | "target"): Size | null {
+  const size = statedSize(words, k);
+  if (!size || (k === "stop" && /trail|break[\s-]?even|\bmove[sd]?\s+(the\s+|my\s+)?(stop|sl)\b|\b(after|once|when)\b[^.\n]{0,40}\b(stop|sl)\b/i.test(words))) return null;
+  const removed = lastSaid(words, new RegExp(`\\b(no|without( a| any)?|remove( the)?|drop( the)?|skip( the)?)\\s+${k}`, "gi"), () => true);
+  return removed && removed.at > size.at ? null : size.value;
+}
+
+const BAND_BARS = /\b(\d+)[\s-]*(?:period|bar|candle)?[\s-]*(?:sma|average)\b|\b(?:sma|average)[\s-]*(\d+)\b|\b(\d+)[\s-]*(?:period|bars)\b/i;
+
+/** The settings of a template that the words plainly give. What they do not say is left out. */
+export function statedParams(template: Template, words: string, barMin: number): { params: Record<string, unknown>; error?: string } {
+  const params: Record<string, unknown> = {};
+  const { direction, intraday } = statedSettings(words);
+  if (direction) params.direction = direction;
+  if (intraday !== undefined) params.intraday = intraday;
+  for (const k of ["stop", "target"] as const) {
+    const size = fixedSize(words, k);
+    // Only an opening range has another side, and a clock trade has one side.
+    if (!size || (size.type === "range" && template !== "opening_range_breakout")) continue;
+    Object.assign(params, { [`${k}_type`]: size.type, [`${k}_value`]: size.value ?? 0 });
+  }
+  let error: string | undefined;
+  if (template === "band_fade") {
+    if (wantsMidTarget(words)) Object.assign(params, { target_type: "mid", target_value: 0 });
+    const mult = /(\d+(?:\.\d+)?)\s*[-x\u00d7]?\s*(?:sd\b|std\b|sigma|standard)/i.exec(words)?.[1];
+    const length = BAND_BARS.exec(words)?.slice(1).find(Boolean);
+    if (mult) params.mult = Number(mult);
+    if (length) params.length = Number(length);
+  }
+  if (template === "opening_range_breakout" && barMin) {
+    const range = rangeBars(words, barMin);
+    if (range && "error" in range) error = range.error;
+    else if (range) params.range_bars = range.bars;
+  }
+  return { params, ...(error ? { error } : {}) };
+}
+
+/** The indices in the latest line that names any, in the order they are named. */
+export function namedIndices(words: string): { market: string; symbol: string }[] {
+  for (const line of words.split("\n").reverse()) {
+    const found = INDEX_NAMES.map((i) => ({ market: i.market, symbol: i.symbol, at: line.search(i.re) })).filter((i) => i.at >= 0).sort((a, b) => a.at - b.at).map(({ market, symbol }) => ({ market, symbol }));
+    if (found.length) return found;
+  }
+  return [];
+}
+
+/** The bar size in the latest words that give one, for example "5m". */
+export function statedBars(words: string): string | null {
+  const bar = [...words.matchAll(BAR_SAID)].at(-1);
+  return bar ? `${bar[1]}${bar[2][0].toLowerCase()}` : null;
+}
+
+/** Whether the words say how a trade of this setup closes. */
+export const exitSaid = (template: Template, words: string) => OWN_EXIT.has(template) || EXIT_WORDS.test(words);
+export const TEMPLATES = Object.keys(NAMED) as Template[];
+/** The built in rules these words name. */
+export const setupsNamed = (words: string) => TEMPLATES.filter((t) => NAMED[t](words));
 
 /**
  * A setting that says something other than what the user typed. A model that drops "long only" or writes a 3 point stop
@@ -168,12 +230,9 @@ export function contradicted(params: Record<string, unknown>, words: string): st
   if (said.direction && params.direction !== said.direction) bad.push(`the user said ${said.direction === "both" ? "both directions" : `${said.direction} only`} and params.direction is ${String(params.direction)}`);
   if (said.intraday !== undefined && params.intraday !== said.intraday) bad.push(said.intraday ? "the user's trade closes with its day, so set overnight to false" : "the user holds overnight, so set overnight to true");
   for (const k of ["stop", "target"] as const) {
-    const size = statedSize(words, k);
-    // A stop that trails or moves is another rule: it has no fixed size to hold the settings to.
-    if (!size || (k === "stop" && /trail|break[\s-]?even|\bmove[sd]?\s+(the\s+|my\s+)?(stop|sl)\b|\b(after|once|when)\b[^.\n]{0,40}\b(stop|sl)\b/i.test(words))) continue;
-    const removed = lastSaid(words, new RegExp(`\\b(no|without( a| any)?|remove( the)?|drop( the)?|skip( the)?)\\s+${k}`, "gi"), () => true);
-    if (removed && removed.at > size.at) continue;
-    const { type, value } = size.value;
+    const size = fixedSize(words, k);
+    if (!size) continue;
+    const { type, value } = size;
     if (params[`${k}_type`] !== type || (value !== undefined && Number(params[`${k}_value`]) !== value))
       bad.push(`the user's ${k} is ${SHOWN[type](value)}, so set ${k}_type to ${type}${value === undefined ? "" : ` and ${k}_value to ${value}`}`);
   }
@@ -221,6 +280,31 @@ export function normalHours(hours: string, market: string): string {
   const tz = /^ist$/i.test(zone) || (!zone && india) || /^asia\/(kolkata|calcutta)$/i.test(zone) ? "Asia/Kolkata" : /^utc$/i.test(zone) ? "UTC" : zone;
   return tz ? `${h1.padStart(2, "0")}:${m1}-${h2.padStart(2, "0")}:${m2} ${tz}` : hours;
 }
+
+/** "Make the stop 40": a size with no unit, which takes the unit already on the card. */
+export function bareSize(words: string, k: "stop" | "target"): number | null {
+  if (fixedSize(words, k)?.value !== undefined) return null;
+  const name = k === "stop" ? "(?:stop(?:[\\s-]?loss)?|sl)" : "(?:target|tp|take[\\s-]?profit)";
+  const m = new RegExp(`\\b${name}\\s*(?:size\\s*)?(?:to|at|of|is|=|:)?\\s*(\\d+(?:\\.\\d+)?)(?![\\d.]|\\s*(?:%|x\\b|r\\b|m\\b|min|bars?\\b|day|:))`, "i").exec(words);
+  return m ? Number(m[1]) : null;
+}
+
+const CHANGE_WORDS = new Set(("make change set use try the a an my it this same rule now please instead also and to at of on in for with only just stop sl loss target tp take profit " +
+  "points point pts percent pct r x times risk long short longs shorts both sides directions side nifty banknifty bank sensex min mins minute minutes m bars bar candles candle " +
+  "middle mid mean band intraday run test").split(" "));
+/** A short message that only changes settings of a rule already on a card, plain enough to need no model. */
+export function onlyChanges(words: string): boolean {
+  const w = plainWords(words);
+  if (w.length > 120 || !(w.toLowerCase().match(/[a-z]+/g) ?? []).every((x) => CHANGE_WORDS.has(x))) return false;
+  const numbers = (w.match(/\d+(\.\d+)?/g) ?? []).length;
+  const sizes = (["stop", "target"] as const).filter((k) => typeof (fixedSize(w, k)?.value ?? bareSize(w, k)) === "number").length;
+  const known = sizes + (statedBars(w) ? 1 : 0);
+  // A number that nothing explains may be the change itself, so the model reads it.
+  return numbers === known && (known > 0 || wantsMidTarget(w) || namedIndices(w).length > 0 || Object.keys(statedSettings(w)).length > 0);
+}
+
+/** "Yes", "run it", "go ahead": the user agrees to what is on the page. `sure` leaves out "A" and "ok", which may answer something else. */
+export const saysRun = (words: string, sure = false) => !(sure && !/\b(yes|yep|yeah|run|test|start|go|proceed|do it)\b/i.test(words)) && /^\s*(?:(?:yes|yep|yeah|ok|okay|sure|please|now|a)[\s,.!)]*)*(?:(?:run|test|start)(?:\s+(?:it|this|them|all|the|test|tests|card|cards|now|anyway|please))*|go(?:\s+ahead)?|proceed|do it)?[\s.!]*$/i.test(words) && /[a-z]/i.test(words);
 
 const ALL_SHARES = /\b(all|every|each)\s+(of\s+)?(the\s+)?(\d{3,4}\s+)?(indian\s+|nse\s+)?(stocks?|shares?)\b|\b\d{3,4}\s+(indian\s+|nse\s+)?(stocks?|shares?)\b/i;
 /** "All stocks", "Bulk test on all": says only where to run a rule given earlier. */
@@ -339,7 +423,7 @@ export function bandPlan(said: string[]): BandPlan | null {
   const B = /^\s*b\s*[).]?(?=\s|$)/i;
   if (!later.every((w) => onlyFrom(w.replace(BAR, " ").replace(B, " "), GO_WORDS))) return null;
   const mult = Number(/(\d+(?:\.\d+)?)\s*-?\s*(?:sd\b|std\b|sigma|standard)/i.exec(rule)?.[1] ?? 2);
-  const length = /\b(\d+)[\s-]*(?:period|bar|candle)?[\s-]*(?:sma|average)\b|\b(?:sma|average)[\s-]*(\d+)\b|\b(\d+)[\s-]*(?:period|bars)\b/i.exec(rule);
+  const length = BAND_BARS.exec(rule);
   const stop = /(?:\bsl\b|\bstop(?:[\s-]*loss)?)\s*(?:is\s+|at\s+|of\s+|=\s*|:\s*)?(\d+(?:\.\d+)?)\s*(?:points?|pts?)\b/i.exec(rule);
   const midTarget = /(?:\btp\b|\btarget|take[\s-]*profit)\s*(?:is\s+|at\s+|=\s*|:\s*)?(?:the\s+)?(?:mid(?:dle)?\b|mean\b|average\b|sma\b)/i.test(rule);
   if (!stop || !midTarget) return null;
@@ -388,8 +472,8 @@ export function ruleSoFar(said: string[]): string | null {
   const facts: string[] = [];
   const indices = INDEX_NAMES.filter((i) => i.re.test(all)).map((i) => i.symbol);
   if (indices.length) facts.push(`instruments named: ${indices.join(", ")}`);
-  const bar = [...all.matchAll(BAR_SAID)].at(-1);
-  if (bar) facts.push(`bar size: ${bar[1]}${bar[2][0].toLowerCase()}`);
+  const bar = statedBars(all);
+  if (bar) facts.push(`bar size: ${bar}`);
   const { direction, intraday } = statedSettings(all);
   if (direction) facts.push(`direction: ${direction === "both" ? "both" : `${direction} only`}`);
   if (intraday !== undefined) facts.push(intraday ? "closes the same day" : "held overnight");

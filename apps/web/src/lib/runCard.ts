@@ -2,6 +2,10 @@ import "server-only";
 import type { AgentReply, AgentStep } from "@/lib/ai";
 import { codeAnswer } from "@/lib/answer";
 import { isCard, type Card } from "@/lib/card";
+import { stepsNote } from "@/lib/agentHistory";
+import { applyEdits } from "@/lib/draft";
+import { plainError } from "@/lib/plainError";
+import { STOPPED } from "@/lib/chatView";
 import { db } from "@/lib/db";
 import { runTool } from "@/lib/research/tools";
 
@@ -16,9 +20,10 @@ async function savedCard(userId: string, chatId: string, id: string): Promise<Ca
 export async function runCard(userId: string, chatId: string, id: string, live?: (s: AgentStep) => void): Promise<AgentReply> {
   const card = await savedCard(userId, chatId, id);
   if (!card) return { ok: false, error: "That card is no longer in this chat. Ask for the test again.", steps: [] };
+  if (card.problems?.length) return { ok: true, text: `**Nothing ran.** The card is not complete. ${card.problems.map((p) => p.text).join(" ")}`, providers: [], steps: [] };
   let step: AgentStep;
   try {
-    const out = await runTool({ userId, via: "agent", words: card.words }, card.tool, card.args);
+    const out = await runTool({ userId, via: "agent", words: card.words, ...(card.problems ? { confirmed: true } : {}) }, card.tool, card.args);
     step = { tool: card.tool, args: card.args, ok: true, result: out.data, ...(out.runId ? { runId: out.runId } : {}) };
   } catch (e) {
     const say = (e as { say?: string }).say;
@@ -26,6 +31,62 @@ export async function runCard(userId: string, chatId: string, id: string, live?:
     step = { tool: card.tool, args: card.args, ok: false, error, ...(say ? { say } : {}) };
   }
   live?.(step);
-  const text = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? step.error ?? ""}`;
+  const text = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
   return { ok: true, text, providers: [], steps: [step] };
+}
+
+/** Runs every open card, for a user who typed "run it" instead of pressing the button. Null when there is none to run. */
+export async function runOpenCards(userId: string, chatId: string, live?: (s: AgentStep) => void, stopped: () => Promise<boolean> = async () => false): Promise<AgentReply | null> {
+  const cards = await openCards(userId, chatId, true);
+  if (!cards.length) return null;
+  const blank = cards.flatMap((c) => c.problems!.map((p) => (cards.length > 1 ? `${String(c.args.symbol)}: ${p.text}` : p.text)));
+  if (blank.length) return { ok: true, text: `**Nothing ran.** The card above is not complete. ${blank.join(" ")}`, providers: [], steps: [] };
+  const steps: AgentStep[] = [], failed: string[] = [];
+  for (const c of cards) {
+    if (await stopped()) return { ok: false, error: STOPPED, steps };
+    const r = await runCard(userId, chatId, c.id, live);
+    steps.push(...r.steps);
+    if (r.ok && !r.steps.some((s) => s.ok)) failed.push(`${String(c.args.symbol)}: ${r.text}`);
+  }
+  return { ok: true, text: codeAnswer(steps) ?? failed.join("\n\n"), providers: [], steps };
+}
+
+/**
+ * The cards of the newest answer that drafted any, unless a test has run since: a later message may be about them.
+ * `lastOnly` takes them from the last answer alone, so a "yes" to a later question never starts an older test.
+ */
+export async function openCards(userId: string, chatId: string, lastOnly = false): Promise<Card[]> {
+  const rows = await db.chatMessage.findMany({ where: { chatId, chat: { userId }, role: "assistant" }, orderBy: { id: "desc" }, take: lastOnly ? 1 : 10, select: { steps: true, tested: true } });
+  for (const r of rows) {
+    if (r.tested) return [];
+    const cards = ((r.steps as unknown as AgentStep[] | null) ?? []).flatMap((s) => (s.ok && isCard(s.result) && s.result.problems ? [s.result] : []));
+    if (cards.length) return cards;
+  }
+  return [];
+}
+
+/** Changes a saved card by hand. The desk checks it again and saves it in place. No model is involved and nothing runs. */
+export async function editCard(userId: string, chatId: string, id: string, edits: Record<string, string>): Promise<{ ok: true; card: Card } | { ok: false; status: number; error: string }> {
+  const chat = await db.chatSession.findFirst({ where: { id: chatId, userId }, select: { busyUntil: true } });
+  if (!chat) return { ok: false, status: 404, error: "That chat was not found." };
+  if (chat.busyUntil && chat.busyUntil.getTime() > Date.now()) return { ok: false, status: 409, error: "This chat is still working. Change the card when it is done." };
+  const rows = await db.chatMessage.findMany({ where: { chatId, chat: { userId }, role: "assistant" }, orderBy: { id: "desc" }, take: 30, select: { id: true, steps: true } });
+  for (const r of rows) {
+    const steps = (r.steps as unknown as AgentStep[] | null) ?? [];
+    const at = steps.findIndex((s) => s.ok && isCard(s.result) && s.result.id === id);
+    if (at < 0) continue;
+    const old = steps[at].result as Card;
+    if (!old.fields) return { ok: false, status: 400, error: "This card cannot be changed by hand. Tell the agent what to change." };
+    try {
+      const { args, edited } = applyEdits(old, edits);
+      const out = await runTool({ userId, via: "agent", draft: true, words: old.words, pasted: old.pasted, cardId: id, edited }, old.tool, args);
+      const card = out.data as Card;
+      const next = steps.map((s, i) => (i === at ? { ...s, args: card.args, result: card } : s));
+      await db.chatMessage.update({ where: { id: r.id }, data: { steps: JSON.parse(JSON.stringify(next)) as object, note: stepsNote(next) } });
+      return { ok: true, card };
+    } catch (e) {
+      return { ok: false, status: 400, error: (e as { say?: string }).say ?? plainError(e instanceof Error ? e.message : "", "That change could not be made.") };
+    }
+  }
+  return { ok: false, status: 404, error: "That card is no longer in this chat. Ask for the test again." };
 }
