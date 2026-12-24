@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from engine.backtest import expand_grid
@@ -11,6 +12,7 @@ from .runner import Limits
 from .session import Session, clock
 
 PRACTICE_ACCOUNT = "Sim101"         # NinjaTrader's own simulator: the only account that runs without arming
+MICROS = {"MES": "ES", "MNQ": "NQ", "MYM": "YM", "M2K": "RTY", "MCL": "CL", "MGC": "GC"}   # same prices
 
 
 class ConfigError(ValueError):
@@ -24,45 +26,85 @@ class Config:
     armed: bool
     instrument: str
     tick_size: float
-    template: str
+    template: str                   # empty until the site names a strategy, when run_from_site is on
     params: dict
     bar_minutes: int
-    session: Session
+    session: Session | None
     limits: Limits
     history_days: int
     host: str
     port: int
     token_file: Path
     username: str                   # TopstepX login name; the API key comes from TOPSTEPX_API_KEY, never a file
+    site_url: str = ""              # the Trading Labs site to report to; its key is TRADINGLABS_API_KEY
+    site_name: str = ""
+    run_from_site: bool = False     # the site's Run button chooses the strategy and starts it
+
+
+def _strategy(template: str, params: dict, bar_minutes, session: dict) -> dict:
+    combos = expand_grid(template, {k: [v] for k, v in params.items()})
+    if len(combos) != 1:
+        raise ConfigError("every strategy setting must be a single value")
+    if not combos[0]["intraday"]:
+        raise ConfigError("live running needs intraday = true")
+    if int(bar_minutes) < 1:
+        raise ConfigError("bar_minutes must be positive")
+    return {"template": template, "params": combos[0], "bar_minutes": int(bar_minutes),
+            "session": Session(session["tz"], clock(session["open"]), clock(session["close"]))}
+
+
+def root(instrument: str) -> str:
+    """The market behind a contract name: "MNQ 03-27" and "MNQH7" are both NQ."""
+    head = instrument.split()[0]
+    m = re.fullmatch(r"([A-Z0-9]+?)[FGHJKMNQUVXZ]\d{1,2}", head)
+    head = m.group(1) if m else head
+    return MICROS.get(head, head)
+
+
+def with_strategy(cfg: Config, spec: dict) -> Config:
+    """The settings with the strategy the site named. Account, size and limits stay the computer's own."""
+    try:
+        symbol = spec["symbol"].removesuffix("_RAW")
+        if root(cfg.instrument) != MICROS.get(symbol, symbol):
+            raise ConfigError(f"the strategy was tested on {symbol}, but these settings trade {cfg.instrument}")
+        return replace(cfg, **_strategy(spec["template"], spec["params"], spec["bar_minutes"], spec["session"]))
+    except ConfigError:
+        raise
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
+        raise ConfigError(f"the strategy from the site cannot be read ({e!r})") from None
 
 
 def load(path: str | Path) -> Config:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        st, se, li = raw["strategy"], raw["session"], raw["limits"]
-        combos = expand_grid(st["template"], {k: [v] for k, v in st["params"].items()})
+        site = raw.get("site") or {}
+        from_site = site.get("run_from_site", False) is True
+        url = str(site["url"]).rstrip("/") if site else ""
+        if from_site:                       # the site names the strategy; anything here is not used
+            strategy = {"template": "", "params": {}, "bar_minutes": 0, "session": None}
+        else:
+            st = raw["strategy"]
+            strategy = _strategy(st["template"], st["params"], st["bar_minutes"], raw["session"])
+        li = raw["limits"]
         limits = Limits(contracts=int(li["contracts"]), max_contracts=int(li["max_contracts"]),
                         daily_loss=float(li["daily_loss"]),
                         flat_by=clock(li["flat_by"]) if li.get("flat_by") else None)
         cfg = Config(
             platform=raw["platform"], account=raw["account"], armed=raw.get("armed", False) is True,
-            instrument=raw["instrument"], tick_size=float(raw["tick_size"]), template=st["template"],
-            params=combos[0], bar_minutes=int(st["bar_minutes"]),
-            session=Session(se["tz"], clock(se["open"]), clock(se["close"])), limits=limits,
+            instrument=raw["instrument"], tick_size=float(raw["tick_size"]), **strategy, limits=limits,
             history_days=int(raw.get("history_days", 15)), host=raw.get("host", "127.0.0.1"),
             port=int(raw.get("port", 36987)),
             token_file=Path(raw.get("token_file") or Path.home() / "Documents" / "NinjaTrader 8" / "TradingLabs.token"),
-            username=raw.get("username", ""))
+            username=raw.get("username", ""), site_url=url, site_name=str(site.get("name", "")),
+            run_from_site=from_site)
     except KeyError as e:
         raise ConfigError(f"{path}: the setting {e} is missing") from None
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, AttributeError) as e:
         raise ConfigError(f"{path}: {e}") from None
-    if len(combos) != 1:
-        raise ConfigError("every strategy setting must be a single value")
-    if not cfg.params["intraday"]:
-        raise ConfigError("live running needs intraday = true")
-    if cfg.bar_minutes < 1 or cfg.tick_size <= 0:
-        raise ConfigError("bar_minutes and tick_size must be positive")
+    if cfg.tick_size <= 0:
+        raise ConfigError("tick_size must be positive")
+    if cfg.site_url and not re.match(r"https://|http://(localhost|127\.0\.0\.1)(:|/|$)", cfg.site_url):
+        raise ConfigError("the site url must start with https://, so that the key is not sent in the open")
     if cfg.platform not in ("ninjatrader", "topstepx"):
         raise ConfigError(f"platform {cfg.platform!r} is not supported")
     if cfg.platform == "topstepx":

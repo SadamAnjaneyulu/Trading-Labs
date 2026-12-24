@@ -11,6 +11,7 @@ from pathlib import Path
 from .app import App
 from .config import ConfigError, load
 from .ninjatrader import NinjaTrader
+from .site import Reporter, Supervisor, serve
 from .topstepx import TopstepError, TopstepX
 
 log = logging.getLogger("connector")
@@ -29,13 +30,33 @@ def main() -> None:
     folder.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(folder / "connector.log")])
-    if cfg.platform == "topstepx":
-        key = os.environ.get("TOPSTEPX_API_KEY", "")
+    topstep_key = os.environ.get("TOPSTEPX_API_KEY", "")
+    if cfg.platform == "topstepx" and not topstep_key:
+        raise SystemExit("Set the TOPSTEPX_API_KEY environment variable to your TopstepX API key.")
+
+    def make_platform(c):
+        if c.platform == "topstepx":
+            return TopstepX(c.username, topstep_key, c.account, c.instrument, c.tick_size, c.history_days)
+        return NinjaTrader(c.host, c.port, c.token_file, c.account, c.instrument, c.history_days)
+
+    if cfg.site_url:
+        key = os.environ.get("TRADINGLABS_API_KEY", "")
         if not key:
-            raise SystemExit("Set the TOPSTEPX_API_KEY environment variable to your TopstepX API key.")
-        platform = TopstepX(cfg.username, key, cfg.account, cfg.instrument, cfg.tick_size, cfg.history_days)
-    else:
-        platform = NinjaTrader(cfg.host, cfg.port, cfg.token_file, cfg.account, cfg.instrument, cfg.history_days)
+            raise SystemExit("Set the TRADINGLABS_API_KEY environment variable to a key made in the site's Settings.")
+        if (folder / "STOP").exists():
+            raise SystemExit(f"{folder / 'STOP'} exists. Delete it to run again.")
+        try:
+            sup = Supervisor(cfg, make_platform, folder)
+        except (RuntimeError, TopstepError, OSError) as e:
+            raise SystemExit(str(e))
+        log.info("%s on %s %s, %d contract(s), daily loss limit %.2f. Reporting to %s. %s",
+                 "Waiting for Run on the site" if cfg.run_from_site else cfg.template, cfg.account, cfg.instrument,
+                 cfg.limits.contracts, cfg.limits.daily_loss, cfg.site_url,
+                 f"To stop: Stop on the site, Ctrl+C, or create {folder / 'STOP'}")
+        serve(sup, Reporter(cfg.site_url, key, sup.status()))
+        return
+
+    platform = make_platform(cfg)
     try:
         app = App(cfg, platform, folder)
     except RuntimeError as e:
@@ -63,6 +84,7 @@ def main() -> None:
                 app.handle(platform.events.get(timeout=0.2), time.time_ns() // 1000)
             except queue.Empty:
                 pass
+        app.disarm()
     finally:
         platform.close()
 

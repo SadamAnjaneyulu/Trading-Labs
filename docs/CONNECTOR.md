@@ -2,7 +2,7 @@
 
 The connector is a small program on **your own computer**. It watches live bars, applies the same rules as the
 backtest (`services/engine/engine/live.py`) and places orders on NinjaTrader 8 or TopstepX. The website never
-sends an order.
+sends an order: at most it tells your computer to run or stop.
 
 **Status:** tested against stand in platforms only. It has not run on a real NinjaTrader or TopstepX account yet.
 
@@ -33,6 +33,33 @@ Start on `Sim101`, NinjaTrader's simulator. Any other account needs `"armed": tr
    The key is never stored in a file.
 
 Start on a practice account.
+
+## Run and Stop from the website
+
+1. In the site's Settings, make an API key.
+2. Add this to `settings.json`:
+
+   ```json
+   "site": { "url": "https://your-site", "run_from_site": true }
+   ```
+
+3. In the same window: `set TRADINGLABS_API_KEY=your key`, then `python -m connector settings.json`.
+4. On the site, open Strategies, Live. Pick a stored US futures test, then press Run.
+
+The site takes the strategy, bar size and hours from that test, so `strategy` and `session` in your file are not
+used. Account, contract, size and loss limits come only from your file. A test runs only on its own market (a test
+on NQ runs on NQ or MNQ). With `"run_from_site": false` the program runs the strategy in your file, and the site
+shows it and can stop it.
+
+- **Stop and flatten** reaches your computer within about 5 seconds, only while the site is reachable. Ctrl+C and
+  the `STOP` file always work.
+- If the program or the computer dies while running, it carries on when you start it again, until you press Stop.
+  After Ctrl+C or a halt, it waits for a new Run.
+- The program checks in every 5 seconds, which keeps the site's database awake. Neon's free plan allows about 400
+  such hours a month, so close the program when you are not trading.
+- Topstep requires orders to come from your own device and bans VPS, VPN and remote order relays. Orders here are
+  made and sent by your computer, but a website Run button may still count. Ask Topstep support first, and keep
+  `run_from_site` false for TopstepX until they agree.
 
 ## Settings
 

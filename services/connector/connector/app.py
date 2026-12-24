@@ -5,6 +5,7 @@ import csv
 import json
 import logging
 import os
+from collections import deque
 from pathlib import Path
 
 from .config import Config
@@ -14,6 +15,15 @@ from .session import BarBuilder
 log = logging.getLogger("connector")
 
 FILL_FIELDS = ["ts", "tag", "role", "side", "qty", "price", "model"]
+
+
+def recent_fills(path: Path, n: int = 20) -> deque:
+    if not path.exists():
+        return deque(maxlen=n)
+    with path.open(newline="", encoding="utf-8") as f:
+        rows = deque(csv.DictReader(f), maxlen=n)
+    return deque(({"ts": int(r["ts"]), "tag": r["tag"], "role": r["role"], "side": int(r["side"]), "qty": int(r["qty"]),
+                   "price": float(r["price"]), "model": float(r["model"]) if r["model"] else None} for r in rows), maxlen=n)
 
 
 class App:
@@ -38,6 +48,9 @@ class App:
         self.ready = False              # False until the platform has sent history and its fills
         self._deadline = None
         self._resumed = False
+        self._stop_why = None
+        self.day_pnl = None
+        self.recent = recent_fills(self.fills_file)
 
     def save(self, state: dict) -> None:
         tmp = self.state_file.with_suffix(".tmp")
@@ -52,6 +65,7 @@ class App:
             if new:
                 w.writeheader()
             w.writerow(row)
+        self.recent.append(dict(row))
         log.info("fill %(role)s side %(side)+d x%(qty)d at %(price)s (backtest assumes %(model)s)", row)
 
     def handle(self, event: tuple, now: int) -> None:
@@ -77,6 +91,9 @@ class App:
                 self._resumed = True
                 r.resume()
             self.ready = True
+            if self._stop_why:
+                r.halt(self._stop_why)
+                self._stop_why = None
             log.info("connected: %d bars of history", len(self.builder.bars))
         elif kind == "disconnected":
             self.ready = False
@@ -84,6 +101,7 @@ class App:
         elif kind == "reject":
             r.on_reject(event[1], event[2])
         elif kind == "account":
+            self.day_pnl = event[2]
             if self.ready:
                 r.on_account(event[1], event[2])
         elif kind == "status":
@@ -100,6 +118,23 @@ class App:
     def shutdown(self) -> None:
         """Ctrl+C: take back resting entries and close what this program opened."""
         self.runner.halt("the program was stopped")
+
+    def request_stop(self, why: str) -> None:
+        """Stop from the site. Before the platform has answered, it is done the moment it does."""
+        if self.ready:
+            self.runner.halt(why)
+        else:
+            self._stop_why = why
+
+    def flat(self) -> bool:
+        """Nothing held and nothing resting, as far as this program's own orders go."""
+        return not self.runner.position() and all(o.done for o in self.runner.orders.values())
+
+    def disarm(self) -> None:
+        """Leaving while flat: cancel the platform's backup flatten, so it never touches a later hand trade."""
+        if self.flat() and self._deadline is not None:
+            self._deadline = None
+            self.platform.flat_deadline(0)
 
     def _set_deadline(self, day) -> None:
         """Tell the platform when to be flat even if this program dies."""

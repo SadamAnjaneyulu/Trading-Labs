@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { listStrategies } from "@/lib/data";
+import { listPlatforms, listStrategies } from "@/lib/data";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { PlatformRunners } from "@/components/PlatformRunners";
 import { stageName } from "@/lib/constants";
 import { isNum, num, pct, pf } from "@/lib/format";
 import { Empty, PageHeader } from "@/components/ui";
@@ -8,12 +10,28 @@ export const metadata = { title: "Live" };
 
 export default async function Live() {
   const rows = (await listStrategies()).filter((r) => r.stage === "live" || r.stage === "paper");
+  const platforms = await listPlatforms();
   return (
     <>
       <PageHeader title="Live" actions={<Link className="btn" href="/app/prop">Check strategy health</Link>}>
         Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
         drop is usually the first sign that the backtest edge was selection noise or curve fitting.
       </PageHeader>
+      <h2 className="mb-2 text-[19px] font-bold">Futures platforms</h2>
+      {platforms.runners.length === 0 ? (
+        <div className="panel mb-6">
+          <Empty title="No computer connected yet">
+            Orders are sent by a small program on your own computer, not by this site. Set it up once with docs/CONNECTOR.md in the
+            repository and it appears here, where you choose a tested strategy and press Run.
+          </Empty>
+        </div>
+      ) : (
+        <div className="mb-6">
+          <AutoRefresh seconds={5} />
+          <PlatformRunners {...platforms} />
+        </div>
+      )}
+      <h2 className="mb-2 text-[19px] font-bold">Forward results</h2>
       {rows.length === 0 ? (
         <div className="panel">
           <Empty title="Nothing in paper or live yet">
