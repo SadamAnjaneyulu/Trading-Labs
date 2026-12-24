@@ -13,6 +13,9 @@ const EVERY_MS = 500;
 const FULL_EVERY_MS = 5_000;
 const MOVE_EVERY_MS = 60_000;
 const STRIKES_CHOSEN = 20, STRIKES_OTHER = 12, OTHER_EXPIRIES = 2;
+// Stream names of the indices themselves. ICICI's SDK documents NIFTY 50. NIFTY BANK is the NSE name and is
+// not documented: when nothing arrives for it, the page goes on showing the one minute prices.
+const INDEX_STREAM: Record<string, string> = { NIFTY: "NIFTY 50", CNXBAN: "NIFTY BANK" };
 
 const Query = z.object({
   code: z.string().regex(/^[A-Z0-9&-]{2,20}$/),
@@ -24,7 +27,7 @@ const reply = (body: unknown, status: number) => Response.json(body, { status, h
 /**
  * GET ?code=NIFTY[&expiry=2026-03-10][&centre=22000]: server sent events.
  * `meta` once (expiries and daily closes), then `tick` with what changed every half second, the whole `chain`
- * every five seconds, and `problem` if it cannot go on.
+ * every five seconds, `index` when the index itself has a new price, and `problem` if it cannot go on.
  */
 export async function GET(req: Request) {
   const userId = (await auth())?.user?.id;
@@ -64,16 +67,18 @@ export async function GET(req: Request) {
           ...nearStrikes(list, chosen, at, STRIKES_CHOSEN).map((contract) => ({ contract, depth: true })),
           ...others.flatMap((d) => nearStrikes(list, d, at, STRIKES_OTHER).map((contract) => ({ contract, depth: false }))),
         ];
-        const feed = await openStream(market(code).options, wants(middle), login.sessionToken);
+        const feed = await openStream(market(code).options, wants(middle), login.sessionToken, undefined, INDEX_STREAM[code]);
         close = feed.close;
         if (stopped) return feed.close();
         let centred = middle, movedAt = 0;
         const meta = () => send("meta", { expiries, expiry: chosen, closes, subscribed: feed.subscribed(), centre: centred });
         meta();
         const until = Date.now() + HOLD_MS;
-        let fullAt = 0, connected = true;
+        let fullAt = 0, connected = true, indexAt = 0;
         while (!stopped && Date.now() < until) {
           await new Promise((r) => setTimeout(r, EVERY_MS));
+          const index = feed.index();
+          if (index && index.at !== indexAt) { indexAt = index.at; send("index", index); }
           const changes = feed.changes();
           const state = Date.now() - fullAt >= FULL_EVERY_MS ? feed.state() : null;
           if (state) {
