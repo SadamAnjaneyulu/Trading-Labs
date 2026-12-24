@@ -51,6 +51,11 @@ export const BASE_COSTS: Record<string, BaseCost> = {
     tickSize: 0.05, pointValue: 65, costPerContract: 990, slippagePoints: 0.1,
     source: `NSE: lot size 65 (from 30 Dec 2025, current for Dec 2026 to Feb 2027 contracts), tick Rs 0.05. Round trip Rs 990 for one lot at Nifty 25,652 (16 Dec 2026 close, about Rs 16.67 lakh): STT Rs 834, NSE transaction charge 0.00183% each side Rs 61, stamp Rs 33, SEBI Rs 3, GST Rs 19, brokerage Rs 40. ${INDIA} ${SLIP}`,
   },
+  BANKNIFTYFUT: {
+    name: "Nifty Bank futures", assetClass: "Index future", exchange: "NSE", currency: "INR", timezone: "Asia/Kolkata",
+    tickSize: 0.2, pointValue: 30, costPerContract: 1126, slippagePoints: 0.4,
+    source: `Lot size 30 (Quantsapp lot size page, Dec 2026). Round trip Rs 1,126 for one lot at Nifty Bank 63,580 (17 Dec 2026 close, about Rs 19.07 lakh): STT Rs 954, NSE transaction charge 0.00183% each side Rs 70, stamp Rs 38, SEBI Rs 4, GST Rs 20, brokerage Rs 40. ${INDIA} Tick Rs 0.20 is an assumption. ${SLIP}`,
+  },
   SENSEXFUT: {
     name: "Sensex futures", assetClass: "Index future", exchange: "BSE", currency: "INR", timezone: "Asia/Kolkata",
     tickSize: 0.05, pointValue: 20, costPerContract: 925, slippagePoints: 0.1,

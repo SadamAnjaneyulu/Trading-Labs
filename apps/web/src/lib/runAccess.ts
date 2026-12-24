@@ -1,3 +1,4 @@
+import { ownMessages } from "./pasted";
 /**
  * Which earlier results a chat may open. Every chat starts fresh, so a model cannot read what another chat found and
  * shape the next idea with it. A run is open when this chat made it, or when the user wrote its id here. Pure.
@@ -19,7 +20,7 @@ export function chatAccess(rows: Row[]): ChatAccess {
   return {
     ids: new Set([...notes.matchAll(/ \((?:run|job) id ([\w-]+)\)\]?$/gm)].map((m) => m[1])),
     said: rows.filter((r) => r.role === "user").map((r) => r.content).join("\n"),
-    asked: rows.slice(rows.findLastIndex((r) => r.tested) + 1).filter((r) => r.role === "user").map((r) => r.content).join("\n"),
+    asked: ownMessages([...rows.slice(0, rows.findLastIndex((r) => r.tested) + 1).filter((r) => r.role !== "user"), ...rows.slice(rows.findLastIndex((r) => r.tested) + 1)]).join("\n"),
   };
 }
 

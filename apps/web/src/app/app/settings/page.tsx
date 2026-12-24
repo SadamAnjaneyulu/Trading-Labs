@@ -6,11 +6,23 @@ import { ApiKeysPanel } from "@/components/ApiKeysPanel";
 import { isAdminEmail } from "@/lib/admin";
 import { ConventionsPanel } from "@/components/ConventionsPanel";
 import { conventionsFile } from "@/lib/research/conventions";
+import { ModelPanel } from "@/components/ModelPanel";
+import { agentEnv } from "@/lib/agentEnv";
+import { configured } from "@/lib/ai";
+import { db } from "@/lib/db";
+import { CASES, summarise } from "@/lib/modelCases";
+import { LessonList } from "@/components/LessonList";
 
 export const metadata = { title: "Settings and backup" };
 
 export default async function Settings() {
   const session = await auth();
+  const calls = isAdminEmail(session?.user?.email)
+    ? await db.agentCall.findMany({ where: { at: { gt: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { at: "desc" }, take: 2_000 }).catch(() => [])
+    : [];
+  const lessons = isAdminEmail(session?.user?.email)
+    ? await db.lesson.findMany({ where: { userId: session!.user!.id }, orderBy: { id: "desc" }, select: { id: true, asked: true, text: true, active: true } }).catch(() => [])
+    : [];
   async function doSignOut() {
     "use server";
     await signOut({ redirectTo: "/" });
@@ -23,6 +35,8 @@ export default async function Settings() {
       <SettingsClient signOutAction={doSignOut} user={{ name: session?.user?.name ?? "", email: session?.user?.email ?? "" }} />
       {isAdminEmail(session?.user?.email) && (
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <ModelPanel providers={configured(agentEnv())} stats={summarise(calls)} cases={CASES.map((c) => c.name)} />
+          <LessonList lessons={lessons} />
           <ApiKeysPanel />
           <ConventionsPanel template={conventionsFile()} />
           <section className="panel">

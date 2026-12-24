@@ -62,6 +62,9 @@ function exitText(template: Template, p: Record<string, unknown>): string {
   return [stop, target, own, p.intraday === true ? "closed at the session's end" : ""].filter(Boolean).join(", ");
 }
 
+/** A template's settings in words. */
+export const describeRule = (template: Template, params: Record<string, unknown>) => ({ entry: ENTRY[template](params), exit: exitText(template, params) });
+
 /**
  * The entry and exit of a named setup, for the parts the model left out. Null when the user's words do not carry them:
  * then the rule really is missing and has to be asked for.
@@ -145,6 +148,14 @@ function statedSize(words: string, kind: "stop" | "target"): Said<Size> | null {
 
 const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${v} points`, pct: (v) => `${v}%`, r: (v) => `${v} times the risk`, range: () => "the other side of the range" };
 
+const MID_TARGET = /(?:\btp\b|\btarget|take[\s-]*profit)\s*(?:is\s+|at\s+|=\s*|:\s*)?(?:the\s+)?(?:mid(?:dle)?\b|mean\b)/gi;
+
+/** The user's latest word on the target is the middle of the band. */
+export function wantsMidTarget(words: string): boolean {
+  const mid = lastSaid(words, MID_TARGET, () => true), size = statedSize(words, "target");
+  return mid !== null && (size === null || mid.at > size.at);
+}
+
 /**
  * A setting that says something other than what the user typed. A model that drops "long only" or writes a 3 point stop
  * for 30 would test another rule and report it as theirs.
@@ -152,6 +163,8 @@ const SHOWN: Record<Size["type"], (v?: number) => string> = { points: (v) => `${
 export function contradicted(params: Record<string, unknown>, words: string): string | null {
   const bad: string[] = [];
   const said = statedSettings(words);
+  if ("mult" in params && "length" in params && wantsMidTarget(words) && params.target_type !== "mid")
+    bad.push("the user's target is the middle of the band, so set target_type to mid and target_value to 0");
   if (said.direction && params.direction !== said.direction) bad.push(`the user said ${said.direction === "both" ? "both directions" : `${said.direction} only`} and params.direction is ${String(params.direction)}`);
   if (said.intraday !== undefined && params.intraday !== said.intraday) bad.push(said.intraday ? "the user's trade closes with its day, so set overnight to false" : "the user holds overnight, so set overnight to true");
   for (const k of ["stop", "target"] as const) {
@@ -361,4 +374,28 @@ export function bandPlan(said: string[]): BandPlan | null {
     ask: `Understood: fade the ${mult} SD bands on ${named.map((i) => i.symbol).join(", ")}, each with its own bands, stop ${points} points beyond the band, target the middle.\n\n` +
       `One thing you did not say: the bar size.\n\nA) 5 minute (recommended)\nB) 15 minute\n\nReply A or B. I will also assume ${assumed.filter((x) => !x.endsWith("minute bars")).join("; ")}. Say if any of that is wrong.`,
   };
+}
+
+const BAR_SAID = /\b(\d{1,3})\s*-?\s*(m|min|mins|minutes?|h|hr|hours?)\b(?=[^.,;\n]{0,12}\b(?:bars?|candles?|charts?|time\s?frame)\b)/gi;
+
+/**
+ * What the user has already said, for a request that arrives over several messages: a model that guesses early tends
+ * to stay with the guess. Only what the words plainly say is listed, and nothing is filled in.
+ */
+export function ruleSoFar(said: string[]): string | null {
+  if (said.length < 2) return null;
+  const all = said.join("\n");
+  const facts: string[] = [];
+  const indices = INDEX_NAMES.filter((i) => i.re.test(all)).map((i) => i.symbol);
+  if (indices.length) facts.push(`instruments named: ${indices.join(", ")}`);
+  const bar = [...all.matchAll(BAR_SAID)].at(-1);
+  if (bar) facts.push(`bar size: ${bar[1]}${bar[2][0].toLowerCase()}`);
+  const { direction, intraday } = statedSettings(all);
+  if (direction) facts.push(`direction: ${direction === "both" ? "both" : `${direction} only`}`);
+  if (intraday !== undefined) facts.push(intraday ? "closes the same day" : "held overnight");
+  for (const k of ["stop", "target"] as const) {
+    const size = statedSize(all, k);
+    if (size) facts.push(`${k}: ${SHOWN[size.value.type](size.value.value)}`);
+  }
+  return facts.length ? `The user has said so far (a later message wins): ${facts.join("; ")}.` : null;
 }

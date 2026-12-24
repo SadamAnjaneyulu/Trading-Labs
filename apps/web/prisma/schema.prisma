@@ -509,3 +509,34 @@ model TestTurn {
   token String
   until DateTime @db.Timestamptz(3)
 }
+
+/// One model call of the in app agent. No prompt, answer or key is kept.
+model AgentCall {
+  id        Int      @id @default(autoincrement())
+  at        DateTime @default(now()) @db.Timestamptz(3)
+  provider  String
+  model     String
+  outcome   String   @default("pending")
+  ms        Int?
+  tokensIn  Int      @default(0)
+  tokensOut Int      @default(0)
+  /// The provider did not report usage, so the tokens are our own count.
+  estimated Boolean  @default(false)
+  testCase  String?
+  passed    Boolean?
+
+  @@index([provider, at])
+}
+
+/// A correction the user typed about how a request was read. Never about results.
+model Lesson {
+  id        Int      @id @default(autoincrement())
+  userId    String
+  /// The request it came from, to find similar ones.
+  asked     String
+  text      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId])
+}

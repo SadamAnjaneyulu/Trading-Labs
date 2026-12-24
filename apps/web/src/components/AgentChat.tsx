@@ -6,6 +6,10 @@ import { usePathname } from "next/navigation";
 import type { AgentStep, Provider } from "@/lib/ai";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { PROVIDER_NAMES } from "@/lib/agentProviders";
+import { TeachButton } from "./TeachButton";
+import { FROM_RUNS } from "@/lib/answer";
+import { CARD_TEXT, isCard, type Card } from "@/lib/card";
+import { TestCard } from "./TestCard";
 import { loadResults, Result } from "./LazyResult";
 import { evidence, notChecked } from "@/lib/evidence";
 import { lotWarning } from "@/lib/baseCosts";
@@ -44,7 +48,7 @@ type Chat = Live & {
   /** The chat on screen, or null for a new one. */
   chatId: string | null;
   /** Asks in the chat on screen, or in a new one with fresh. Returns the chat's id, or null when nothing was sent. */
-  send: (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper }) => string | null;
+  send: (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper; card?: string }) => string | null;
   /** Stops the answer the chat on screen is working on. */
   stop: () => Promise<void>;
   newChat: () => void;
@@ -203,7 +207,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
   }, [put, reread]);
 
   const send = useCallback(
-    (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper }) => {
+    (q: string, opts?: { fresh?: boolean; replace?: number; paper?: Paper; card?: string }) => {
       const question = q.trim();
       const now = opts?.fresh ? null : chatRef.current;
       if (!question || (now && (liveRef.current[now]?.busy || liveRef.current[now]?.opening))) return null;
@@ -236,7 +240,7 @@ export function AgentChatProvider({ children }: { children: React.ReactNode }) {
           }, PAINT_MS);
         };
         try {
-          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace, paper: opts?.paper, stream: true }) });
+          res = await fetch("/api/assistant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chatId: id, question, page, replace, paper: opts?.paper, card: opts?.card, stream: true }) });
           status = res.status;
           if (res.headers.get("content-type")?.includes("ndjson")) ({ reply: j, status } = await followAnswer(res, draw));
           else j = await res.json();
@@ -336,10 +340,14 @@ export function useAgentChat(): Chat {
 }
 
 /** Says what stands behind an answer, from the steps that ran and not from the model's words. */
-function Basis({ steps }: { steps?: AgentStep[] }) {
+function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
   const e = evidence(steps);
+  if (text.includes(CARD_TEXT))
+    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14px] text-mute">Waiting for you. Nothing has run.</p>;
+  if (text.includes(FROM_RUNS))
+    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
   if (e.kind === "tested")
-    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. The text is written by the model; the tables and charts below come from the test itself, so trust them over the text.</p>;
+    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14px] text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
   return (
     <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14.5px] text-mute">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
@@ -460,6 +468,10 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
     send(q);
   };
 
+  const runCard = (id: string) => {
+    if (!busy && !opening) send("Run the test card.", { card: id });
+  };
+
   const submitTyped = () => {
     if (!paper) return submit(text);
     if (busy || opening) return;
@@ -524,7 +536,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               <div className="mb-1.5 text-[14px] font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${PROVIDER_NAMES[m.provider]}` : ""}`}
               </div>
-              {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} />}
+              {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} text={m.content} />}
               {edit && edit.id === m.id && edit.chat === chatId ? (
                 <div className="flex flex-col gap-2">
                   <textarea
@@ -554,7 +566,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               {m.steps?.map((st, k) => !st.ok && st.say && m.steps!.slice(k + 1).some((x) => x.ok && x.tool === st.tool) ? null : (
                 <div key={k} className="mt-3 min-w-0">
                   <p className={`text-[14px] ${st.ok || st.say ? "text-mute" : "text-loss"}`}>
-                    {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : (STEP_NAMES[st.tool] ?? st.tool)}
+                    {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : isCard(st.result) ? "Test card" : (STEP_NAMES[st.tool] ?? st.tool)}
                     {st.ok ? "" : `: ${st.say ?? st.error}`}
                   </p>
                   {st.closed && !msgs.slice(i + 1).some((x) => x.role === "user" && x.content.includes(st.closed!.id)) && (
@@ -562,9 +574,9 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                       Open &quot;{st.closed.label}&quot; in this chat
                     </button>
                   )}
-                  {st.ok && <LotWarning args={st.args} />}
+                  {st.ok && !isCard(st.result) && <LotWarning args={st.args} />}
                   {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
-                  {st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
+                  {st.ok && isCard(st.result) ? <TestCard card={st.result} busy={busy} onRun={() => runCard((st.result as Card).id)} /> : st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
                   {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
                     <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
@@ -587,6 +599,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   Save as strategy
                 </Link>
               ))}
+              {m.role === "assistant" && !(busy && i === msgs.length - 1) && msgs[i - 1]?.role === "user" && <TeachButton asked={msgs[i - 1].content} />}
               {m.role === "assistant" && m.content && m.content !== STOPPED && !(busy && i === msgs.length - 1) && (
                 <button
                   type="button"

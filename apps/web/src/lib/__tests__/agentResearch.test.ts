@@ -116,6 +116,12 @@ describe("out of sample lock", () => {
   });
 });
 
+/** A grid from the agent needs days already held back, and stored bars to build from. */
+function heldBackFrom(day: string) {
+  h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date(`${day}T00:00:00Z`) }));
+  h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+}
+
 describe("search size", () => {
   const run = (status: string, ...ideas: [string, number[]][]) => ({ summary: { status }, grid: { ideas: ideas.map(([symbol, a]) => ({ ...s, symbol, params: { a, b: [1, 2] } })) } });
   it("counts a bulk run's combinations on this series only, and not a run that never started", () => {
@@ -123,6 +129,7 @@ describe("search size", () => {
     expect(bulkCombinations(runs, s)).toEqual({ combinations: 6, runs: 1 });
   });
   it("shows them on the next backtest", async () => {
+    heldBackFrom("2026-01-01");
     h.db.searchRun.findMany = vi.fn(async () => [run("done", ["NIFTY", [1, 2, 3]])]);
     h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
     const r = await runTool(ctx, "run_backtest", { ...s, hours: "09:15-15:30 Asia/Kolkata", template: "gap", params: { gap_pct: 1 }, execution: ex });
@@ -238,6 +245,7 @@ describe("site control tools", () => {
 
 describe("lot size check", () => {
   it("refuses a wrong lot size before the test runs", async () => {
+    heldBackFrom("2026-01-01");
     h.engine.backtest = vi.fn();
     await expect(runTool(ctx, "run_backtest", { ...s, template: "ma_cross", params: {}, execution: { ...ex, point_value: 50 } })).rejects.toThrow(/NIFTY point value is 65/);
     expect(h.engine.backtest).not.toHaveBeenCalled();
@@ -666,6 +674,7 @@ describe("test_idea", () => {
   });
 
   it("fills missing settings for the agent's other tools, and leaves them required for outside callers", async () => {
+    heldBackFrom("2026-01-01");
     h.engine.lakeBars = vi.fn(async () => ({ rows: 1, truncated: true, columns: { open: [12000] } }));
     h.engine.backtest = vi.fn(async () => ({ template: "gap", combinations: 1, bars: 1, sessions: 1, first_session: "a", last_session: "b", execution: ex, rows: [] }));
     const ask = { ...s, template: "gap", params: { gap_pct: 1 } };
@@ -835,5 +844,45 @@ describe("correlation of two instruments", () => {
     expect(startingGroups("", "find correlation in nifty and reliance")).toContain("compare");
     expect(startingGroups("", "does bank nifty lead or lag nifty")).toContain("compare");
     expect(startingGroups("", "backtest a breakout on nifty")).toEqual(["backtest"]);
+  });
+});
+
+describe("the test card", () => {
+  const drafting = { userId: "u", via: "agent" as const, draft: true, words: "15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk" };
+  const sent = { market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: { direction: "both", range_bars: 3, stop_type: "range", target_type: "r", target_value: 2, intraday: true }, entry: "break of the range", exit: "stop or target" };
+  it("is drafted without running, counting or locking anything", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+    h.engine.window = vi.fn();
+    const r = await runTool(drafting, "test_idea", sent);
+    expect(r.data).toMatchObject({ kind: "card", tool: "test_idea", notTested: [] });
+    expect((r.data as { rows: { label: string }[] }).rows.map((x) => x.label)).toContain("Cost a round trip");
+    expect(h.engine.window).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+    expect(h.db.oosLock.create).not.toHaveBeenCalled();
+  });
+  it("is refused for a future the desk knows nothing about", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "cme", symbol: "ES", timeframe: "1m" }], options: [] }));
+    await expect(runTool(drafting, "test_idea", { ...sent, market: "cme", symbol: "ES", hours: "09:30-16:00 America/New_York" })).rejects.toThrow(/no point value/);
+  });
+});
+
+describe("a rule the model wrote", () => {
+  const drafting = { userId: "u", via: "agent" as const, draft: true, words: "buy the sweep of yesterday's low" };
+  const code = "PARAMS = {}\ndef strategy(bars, ex):\n    return []\n";
+  it("is drafted with its code and does not run", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ market: "nse", symbol: "NIFTY", timeframe: "1m" }], options: [] }));
+    h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: {} }));
+    h.engine.window = vi.fn();
+    const r = await runTool(drafting, "test_idea", { market: "nse", symbol: "NIFTY", timeframe: "5m", code, entry: "sweep", exit: "session close" });
+    expect(r.data).toMatchObject({ kind: "card", code });
+    expect((r.data as { notTested: string[] }).notTested[0]).toMatch(/written by the AI/);
+    expect(h.engine.window).not.toHaveBeenCalled();
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
+  });
+  it("is drafted for a code run too", async () => {
+    h.engine.lakeBars = vi.fn(async () => ({ rows: 1, truncated: true, columns: { open: [20000] } }));
+    const r = await runTool(drafting, "run_python_strategy", { market: "nse", symbol: "NIFTY", timeframe: "1m", code, execution: ex, n_trials: 1 });
+    expect(r.data).toMatchObject({ kind: "card", tool: "run_python_strategy", code });
+    expect(h.db.searchRun.create).not.toHaveBeenCalled();
   });
 });

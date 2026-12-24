@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_GATES, GATES, type GateThresholds, type Validation } from "@/lib/constants";
 import { evaluateGates } from "@/lib/gates";
@@ -7,7 +8,9 @@ import { applyPaper, books } from "@/lib/paperStore";
 import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
-import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
+import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
+import { theirCosts } from "@/lib/theirCosts";
+import { AI_WRITTEN, aiRows, notTested, ruleRows, sourceOf, type Card, type CardTool } from "@/lib/card";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
@@ -33,7 +36,7 @@ import { datasetFilters, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
-import { contradicted, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
+import { contradicted, wantsMidTarget, type Template, droppedExit, liftParams, normalHours, optionsAsked, rangeBars, setupRules, statedSettings } from "./setups";
 import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
@@ -46,7 +49,9 @@ import { ALL_STOCKS, universeSummary } from "./universeTypes";
  * so every caller gets the same checks, the same research ledger entries and the same OOS tracking.
  */
 
-export type ToolContext = { userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource>;
+export type ToolContext = {
+  /** A test is only drafted as a card, for the user to run. Set for the in app agent. */
+  draft?: boolean; userId: string; via: "agent" | "api" | "mcp" | "app"; client?: string; t0?: number; sources?: Record<string, SettingSource>;
   /** The run an edited test was changed from, kept with the new run. */
   editedFrom?: string;
   /** What the user wrote about the idea in hand (agent only). A named setup's rules are read from it. */
@@ -534,7 +539,9 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   args = await shaped(ctx.userId, name, args);
+  if (ctx.via === "agent") args = theirCosts(args, ctx.words ?? "");
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
+  if (name === "run_backtest") args = await agentGrid(ctx, args);
   const filled = await fillMissing(ctx, name, args);
   args = filled.args;
   // A crypto test given no fee is charged the exchange's published one, and the run says so.
@@ -602,9 +609,96 @@ function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"][
   if (wrong) throw new ToolInputError(wrong, RETRYING);
 }
 
+/**
+ * A target smaller than what a round trip costs cannot win. It runs only if the user typed that target, and then the
+ * result says so. Returns that warning, or null.
+ */
+function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string): string | null {
+  if (params.target_type !== "points") return null;
+  const costs = e.cost_per_contract / e.point_value + 2 * e.slippage_points, about = Math.round(costs * 10) / 10;
+  let warning: string | null = null;
+  for (const target of [params.target_value].flat().map(Number)) {
+    if (target > costs) continue;
+    if (!new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words))
+      throw new ToolInputError(
+        `A ${target} point target cannot win here: one round trip costs about ${about} points. Nothing ran and no try was counted. Tell the user this and ask which target they want.`,
+        `Not run: a ${target} point target is smaller than the ${about} points a round trip costs.`,
+      );
+    warning = `A ${target} point target is smaller than the ${about} points one round trip costs, so those trades cannot make money.`;
+  }
+  return warning;
+}
+
+/**
+ * The agent's grid, made runnable and honest, before anything is filled in: what the user did not say is dropped, India's
+ * bars are built from the stored 1 minute ones, held back days stay shut and a middle band target is not swapped.
+ */
+async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
+  const a = { ...((args ?? {}) as Record<string, unknown>) };
+  if (ctx.via !== "agent" || typeof a.market !== "string" || typeof a.symbol !== "string" || typeof a.timeframe !== "string") return args;
+  const words = ctx.words ?? "";
+  if (a.template === "band_fade" && wantsMidTarget(words) && (a.params as { target_type?: unknown } | undefined)?.target_type !== "mid")
+    throw new ToolInputError("Nothing ran. The user's target is the middle of the band: set target_type to mid and target_value to 0, or ask them before changing it.");
+  if (words && !DATES_SAID.test(words)) { delete a.start; delete a.end; }
+  if (words && !SETTINGS_SAID.test(words)) delete a.execution;
+  const crypto = isCryptoMarket(a.market.toLowerCase());
+  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, crypto ? [] : (await engine.lakeHoldings()).series);
+  if ("error" in found) throw new ToolInputError(found.error);
+  missingFacts(found, await savedInstrument(ctx.userId, found.market, found.symbol), a.execution as { point_value?: number } | undefined);
+  const lock = await lockStart(ctx.userId, found);
+  if (!lock)
+    throw new ToolInputError(`Nothing ran. No days of ${instrument(found)} are held back yet. Call test_idea with this rule and the same lists of values: it sets the newest days aside and searches the rest.`);
+  const end = typeof a.end === "string" && Date.parse(a.end) < Date.parse(lock) ? a.end : dayBefore(lock);
+  return { ...a, ...found, end };
+}
+
+type Facts = { market: string; symbol: string };
+
+/** A future the desk knows nothing about would run at point value 1 and no cost, and report numbers that mean nothing. */
+function missingFacts(found: Facts, saved: { pointValue?: number | null } | null, given: { point_value?: number } | undefined) {
+  if (isCryptoMarket(found.market) || /^(nse|bse)$/.test(found.market) || saved?.pointValue != null || given?.point_value != null || baseCostFor(found.symbol)) return;
+  throw new ToolInputError(
+    `Nothing ran. The desk has no point value or costs for ${found.symbol}. Ask the user to save the instrument on the Data page.`,
+    `Not run: there is no point value or cost saved for ${found.symbol}. Save the instrument on the Data page.`,
+  );
+}
+
+const money = (n: number) => `${Math.round(n * 100) / 100}`;
+
+/** The card for one drafted test. Nothing is run or counted here. */
+function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, params: Record<string, unknown>, on: { name: string; bars: string },
+  execution: { point_value: number; cost_per_contract: number; slippage_points: number; fee_pct?: number }, sources: Record<string, string | undefined>, warnings: string[] = []): ToolResult {
+  const words = ctx.words ?? "";
+  const row = (label: string, value: string, key: string) => ({ label, value, from: sources[key] ?? "worked out by the desk" });
+  const data: Card = {
+    kind: "card", id: randomUUID(), tool, args: a as Record<string, unknown>, words,
+    rows: [
+      { label: "Instrument", value: on.name, from: "your words" },
+      { label: "Bars", value: on.bars, from: sourceOf(on.bars, words) },
+      ...ruleRows(template, params, words),
+      row("Point value", money(execution.point_value), "point_value"),
+      row("Cost a round trip", money(execution.cost_per_contract), "cost_per_contract"),
+      ...(execution.fee_pct ? [row("Fee", `${execution.fee_pct}%`, "fee_pct")] : []),
+      row("Slippage, points", execution.slippage_points ? money(execution.slippage_points) : "0.01% of price", "slippage_points"),
+      { label: "Held back", value: "the newest 30% of days", from: "desk rule" },
+    ],
+    notTested: [...notTested(words, template), ...warnings],
+  };
+  return { summary: "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
+/** Tools whose rule or search is the model's own making. */
+const AI_MADE = new Set<ToolName>(["run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
+
+function aiCard(ctx: ToolContext, tool: CardTool, args: object, warnings: string[] = []): ToolResult {
+  const data: Card = { kind: "card", id: randomUUID(), tool, args: args as Record<string, unknown>, words: ctx.words ?? "", ...aiRows(args as Record<string, unknown>), notTested: [AI_WRITTEN, ...warnings] };
+  return { summary: "A card with the rule is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
   if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
+  if (ctx.draft && AI_MADE.has(name)) return aiCard(ctx, name as CardTool, parse(name, args));
   switch (name) {
     case "list_market_data": {
       const a = parse(name, args);
@@ -645,6 +739,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_backtest": {
       const a = parse(name, args);
+      if (ctx.draft) return card(ctx, name, a, a.template, a.params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {});
+      const hopeless = ctx.via === "agent" && a.execution && !isCryptoMarket(a.market) ? refuseHopeless(a.params as Record<string, unknown>, a.execution, ctx.words ?? "") : null;
       await enforceLock(ctx.userId, a);
       const before = await searchSize(ctx.userId, a);
       const r: BacktestResult = await slot(() => engine.backtest(a));
@@ -654,10 +750,12 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         dataset: dataset(a, { from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution, request: a, fingerprint }),
         summary: { kind: "backtest", template: a.template, rows: r.rows },
       });
-      return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, false), data: r, runId };
+      const summary = summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, false);
+      return { summary: hopeless ? `${summary}\n${hopeless}` : summary, data: hopeless ? { ...r, warnings: [hopeless] } : r, runId };
     }
     case "validate_strategy": {
       const { count_prior_trials, ...a } = parse(name, args);
+      if (ctx.draft) return card(ctx, name, { ...a, count_prior_trials }, a.template, a.params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {});
       await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const counted = countsEarlier(ctx, count_prior_trials);
@@ -711,6 +809,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         if (dropped.length)
           throw new ToolInputError(`The all stocks test cannot take ${dropped.join(", ")} yet: it uses every stored day, holds back the newest 30% and applies the published intraday charges. Nothing ran. Ask whether to run it that way.`);
         const rule = { bar_minutes: bar, range_minutes: p.range_bars * bar, direction: p.direction as "long" | "short" | "both", target_r: Number(p.target_value) };
+        if (ctx.draft) return card(ctx, name, { ...a, params }, template, p, { name: "every stored NSE stock", bars: a.timeframe }, { point_value: 1, cost_per_contract: 0, slippage_points: 0 }, { cost_per_contract: "published intraday charges" });
         const run = await startUniverse(ctx.userId, ctx.via, rule).catch((e: Error) => { throw new ToolInputError(e.message); });
         return {
           summary: `${run.running ? "This test is already running" : "Started the test on every stored NSE stock"} (run ${run.id}, ${run.prior} earlier tries counted). No result yet. It takes about 15 to 30 minutes; the run page shows progress and then in sample results by sector; held back results stay closed until the user opens them there. Say that, and give no numbers.`,
@@ -720,6 +819,19 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
       if ("error" in found) throw new ToolInputError(found.error);
+      if (ctx.via === "agent") {
+        const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
+        missingFacts(found, saved, a.execution);
+        if (ctx.draft && !template) return aiCard(ctx, name, { ...a, params }, warnings);
+        if (ctx.draft && template) {
+          const wrong = checkExecution(found.symbol, a.execution ?? {}, saved);
+          if ("error" in wrong) throw new ToolInputError(wrong.error);
+          const p = params as Record<string, unknown>;
+          const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, 0, a.overnight ?? p.intraday !== true);
+          const hopeless = refuseHopeless(p, execution, words);
+          return card(ctx, name, { ...a, params }, template, p, { name: instrument(found), bars: barSize(found) }, execution, sources, hopeless ? [hopeless] : []);
+        }
+      }
       return takeTurn(ctx, found, async () => {
         if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
         const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
@@ -745,6 +857,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
         ctx.sources = sources;
+        const hopeless = ctx.via === "agent" ? refuseHopeless(params as Record<string, unknown>, execution, words) : null;
+        if (hopeless) warnings = [...warnings, hopeless];
 
         const request: IdeaRequest = {
           ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,

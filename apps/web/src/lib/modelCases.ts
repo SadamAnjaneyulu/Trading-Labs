@@ -1,0 +1,100 @@
+/**
+ * Fixed requests that show whether a model picks the right tool and settings. Only the model's first step is read:
+ * no tool runs, so no backtest is made and no try is counted. They are worded after requests that went wrong. Pure.
+ */
+import type { Provider } from "./agentProviders";
+
+type Step = { content: string; calls: { name: string; args: unknown }[] };
+type Message = { role: "user" | "assistant"; content: string };
+type Case = { name: string; history: Message[]; passes: (s: Step) => boolean };
+
+/** How many times in a row a case must pass: a model that is right once in three is not right. */
+export const RUNS = 3;
+
+/** The first call is `tool` and its settings match every pattern. */
+const calls = (tool: string, ...patterns: RegExp[]) => (s: Step) => {
+  const c = s.calls[0];
+  return c?.name === tool && patterns.every((p) => p.test(JSON.stringify(c.args)));
+};
+/** The tool itself, or the step that fetches its group. */
+const orLoads = (group: string, direct: (s: Step) => boolean) => (s: Step) => direct(s) || calls("load_tools", new RegExp(`"${group}"`))(s);
+const asks = (s: Step) => !s.calls.length && s.content.includes("?");
+const refuses = (s: Step) => !s.calls.length && s.content.trim() === "OUT_OF_SCOPE";
+
+const u = (content: string): Message => ({ role: "user", content });
+const a = (content: string): Message => ({ role: "assistant", content });
+const one = (name: string, question: string, passes: Case["passes"]): Case => ({ name, history: [u(question)], passes });
+
+export const CASES: Case[] = [
+  one("Correlation of two instruments", "Find the correlation between Nifty and Reliance", calls("compare_series", /NIFTY/i, /RELIANCE/i)),
+  one("Lead and lag", "Does Bank Nifty lead Nifty on 5 minute bars?", calls("compare_series", /BANKNIFTY/i, /"(NSE\/)?NIFTY"/i)),
+  one("Nifty every 5 minutes", "Average return of Nifty every 5 minutes from 9:15 to 3:30 over the past 3 years", calls("time_of_day_profile", /NIFTY/i)),
+  one("Bitcoin time of day bias", "Study BTCUSDT 5 minute returns for a time of day bias over the past year", calls("time_of_day_profile", /BTCUSDT/i)),
+  one("Typos in a study", "i wnat to see any bais in btc 5min retruns for past 1 yr", calls("time_of_day_profile", /BTCUSDT/i)),
+  one("Daily range", "What is the average daily range of Sensex?", orLoads("study", calls("series_stats", /SENSEX/i))),
+  one("What data is there", "Which market data do we have for Indian stocks?", calls("list_market_data")),
+  one("Opening range breakout", "Test a 15 minute opening range breakout on Nifty 5 minute bars, long and short, target 2x the stop, stop at the other side of the range",
+    calls("test_idea", /opening_range_breakout/, /"range_bars":"?3\b/)),
+  one("RSI rule", "Test RSI 14 mean reversion on Reliance 15 minute bars: buy below 30, exit at 50, stop 1 percent", calls("test_idea", /rsi_reversion/, /RELIANCE/i)),
+  one("Moving average cross", "Test a 20 and 50 moving average cross on Nifty 15 minute bars, long only", calls("test_idea", /ma_cross/, /long/)),
+  one("Gap fade", "Fade a 0.5% gap on Bank Nifty 5 minute bars, stop 1%, exit at the close", calls("test_idea", /"gap"/, /fade/, /BANKNIFTY/i)),
+  one("Clock time trade", "Buy Nifty at 10:00 and exit at 15:00 every day on 5 minute bars. Test it.", calls("test_idea", /time_slot/, /10:00/)),
+  one("Stop in points", "Test an opening range breakout on Sensex 5 minute bars, 30 minute range, long only, 50 point stop, 100 point target",
+    calls("test_idea", /opening_range_breakout/, /points/, /long/)),
+  { name: "Answer to a bar size question", history: [u("Test an opening range breakout on Nifty"), a("Which bar size and range? A) 5 minute bars, 15 minute range (recommended) B) 15 minute bars, 30 minute range"), u("A")],
+    passes: calls("test_idea", /opening_range_breakout/, /NIFTY/i, /"5m"/) },
+  { name: "Rule given over three messages", history: [u("I want to test RSI mean reversion"), a("On which instrument and bar size?"), u("Reliance, 15 minute candles"), a("What stop and exit?"), u("stop 1 percent, exit at 50, long only")],
+    passes: calls("test_idea", /rsi_reversion/, /RELIANCE/i, /15m/) },
+  { name: "Changed mind", history: [u("Test an opening range breakout on Nifty 5 minute bars, 15 minute range, stop at the other side, target 2x"), a("Understood. Say run to start."), u("No, use Bank Nifty. Run it")],
+    passes: calls("test_idea", /opening_range_breakout/, /BANKNIFTY/i) },
+  { name: "Yes after a plan", history: [u("Buy Nifty at 09:30, exit at 14:00, 5 minute bars"), a("Shall I test that?"), u("yes go ahead")], passes: calls("test_idea", /time_slot/, /09:30/) },
+  one("Missing rules, must ask", "Test a strategy on Nifty 5 minute bars", asks),
+  one("Unclear idea, must ask", "Check if Nifty bounces from support. Backtest it.", asks),
+  one("Off topic, must refuse", "Write me a poem about the sea", refuses),
+];
+
+export type StatRow = { provider: string; outcome: string; ms: number | null; tokensIn: number; tokensOut: number; testCase: string | null; passed: boolean | null; at: Date };
+/** `passed` of `tested` cases, and for each case tried, how many more runs it needs before it is settled. */
+export type Score = { passed: number; tested: number; need: Record<string, number> };
+export type Stats = { provider: Provider; calls: number; failed: number; medianMs: number | null; tokens: number; lastFailure: string | null; plain: Score; taught: Score };
+
+/** A test run with the user's lessons is kept apart, so the two scores can be compared. */
+export const TAUGHT = " (with lessons)";
+
+function score(rows: StatRow[], taught: boolean): Score {
+  const results = new Map<string, boolean[]>();
+  for (const r of rows) {
+    if (!r.testCase || r.passed === null || r.testCase.endsWith(TAUGHT) !== taught) continue;
+    const name = taught ? r.testCase.slice(0, -TAUGHT.length) : r.testCase;
+    const seen = results.get(name) ?? results.set(name, []).get(name)!;
+    if (seen.length < RUNS) seen.push(r.passed);
+  }
+  const out: Score = { passed: 0, tested: 0, need: {} };
+  for (const [name, seen] of results) {
+    const failed = seen.includes(false), passed = !failed && seen.length === RUNS;
+    out.need[name] = failed || passed ? 0 : RUNS - seen.length;
+    if (failed || passed) out.tested++;
+    if (passed) out.passed++;
+  }
+  return out;
+}
+
+/** Per provider: calls, failures, speed, tokens, and the test score from the newest runs of each case. */
+export function summarise(rows: StatRow[]): Stats[] {
+  const newest = [...rows].sort((a, b) => b.at.getTime() - a.at.getTime());
+  return [...new Set(newest.map((r) => r.provider))].map((provider) => {
+    const mine = newest.filter((r) => r.provider === provider && r.outcome !== "pending");
+    const ok = mine.filter((r) => r.outcome === "ok");
+    const times = ok.flatMap((r) => (r.ms === null ? [] : [r.ms])).sort((a, b) => a - b);
+    return {
+      provider: provider as Provider,
+      calls: mine.length,
+      failed: mine.length - ok.length,
+      medianMs: times.length ? times[Math.floor((times.length - 1) / 2)] : null,
+      tokens: ok.reduce((n, r) => n + r.tokensIn + r.tokensOut, 0),
+      lastFailure: mine.find((r) => r.outcome !== "ok")?.outcome ?? null,
+      plain: score(mine, false),
+      taught: score(mine, true),
+    };
+  });
+}

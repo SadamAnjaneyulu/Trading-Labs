@@ -1,3 +1,4 @@
+import { isCard } from "./card";
 import type { AgentStep } from "./ai";
 
 /**
@@ -16,14 +17,14 @@ export function stepsNote(steps?: AgentStep[]): string {
   const lines = steps.map((s) => {
     const { code: _code, ...args } = (s.args && typeof s.args === "object" ? s.args : {}) as Record<string, unknown>;
     const text = JSON.stringify(args);
-    return `${s.tool} ${text.length > room ? `${text.slice(0, room)}...` : text}${s.ok ? "" : ` failed: ${(s.error ?? "").slice(0, room).replaceAll("\n", " ")}`}${id(s)}`;
+    return `${s.tool} ${text.length > room ? `${text.slice(0, room)}...` : text}${isCard(s.result) ? " card drafted, not run" : ""}${s.ok ? "" : ` failed: ${(s.error ?? "").slice(0, room).replaceAll("\n", " ")}`}${id(s)}`;
   });
   return `\n\n[App note, not shown to the user. Tools used for this answer:\n${lines.join("\n")}]`;
 }
 
 /** Tools that test something new. Checks, trade lists and other looks at an earlier run stay with that run's idea. */
 const NEW_TESTS = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "time_of_day_profile", "order_book_study", "start_bulk_backtest", "study_condition", "compare_series"]);
-export const testedNew = (steps: AgentStep[] = []) => steps.some((s) => s.ok && NEW_TESTS.has(s.tool));
+export const testedNew = (steps: AgentStep[] = []) => steps.some((s) => s.ok && NEW_TESTS.has(s.tool) && !isCard(s.result));
 
 /**
  * What the model may still know in a chat: the newest test, the words that led to it and what was said since. Once a
