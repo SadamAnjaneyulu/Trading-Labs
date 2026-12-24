@@ -12,9 +12,17 @@ export function normalCdf(z: number): number {
 export const endAbove = (price: number, level: number, sigma: number) =>
   sigma > 0 ? normalCdf((Math.log(price / level) - sigma * sigma / 2) / sigma) : price > level ? 1 : 0;
 
-/** Chance that it touches `level` at least once on the way, ignoring drift (the reflection rule). */
-export const touchChance = (price: number, level: number, sigma: number) =>
-  level === price ? 1 : sigma > 0 ? Math.min(1, 2 * normalCdf(-Math.abs(Math.log(level / price)) / sigma)) : 0;
+/**
+ * Chance that a price now at `price` touches `level` at least once on the way to `forward`, its expected value at the
+ * end. The path's drift is carried through, so a level at the forward is not counted as already touched.
+ */
+export function touchChance(price: number, level: number, sigma: number, forward = price): number {
+  if (level === price) return 1;
+  if (!(sigma > 0)) return 0;
+  const side = level > price ? 1 : -1;
+  const a = side * Math.log(level / price), drift = side * (Math.log(forward / price) - sigma * sigma / 2);
+  return Math.min(1, normalCdf((drift - a) / sigma) + Math.exp((2 * drift * a) / (sigma * sigma)) * normalCdf((-a - drift) / sigma));
+}
 
 /** The log move so far, and what share of a usual one day move it is. */
 export function movedToday(price: number, close: number, usual: number) {

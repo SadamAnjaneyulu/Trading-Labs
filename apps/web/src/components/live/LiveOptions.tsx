@@ -12,7 +12,7 @@ import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note, Verdict } from "../ui";
 import { DayTable } from "./DayTable";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
-import { LiveOdds, MoveGauge } from "./LiveRead";
+import { LiveOdds, LivePaths, MoveGauge, TomorrowSize } from "./LiveRead";
 import { Positioning } from "./Positioning";
 import { ChainTable, FitPanel, ForecastPanel, GarchAgainstIv, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
@@ -285,8 +285,12 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             ? <MoveGauge symbol={symbol} now={spot} close={close} closeDay={feed.closes.last} priced={daySigma}
                 history={sameExpiry ? sameExpiry.data.vol_to_expiry * Math.sqrt(sameExpiry.data.T / Math.max(sameExpiry.data.days_left, 1)) : null} />
             : waiting)}
+          {shown === "Garch" && daySigma != null && spot != null && close && sameExpiry && <TomorrowSize fit={sameExpiry.data.garch} now={spot} close={close} />}
           {shown === "MonteCarlo" && (daySigma != null && spot != null && slice.atm_iv
-            ? <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
+            ? <>
+              {feed.closes && <LivePaths closes={feed.closes.closes} now={spot} />}
+              <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
+            </>
             : waiting)}
           {(shown === "Garch" || shown === "MonteCarlo") && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}

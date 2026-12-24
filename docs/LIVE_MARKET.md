@@ -91,7 +91,11 @@ The maths is `services/engine/engine/skew.py`; the fetch is `apps/web/src/lib/li
 - Option chain: which strike stands furthest from the fair curve, or that none does.
 - Volatility: the one day move option prices imply, and whether puts or calls cost more.
 - GARCH: the move since the last daily close as a share of a usual day. The price now is the option implied forward less the carry to expiry, so it is not the index print.
-- Monte Carlo: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal, no drift), so nothing is simulated. These are option implied odds and have not been checked against outcomes.
+- Monte Carlo: paths from the price now, drawn from real past days five in a row with the drift taken out, over 1 to 20 sessions. The daily closes are ICICI's or Binance's finished days, used as inputs only.
+- Monte Carlo: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal), so nothing is simulated. Touching starts at today's price; finishing is judged around the option implied forward. These are option implied odds and have not been checked against outcomes.
+- GARCH also shows what tomorrow's usual move becomes if today ends at the price now.
+
+The pages built from stored days (GARCH history, Monte Carlo from past days, India VIX against what Nifty did) and the Heston numbers are folded under "More" where a live reading exists. Stocks and US markets have no live reading, so their pages stay open.
 
 The volatility surface keeps to expiries within 45 days, or the two nearest where there are fewer (Bank Nifty is monthly). Options exist for indexes only; stocks have no option readings.
 

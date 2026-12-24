@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { HeldBack } from "./HeldBackNote";
+import { hasLive, More } from "./More";
 import type { PriceMonteCarlo } from "@/lib/engine";
 import { day, shareAbove } from "@/lib/live/garch";
 import { decimals, ticks } from "@/lib/ticks";
@@ -24,8 +25,13 @@ const pct = (v: number) => (v > 0 && v < 0.01 ? "under 1%" : v < 1 && v > 0.99 ?
 
 type Method = PriceMonteCarlo["methods"][number];
 
-/** Monte Carlo on stored daily closes. It needs no live connection. */
+/** Monte Carlo on stored daily closes. It needs no live connection, and is folded away where the tab has a live one. */
 export function PriceSimulation({ market, symbol }: { market: string; symbol: string }) {
+  const stored = <StoredSimulation market={market} symbol={symbol} />;
+  return hasLive(market, symbol) ? <More label="Monte Carlo from stored days">{stored}</More> : stored;
+}
+
+function StoredSimulation({ market, symbol }: { market: string; symbol: string }) {
   const [horizon, setHorizon] = useState(20);
   const [method, setMethod] = useState("garch");
   const { data, error } = useSeries<PriceMonteCarlo>("/api/markets/montecarlo?" + new URLSearchParams({ market, symbol, horizon: String(horizon) }));

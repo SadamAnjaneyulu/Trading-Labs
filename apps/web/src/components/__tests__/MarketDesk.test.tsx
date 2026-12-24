@@ -92,5 +92,11 @@ it("reads GARCH and Monte Carlo from past days, also for a stock that has no opt
   expect(screen.queryByText(/Stock options are not read here/)).toBeNull();
   cleanup();
   show("/app/markets/montecarlo", "at=crypto:BTC");
-  expect(fetch).toHaveBeenCalledWith("/api/markets/montecarlo?market=binance&symbol=BTCUSDT&horizon=20", expect.anything());
+  // Where the tab has a live reading, the stored pages wait under "More" and are read only when opened.
+  const stored = "/api/markets/montecarlo?market=binance&symbol=BTCUSDT&horizon=20";
+  expect(fetch).not.toHaveBeenCalledWith(stored, expect.anything());
+  const more = screen.getByText("More: Monte Carlo from stored days").closest("details")!;
+  more.open = true;
+  fireEvent(more, new Event("toggle"));
+  expect(fetch).toHaveBeenCalledWith(stored, expect.anything());
 });
