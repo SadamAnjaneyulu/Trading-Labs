@@ -46,7 +46,11 @@ export type ModelAt = {
   beyond_spread?: boolean;
   iv_points?: number | null;
 };
-export type Row = { strike: number; iv: number | null; otm: Right; call: Side | null; put: Side | null; model?: ModelAt };
+export type Row = { strike: number; iv: number | null; otm: Right; call: Side | null; put: Side | null;
+  /** The fair curve at this strike, and the quote's gap from it. */
+  fair?: ModelAt;
+  /** Heston at this strike: what Monte Carlo is checked against. */
+  model?: ModelAt };
 /** Skew of one expiry: (25 delta put IV - 25 delta call IV) / at the money IV. See engine/options.py. */
 export type Skew = { atm: number; put: number; call: number; put_strike: number; call_strike: number; skew: number };
 
@@ -85,6 +89,8 @@ export type AnalyzedSlice = {
   atm_iv: number | null;
   rows: Row[];
   fitted?: boolean;
+  /** The SVI smile fitted to this expiry's quotes. Null with too few of them. */
+  curve?: { quotes: number; rmse_vol_points: number } | null;
   /** Skew now and at the previous close. Null when a wing does not reach 25 delta. */
   skew?: Skew | null;
   skew_prev?: Skew | null;

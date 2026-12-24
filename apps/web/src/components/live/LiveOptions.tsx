@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
-import { atTheMoney, depthNote, garchNote, modelTrust, moveRange, sideImbalance, surface, VIEWS, withQuotes, type View } from "@/lib/live/view";
+import { atTheMoney, curveTrust, depthNote, garchNote, hestonTrust, moveRange, sideImbalance, surface, VIEWS, withQuotes, type View } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
@@ -12,7 +12,7 @@ import { ErrorNote, Kpi, Note } from "../ui";
 import { DayTable } from "./DayTable";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
 import { Positioning } from "./Positioning";
-import { ChainTable, ForecastPanel, GarchAgainstIv, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
+import { ChainTable, FitPanel, ForecastPanel, GarchAgainstIv, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
 const ANALYZE_EVERY_MS = 3_000;
 const FORECAST_EVERY_MS = 60_000;
@@ -57,7 +57,7 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
           setAnalysis({ data, chain });
           setError("");
           const slice = data.slices.find((s) => s.expiry === expiry);
-          warm = slice && modelTrust(data, slice).ok ? data.heston?.params : undefined;
+          warm = slice && hestonTrust(data, slice).ok ? data.heston?.params : undefined;
           if (slice && closes && !forecasting && Date.now() - forecastAt >= FORECAST_EVERY_MS) {
             forecasting = true;
             forecastAt = Date.now();
@@ -90,8 +90,8 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
 
 /** What each view shows, said before any quote has arrived so nothing looks missing. */
 const ABOUT: Record<Exclude<View, "Day">, string> = {
-  Pricing: "Live bid and ask at each strike beside the Heston model value, with Greeks.",
-  Volatility: "Implied volatility by strike and expiry, the smile against the Heston line, and a plain reading of both.",
+  Pricing: "Live bid and ask at each strike beside a fair price from a curve through the smile, with Greeks.",
+  Volatility: "Implied volatility by strike and expiry, the smile against its fitted curve, and a plain reading of both.",
   Garch: "The volatility GARCH expects until expiry beside the one option prices imply.",
   MonteCarlo: "Simulated prices at expiry, and model option values beside the market price.",
   Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
@@ -158,7 +158,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const calls = quoted && sideImbalance(quoted, "call"), puts = quoted && sideImbalance(quoted, "put");
   const grid = useMemo(() => data && surface(data), [data]);
   const fresh = !paused && !feed.error && !error && !feed.disconnected && recent;
-  const actionable = !!(fresh && data && slice && modelTrust(data, slice).ok);
+  const actionable = !!(fresh && data && slice && curveTrust(slice).ok);
   const daysPerYear = where === "india" ? 252 : 365;
   const loginHint = <>ICICI options need today’s Breeze login. <Link className="underline" href="/app/brokers">Open Brokers</Link></>;
   const sameExpiry = forecast && forecast.expiry === slice?.expiry ? forecast : null;
@@ -236,11 +236,11 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             <Kpi label="Put imbalance" value={num(puts?.value)} note={`${puts?.strikes} strikes`} />
           </div>
           {shown === "Pricing" && <>
-            <p className="hint">{modelTrust(data!,slice).why} Select a strike for its Greeks and order book.</p>
-            <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Binance"} sends them. IV, Greeks, the model value and the gap are recalculated every few seconds.</p>
+            <p className="hint">{curveTrust(slice).why} Select a strike for its Greeks and order book.</p>
+            <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Binance"} sends them. IV, Greeks, the fair price and the gap are recalculated every few seconds.</p>
             <ChainTable slice={quoted!} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
-            <HestonPanel analysis={data!} slice={slice} actionable={actionable} />
+            <FitPanel analysis={data!} slice={slice} actionable={actionable} />
           </>}
           {shown === "Volatility" && <>
             <section className="panel min-w-0 space-y-3">

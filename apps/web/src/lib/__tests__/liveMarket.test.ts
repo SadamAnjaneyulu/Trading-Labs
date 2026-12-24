@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, readShares, searchShares, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
 import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
-import { atTheMoney, mergeChain, modelTrust, sideImbalance, surface, withQuotes } from "../live/view";
+import { atTheMoney, curveTrust, hestonTrust, mergeChain, sideImbalance, surface, withQuotes } from "../live/view";
 import type { Analysis, AnalyzedSlice, Quote, Row } from "../live/types";
 
 /** A one file zip, deflated, as small as the format allows. */
@@ -209,10 +209,11 @@ describe("what the page reads off an analysis", () => {
   const row = (strike: number, beyond: boolean): Row => ({
     strike, iv: 0.2, otm: "C", put: null,
     call: { mid: 1, iv: 0.2, bid_size: 30, ask_size: 10 },
+    fair: { price: 1, iv: 0.2, mispricing: 0.1, beyond_spread: beyond, iv_points: 0.1 },
     model: { price: 1, iv: 0.2, mispricing: 0.1, beyond_spread: beyond, iv_points: 0.1 },
   });
   const slice = (expiry: string, T: number, beyond: number): AnalyzedSlice => ({
-    expiry, T, forward: 101, forward_strikes: 3, atm_iv: 0.2,
+    expiry, T, forward: 101, forward_strikes: 3, atm_iv: 0.2, curve: { quotes: 8, rmse_vol_points: 0.1 },
     rows: [90, 100, 110].map((k, i) => row(k, i < beyond)),
   });
   const analysis = (beyond: number): Analysis => ({
@@ -228,11 +229,23 @@ describe("what the page reads off an analysis", () => {
     expect(surface({ ...analysis(0), slices: [slice("a", 0.02, 0)] })).toBeNull();
   });
 
+  it("judges Heston apart from the curve, and leaves it out of Monte Carlo when it misses", () => {
+    expect(hestonTrust(analysis(1), analysis(1).slices[0]).ok).toBe(true);
+    const missing = analysis(2);
+    expect(hestonTrust(missing, missing.slices[0]).why).toMatch(/leaves Heston out/);
+    const off = analysis(0);
+    off.slices[0].rows.forEach((r) => { r.model!.beyond_spread = true; });
+    expect(curveTrust(off.slices[0]).ok).toBe(true);
+    expect(hestonTrust(off, off.slices[0]).ok).toBe(false);
+    expect(hestonTrust({ ...analysis(0), heston: { ...analysis(0).heston!, at_bound: ["xi"] } }, off.slices[0]).ok).toBe(false);
+  });
+
   it("calls gaps model error when too many quotes are off the line", () => {
-    expect(modelTrust(analysis(1), analysis(1).slices[0]).ok).toBe(true);
-    const bad = modelTrust(analysis(2), analysis(2).slices[0]);
+    expect(curveTrust(analysis(1).slices[0]).ok).toBe(true);
+    const bad = curveTrust(analysis(2).slices[0]);
     expect(bad.ok).toBe(false);
     expect(bad.why).toMatch(/not mispricing/);
+    expect(curveTrust({ ...analysis(0).slices[0], curve: null }).ok).toBe(false);
   });
 });
 

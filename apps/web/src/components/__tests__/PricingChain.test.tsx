@@ -7,7 +7,7 @@ import type { AnalyzedSlice } from "@/lib/live/types";
 afterEach(cleanup);
 
 const slice = { expiry: "2026-12-24", T: 1, forward: 100, forward_strikes: 1, atm_iv: 0.5, fitted: true, rows: [
-  { strike: 90, iv: 0.4, otm: "P", call: { mid: 12, bid: 11, ask: 13, iv: 0.4, delta: 0.8 }, put: { mid: 1.234567, bid: 1.2, ask: 1.27, iv: 0.42, delta: -0.2 }, model: { price: 1.2, iv: 0.4, mispricing: 0.034567, beyond_spread: false } },
+  { strike: 90, iv: 0.4, otm: "P", call: { mid: 12, bid: 11, ask: 13, iv: 0.4, delta: 0.8 }, put: { mid: 1.234567, bid: 1.2, ask: 1.27, iv: 0.42, delta: -0.2 }, fair: { price: 1.2, iv: 0.4, mispricing: 0.034567, beyond_spread: false } },
 ] } as unknown as AnalyzedSlice;
 
 it("defaults to OTM pricing, keeps strike selection, and offers the full chain", () => {
@@ -24,5 +24,5 @@ it("defaults to OTM pricing, keeps strike selection, and offers the full chain",
 
 it("does not present a gap as actionable when trust is false", () => {
   render(<ChainTable slice={slice} strike={null} pick={() => {}} actionable={false} />);
-  expect(screen.getByText("Model read unavailable")).toBeTruthy();
+  expect(screen.getByText("Curve read unavailable")).toBeTruthy();
 });

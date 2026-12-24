@@ -72,23 +72,34 @@ export function sideImbalance(slice: AnalyzedSlice, side: "call" | "put"): { val
 }
 
 /** How well the model sits on this expiry, and which quotes are further from it than half their spread. */
-export function mispricings(slice: AnalyzedSlice) {
-  const judged = slice.rows.filter((r) => r.model?.mispricing != null);
-  const beyond = judged.filter((r) => r.model!.beyond_spread)
-    .sort((a, b) => Math.abs(b.model!.iv_points ?? 0) - Math.abs(a.model!.iv_points ?? 0));
+export function mispricings(slice: AnalyzedSlice, line: "fair" | "model" = "fair") {
+  const judged = slice.rows.filter((r) => r[line]?.mispricing != null);
+  const beyond = judged.filter((r) => r[line]!.beyond_spread)
+    .sort((a, b) => Math.abs(b[line]!.iv_points ?? 0) - Math.abs(a[line]!.iv_points ?? 0));
   return { judged: judged.length, beyond };
 }
 
-/** Too many quotes off the line means the line is wrong, not the quotes. */
-export function modelTrust(analysis: Analysis, slice: AnalyzedSlice): { ok: boolean; why: string } {
-  if (!analysis.heston) return { ok: false, why: analysis.heston_skipped ?? "Heston has not been fitted." };
+const TOO_FEW = "Too few comparable quotes or forward pairs on this expiry to assess gaps.";
+
+/** May gaps from the fair curve be shown? Too many quotes off the line means the line is wrong, not the quotes. */
+export function curveTrust(slice: AnalyzedSlice): { ok: boolean; why: string } {
+  if (!slice.curve) return { ok: false, why: "No fair curve for this expiry: it needs eight two sided quotes and two call and put pairs." };
   const { judged, beyond } = mispricings(slice);
-  if (judged < 3 || slice.forward_strikes < 2 || slice.fitted === false)
-    return { ok: false, why: "Too few comparable quotes or forward pairs on this expiry to assess gaps." };
+  if (judged < 3 || slice.forward_strikes < 2) return { ok: false, why: TOO_FEW };
   if (beyond.length > judged / 3)
-    return { ok: false, why: `Heston falls outside the bid and ask on ${beyond.length} of ${judged} strikes. Treat this as a poor fit, not mispricing.` };
-  if (analysis.heston.at_bound.length) return {ok: false, why: "The Heston fit reached a parameter limit. Gap signals are suspended."};
-  return { ok: true, why: `${judged - beyond.length} of ${judged} quotes sit within half their spread of the fitted line.` };
+    return { ok: false, why: `The fair curve falls outside the bid and ask on ${beyond.length} of ${judged} strikes. Treat this as a poor fit, not mispricing.` };
+  return { ok: true, why: `${judged - beyond.length} of ${judged} quotes sit within half their spread of the fair curve.` };
+}
+
+/** May Monte Carlo use the fitted Heston parameters? The same bar as the curve, and no parameter at its limit. */
+export function hestonTrust(analysis: Analysis, slice: AnalyzedSlice): { ok: boolean; why: string } {
+  if (!analysis.heston) return { ok: false, why: analysis.heston_skipped ?? "Heston has not been fitted." };
+  const { judged, beyond } = mispricings(slice, "model");
+  if (judged < 3 || slice.forward_strikes < 2 || slice.fitted === false) return { ok: false, why: TOO_FEW };
+  if (beyond.length > judged / 3)
+    return { ok: false, why: `Monte Carlo leaves Heston out: it falls outside the bid and ask on ${beyond.length} of ${judged} strikes.` };
+  if (analysis.heston.at_bound.length) return { ok: false, why: "Monte Carlo leaves Heston out: the fit reached a parameter limit." };
+  return { ok: true, why: `Monte Carlo uses these values: ${judged - beyond.length} of ${judged} quotes sit within half their spread of them.` };
 }
 
 /** Expiries by strikes, implied volatility in percent, for the surface. Only strikes with two or more expiries. */
