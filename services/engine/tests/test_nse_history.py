@@ -1,5 +1,6 @@
 """The NSE puller against made up files: no network and no real prices."""
 import gzip
+import http.client
 import io
 import json
 import zipfile
@@ -227,3 +228,41 @@ def test_the_site_reads_coverage_and_no_market_data(tmp_path, monkeypatch):
     got = TestClient(app).get("/lake/nse").json()
     assert got["datasets"]["fo"] == {"days": 2, "first": "2024-07-05", "last": "2024-07-08", "missing_weekdays_inside": 0, "bad": 0}
     assert got["as_of"] and "NIFTY" not in json.dumps(got)
+
+
+def test_a_download_cut_half_way_is_asked_again():
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise http.client.IncompleteRead(b"half", 10)
+        return 200, b"whole", None
+
+    assert nh.Client(get=get, sleep=lambda s: None).fetch("u") == (b"whole", None) and len(calls) == 2
+
+
+def test_title_dates_are_read_however_written():
+    for line in ('"... as on Dec 23, 2026",,,', "as on December 23,2026", "as on 23-Dec-2026", "as on 23/12/2026"):
+        assert nh.title_date(line) == date(2026, 12, 23), line
+    assert nh.title_date("Participant wise open interest") is None
+
+
+def test_verify_finds_a_wrong_day_title_and_prints_no_positions(tmp_path):
+    lake = Lake(str(tmp_path))
+
+    class Stale(FakeNse):
+        def __call__(self, url):
+            if "participant_oi_08072024" in url:
+                return 200, participant_file(date(2024, 7, 5), "participant_oi"), None
+            return super().__call__(url)
+
+    nh.download(lake, client(Stale(SESSIONS)), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
+    nh.rebuild(lake, say=quiet)
+    said = []
+    nh.verify(lake, say=said.append)
+    text = "\n".join(said)
+    assert "participant_oi: 2 files, 1 with another day's title" in text and "2024-07-08 holds 2024-07-05" in text
+    assert "participant_vol: 2 files, 0 with another day's title" in text
+    assert "2024-07 udiff future oi" in text and "2024-07 legacy option volume" in text
+    assert "NIFTY" not in text

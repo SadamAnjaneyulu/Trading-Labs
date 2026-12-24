@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "sample stores nothing; download continues where the last run stopped"
+        description: "sample stores nothing; download continues where the last run stopped; verify checks what is stored"
         type: choice
-        options: [sample, download, rebuild, coverage]
+        options: [sample, download, rebuild, coverage, verify]
         default: sample
       datasets:
         description: "all, or some of fo,participant_oi,participant_vol,equity"
