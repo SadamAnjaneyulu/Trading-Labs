@@ -298,30 +298,21 @@ describe("the gated tests", () => {
     expect(h.db.oosLook.create).not.toHaveBeenCalled();
   });
 
-  it("records the look when the held back days are opened, and marks them seen if they were before", async () => {
-    h.engine.checks = vi.fn(async () => result(true));
-    expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("Passed all six steps");
-    expect(h.db.oosLook.create).toHaveBeenCalledOnce();
-    h.db.oosLook.count = vi.fn(async () => 1);
-    h.engine.checks = vi.fn(async () => result(true));
-    expect((await runTool(ctx, "run_checks", { id: "src" })).summary).toContain("seen before");
+  it("never opens the held back days, whoever asks, and says the final exam is the user's press", async () => {
+    for (const via of ["agent", "api", "mcp", "app"] as const) {
+      h.engine.checks = vi.fn(async () => result(false));
+      await runTool({ ...ctx, via }, "run_checks", { id: "src" });
+      expect(h.engine.checks.mock.calls[0][0].hold).toBe(true);
+      await expect(runTool({ ...ctx, via }, "run_checks", { id: "src", go_past: ["backtest", "held_back"] })).rejects.toThrow(/Only the user/);
+      expect(h.engine.checks).toHaveBeenCalledOnce();
+    }
+    expect(h.db.oosLook.create).not.toHaveBeenCalled();
   });
 
-  it("counts a held back window seen on any bar size of the instrument", async () => {
-    h.db.searchRun.findFirst = vi.fn(async () => ({ ...stored, dataset: { ...stored.dataset, request: { ...request, resample_minutes: 15 } } }));
-    h.engine.checks = vi.fn(async () => result(true));
-    await runTool(ctx, "run_checks", { id: "src" });
-    expect(h.db.oosLook.count.mock.calls[0][0].where.OR).toContainEqual({ series: { startsWith: "nse/NIFTY/" } });
-    expect(h.db.oosLook.create.mock.calls[0][0].data.series).toBe("nse/NIFTY/1m@15m");
-  });
-
-  it("carries on past a failed step when asked, but leaves the held back days to the user", async () => {
+  it("carries on past a failed step when asked", async () => {
     h.engine.checks = vi.fn(async () => result(false));
     await runTool(ctx, "run_checks", { id: "src", go_past: ["backtest"] });
     expect(h.engine.checks.mock.calls[0][0].go_past).toEqual(["backtest"]);
-    await expect(runTool(ctx, "run_checks", { id: "src", go_past: ["held_back"] })).rejects.toThrow(/Only the user/);
-    await runTool({ ...ctx, via: "app" }, "run_checks", { id: "src", go_past: ["backtest", "held_back"] });
-    expect(h.engine.checks.mock.calls[1][0].go_past).toEqual(["backtest", "held_back"]);
   });
 
   it("will not pick a version for the user, or test a locked window", async () => {
@@ -347,6 +338,21 @@ describe("edge research by time of day", () => {
       market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 5, hours: "09:15-15:30 Asia/Kolkata", tz: "Asia/Kolkata",
       group: "time_of_day", bucket_minutes: 5, return_kind: "bar", fdr_alpha: 0.05, start: "2023-12-22",
     });
+  });
+
+  it("takes slots as long as the bars when no slot was named", async () => {
+    await runTool(ctx, "time_of_day_profile", { market: "nse", symbol: "NIFTY", timeframe: "15m", group: "time_of_day" });
+    expect(h.engine.timeProfile.mock.calls[0][0]).toMatchObject({ bucket_minutes: 15, resample_minutes: 15 });
+  });
+
+  it("answers the daily range from the instrument alone and leaves the held back days closed", async () => {
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-06-02T00:00:00Z") }));
+    h.engine.seriesStats = vi.fn(async () => ({ level: "sessions", points: 700, max_lag: 20, hurst: 0.5, variance_ratios: [], half_life: { slope: null, t_stat: null, half_life: null, unit: "sessions" },
+      days: { sessions: 700, range_pct_mean: 1.11, range_pct_median: 0.9, range_pct_90: 2, move_pct_median_abs: 1, move_pct_90_abs: 2, up_day_share: 0.5, open_to_close_up_share: 0.5, gap_pct_median_abs: 0.1, gap_fill_share: 0.5 } }));
+    const r = await runTool(ctx, "series_stats", { market: "nse", symbol: "nifty" });
+    expect(h.engine.seriesStats.mock.calls[0][0]).toEqual({ market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 1440, hours: "09:15-15:30 Asia/Kolkata", end: "2025-06-01", level: "sessions", max_lag: 20, vr_lags: [2, 4, 8, 16] });
+    expect(r.summary).toContain("average range 1.11%");
+    expect(r.summary).toContain("held back");
   });
 
   it("stops before the held back days and says so", async () => {
@@ -607,28 +613,15 @@ describe("test_idea", () => {
     ok: true, runs: Object.fromEntries(jobs.map((j) => [j.name, trades(pays && ["cost", "slippage", "fee", "stressed"].includes(j.name) ? 50 : 100)])),
   }));
 
-  it("gives coded rules the in sample bars only, and the rest once every earlier step passed", async () => {
+  it("gives coded rules the in sample bars only, and leaves the final exam to the user", async () => {
     h.jobs = sandbox(true);
-    h.engine.codeChecks = vi.fn(async (b: { held_csv?: string }) => (b.held_csv === undefined
-      ? result({ held_back_due: true, steps: keys.map((key) => ({ key, status: key === "held_back" ? "not_run" : "pass", checks: [], note: null })) })
-      : result({ opened_held_back: true, steps: keys.map((key) => ({ key, status: "pass", checks: [], note: null })) })));
+    h.engine.codeChecks = vi.fn(async () => result({ held_back_due: true, steps: keys.map((key) => ({ key, status: key === "held_back" ? "not_run" : "pass", checks: [], note: null })) }));
     const r = await runTool(ctx, "test_idea", rule);
-    expect(h.engine.lakeBars.mock.calls.map((c) => c[0].end)).toEqual([w.in_sample_end, undefined]);
-    expect(h.engine.codeChecks.mock.calls[0][0]).toMatchObject({ lookahead_changed: 0, is_end: w.is_end });
-    expect(h.jobs.mock.calls[1][4]).toEqual([{ name: "base" }]);
-    expect(h.engine.codeChecks.mock.calls[1][0].held_entries).toHaveLength(2);
+    expect(h.engine.lakeBars.mock.calls.map((c) => c[0].end)).toEqual([w.in_sample_end]);
+    expect(h.engine.codeChecks.mock.calls[0][0]).toMatchObject({ lookahead_changed: 0, is_end: w.is_end, hold: true });
     expect(h.jobs.mock.calls[0][4].at(-1)).toEqual({ name: "futures", futures: 10 });
-    expect(h.db.oosLook.create).toHaveBeenCalledOnce();
-    expect(r.summary).toContain("Passed all six steps");
-  });
-
-  it("passes on nothing the code raised on the run that sees the held back days", async () => {
-    const run = sandbox(true);
-    h.jobs = vi.fn(async (...a: Parameters<typeof run>) => (a[4].length === 1 ? { ok: false, error: "ValueError: close 25111.5", trace: "2026-01-02 25111.5" } : run(...a)) as never);
-    h.engine.codeChecks = vi.fn(async () => result({ held_back_due: true }));
-    const err = await runTool(ctx, "test_idea", rule).then(() => null, (e: Error) => e);
-    expect(err?.message).toMatch(/failed on the run that includes the held back days/);
-    expect(err?.message).not.toContain("25111");
+    expect(h.db.oosLook.create).not.toHaveBeenCalled();
+    expect(r.summary).toContain("Ready for the final exam");
   });
 
   it("sends back code that leaves out costs, without a result or a count", async () => {

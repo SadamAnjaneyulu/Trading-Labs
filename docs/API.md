@@ -65,7 +65,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | Tool | Stage | What it does |
 | --- | --- | --- |
 | `list_market_data` | Any | Series in the data lake with bar counts and date ranges. `search` finds names; a long list is grouped |
-| `test_idea` | All stages | One idea, start to finish: finds the data, holds back the newest 30% of days, fills in costs and capital, counts every earlier try on the instrument, then runs the six tests in order and stops at the first fail. Takes a template with one value per parameter, or Python code. See [METHODOLOGY.md](METHODOLOGY.md) |
+| `test_idea` | All stages | One idea, start to finish: finds the data, holds back the newest 30% of days, fills in costs and capital, counts every earlier try on the instrument, then runs tests 1 to 5 in order and stops at the first fail. The final exam on the held back days is started by the user on the run page, never over the API or MCP. Takes a template with one value per parameter, or Python code. See [METHODOLOGY.md](METHODOLOGY.md) |
 | `list_instruments` | Any | Point value, lot size, tick size, time zone and session cutover per instrument |
 | `list_templates` | Any | The backtest templates and their parameters |
 | `run_backtest` | Discovery | A template over a parameter grid (up to 500 combinations), seven desk metrics for every combination |
@@ -77,7 +77,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
-| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: every run, validation included, must end before it; only `test_idea` and `run_checks` open the locked days, after the steps before pass. A later date can only be set by the user |
+| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: every run, validation included, must end before it; only the final exam opens the locked days, and only the user can start it. A later date can only be set by the user |
 | `submit_job` | Any | Queues a call of a heavy tool and returns a job id at once; the job waits for a free engine slot instead of being refused |
 | `get_job`, `cancel_job` | Any | Read a job's status and, when done, its full answer; cancel one that has not started |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |
@@ -101,6 +101,10 @@ Long tables are paged, never cut and never ranked: a tool's text answer lists th
 
 Settings has a rules file to save as `CLAUDE.md` or `AGENTS.md` in the folder your AI works in. It is built from the same rules the MCP server sends, with your app's address filled in and no key.
 
+### Prompts
+
+MCP clients that show prompts as commands get three: `test_trading_idea`, `time_of_day_study` and `audit_research_run`.
+
 ## 4. REST
 
 ```bash
@@ -115,7 +119,22 @@ curl -X POST $BASE/api/v1/tools/time_of_day_profile \
        "bucket_minutes":5,"return_kind":"bar","is_end":"2023-12-29","fdr_alpha":0.05}'
 ```
 
-Answers are `{ "ok": true, "summary": "...", "data": {...}, "run_id": "..." }`, or `{ "ok": false, "error": "..." }` with status 401 (no or bad key), 403 (not an admin), 404 (unknown tool), 422 (invalid input or a rule the engine refuses), 429 (two runs already in flight for you, after waiting up to 90 seconds for one to finish) or 502 (the engine failed).
+Success is `{ "ok": true, "summary": "...", "data": {...}, "run_id": "...", "request_id": "req_..." }`. Failure is `{ "ok": false, "error": "...", "code": "...", "request_id": "req_..." }`: `error` is for people, `code` is stable for programs.
+
+| Status | `code` | Meaning |
+| --- | --- | --- |
+| 400 | `bad_request` | The body is not JSON |
+| 401 | `unauthorized` | No key, or a revoked one |
+| 403 | `forbidden` | The key's owner is not a desk admin |
+| 404 | `not_found` | Unknown tool |
+| 413 | `too_large` | Request too large |
+| 422 | `invalid_input` | Invalid input, or a rule the engine refuses |
+| 429 | `busy` | Two runs already in flight for you, after waiting up to 90 seconds. Wait the `Retry-After` seconds |
+| 502 | `engine_error` | The engine failed |
+
+The request id is also the `x-request-id` header, and each tool call writes one server log line with it (no arguments, no results). The paper and market routes use the same error shape.
+
+**OpenAPI:** `GET /api/v1/openapi.json` describes every tool (OpenAPI 3.1, no key needed) for Postman, Insomnia or code generators.
 
 ## 5. Limits on the free plan
 

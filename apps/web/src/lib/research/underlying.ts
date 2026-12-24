@@ -2,7 +2,7 @@
  * Series that move on the same prices share held back days and tries: spot and perpetual, an index and its futures,
  * and a second feed of the same exchange. Testing one shows what the other did on those days. Pure, unit tested.
  */
-import { parseFuture } from "@/lib/holdings";
+import { INDICES, parseFuture } from "@/lib/holdings";
 
 type Inst = { market: string; symbol: string };
 
@@ -23,6 +23,18 @@ export function twins(a: Inst) {
     { market, symbol: `${symbol}_FUT_`, dated: true },
   ]);
 }
+
+/** Indices that rise and fall together, so a result on one tells what the others did. They share one split. */
+const TOGETHER: Inst[] = [{ market: "nse", symbol: "NIFTY" }, { market: "nse", symbol: "BANKNIFTY" }, { market: "bse", symbol: "SENSEX" }];
+
+/** The instrument with every other one that moves with it, itself first. */
+export const sameMove = (a: Inst): Inst[] => {
+  const own = underlying(a);
+  return TOGETHER.some((t) => underlying(t) === own) ? [a, ...TOGETHER.filter((t) => underlying(t) !== own)] : [a];
+};
+
+/** An NSE share: not an index and not a future. */
+export const isShare = (a: Inst) => a.market.toLowerCase() === "nse" && !(a.symbol.toUpperCase() in INDICES) && !parseFuture(a.symbol.toUpperCase());
 
 /** Database filter for lock and look rows, whose series is market/symbol/timeframe. */
 export const seriesFilters = (a: Inst) => twins(a).map((t) => ({ series: { startsWith: `${t.market}/${t.symbol}${t.dated ? "" : "/"}` } }));

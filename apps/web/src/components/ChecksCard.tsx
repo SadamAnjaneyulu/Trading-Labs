@@ -1,6 +1,6 @@
-import { CHECK_STYLE, checkText, checksVerdict, ideaLines, lossNote, STATUS_NAMES, STEP_NAMES, type IdeaInfo } from "@/lib/checks";
+import { CHECK_STYLE, checkText, checksVerdict, examReady, ideaLines, lossNote, STATUS_NAMES, STEP_NAMES, type IdeaInfo } from "@/lib/checks";
 import type { ChecksResult } from "@/lib/engine";
-import { alphaNote, num, pct, pf } from "@/lib/format";
+import { alphaNote, niceDay, num, pct, pf } from "@/lib/format";
 import { monthlyReturns } from "@/lib/runView";
 import { Icon } from "./Icon";
 import { EquityCharts, Months } from "./ResultCharts";
@@ -12,14 +12,21 @@ const REGIMES: Record<string, string> = {
 
 export type ChecksView = ChecksResult & { idea?: IdeaInfo; code?: string };
 
+/** Which days an exam used and why they count. */
+const examLine = (e: NonNullable<ChecksResult["exam"]>) =>
+  `${e.sessions} trading days, ${niceDay(e.first)} to ${niceDay(e.last)}. ${e.source === "unseen" ? "Nobody had seen them." : e.source === "new_days" ? `They came after the rule was frozen on ${niceDay(e.frozen!)}.` : "They had been seen before."}` +
+  (e.different?.length ? ` You said this is a different kind of rule from: ${e.different.join("; ")}.` : "");
+
 /** The tests in order, then every metric and the charts of one version. A stored run and the agent's answer both show this. */
-export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactNode }) {
-  // The button sits on the last step that ran, which is where the run stopped.
-  const stoppedAt = r.steps.findLastIndex((s) => s.status !== "not_run");
+export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.ReactNode; sat?: "pass" | "fail" | null }) {
+  // The button sits on the last step that ran, which is where the run stopped. The final exam has its choices on its own step.
+  const ready = examReady(r), stoppedAt = ready ? r.steps.length - 1 : r.steps.findLastIndex((s) => s.status !== "not_run");
   const m = r.report.metrics;
-  const line = checksVerdict(r);
-  const held = r.steps.at(-1)?.metrics;
-  const pair = (label: string, show: (x: typeof m) => string) => ({ label, value: show(m), note: held ? `Held back days: ${show(held)}` : undefined });
+  const own = checksVerdict(r);
+  // The exam is a run of its own, so the run it came from says how it went.
+  const line = sat && ready ? { bad: own.bad || sat === "fail", text: `${own.text.replace(" Ready for the final exam.", "")} It ${sat === "pass" ? "passed" : "failed"} its final exam.` } : own;
+  const held = r.steps.at(-1)?.metrics, after = r.exam ? "Exam days" : "Held back days";
+  const pair = (label: string, show: (x: typeof m) => string) => ({ label, value: show(m), note: held ? `${after}: ${show(held)}` : undefined });
   const metrics = [
     pair("Sharpe", (x) => num(x.sharpe)),
     pair("Profit factor", (x) => pf(x.profit_factor, x.profit_factor_infinite)),
@@ -33,10 +40,10 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
   ];
   const curve = r.curve ?? [];
   const capital = Number(r.execution?.capital);
-  const fit = r.report.market, after = r.steps.at(-1)?.market;
+  const fit = r.report.market, heldFit = r.steps.at(-1)?.market;
   if (fit !== undefined) metrics.push(
-    { label: "Alpha a year", value: pct(fit?.alpha_pct), note: `${alphaNote(fit)}${after ? `. Held back days: ${pct(after.alpha_pct)}, ${alphaNote(after)}` : ""}` },
-    { label: "Beta", value: num(fit?.beta), note: `1 moves like holding the instrument, 0 ignores it${after ? `. Held back days: ${num(after.beta)}` : ""}` },
+    { label: "Alpha a year", value: pct(fit?.alpha_pct), note: `${alphaNote(fit)}${heldFit ? `. ${after}: ${pct(heldFit.alpha_pct)}, ${alphaNote(heldFit)}` : ""}` },
+    { label: "Beta", value: num(fit?.beta), note: `1 moves like holding the instrument, 0 ignores it${heldFit ? `. ${after}: ${num(heldFit.beta)}` : ""}` },
   );
   const regimes = Object.entries(r.report.regimes?.rows ?? {});
   const best = r.report.without_best_days, hours = r.report.by_hour ?? [], shuffled = r.report.shuffled_dates;
@@ -69,7 +76,7 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
                 <div className="flex items-baseline justify-between gap-3 text-[16px]">
                   <span className={s.status === "not_run" ? "text-mute" : "font-medium"}><span className={s.status === "not_run" ? "sr-only" : ""}>{i + 1}. </span>{STEP_NAMES[s.key]}</span>
                   <span className={`text-[15px] font-medium ${CHECK_STYLE[s.status]}`}>
-                    {STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
+                    {ready && s.key === "held_back" ? "Your choice" : STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
                   </span>
                 </div>
                 {s.checks.length > 0 && (
@@ -77,7 +84,8 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
                     {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "text-loss" : ""}>{checkText(c)}</li>)}
                   </ul>
                 )}
-                {s.note && <p className="hint">{s.note}</p>}
+                {r.exam && s.key === "held_back" && <p className="mt-1 text-[14.5px] text-dim">{examLine(r.exam)}</p>}
+                {s.note && !(ready && s.key === "held_back") && <p className="hint">{s.note}</p>}
                 {i === stoppedAt && action}
               </div>
             </li>
@@ -86,7 +94,7 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
       </section>
 
       <section>
-        <h3 className="mb-2 text-[18px] font-semibold">Every metric <span className="num text-[14.5px] font-normal text-mute">{r.in_sample.first} to {r.in_sample.last}{held && `, held back ${r.held_back.first} to ${r.held_back.last}`}</span></h3>
+        <h3 className="mb-2 text-[18px] font-semibold">Every metric <span className="num text-[14.5px] font-normal text-mute">{r.in_sample.first} to {r.in_sample.last}{held && `, ${after.toLowerCase()} ${r.held_back.first} to ${r.held_back.last}`}</span></h3>
         <Metrics items={metrics} />
       </section>
 
@@ -94,7 +102,7 @@ export function ChecksCard({ r, action }: { r: ChecksView; action?: React.ReactN
         <div className="space-y-6">
           <EquityCharts trades={curve} capital={capital} total={m.total_trades} />
           <Months data={monthlyReturns(curve, capital)} />
-          <Note>These charts show the days the idea was built on, after costs.{held ? " The held back days are in the metrics above." : " The held back days are not drawn, so they stay unseen."}</Note>
+          <Note>These charts show the days the idea was built on, after costs.{held ? ` The ${after.toLowerCase()} are in the metrics above.` : " The held back days are not drawn, so they stay unseen."}</Note>
         </div>
       )}
 

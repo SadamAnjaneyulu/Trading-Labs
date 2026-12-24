@@ -14,6 +14,23 @@ reads. There is no code that places, changes or cancels an order.
 For Zerodha, Upstox and ICICI the user registers the redirect URL shown on the page,
 `https://<site>/api/brokers/callback/<broker>`.
 
+## Staying connected
+
+| Broker | What keeps it on | What the user still does |
+| --- | --- | --- |
+| Groww | The site logs in by itself with a saved [TOTP token](https://groww.in/trade-api/docs/python-sdk) | Nothing. With an API key and secret instead, approve the key on Groww each day; the site then picks it up by itself |
+| Dhan | The site extends the running token with Dhan's [RenewToken](https://dhanhq.co/docs/v2/authentication/) | Paste a token once |
+| Zerodha | Nothing: [the exchange requires](https://kite.trade/forum/discussion/11930/totp-automation) a manual login each day | One click a day |
+| Upstox | Nothing for a portfolio. Its one year read only token needs a [static IP](https://upstox.com/developer/api-documentation/announcements/analytics-token-static-ip/) for account data, which Vercel does not have | One click a day |
+| ICICI Direct | Nothing: the session ends at midnight | One click a day |
+
+Renewal happens when a page needs the login. Dhan is also extended twice a day by a Vercel cron (`/api/brokers/renew`,
+`vercel.json`). Renewing a Dhan token ends the old one.
+Setting `CRON_SECRET` in Vercel limits that address to Vercel. A refused renewal is shown on the broker's card and not
+retried for ten minutes. Automating a login with a saved password or PIN is deliberately not offered.
+
+Groww's guides disagree on whether a TOTP token also needs a daily approval. This has not been tried on a real account.
+
 ## Before other people use it
 
 - These keys are meant for their owner. Zerodha asks platforms that serve several users to
@@ -28,8 +45,8 @@ For Zerodha, Upstox and ICICI the user registers the redirect URL shown on the p
 
 A broker key and login can usually trade, even though this page never does. Both are encrypted with
 AES-256-GCM under a key derived from `BROKER_ENCRYPTION_KEY` (or `AUTH_SECRET`), bound to one user and one
-broker, and never sent back to the browser. Passwords, PINs and one time codes are typed only on the broker's
-own page. Disconnect deletes the row. Changing the secret means users save their keys again.
+broker, and never sent back to the browser. Passwords and PINs are typed only on the broker's
+own page. A Groww TOTP secret, if saved, belongs to that API key and not to the account login. Disconnect deletes the row. Changing the secret means users save their keys again.
 
 Portfolios are read on demand and are not stored. **Refresh every minute** is optional for each connected account.
 It runs while the tab is visible and the login is valid. After a failed read, the previous snapshot stays labeled

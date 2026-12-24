@@ -66,9 +66,25 @@ On the Monte Carlo tab, four methods draw future daily closes from stored days (
 
 - **Day view** adds, under the session chart, how far the price can move: one and two standard deviations from the selected expiry's ATM IV, and one from GARCH. Both spread the variance until expiry evenly over the trading days left (`IV × √(T / days)`), and with a day or less left they describe the move to expiry. The 2 in 3 and 19 in 20 wording assumes a normal distribution. None of this has been tested against outcomes.
 - **Pricing** compares the bid, ask and midpoint with a Heston fit to the current chain. Select a strike to see the Greeks and available book. The forward comes from put-call parity. IV and Greeks use Black-76 at each strike's own implied volatility. Check the editable rate before interpreting prices.
-- **Volatility** opens on a 3D surface that turns and tilts; the other view is a table of numbers with the same colours. The floor is strike as a percent of each expiry's forward against days to expiry on a square root scale. The sheet passes through every out of the money quote: a monotone cubic between strikes, a straight line in total variance between expiries, and nothing beyond the quotes. Crypto sends up to six expiries spread from the nearest to the furthest, India three. `lib/solid.ts` builds the sheet and `Surface3D` draws it with WebGL. The table keeps the 15 shared strikes nearest the money, so its range can be narrower. The notes compare near and later expiries and similarly distant put and call wings. A near-term premium can point to an event. Skew alone cannot establish direction.
+- **Volatility** opens on a 3D surface that turns and tilts; the other view is a table of numbers with the same colours. The floor is strike as a percent of each expiry's forward against days to expiry on a square root scale. The sheet passes through every out of the money quote: a monotone cubic between strikes, a straight line in total variance between expiries, and nothing beyond the quotes. Crypto sends up to six expiries spread from the nearest to the furthest, India three. `lib/solid.ts` builds the sheet and `Surface3D` draws it with WebGL. The table keeps the 15 shared strikes nearest the money, so its range can be narrower. The notes compare near and later expiries, and state the selected expiry's skew now and at the previous close. A near-term premium can point to an event. Skew alone cannot establish direction.
 - **Depth** shows visible size across up to five levels. Positive imbalance means larger displayed bids. This measure cannot identify hidden orders or predict whether resting orders will stay.
 - **GARCH and Monte Carlo** show expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
+
+### Skew
+
+Skew is (25 delta put volatility - 25 delta call volatility) / at the money volatility. Delta is the Black 76 forward delta, and the forward comes from put-call parity. A volatility between two strikes is read on a straight line, in delta for the 25 delta points and in strike for the money. Nothing is extrapolated: quotes that stop short of 25 delta give no figure. The live note reads the selected expiry from mid prices; `services/engine/engine/options.py` holds the calculation.
+
+### Through the day
+
+Indian markets only, on the Volatility view. **Load the day** reads ICICI's 1 minute history for the index, its nearest future and the strikes the 25 delta points can have passed through, for today once 9:20 has passed, else for the last session with candles. Readings are 9:20, 9:30 and every 15 minutes to 15:30, plus 15:45 when options traded that late. Nothing records in the background.
+
+- A reading uses each contract's last trade in the 5 minutes before it. History has no bid and ask.
+- Volatility and skew are brought to 7 days to expiry, on a straight line in total variance between the two expiries either side. An expiry that ends that day is not used.
+- Open interest change is since 9:20, summed over the strikes read for the nearest of those expiries.
+- One load uses up to 90 of ICICI's 100 calls a minute. On a very wide day the farthest strikes are left out and the page says how many.
+- It describes the day. None of the columns has been shown to predict the next move.
+
+The maths is `services/engine/engine/skew.py`; the fetch is `apps/web/src/lib/live/day.ts`. It has not been run against a live ICICI login, and whether ICICI returns today's candles while the market is open is not yet known.
 
 With one expiry, the model fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. A price gap is an in-sample residual. The desk suppresses gap flags on stale or disconnected feeds, too few strikes or forward pairs, parameter limits, or when over a third of comparable prices fall outside their spread. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.
 

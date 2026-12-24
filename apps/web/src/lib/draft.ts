@@ -232,6 +232,12 @@ export function builtInFor(sent: unknown, d: Drafting): Template | null {
   return said.params.stop_type && said.params.target_type ? t : null;
 }
 
+/** What a model sent, as the card shows it. */
+export function draftSent(sent: unknown, d: Drafting): Drafted {
+  const t = builtInFor(sent, d);
+  return draftRule(t ? { ...bag(sent), code: undefined, template: t, params: {} } : sent, d);
+}
+
 /** What the user can change by hand. `costs` are the ones the test would use. */
 export function cardFields(args: Bag, costs: Bag = {}): CardField[] {
   const p = bag(args.params), t = TEMPLATES.find((x) => x === args.template);

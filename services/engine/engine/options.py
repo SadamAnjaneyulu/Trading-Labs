@@ -93,6 +93,52 @@ def implied_forward(strikes: np.ndarray, call_mid: np.ndarray, put_mid: np.ndarr
     return float(np.median(k[pick] + math.exp(r * T) * diff[pick])), int(len(pick))
 
 
+# ---------------------------------------------------------------- skew
+# (25 delta put IV - 25 delta call IV) / at the money IV. Delta is the Black 76 forward delta. An IV between two
+# strikes is read on a straight line, in delta for the 25 delta points and in strike for the money. Nothing is
+# extrapolated: a wing that stops short of 25 delta gives no figure. engine/skew.py reads the same figure
+# through a day.
+DELTA = 0.25
+
+
+def _wing(delta: np.ndarray, iv: np.ndarray, K: np.ndarray, order: range) -> tuple[float, float] | None:
+    """IV and strike at 25 delta, walking `order` from the money outwards to the first strike past it."""
+    last = None
+    for i in order:
+        if not math.isfinite(iv[i]):
+            continue
+        if delta[i] <= DELTA:
+            if last is None:
+                return (float(iv[i]), float(K[i])) if delta[i] == DELTA else None
+            share = (delta[last] - DELTA) / (delta[last] - delta[i])
+            return (float(iv[last] + share * (iv[i] - iv[last])),
+                    float(K[last] + share * (K[i] - K[last])))
+        last = i
+    return None
+
+
+def smile(F: float, K, iv, T: float) -> dict | None:
+    """Skew of one expiry. `K` rising; `iv` of the out of the money option at each strike (put below F, call at
+    or above it), NaN where there is none. None when either wing or the money cannot be read."""
+    K, iv = np.asarray(K, dtype=float), np.asarray(iv, dtype=float)
+    ok = np.isfinite(iv) & (iv > 0)
+    iv = np.where(ok, iv, np.nan)
+    below, above = np.flatnonzero(ok & (K < F)), np.flatnonzero(ok & (K >= F))
+    if not len(below) or not len(above):
+        return None
+    lo, hi = below[-1], above[0]
+    atm = float(iv[lo] + (F - K[lo]) / (K[hi] - K[lo]) * (iv[hi] - iv[lo]))
+    sd = np.where(ok, iv, 1.0) * math.sqrt(T)
+    d1 = (np.log(F / K) + 0.5 * sd * sd) / sd
+    split = int(np.searchsorted(K, F))
+    put = _wing(_cdf(-d1), iv, K, range(split - 1, -1, -1))
+    call = _wing(_cdf(d1), iv, K, range(split, len(K)))
+    if put is None or call is None:
+        return None
+    return {"atm": atm, "put": put[0], "call": call[0], "put_strike": put[1], "call_strike": call[1],
+            "skew": (put[0] - call[0]) / atm}
+
+
 # ---------------------------------------------------------------- Heston
 HESTON_KEYS = ("v0", "kappa", "theta", "xi", "rho")
 HESTON_BOUNDS = {"v0": (1e-4, 9.0), "kappa": (0.05, 30.0), "theta": (1e-4, 9.0), "xi": (0.01, 10.0),
@@ -276,18 +322,19 @@ def _side(q: dict | None) -> tuple[float, dict]:
     return mid, out
 
 
-def _prev_vols(by: dict, K: np.ndarray, expiry: datetime, prev_at: datetime, r: float) -> dict:
+def _prev_vols(by: dict, K: np.ndarray, expiry: datetime, prev_at: datetime, r: float) -> tuple | None:
     """Implied volatility of each contract at the previous close, from the previous closing prices and the
-    forward those prices imply. Empty when the closes do not give a forward."""
+    forward those prices imply, with that forward and the time to expiry then. None when the closes do not
+    give a forward."""
     T = (expiry - prev_at).total_seconds() / SECONDS_PER_YEAR
     closes = {right: np.array([float((by[k].get(right) or {}).get("prev") or math.nan) for k in K]) for right in "CP"}
     try:
         F, _ = implied_forward(K, closes["C"], closes["P"], T, r)
     except OptionsError:
-        return {}
+        return None
     if not (math.isfinite(F) and F > 0):
-        return {}
-    return {right: implied_vol(closes[right], F, K, T, r, right == "C") for right in "CP"}
+        return None
+    return F, T, {right: implied_vol(closes[right], F, K, T, r, right == "C") for right in "CP"}
 
 
 def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) -> dict:
@@ -309,7 +356,7 @@ def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) 
         iv = implied_vol(mids[right], F, K, T, r, call)
         ivs[right] = iv
         gk[right] = greeks(F, K, T, np.where(np.isfinite(iv), iv, 1.0), r, call)
-    before = _prev_vols(by, K, expiry, prev_at, r) if prev_at and prev_at < now else {}
+    before = _prev_vols(by, K, expiry, prev_at, r) if prev_at and prev_at < now else None
     otm_call = K >= F
     otm_mid = np.where(otm_call, mids["C"], mids["P"])
     otm_iv = np.where(otm_call, ivs["C"], ivs["P"])
@@ -326,7 +373,7 @@ def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) 
             if math.isfinite(iv):
                 out |= {g: _clean(v[i]) for g, v in gk[right].items()}
             if before:
-                out["iv_prev"] = _clean(before[right][i])
+                out["iv_prev"] = _clean(before[2][right][i])
             row[name] = out
         rows.append(row)
     fit = np.isfinite(otm_iv)
@@ -334,7 +381,12 @@ def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) 
     if fit.any():
         order = np.argsort(np.abs(np.log(K[fit] / F)))[:1]
         atm = float(otm_iv[fit][order][0])
+    was = None
+    if before:
+        F0, T0, iv0 = before
+        was = smile(F0, K, np.where(K >= F0, iv0["C"], iv0["P"]), T0)
     return {"expiry": raw["expiry"], "T": T, "forward": F, "forward_strikes": used, "atm_iv": atm, "rows": rows,
+            "skew": smile(F, K, otm_iv, T) if used >= 2 else None, "skew_prev": was,
             "fit": {"F": F, "T": T, "K": K[fit], "mid": otm_mid[fit], "call": otm_call[fit], "iv": otm_iv[fit]},
             "_mids": {"K": K, "otm_call": otm_call, "otm_mid": otm_mid}}
 

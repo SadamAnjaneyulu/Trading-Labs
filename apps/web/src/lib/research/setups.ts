@@ -194,7 +194,28 @@ export function statedParams(template: Template, words: string, barMin: number):
     if (range && "error" in range) error = range.error;
     else if (range) params.range_bars = range.bars;
   }
+  if (template === "ma_cross") {
+    const pair = /\b(\d+)\s*(?:and|&|\/|,|x)\s*(\d+)[\s-]*(?:bar|period|day)?[\s-]*(?:moving[\s-]+averages?|smas?|mas?)\b/i.exec(words)?.slice(1).map(Number);
+    if (pair && pair[0] !== pair[1]) Object.assign(params, { fast: Math.min(...pair), slow: Math.max(...pair) });
+  }
+  if (template === "gap") {
+    const size = /\b(\d+(?:\.\d+)?)\s*(?:%|percent)\s+(?:opening\s+)?gap\b/i.exec(words)?.[1];
+    if (size) params.gap_pct = Number(size);
+    const fade = /\bfad(?:e|ing)\b/i.test(words), follow = /\bfollow|continuation|gap and go/i.test(words);
+    if (fade !== follow) params.mode = fade ? "fade" : "follow";
+  }
+  if (template === "time_slot" && barMin) Object.assign(params, clockTrade(words, barMin));
   return { params, ...(error ? { error } : {}) };
+}
+
+/** "Buy at 10:00 and exit at 15:00": the entry time, the side and the bars held. Empty unless the words name exactly those two times. */
+function clockTrade(words: string, barMin: number): Record<string, unknown> {
+  if ((words.match(/\b\d{1,2}:\d{2}\b/g) ?? []).length !== 2) return {};
+  const m = /\b(buy|long|sell|short)\b[^.\n]{0,40}?\b(\d{1,2}):(\d{2})\b[^.\n]{0,40}?\b(?:exit|close|sell|cover|square[\s-]?off)\b[^.\n]{0,20}?\b(\d{1,2}):(\d{2})\b/i.exec(words);
+  if (!m) return {};
+  const from = Number(m[2]) * 60 + Number(m[3]), held = Number(m[4]) * 60 + Number(m[5]) - from;
+  if (held <= 0 || held % barMin) return {};
+  return { entry_time: `${m[2].padStart(2, "0")}:${m[3]}`, hold_bars: held / barMin, direction: /buy|long/i.test(m[1]) ? "long" : "short" };
 }
 
 /** The indices in the latest line that names any, in the order they are named. */

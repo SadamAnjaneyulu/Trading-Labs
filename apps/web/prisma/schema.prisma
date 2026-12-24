@@ -28,6 +28,7 @@ model User {
   apiKeys       ApiKey[]
   oosLooks      OosLook[]
   oosLocks      OosLock[]
+  finalExams    FinalExam[]
   jobs          Job[]
   strategyCode  StrategyCode[]
   marketFrames  MarketFrame[]
@@ -206,6 +207,8 @@ model SearchRun {
   createdAt    DateTime  @default(now())
   /// Set when the user deletes the run. It leaves every list, but still counts as a try and can be put back.
   deletedAt    DateTime? @db.Timestamptz(3)
+  /// The user's own words about this run, such as "wrong rule". The run still counts as a try and its days stay seen.
+  note         String?
 
   @@index([userId, createdAt])
 }
@@ -293,8 +296,42 @@ model OosLook {
   oosFirst  DateTime @db.Date
   oosLast   DateTime @db.Date
   label     String   @default("")
+  /// The kind of rule that was looked at: a template, or "code". Null when it was not recorded.
+  rule      String?
   createdAt DateTime @default(now())
 
+  @@index([userId, series])
+}
+
+/// A final exam (step 6) the user started. Its days, rule and settings are fixed before any result, and one result is kept for good.
+model FinalExam {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The gated run that passed steps 1 to 5, whose stored rule and settings are examined
+  runId     String
+  /// Hash of the exact rule on its instrument: a changed version is another idea
+  idea      String
+  label     String
+  /// market/symbol/timeframe
+  series    String
+  /// unseen: days nobody had seen. new_days: days after the idea was frozen.
+  source    String
+  /// The first calendar day that may count, then the last trading day once it is sat
+  firstDay  DateTime  @db.Date
+  lastDay   DateTime? @db.Date
+  /// Trading days asked for, fixed at the start
+  days      Int
+  /// waiting, pass or fail
+  status    String
+  /// The run that holds the result
+  resultId  String?
+  /// The user's word that rules on related indices, named here, are a different kind
+  different Json      @default("[]")
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  satAt     DateTime? @db.Timestamptz(3)
+
+  @@unique([userId, idea, source])
   @@index([userId, series])
 }
 
@@ -464,6 +501,12 @@ model BrokerConnection {
   /// The broker's client id, when it tells us
   account     String    @default("")
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  /// When the broker last accepted this login
+  checkedAt   DateTime? @db.Timestamptz(3)
+  /// When the site last tried to renew the login by itself, which also stops two renewals at once
+  triedAt     DateTime? @db.Timestamptz(3)
+  /// Why the last automatic renewal failed, empty when it worked
+  problem     String    @default("")
 
   @@id([userId, broker])
 }

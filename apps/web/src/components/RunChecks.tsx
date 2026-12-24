@@ -28,7 +28,7 @@ export function RunChecks({ runId, combinations, isEnd, count = combinations.len
     <section className="panel mb-4">
       <h2 className="panel-title">Run all tests</h2>
       <p className="hint mb-2">
-        Backtest, look ahead, overfitting, walk forward, doubled costs, then the held back days. It stops at the first fail. Days after the date are held back.
+        Backtest, look ahead, overfitting, walk forward, then doubled costs. It stops at the first fail. Days after the date stay closed for the final exam, which you start yourself.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         {many && (

@@ -108,7 +108,7 @@ export function EditRun({ runId, version, plan, heldFrom }: { runId: string; ver
           <label className="field">To<input className="input" type="date" value={f.end} onChange={(e) => set({ end: e.target.value })} /></label>
         </div>
         <p className="hint mt-3">
-          {heldFrom ? `Days from ${heldFrom} are held back on ${plan.symbol}. A search never reads them.` : "The newest 30% of the days are held back for the last test."} An empty date uses all the data there is.
+          {heldFrom ? `Days from ${heldFrom} are held back on ${plan.symbol}. A search never reads them.` : "The newest 30% of the days are held back for the final exam."} An empty date uses all the data there is.
         </p>
         <details className="mt-3">
           <summary className="cursor-pointer text-[14.5px] text-dim">Costs</summary>

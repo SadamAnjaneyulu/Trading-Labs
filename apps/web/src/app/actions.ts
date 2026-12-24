@@ -67,7 +67,7 @@ const validationSchema = z
     trials: optNum, dsr: optNum, pbo: optNum, wfe: optNum, null: optNum, top5: optNum,
     cost: z.enum(["", "pass", "fail"]).optional(),
     cross: z.enum(["", "na", "pass", "fail"]).optional(),
-    oos: z.enum(["", "untouched", "contaminated"]).optional(),
+    oos: z.enum(["", "untouched", "contaminated", "fail"]).optional(),
     from: z.record(z.string(), z.string()).optional(),
   })
   .strict();

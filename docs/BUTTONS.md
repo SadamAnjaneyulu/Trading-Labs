@@ -105,6 +105,17 @@ The note under the table is deliberate: sorting by a metric ranks the best looki
 | Log experiment | Server action `addLedgerEntry`: change (required), reason, dataset, combinations tested, result and decision (Continue, Modify, Freeze, Promote, Kill). Also marks the strategy as updated. The header counts experiments and total combinations, which is the search size that selection bias depends on. | Passed |
 | Remove, then Remove or Keep | Inline confirm. `deleteLedgerEntry` deletes only an entry on one of your strategies. | Passed (both Keep and Remove) |
 
+## Final exam (step 6 on a run page) and Seen days `/app/seen`
+
+| Control | What it does | Result |
+| --- | --- | --- |
+| See the exams that fit | Lists unseen stretches with their trading days and the odds of a pass, and the lengths of new days to wait for. Reads dates and bar counts only. | Passed on made-up prices |
+| Mine is a different kind of rule | Shown when a rule on a related index may be the same kind and one of the two is code. Ticking it frees those days and is written on the result. | Tested in code |
+| Choose this, then Yes, use these days | Runs the frozen rule once on those days, stores the result and marks the days as seen, then opens the result. | Passed on made-up prices |
+| Freeze it | Fixes the rule today for the next 63 to 378 trading days. | Passed on made-up prices |
+| Count the days so far, Sit the exam | Counts stored days since the freeze. The exam button appears when all are there. | Tested in code |
+| Add a label | A note on a run, shown wherever the run is listed as having seen days. | Passed on made-up prices |
+
 ## Performance `/app/lab`
 
 | Control | What it does | Result |

@@ -8,7 +8,7 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
-  list_market_data: "Stored series and dates. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
+  list_market_data: "What data is stored: only when the user asks that, or a symbol is unclear. Tests and studies find their own data. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
   list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
     "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Give a template with params, or code. A gap shows on a card. " +
@@ -19,7 +19,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "m = ex['point_value'] * ex['contracts'], ex['slippage_points'] against you on both fills. Settings are in ex['params'].",
   run_backtest: "Discovery: a template of test_idea over a parameter grid, seven metrics per combination. Set end to the in sample end.",
   validate_strategy: "Validation of frozen candidates split at is_end: in and out of sample metrics, deflated Sharpe, PBO and the optional checks. Each call counts as an out of sample look.",
-  run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs, held back sessions.",
+  run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs. The final exam after it is the user's own press on the run page.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
   order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
@@ -27,7 +27,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
     "Needed first: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full validation.",
   get_run_trades: "Trades, streaks and deeper statistics of one combination of a template run.",
-  series_stats: "Hurst, variance ratios, half life, range, gaps, up days.",
+  series_stats: "Average daily range, gaps, up days, Hurst, half life.",
   compare_series: "Correlation, beta, lead or lag of two symbols.",
   get_example_code: "Example code; no name lists them.",
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
@@ -98,7 +98,8 @@ export function agentTools(names: readonly ToolName[]) {
   return names.map((name) => {
     const schema = toolJsonSchema(name) as { required?: string[]; properties?: Record<string, { required?: string[]; description?: string }> };
     // The desk works these out from the instrument (fillStudy).
-    if (name === "time_of_day_profile") schema.required = ["market", "symbol", "group", "bucket_minutes"];
+    if (name === "time_of_day_profile") schema.required = ["market", "symbol", "group"];
+    if (name === "series_stats") schema.required = ["market", "symbol"];
     // The desk fills in what the user did not give (fillExecution), so the model is not made to ask for it.
     if (schema.properties?.execution) {
       schema.required = schema.required?.filter((k) => k !== "execution");

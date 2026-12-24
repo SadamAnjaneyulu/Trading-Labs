@@ -5,6 +5,7 @@
 import { agentTools } from "./agentSchema";
 import { estimateTokens } from "./agentTokens";
 import { TOOL_NAMES, type ToolName } from "./research/specs";
+import { COMPARES, DAY_SHAPE } from "./studyAsk";
 
 export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies readonly ToolName[];
 
@@ -33,19 +34,23 @@ export const isToolGroup = (x: unknown): x is ToolGroup => typeof x === "string"
 /** Room for tool definitions in one request. The newest group is always sent, even if it alone is larger. */
 export const MAX_TOOL_TOKENS = 2_700;
 
-const LOAD_TOOLS = {
+/**
+ * Lists only what is not already sent. Listing every group made Gemini Flash-Lite load tools it had in front of it.
+ * The group is plain text and not a fixed choice, because Groq refuses the whole reply when a model names one that is not listed.
+ */
+const loadTools = (missing: ToolGroup[]) => ({
   type: "function" as const,
   function: {
     name: "load_tools",
-    description: `Get more tools, then call them. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
-    parameters: { type: "object", properties: { group: { type: "string", enum: GROUP_NAMES } }, required: ["group"] } as Record<string, unknown>,
+    description: `Get tools that are not in this list. Never for a tool already here. Groups: ${missing.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
+    parameters: { type: "object", properties: { group: { type: "string" } }, required: ["group"] } as Record<string, unknown>,
   },
-};
+});
 
 function build(groups: ToolGroup[], checked: boolean) {
   const names: ToolName[] = [...BASE_TOOLS, ...groups.flatMap((g) => TOOL_GROUPS[g] as readonly ToolName[])];
   // Before a code check exists there is nothing run_python_strategy could run.
-  return [...agentTools(checked ? names : names.filter((n) => n !== "run_python_strategy")), LOAD_TOOLS];
+  return [...agentTools(checked ? names : names.filter((n) => n !== "run_python_strategy")), loadTools(GROUP_NAMES.filter((g) => !groups.includes(g)))];
 }
 
 export const groupOf = (tool: string) => GROUP_NAMES.find((g) => (TOOL_GROUPS[g] as readonly string[]).includes(tool));
@@ -70,8 +75,8 @@ export function offeredTools(loaded: ToolGroup[], checked: boolean) {
 /** The starting groups: backtests, plus whatever the last answer used, so a follow up need not load it again. */
 /** A question these words ask gets its tool at once: a small model says it cannot rather than load a group. */
 const ASKED_FOR: [ToolGroup, RegExp][] = [
-  ["compare", /\b(correlat\w*|co-?integrat\w*|beta|relationship between|leads?\b.{0,30}\blags?|lead[ -]lag|moves? (with|before|together))/i],
-  ["study", /\b(daily range|average (daily )?(range|move)|gap (fill|stat)\w*|how often|hurst|mean[ -]revert\w*|random walk)/i],
+  ["compare", COMPARES],
+  ["study", DAY_SHAPE],
 ];
 
 export function startingGroups(lastAnswer: string, asked = ""): ToolGroup[] {

@@ -117,7 +117,7 @@ Every engine result carries `fingerprint.engine` (the engine's git commit on Ver
 
 **Time of day profile.** Each bar's log return is ln(close / open) (`bar`, gaps left out) or ln(close / previous bar's close) (`close_to_close`, the first bar of a session carries the overnight gap). Bars are grouped by the local time of their open in `tz`, floored to `bucket_minutes` (or by ISO weekday of the session date). A session's value for a bucket is the sum of its bars' log returns there, so each bucket has one observation per session. Per bucket: n, mean and standard deviation in basis points, t = mean / (sd / sqrt n), two sided p from Student's t with n - 1 degrees of freedom, share of sessions up. q values are Benjamini Hochberg across all IS buckets; a bucket is flagged when q <= `fdr_alpha`. With `is_end`, the same statistics are computed after it, and a flagged bucket "held" when its OOS mean has the same sign. Buckets with fewer than 30 sessions are marked small. The p values assume roughly independent sessions; they are a screen, not proof.
 
-**Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, every run by the agent, the API or MCP must set `end` before it, whatever the resampling, so a split with `is_end` there divides only the open days. The user's own pages may still validate across the lock, with `is_end` before it; that look is logged. The locked days otherwise open only through the gated tests, after their earlier steps pass. A later date can only be set by the user.
+**Out of sample lock.** `set_oos_lock` fixes, per market, symbol and timeframe, the first session of a locked window. While it stands, every run by the agent, the API or MCP must set `end` before it, whatever the resampling, so a split with `is_end` there divides only the open days. The user's own pages may still validate across the lock, with `is_end` before it; that look is logged. The locked days otherwise open only in a final exam (below), which the user starts. A later date can only be set by the user.
 
 **A lock covers related series.** A lock on any of spot and perpetual, an index and its futures, or a second feed of the same exchange holds back the same days on all of them, and a look at the held back days of one is logged against all of them. When a split is first fixed for a series and only a related one is locked, the earlier of the two dates applies, so a lock set on a few months of a future cannot open years of spot. Moving a lock needs a reason, keeps the old date in the lock's history, and reports data from the earlier of the two dates on as contaminated.
 
@@ -142,17 +142,54 @@ Steps 1 to 5 read only sessions up to `is_end`.
 4. **Walk forward**: 5 rolling folds picking by Sharpe, efficiency against the user's limit. For a grid this judges
    picking from the grid, not the one version. No ratio because training lost money counts as a fail.
 5. **Costs doubled**: commission, exchange fee and slippage times 2, judged by the rule of step 1.
-6. **Held back days**: sessions after `is_end`, judged by the rule of step 1. Read only when steps 1 to 5 were all
-   measured and passed. If any earlier run already showed those days (bulk searches, return statistics, order book studies, the earlier steps of another gated test and any resampled bar size of the same stored series included), the step
-   is marked contaminated. A position open at `is_end` counts here only from the price it was marked at on `is_end`.
+6. **Final exam**: never runs by itself. The run stops as "Ready for the final exam" and the user chooses one on the run
+   page. See "The final exam" below.
 
 **Carrying on after a fail.** The user may go past a failed step (`go_past`). It stays marked failed and the run can never
-read as passed. Opening the held back days after a fail or an unmeasured step is always a separate, confirmed choice, made only
-with the button on the run page: the agent, API and MCP cannot do it.
+read as passed. A final exam after a failed or unmeasured step is allowed, and the page says that a pass would not change
+the fail.
 
 Every metric, deflated Sharpe, probability of overfitting and regimes (20 sessions of history, in sample terciles) are
 reported whether or not a step fails. The trial count is this grid plus earlier combinations tested on the same series;
 with fewer than two Sharpe values the spread across trials is assumed to be 0.5.
+
+## The final exam
+
+An exam is fair only on days that did not shape the idea. The site keeps one list of who has seen which days, and offers
+what is left.
+
+**Who can start it.** The signed in user, with a second press to confirm, on the run page. The agent, API and MCP have no
+tool for it. The rule, its settings, the costs and the days are fixed before any result, and nothing is shown until the result,
+the used days and the exam's record are saved together. A failure before that uses no days.
+
+**Unseen days** (on the idea's own instrument). A day is seen when a stored run, an earlier final exam or a study outside
+the site read it. For an idea on NIFTY, Bank Nifty or Sensex, a run of the same kind of rule on another of the three counts
+too, because they move together; when one of the two rules is code, the site cannot tell, so it counts them until the user
+says they are different, and keeps those words on the result. Deleted runs and runs with a wrong rule still count. A whole
+unseen stretch is used at once, by one idea. Stretches under 30 trading days are not offered. Studies outside the site are
+listed in `apps/web/src/lib/research/studies.ts` with their dates; a new study adds its line there.
+
+**New days** (after the idea is frozen). The exam is the first 63, 126, 252 or 378 trading days (3, 6, 12 or 18 months of a
+252 day year) stored after the day it was frozen. Any number of ideas may wait for the same days, because none of them
+could be shaped by days that had not happened. It opens only when all of them are stored.
+
+**Days already seen.** When no unseen stretch is left the user may still look. A pass there is marked contaminated and
+proves nothing; a fail is still a fail.
+
+**Pass mark.** Return above 0, profit factor above 1, and luck does this well at most 5% of the time. Luck: the exam's
+daily results, less their own average, are drawn again 5,000 times in blocks of days, and the share of draws with a Sharpe
+at least as high is compared with 5%. Days are counted, not trades. On made-up prices, ideas with no edge passed 2 to 8.5%
+of the time; over 160 days a true Sharpe of 2 passes about 48% and of 3 about 77%. So a fail does not prove there is no edge.
+
+**One result, kept.** The exam is stored as a run of its own and adds no try. A rule that failed an exam gets no second one,
+whatever the costs or size; a changed rule is a new idea and starts at step 1. Positions open at the start count only from
+the price they were marked at the day before. Nothing after the exam's last day is read. A clean pass with all of steps 1 to 5
+passed fills the strategy's out of sample gate; a fail fails it.
+
+**One split for the three indices.** NIFTY, Bank Nifty and Sensex use the earliest of their three split dates. Runs made
+before 24 Dec 2026 keep their results.
+
+The Seen days page lists, per instrument, the unseen stretches and who saw the rest.
 
 **Exchange fee.** A backtest on `binance` or `binance-perp` that gives no `fee_pct` is charged the published regular
 user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
@@ -233,7 +270,7 @@ Takes an instrument, a bar size and a rule (a template with one value per parame
    test on NIFTY, Bank Nifty or Sensex uses the index itself, which cannot be traded: the card says so.
 4. **Indian share and index charges** (read 22 Dec 2026, percent of value per fill, used when no fixed cost is known):
    delivery 0.111, intraday 0.053, index 0.03. These are averages of the buy and the sell side.
-5. **Tests**: the gated tests above, with every earlier try on the instrument in the deflated Sharpe.
+5. **Tests**: tests 1 to 5 above, with every earlier try on the instrument in the deflated Sharpe.
 6. **One at a time per instrument**: tests on the same instrument wait for each other (up to 90 seconds, then the second
    is refused and nothing runs), so chats working side by side never count the same earlier tries or set two splits.
 
@@ -242,7 +279,7 @@ newest test, the words that led to it and what was said since; once a later idea
 again. So the first message about a second idea in the same chat still reaches the model next to the previous result: a
 new chat is the clean start. The desk itself remembers every try, because the count is what makes the pass mark stricter.
 
-**Code** gets the in sample bars only. The held back bars are sent in a second run, after steps 1 to 5 passed. Two extra
+**Code** gets the in sample bars only. Later bars are sent only in its final exam, and only up to the exam's last day. Two extra
 checks apply, because code works out its own profit:
 
 - **Costs**: rerun with a higher cost, slippage and fee. If the total does not fall by what the trades should pay, the run
@@ -266,7 +303,7 @@ Edit starts from a stored run and always makes a new one, which names the run it
 - **One value for each rule** goes through test_idea: every gated test in order, one new try.
 - **Several values** are a search: every combination (up to 500, or 200 for AI written code) on the in sample days only.
   All are shown and none is picked. Each counts as a try, the ones that trade exactly like another included. One version
-  then goes through the gated tests, which open the held back days last.
+  then goes through tests 1 to 5, and the held back days wait for its final exam.
 - The start date, the split and the costs stay those of the first run unless they are changed. Another instrument
   brings its own costs and split.
 

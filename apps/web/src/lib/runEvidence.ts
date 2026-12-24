@@ -13,9 +13,19 @@ type Summary = {
   kind?: string; rows?: Row[]; score?: { all?: Seven; in_sample?: Seven } | null; pbo?: { pbo?: number } | null; walk_forward?: { efficiency?: { wfe: number | null } | null } | null;
   deflated_sharpe?: { n_trials?: number }; oos_looks_before?: number;
   /** On a tested idea and on every later run that carried it on. */
-  idea?: unknown; seen_before?: number; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
+  idea?: unknown; seen_before?: number; exam?: { source: string }; report?: { metrics: Seven; dsr: number | null; pbo: number | null; n_trials: number };
   steps?: { key: string; status: string; checks: { name: string; value: number | null }[] }[];
 };
+
+/** The out of sample gate from step 6. Seen days stay seen, pass or fail. Only a final exam on days nobody had seen fills it. */
+function examEvidence(s: Summary): "" | "untouched" | "contaminated" | "fail" {
+  const status = s.steps?.at(-1)?.status;
+  if (s.seen_before || status === "contaminated" || s.exam?.source === "seen") return "contaminated";
+  if (!s.exam) return "";
+  if (status !== "pass") return "fail";
+  // A pass after a step that failed or was not measured is not a clean one.
+  return s.steps!.every((x) => x.status === "pass") ? "untouched" : "";
+}
 
 export type RunEvidence = { backtest: DeskMetrics; validation: Validation };
 
@@ -40,8 +50,7 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     const find = (name: string) => s.steps?.flatMap((x) => x.checks).find((c) => c.name === name)?.value ?? null;
     return computedEvidence(run.id, s.report.metrics, {
       dsr: s.report.dsr, pbo: s.report.pbo, wfe: find("wfe"), null: find("null"), top5: find("top5"), trials: s.report.n_trials,
-      // Seen days stay seen whether the held back step passed or failed on them.
-      oos: s.seen_before || s.steps?.at(-1)?.status === "contaminated" ? "contaminated" : "",
+      oos: examEvidence(s),
     });
   }
   if (s.kind !== "backtest" && s.kind !== "validation" && s.kind !== "code_grid") return { error: "Only a tested idea, backtest or validation run can fill a strategy." };
@@ -56,12 +65,12 @@ export function evidenceFromRun(run: { id: string; summary: unknown }, combinati
     pbo: s.pbo?.pbo ?? null,
     wfe: s.walk_forward?.efficiency?.wfe ?? null,
     trials: s.deflated_sharpe?.n_trials ?? null,
-    // A run can show a window was looked at before. It cannot show the window was locked, so it never passes that gate.
+    // A run can show a window was looked at before. It cannot show nobody had seen it, so only a final exam passes that gate.
     oos: s.oos_looks_before ? "contaminated" : "",
   });
 }
 
-function computedEvidence(id: string, m: Seven, computed: { dsr: number | null; pbo: number | null; wfe: number | null; null?: number | null; top5?: number | null; trials: number | null; oos: "contaminated" | "" }): RunEvidence {
+function computedEvidence(id: string, m: Seven, computed: { dsr: number | null; pbo: number | null; wfe: number | null; null?: number | null; top5?: number | null; trials: number | null; oos: NonNullable<Validation["oos"]> }): RunEvidence {
   const from = Object.fromEntries(["backtest", ...Object.entries(computed).filter(([, v]) => v !== null && v !== "").map(([k]) => k)].map((k) => [k, id]));
   return { backtest: desk(m), validation: { ...computed, from } };
 }
@@ -87,7 +96,7 @@ export function importedEvidence(old: Validation, sent: { dsr?: number | null; t
   if (old.from?.forward) from.forward = old.from.forward;
   const v: Validation = {
     dsr: sent.dsr ?? null, top5: sent.top5 ?? null, trials: sent.trials ?? null, pbo: null, wfe: null, null: null,
-    cost: old.cost === "fail" ? "fail" : "", cross: old.cross === "fail" ? "fail" : "", oos: old.oos === "contaminated" ? "contaminated" : "", from,
+    cost: old.cost === "fail" ? "fail" : "", cross: old.cross === "fail" ? "fail" : "", oos: old.oos === "contaminated" || old.oos === "fail" ? old.oos : "", from,
   };
   for (const k of ["dsr", "top5", "trials"] as const) if (v[k] !== null) from[k] = "import";
   for (const k of ["cost", "cross", "oos"] as const) if (v[k] && old.from?.[k]) from[k] = old.from[k];

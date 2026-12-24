@@ -1,7 +1,8 @@
 import "server-only";
 import type { Factors, PerformanceChart, RegimeChart, Surface, Depth, Comparison } from "./charts";
 import type { Allocation, Monitor } from "./propDesk";
-import type { Analysis, Forecast, ForecastRequest, HestonParams, Slice } from "./live/types";
+import type { Analysis, Day, Forecast, ForecastRequest, HestonParams, Slice } from "./live/types";
+import type { DayInput } from "./live/day";
 
 const ENGINE = process.env.ENGINE_URL ?? "http://localhost:8000";
 
@@ -194,7 +195,7 @@ export type SeriesStatsResult = {
   days?: DayStats;
 };
 export type DayStats = {
-  sessions: number; range_pct_median: number | null; range_pct_90: number | null; move_pct_median_abs: number | null; move_pct_90_abs: number | null;
+  sessions: number; range_pct_mean?: number | null; range_pct_median: number | null; range_pct_90: number | null; move_pct_median_abs: number | null; move_pct_90_abs: number | null;
   up_day_share: number | null; open_to_close_up_share: number | null; gap_pct_median_abs: number | null; gap_fill_share: number | null;
 };
 export type RelationshipResult = {
@@ -352,11 +353,21 @@ export type ChecksResult = {
     by_hour?: { hour: number; total_trades: number; net_pnl: number }[];
   };
   stress_multiple: number; steps: CheckStep[]; go_past?: CheckStep["key"][]; opened_held_back: boolean; fingerprint?: EngineFingerprint;
-  /** Steps 1 to 5 allow the held back days, but the trades on them were not sent yet. AI written code only. */
+  /** Set on the run a final exam made: which days it used, and why they were fresh. */
+  exam?: { source: "unseen" | "new_days" | "seen"; first: string; last: string; sessions: number; frozen?: string; different?: string[] };
+  /** Steps 1 to 5 allow the final exam. */
   held_back_due?: boolean;
   /** In sample trades, for the charts. Runs stored before 22 Dec 2026 have none. */
   curve?: { exit_ts: string; pnl: number }[];
 };
+
+/** The final exam on one stretch of days: profit after costs, and how often luck alone does as well. */
+export type ExamResult = {
+  first: string; last: string; sessions: number; status: "pass" | "fail"; checks: CheckRow[]; note: string | null;
+  metrics: ChecksMetrics; market: MarketFit | null; fingerprint?: EngineFingerprint;
+};
+/** Trading days in a span. `from` and `until` are the instants its bars start and end, `start` is where to read from so all of it fits. */
+export type SpanDays = { first: string | null; last: string | null; sessions: number; from?: string; until?: string | null; start?: string | null; days?: string[] };
 
 /** How much data a series has and where it is split, from dates and bar counts alone. */
 export type DataWindow = {
@@ -463,6 +474,7 @@ export const engine = {
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>
     post<Analysis>("/options/analyze", b),
+  optionsDay: (b: DayInput & { rate: number }) => post<Pick<Day, "day" | "rows">>("/options/day", b),
   optionsForecast: (b: ForecastRequest) => post<Forecast>("/options/forecast", b),
   performanceChart: (b: unknown) => post<PerformanceChart>("/charts/performance", b),
   regimeChart: (b: unknown) => post<RegimeChart>("/charts/regime", b),
@@ -478,6 +490,9 @@ export const engine = {
   checks: (b: unknown) => post<ChecksResult>("/research/checks", b),
   codeChecks: (b: unknown) => post<ChecksResult>("/research/code-checks", b),
   window: (b: unknown) => post<DataWindow>("/research/window", b),
+  days: (b: unknown) => post<{ last: string | null; spans: SpanDays[] }>("/research/days", b),
+  exam: (b: unknown) => post<ExamResult>("/research/exam", b),
+  codeExam: (b: unknown) => post<ExamResult>("/research/code-exam", b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),

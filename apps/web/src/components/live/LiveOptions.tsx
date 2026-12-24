@@ -9,6 +9,7 @@ import { num, pct01 } from "@/lib/format";
 import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note } from "../ui";
+import { DayTable } from "./DayTable";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
 import { Positioning } from "./Positioning";
 import { ChainTable, ForecastPanel, GarchAgainstIv, HestonPanel, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
@@ -274,6 +275,8 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           <Snapshot data={{ chain: analysis!.chain, analysis: data, forecast }} name="live-options" />
         </>
       )}
+      {/* Outside the live quotes, so it is there after the close too. */}
+      {shown === "Volatility" && where === "india" && <DayTable key={symbol} symbol={symbol} rate={rates.india} />}
     </div>
   );
 }

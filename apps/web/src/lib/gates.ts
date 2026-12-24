@@ -26,7 +26,7 @@ export function evaluateGates(v: Validation, thresholds: GateThresholds): GateVe
   res.push(v.cost === "fail" ? "f" : v.cost === "pass" ? "p" : "t");
   if (v.cross === "fail") res.push("f");
   else if (v.cross === "pass") res.push("p");
-  res.push(v.oos === "contaminated" ? "f" : v.oos === "untouched" ? "p" : "t");
+  res.push(v.oos === "contaminated" || v.oos === "fail" ? "f" : v.oos === "untouched" ? "p" : "t");
 
   const failed = res.filter((r) => r === "f").length;
   const untested = res.filter((r) => r === "t").length;

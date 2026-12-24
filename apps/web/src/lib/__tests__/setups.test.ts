@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules, bandPlan } from "../research/setups";
-import { NUDGE, runAgent } from "../ai";
+import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules, bandPlan, statedParams } from "../research/setups";
+import { NUDGE, NUDGE_CARD, runAgent } from "../ai";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
 const ASKED = "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.";
@@ -83,10 +83,19 @@ describe("a model that asks although the message holds the whole strategy", () =
     expect(r).toMatchObject({ ok: true, text: "Understood: ..." });
   });
 
-  it("may still ask when something is missing", async () => {
+  it("is told that gaps go on the card when something is missing", async () => {
     const fetcher = vi.fn(async () => reply({ content: "What closes the trade?" })) as unknown as typeof fetch;
     await runAgent([{ role: "user", content: "Test an opening range breakout on NIFTY 5 minute bars" }], { GROQ_API_KEY: "k" }, vi.fn(), fetcher);
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String((vi.mocked(fetcher).mock.calls[1][1] as RequestInit).body)).toContain(NUDGE_CARD.slice(0, 60));
+  });
+
+  it("may still ask about a message that names no setup or only wants an explanation", async () => {
+    for (const content of ["Test a strategy on Nifty 5 minute bars", "What is an opening range breakout?"]) {
+      const fetcher = vi.fn(async () => reply({ content: "Which one do you mean?" })) as unknown as typeof fetch;
+      await runAgent([{ role: "user", content }], { GROQ_API_KEY: "k" }, vi.fn(), fetcher);
+      expect(fetcher).toHaveBeenCalledOnce();
+    }
   });
 
   it("stops before the next request once the user presses Stop", async () => {
@@ -175,5 +184,18 @@ describe("a band fade read without a model", () => {
       expect(bandPlan([rule + extra])).toBeNull();
     expect(bandPlan([rule, "change the stop to 80"])).toBeNull();
     expect(bandPlan([rule.replace("tp is mid of the band", "target 100 points")])).toBeNull();
+  });
+});
+
+describe("numbers the desk reads itself", () => {
+  it("takes averages, a gap and clock times from plain words", () => {
+    expect(statedParams("ma_cross", "a 20 and 50 moving average cross, long only", 15).params).toMatchObject({ fast: 20, slow: 50, direction: "long" });
+    expect(statedParams("gap", "Fade a 0.5% gap, stop 1%", 5).params).toMatchObject({ gap_pct: 0.5, mode: "fade", stop_value: 1 });
+    expect(statedParams("time_slot", "Buy Nifty at 10:00 and exit at 15:00", 5).params).toEqual({ entry_time: "10:00", hold_bars: 60, direction: "long" });
+  });
+  it("leaves out what is not plain", () => {
+    for (const words of ["Buy at 10:00, hours 09:15-15:30, exit at 15:00", "Buy at 15:00 and exit at 10:00", "Buy at 10:02 and exit at 15:00"])
+      expect(statedParams("time_slot", words, 5).params).not.toHaveProperty("hold_bars");
+    expect(statedParams("gap", "gap trade, follow or fade a 1% gap", 5).params).not.toHaveProperty("mode");
   });
 });

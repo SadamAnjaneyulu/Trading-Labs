@@ -14,7 +14,7 @@ How the desk turns an idea into a strategy you can trust, which tool answers whi
 
 Rules that keep the stages honest:
 
-- **Locked days stay shut.** Once an instrument has a lock, the agent, API and MCP validate inside the days before it. The locked days open only through the gated tests.
+- **Locked days stay shut.** Once an instrument has a lock, the agent, API and MCP validate inside the days before it. The locked days open only in a final exam, which you start yourself on the run page.
 - **The split is yours.** Every validation asks for `is_end`. Pick it before you look at results and keep it fixed for the idea.
 - **Out of sample is looked at once.** The desk logs every look at an out of sample window per series. A second look at an overlapping window is reported as `CONTAMINATED OOS`, because whatever you changed after the first look was fitted to it. A contaminated window can still show a failure; it can no longer prove a success.
 - **Every modification is an experiment.** Each run lands in the research ledger with its grid and dataset, so the true number of trials behind a result is on record.

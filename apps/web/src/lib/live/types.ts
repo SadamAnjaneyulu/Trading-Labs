@@ -47,6 +47,36 @@ export type ModelAt = {
   iv_points?: number | null;
 };
 export type Row = { strike: number; iv: number | null; otm: Right; call: Side | null; put: Side | null; model?: ModelAt };
+/** Skew of one expiry: (25 delta put IV - 25 delta call IV) / at the money IV. See engine/options.py. */
+export type Skew = { atm: number; put: number; call: number; put_strike: number; call_strike: number; skew: number };
+
+/** One clock time in the day table. A figure is null when the trades it needs are missing. */
+export type DayRow = {
+  time: string;
+  spot: number | null;
+  premium: number | null;
+  atm: number | null;
+  put: number | null;
+  call: number | null;
+  skew: number | null;
+  days: number[];
+  call_oi: number | null;
+  put_oi: number | null;
+  call_oi_contracts: number;
+  put_oi_contracts: number;
+};
+export type Day = {
+  day: string;
+  rows: DayRow[];
+  /** Nearest first. Open interest is summed over the first. */
+  expiries: string[];
+  /** The future used for the premium, "" when none answered. */
+  future: string;
+  /** Contracts ICICI was asked for, and those left out to stay inside its call limit. */
+  contracts: number;
+  left_out: number;
+};
+
 export type AnalyzedSlice = {
   expiry: string;
   T: number;
@@ -55,6 +85,9 @@ export type AnalyzedSlice = {
   atm_iv: number | null;
   rows: Row[];
   fitted?: boolean;
+  /** Skew now and at the previous close. Null when a wing does not reach 25 delta. */
+  skew?: Skew | null;
+  skew_prev?: Skew | null;
 };
 export type HestonFit = {
   params: HestonParams;

@@ -5,6 +5,10 @@
   "regions": [
     "sin1"
   ],
+  "crons": [
+    { "path": "/api/brokers/renew", "schedule": "0 1 * * *" },
+    { "path": "/api/brokers/renew", "schedule": "0 13 * * *" }
+  ],
   "functions": {
     "src/app/api/live/binance/route.ts": { "regions": ["bom1"] },
     "src/app/api/live/futures/route.ts": { "regions": ["bom1"] },

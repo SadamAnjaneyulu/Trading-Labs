@@ -19,6 +19,8 @@ export type Adapter = {
   loginUrl?: (keys: Keys, redirectUri: string, state: string) => string;
   open: (keys: Keys, input: Input, now: Date) => Promise<Opened>;
   portfolio: (keys: Keys, session: Session, now: Date) => Promise<Portfolio>;
+  /** Extends a login that is still running, where the broker offers that without the user. */
+  renew?: (session: Session, now: Date) => Promise<Opened>;
 };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -194,6 +196,16 @@ const dhan: Adapter = {
     const endsAt = stated && stated > now ? stated : new Date(now.getTime() + 24 * 3600_000);
     return { session: { token, clientId, dataPlan: text(profile.dataPlan) === "Active" }, endsAt, account: clientId };
   },
+  async renew(session, now) {
+    const reply = fields(await call("Dhan", `${DHAN}/RenewToken`, { headers: { "access-token": session.token, dhanClientId: session.clientId ?? "" } }));
+    const token = clean(text(reply.accessToken) || text(reply.token) || text(fields(reply.data).accessToken), "renewed token from Dhan");
+    try {
+      return await dhan.open({}, { code: token }, now);
+    } catch {
+      // The old token is already dead, so the new one is kept even when its expiry cannot be read yet.
+      return { session: { ...session, token }, endsAt: new Date(now.getTime() + 24 * 3600_000), account: session.clientId ?? "" };
+    }
+  },
   async portfolio(_keys, session) {
     const notes: string[] = [];
     const holdings = async () => {
@@ -253,7 +265,7 @@ const groww: Adapter = {
   name: "Groww",
   async open(keys) {
     try {
-      const { token, endsAt } = await growwLogin({ apiKey: need(keys.key, "API key"), secret: need(keys.secret, "API secret") });
+      const { token, endsAt } = await growwLogin({ apiKey: need(keys.key, "API key"), secret: need(keys.secret, "API secret"), totp: keys.totp });
       return { session: { token }, endsAt, account: "" };
     } catch (e) {
       throw e instanceof BrokerError ? e : new BrokerError(e instanceof Error && e.name === "GrowwError" ? e.message : "Groww did not answer. Try again.");

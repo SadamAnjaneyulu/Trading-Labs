@@ -28,6 +28,7 @@ describe("the next 15 minutes", () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-23T04:46:00Z") });
     const fetch = await start(reading);
     expect(screen.getByText(/Up 54%, down 46%/)).toBeTruthy();
+    expect(screen.getByText(/Do not use the up or down chance/).closest("p")?.textContent).toMatch(/Failed on newer days/);
     expect(screen.getByText(/not a signal to trade/)).toBeTruthy();
     expect(document.body.textContent).toContain("Nifty ended higher 56% of the time");
     expect(screen.queryByText(/minutes are over/)).toBeNull();

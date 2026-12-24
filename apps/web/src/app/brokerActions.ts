@@ -6,8 +6,9 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { ADAPTERS } from "@/lib/brokers/adapters";
 import { cookieOptions, logIn, LOGIN_COOKIE, redirectUri } from "@/lib/brokers/flow";
+import { ensureSession, renewFor } from "@/lib/brokers/session";
 import { BrokerError } from "@/lib/brokers/http";
-import { endSession, readConnection, removeConnection, saveKeys, statuses } from "@/lib/brokers/store";
+import { endSession, markChecked, readConnection, removeConnection, saveKeys, statuses } from "@/lib/brokers/store";
 import { BROKER_IDS, isBroker, type BrokerId, type BrokerStatus, type Portfolio } from "@/lib/brokers/types";
 import { vaultReady } from "@/lib/brokers/vault";
 import type { Result } from "./actions";
@@ -28,17 +29,19 @@ async function guard<T>(broker: unknown, fn: (userId: string, broker: BrokerId) 
 const after = (userId: string) => statuses(userId, BROKER_IDS);
 
 const key = z.string().trim().max(2048).regex(/^[!-~]*$/);
-const keyInput = z.object({ key: key.min(1), secret: key }).strict();
+const keyInput = z.object({ key: key.min(1), secret: key, totp: z.boolean().optional() }).strict();
 
-export async function saveBrokerKeys(broker: BrokerId, input: { key: string; secret: string }): Promise<Result<BrokerStatus[]>> {
+export async function saveBrokerKeys(broker: BrokerId, input: { key: string; secret: string; totp?: boolean }): Promise<Result<BrokerStatus[]>> {
   return guard(broker, async (userId, id) => {
     if (id === "dhan") throw new BrokerError("Dhan needs only an access token.");
     const parsed = keyInput.safeParse(input);
     if (!parsed.success) throw new BrokerError("Check the key: it cannot be empty or contain spaces.");
-    const { key: apiKey, secret } = parsed.data;
+    const { key: apiKey, secret, totp } = parsed.data;
     if (!secret && id !== "icici") throw new BrokerError("Enter the API secret too.");
     if (!vaultReady()) throw new BrokerError("The server has no secret to encrypt keys with, so nothing was saved.");
-    await saveKeys(userId, id, secret ? { key: apiKey, secret } : { key: apiKey }, "••••" + apiKey.slice(-4));
+    await saveKeys(userId, id, secret ? { key: apiKey, secret, ...(totp && id === "groww" ? { totp: true } : {}) } : { key: apiKey }, "••••" + apiKey.slice(-4));
+    // Groww needs no login page, so saving the key is also logging in. A refusal is kept and shown on the card.
+    if (id === "groww") await ensureSession(userId, id);
     return after(userId);
   });
 }
@@ -69,10 +72,23 @@ export async function connectBroker(broker: BrokerId, code?: string): Promise<Re
 
 export async function loadPortfolio(broker: BrokerId): Promise<Result<{ portfolio: Portfolio | null; statuses: BrokerStatus[] }>> {
   return guard(broker, async (userId, id) => {
-    const c = await readConnection(userId, id);
+    let c = await ensureSession(userId, id);
     if (!c?.session) return { portfolio: null, statuses: await after(userId) };
+    const readWith = (conn: NonNullable<typeof c>) => ADAPTERS[id].portfolio(conn.keys, conn.session!, new Date());
     try {
-      return { portfolio: await ADAPTERS[id].portfolio(c.keys, c.session, new Date()), statuses: await after(userId) };
+      let portfolio: Portfolio;
+      try {
+        portfolio = await readWith(c);
+      } catch (error) {
+        // Where a new token needs nothing from the user, one is tried before they are asked for anything.
+        if (!(error instanceof BrokerError && error.login && id === "groww")) throw error;
+        const old = c.session.token;
+        c = await ensureSession(userId, id, { force: true });
+        if (!c?.session || c.session.token === old) throw error;
+        portfolio = await readWith(c);
+      }
+      await markChecked(userId, id);
+      return { portfolio, statuses: await after(userId) };
     } catch (error) {
       if (error instanceof BrokerError && error.login) await endSession(userId, id);
       throw error;
@@ -89,5 +105,8 @@ export async function disconnectBroker(broker: BrokerId): Promise<Result<BrokerS
 }
 
 export async function brokerStatus(): Promise<Result<BrokerStatus[]>> {
-  return guard("zerodha", after);
+  return guard("zerodha", async (userId) => {
+    await renewFor(userId);
+    return after(userId);
+  });
 }

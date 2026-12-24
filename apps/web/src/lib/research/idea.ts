@@ -188,6 +188,14 @@ export function missingRules(a: { entry?: string; exit?: string }): string | nul
 
 const text = (x: unknown) => (typeof x === "string" ? x : "");
 
+/** The slots of a time study are as long as the bars the user named, when no other length was given. */
+export function withSlots(a: Record<string, unknown>): Record<string, unknown> {
+  return a.bucket_minutes === undefined ? { ...a, bucket_minutes: a.group === "weekday" ? 5 : (barMinutes(text(a.timeframe)) ?? 5) } : a;
+}
+
+/** The settings of the series statistics when only the instrument was given: whole sessions, textbook lags. */
+export const STATS_DEFAULTS = { level: "sessions", max_lag: 20, vr_lags: [2, 4, 8, 16] };
+
 /** Bars for a study by time of day: one bar per slot when the slots line up with the session's start, else the stored bars. */
 export function studySeries(a: Record<string, unknown>): Asked {
   const market = text(a.market), symbol = text(a.symbol), slot = Number(a.bucket_minutes);
@@ -206,7 +214,7 @@ export function fillStudy(a: Record<string, unknown>, s: IdeaSeries, lock: strin
   const { resample_minutes: _r, hours: _h, ...rest } = a;
   const tz = text(a.tz) || (isCryptoMarket(s.market) ? "UTC" : (s.hours?.split(" ")[1] ?? savedZone));
   if (!tz) return { error: `The time zone of ${s.market}/${s.symbol} is not on file. Ask the user which one to use.` };
-  const args: Record<string, unknown> = { group: "time_of_day", return_kind: "bar", fdr_alpha: 0.05, ...(a.group === "weekday" ? { bucket_minutes: 5 } : {}), ...rest, ...s, tz };
+  const args: Record<string, unknown> = { group: "time_of_day", return_kind: "bar", fdr_alpha: 0.05, ...rest, ...s, tz };
   if (!lock || a.is_end) return { args };
   const last = dayBefore(lock), end = endInstant(text(a.end)), start = endInstant(text(a.start));
   if (end !== null && end <= Date.parse(`${last}T00:00:00Z`)) return { args };
