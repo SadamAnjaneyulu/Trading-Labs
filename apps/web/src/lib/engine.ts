@@ -493,6 +493,8 @@ type NiftyRecent = { nifty: Minute[]; vix: Minute[] };
 
 export const engine = {
   sessionProfile: (b: { market: string; symbol: string; before: string; recent?: Minute[] }) => post<import("./live/session").Profile>("/options/session-profile", b),
+  similar: (b: { today: string; held_from: string; held_to: string; mark: number; unit: string; match: string; gap: number; move: number; prev_close?: number; gap_band?: [number, number]; move_band?: [number, number] }) =>
+    post<import("./live/similar").Similar>("/markets/similar", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>
     post<Analysis>("/options/analyze", b),

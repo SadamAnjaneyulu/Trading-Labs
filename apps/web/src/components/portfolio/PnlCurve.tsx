@@ -50,7 +50,7 @@ export function extremes(points: Point[]) {
 export function PnlCurve({ points }: { points: Point[] }) {
   const [picked, setPicked] = useState<number | null>(null);
   if (points.length < 2) {
-    return <div className="flex h-[150px] items-center justify-center rounded-[6px] border border-dashed border-line md:h-[180px]"><p className="hint">The P&amp;L line starts with the next update.</p></div>;
+    return <p className="hint border-t border-line-soft pt-3">The P&amp;L line starts with the next update.</p>;
   }
   const W = 1000, H = 200;
   const start = points[0][0];

@@ -54,6 +54,10 @@ read; they can open the [market monitor](LIVE_MARKET.md) directly.
 
 ## The Portfolio page
 
+- **No account to show.** The page lists every broker with what it asks of you each day. A saved broker that has
+  logged out is logged in from there in one tap (Dhan's pasted token is entered on the Brokers page).
+- **On a phone** the P&L comes first, then the positions and orders, then the balances. With one account, what is
+  available to trade is also shown next to the P&L.
 - **Updates.** Every 15 seconds while the tab is visible, ICICI Direct every 60, because its 5,000 calls a day are
   shared with the live market pages. The box above the totals turns this off. After a failed read the last figures
   stay, are named as not up to date, and the broker is tried again after a minute.

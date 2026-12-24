@@ -13,6 +13,7 @@ import { LiveOptions } from "./live/LiveOptions";
 import { GarchPanel } from "./live/GarchPanel";
 import { PriceSimulation } from "./live/PriceSimulation";
 import { SessionPanel } from "./live/SessionPanel";
+import { SimilarDays } from "./live/SimilarDays";
 import { VixRealised } from "./live/VixRealised";
 import { StoredNext, StoredSeries, StoredUS } from "./live/StoredUS";
 import { OrderBook } from "./OrderBook";
@@ -180,6 +181,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
           {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
             : sessions ? study(sessions)
             : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
+          {ready && path === "/app/markets/similar" && <SimilarDays paused={paused} nifty={at.venue === "india" && at.symbol === "NIFTY" && !at.stock} />}
           {ready && path === "/app/markets/volatility" && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <VixRealised />}
         </div>
       </div>
