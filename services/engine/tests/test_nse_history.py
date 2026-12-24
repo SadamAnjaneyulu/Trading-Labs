@@ -156,6 +156,13 @@ def test_sample_prints_columns_and_no_data():
     assert "OpnIntrst" in text and "ABC, EQ" not in text and "NIFTY,2027" not in text
 
 
+def test_the_2012_participant_header_is_read():
+    day = date(2012, 1, 2)
+    old = participant_file(day, "participant_oi").replace(b"Client Type", b"CLIENT_TYPE")
+    kept, rows = nh.check("participant_oi", day, old)
+    assert rows == 5 and nh.participant_rows(day, "oi", kept, None)[0]["client_type"] == "CLIENT"
+
+
 def test_urls_follow_nse_names():
     assert nh.url_of("fo", date(2024, 7, 5)).endswith("/DERIVATIVES/2024/JUL/fo05JUL2024bhav.csv.zip")
     assert nh.url_of("fo", date(2024, 7, 8)).endswith("BhavCopy_NSE_FO_0_0_0_20240708_F_0000.csv.zip")

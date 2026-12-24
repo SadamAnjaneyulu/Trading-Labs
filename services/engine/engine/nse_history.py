@@ -155,8 +155,8 @@ def _day_of(value: str) -> date | None:
 
 def _header(rows: list[list[str]], *needed: str) -> int:
     for i, r in enumerate(rows[:5]):
-        low = {c.lower() for c in r}
-        if all(n.lower() in low for n in needed):
+        low = {_column(c) for c in r}                # 2012 files say CLIENT_TYPE, later ones Client Type
+        if all(_column(n) in low for n in needed):
             return i
     raise BadFile(f"no header with {', '.join(needed)}")
 
