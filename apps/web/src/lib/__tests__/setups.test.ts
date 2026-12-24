@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules } from "../research/setups";
+import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules, bandPlan } from "../research/setups";
 import { NUDGE, runAgent } from "../ai";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
@@ -157,5 +157,23 @@ describe("an option trade", () => {
     expect(optionsAsked("sell a straddle on NIFTY\nok test it on the index instead: 15 minute breakout")).toBe(false);
     expect(optionsAsked("test it on the index\nno, sell a straddle")).toBe(true);
     expect(optionsAsked("backtest index options buying on a breakout")).toBe(true);
+  });
+});
+
+describe("a band fade read without a model", () => {
+  const rule = "Test Nifty and Bank Nifty, fade the 2 SD bands, sl 50 points from the band and tp is mid of the band";
+
+  it("asks for the bar size once, and takes the answer", () => {
+    expect(bandPlan([rule])?.ask).toContain("B) 15 minute");
+    expect(bandPlan([rule, "B"])?.calls.map((c) => [c.symbol, c.timeframe])).toEqual([["NIFTY", "15m"], ["BANKNIFTY", "15m"]]);
+    expect(bandPlan([rule, "A"])?.calls[0].timeframe).toBe("5m");
+    expect(bandPlan([`${rule} on 3 min bars`])?.ask).toBeUndefined();
+  });
+
+  it("leaves anything it does not fully understand to the model", () => {
+    for (const extra of [" only after 10:00", " with an RSI filter", " when volume is high", " and trail the stop"])
+      expect(bandPlan([rule + extra])).toBeNull();
+    expect(bandPlan([rule, "change the stop to 80"])).toBeNull();
+    expect(bandPlan([rule.replace("tp is mid of the band", "target 100 points")])).toBeNull();
   });
 });

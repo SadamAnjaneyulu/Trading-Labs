@@ -37,7 +37,7 @@ const series = {
     .describe("Keep only bars that open inside these exchange hours, applied before resampling, for example 09:15-15:30 Asia/Kolkata. NSE and BSE series store pre-open and post-close rows too"),
 };
 
-const template = z.enum(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion", "time_slot"]);
+const template = z.enum(["opening_range_breakout", "gap", "ma_cross", "rsi_reversion", "time_slot", "band_fade"]);
 const params = z
   .record(z.string(), z.union([scalar, z.array(scalar).max(500)]))
   .describe("Template parameters. A list makes a grid; every combination is run and reported. Up to 500 combinations.");
@@ -317,7 +317,7 @@ export const TOOL_SPECS = {
     description:
       "Discovery stage. Runs a template on lake bars over a parameter grid and returns the seven desk metrics for every combination. " +
       "Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
-      "rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time, tz, hold_bars, direction long|short). Every template also needs stop_type (none|points|pct|range), stop_value, " +
+      "rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time, tz, hold_bars, direction long|short), band_fade (length, mult, direction; fades a touch of the standard deviation band, stop measured from the band, target_type may be mid). Every template also needs stop_type (none|points|pct|range), stop_value, " +
       "target_type (none|points|pct|r), target_value, intraday (true closes at session end). Entries fill at the next bar open. " +
       "For discovery, set end to the in sample end so the out of sample window stays unseen.",
     input: backtestSchema,

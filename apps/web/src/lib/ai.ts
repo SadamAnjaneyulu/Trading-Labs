@@ -7,7 +7,9 @@ import { BASE_TOOLS, groupOf, isToolGroup, offeredTools, startingGroups, TOOL_GR
 import { agentTools } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, type WireMessage } from "./agentTokens";
-import { allStocksCall, readyToRun, wantsAllStocks, type AllStocksCall } from "./research/setups";
+import { allStocksCall, bandPlan, namedSetup, readyToRun, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
+import { testedNew } from "./agentHistory";
+import { checksVerdict } from "./checks";
 import { STOPPED } from "./chatView";
 import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
@@ -39,6 +41,11 @@ export const NUDGE = "[App note, not from the user. The message names a standard
 /** Said to a model that answered a request for every stock without running anything. */
 export const NUDGE_ALL = "[App note, not from the user. test_idea runs the opening range breakout on every stock in one call: market nse, symbol ALL. Call it now. Never say one stock at a time. If some other rule was asked, say only the opening range breakout runs across all stocks.]";
 
+/** Said once to a model that wrote that a test was running when it had started none. */
+export const NUDGE_RAN = "[App note, not from the user. You wrote that a test is running, but no test tool was called. Call it now, or say plainly that nothing ran and why.]";
+const CLAIMS_RUN = /\brunning (the |your )?(back[\s-]?)?tests?\b|\bI (will|am going to) now (run|execute)\b|\bI(['’]m| am) (now )?(running|executing)\b|\bI will run `?test_idea/i;
+export const NOTHING_RAN = "No test ran. The model said it was running one and did not. Send your message again.";
+
 /** Said once to a model that called a market question out of scope. */
 export const NUDGE_SCOPE = "[App note, not from the user. This message is about markets, so it is in scope. Answer it with your tools. If no tool can measure what is asked, say so plainly and offer the closest study you can run.]";
 const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|stocks?|btc|bitcoin|backtest)\b/i;
@@ -60,6 +67,28 @@ async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s
     record({ tool: "test_idea", args: call, ok: false, error: msg });
     return { ok: true, text: `${rule}\n\n**The test did not start.** ${msg}`, providers: [], steps };
   }
+}
+
+/** A band fade the desk can read without a model: one test per index, and the answer written from their results. */
+async function runBand(plan: BandPlan, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[], stopped: () => Promise<boolean>): Promise<AgentReply> {
+  if (plan.ask) return { ok: true, text: plan.ask, providers: [], steps };
+  const lines: string[] = [];
+  for (const call of plan.calls) {
+    if (await stopped()) return { ok: false, error: STOPPED, steps };
+    try {
+      const out = await runTool("test_idea", call);
+      record({ tool: "test_idea", args: call, ok: true, result: out.forUser, ...(out.runId ? { runId: out.runId } : {}) });
+      const checks = out.forUser as Parameters<typeof checksVerdict>[0] | undefined;
+      lines.push(`- **${call.symbol}**: ${checks?.steps?.length ? checksVerdict(checks).text : "ran."}`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "it failed";
+      record({ tool: "test_idea", args: call, ok: false, error: msg });
+      lines.push(`- **${call.symbol}**: did not run. ${msg}`);
+    }
+  }
+  const [first] = plan.calls;
+  const rule = `Understood: ${first.entry}, each index with its own bands, ${first.params.direction === "both" ? "long and short" : `${first.params.direction} only`}, ${first.timeframe.replace("m", " minute")} bars. Exit: ${first.exit}.`;
+  return { ok: true, text: `${rule}\n\n## Result\n${lines.join("\n")}\n\nThe tables above each have the numbers.\n\nI assumed: ${plan.assumed.join("; ")}.`, providers: [], steps };
 }
 
 /** Pinned settings. Change them only on purpose, since they decide how the agent behaves. */
@@ -138,7 +167,9 @@ export const TOOLS = agentTools(AGENT_TOOLS);
 
 /** Keep the newest messages that fit the input budget. The newest user message is always kept, cut if needed. */
 export function trimHistory(messages: ChatMessage[], maxChars = AI_SETTINGS.maxInputChars, maxMessages = AI_SETTINGS.maxMessages): ChatMessage[] {
-  const recent = messages.filter((m) => m.content.trim()).slice(-maxMessages);
+  // Long code in earlier turns is left out, so it cannot push the request itself out of the chat.
+  const recent = messages.filter((m) => m.content.trim()).slice(-maxMessages)
+    .map((m, i, all) => (i === all.length - 1 ? m : { ...m, content: m.content.replace(/```[\s\S]{300,}?```/g, "[code left out]") }));
   const out: ChatMessage[] = [];
   let used = 0;
   for (let i = recent.length - 1; i >= 0; i--) {
@@ -438,6 +469,12 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const all = allStocksCall(chat.filter((m) => m.role === "user").map((m) => m.content));
   if (all) return await stopped() ? { ok: false, error: STOPPED, steps } : runAllStocks(all, runTool, record, steps);
 
+  const said = history.filter((m) => m.role === "user").map((m) => m.content);
+  const band = bandPlan(said);
+  // A later "yes" after the tests have run is for the model: the same idea is not tested twice unasked.
+  const bandDone = !namedSetup("band_fade", said.at(-1) ?? "") && history.some((m) => m.role === "assistant" && /test_idea [^\n]*"template":"band_fade"[^\n]*\(run id/.test(m.content));
+  if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
+
   const ts = targets(env);
   if (!ts.length) return { ok: false, error: "Set GROQ_API_KEY or NVIDIA_API_KEY in the Vercel web project, then redeploy.", steps };
 
@@ -458,7 +495,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
 
   // A queued job only starts once this answer has been sent, so waiting for it here would never end.
   let waiting = false;
-  let nudged = false, rescoped = false;
+  let nudged = false, rescoped = false, reminded = false;
   const halted = (): AgentReply => ({ ok: false, error: STOPPED, steps });
 
   for (let step = 0; step < AI_SETTINGS.maxSteps; step++) {
@@ -494,6 +531,14 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     if (!toolCalls.length && mayNudge && (everyStock || content.includes("?"))) {
       nudged = true;
       messages.push({ role: "assistant", content }, { role: "user", content: everyStock ? NUDGE_ALL : NUDGE });
+      continue;
+    }
+    // Saying a test is running does not run one.
+    if (!toolCalls.length && CLAIMS_RUN.test(content) && !testedNew(steps) && !steps.some((s) => s.ok && s.tool === "submit_job")) {
+      words?.reset();
+      if (reminded || last) return { ok: true, text: NOTHING_RAN, providers, steps };
+      reminded = true;
+      messages.push({ role: "assistant", content }, { role: "user", content: NUDGE_RAN });
       continue;
     }
     if (!toolCalls.length || last) {

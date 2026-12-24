@@ -547,7 +547,7 @@ class BacktestIn(Strict):
     end: datetime | None = None
     resample_minutes: int | None = Field(None, ge=1, le=1440)
     hours: str | None = Field(None, max_length=80)
-    template: Literal["opening_range_breakout", "gap", "ma_cross", "rsi_reversion", "time_slot"]
+    template: Literal["opening_range_breakout", "gap", "ma_cross", "rsi_reversion", "time_slot", "band_fade"]
     params: dict[str, ParamValue] = Field(max_length=20)
     execution: ExecutionIn
 

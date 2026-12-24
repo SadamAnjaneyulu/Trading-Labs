@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SCOPE_REPLY } from "../agentScope";
 import { offeredTools, startingGroups, TOOL_GROUPS, type ToolGroup } from "../agentGroups";
-import { runAgent, trimHistory, AGENT_TOOLS, AI_SETTINGS, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../ai";
-import { estimateTokens, messagesTokens } from "../agentTokens";
+import { runAgent, trimHistory, AGENT_TOOLS, AI_SETTINGS, NOTHING_RAN, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../ai";
+import { estimateTokens, fitMessages, messagesTokens } from "../agentTokens";
 import { toolJsonSchema, TOOL_NAMES } from "../research/specs";
 
 type Msg = { content?: string | null; tool_calls?: unknown[] };
@@ -443,5 +443,30 @@ describe("runAgent followed by a page", () => {
     }) as unknown as typeof fetch;
     await runAgent(q, GROQ, noTools, f);
     expect(asked).toBe(false);
+  });
+});
+
+describe("keeping the user's request", () => {
+  const big = "nse/NIFTY 1m: 500000 bars, 2020-01-01 to 2026-12-22 ".repeat(75).slice(0, 4000);
+  const call = (i: number) => [
+    { role: "assistant" as const, content: "", tool_calls: [{ id: `c${i}`, type: "function" as const, function: { name: "list_market_data", arguments: "{}" } }] },
+    { role: "tool" as const, tool_call_id: `c${i}`, content: big },
+  ];
+
+  it("shortens tool results before it forgets what was asked", () => {
+    const messages = [
+      { role: "system" as const, content: "word ".repeat(1100) }, { role: "user" as const, content: "test 2SD on Nifty, stop 50, target mid" },
+      { role: "assistant" as const, content: "A or B?" }, { role: "user" as const, content: "Yes go ahead" }, ...call(1), ...call(2), ...call(3),
+    ];
+    const said = fitMessages(messages, 3_000).filter((m) => m.role === "user").map((m) => m.content);
+    expect(said).toEqual(["test 2SD on Nifty, stop 50, target mid", "Yes go ahead"]);
+  });
+
+  it("does not let a reply say a test is running when none was started", async () => {
+    let n = 0;
+    const f = (async () => { n++; return new Response(JSON.stringify({ choices: [{ message: { content: "Running tests…" } }] }), { headers: { "content-type": "application/json" } }); }) as unknown as typeof fetch;
+    const reply = await runAgent([{ role: "user", content: "test my idea" }], GROQ, async () => ({ forModel: "" }), f);
+    expect(reply).toMatchObject({ ok: true, text: NOTHING_RAN });
+    expect(n).toBe(2);
   });
 });

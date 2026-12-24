@@ -58,6 +58,11 @@ TEMPLATES: dict[str, dict] = {
         "doc": "Wilder RSI of close. Cross below lower is long, cross above upper is short; enter next bar open. Exit when RSI crosses back through exit_level.",
         "params": {"period": int, "lower": float, "upper": float, "exit_level": float, "direction": str},
     },
+    "band_fade": {
+        "doc": "Bands of mult standard deviations around the simple average of the last length closed bars. A resting order at the band: short when price trades above the upper band, long below the lower, filled at the band (at the open if the bar opens past it). "
+               "stop_type points or pct is measured from the band; target_type mid is that average. Both levels are fixed at entry.",
+        "params": {"length": int, "mult": float, "direction": str},
+    },
     "time_slot": {
         "doc": "Enter at the open of the bar starting at entry_time (local time in tz), leave after hold_bars bars or at the session end. One trade per session.",
         "params": {"entry_time": str, "tz": str, "hold_bars": int, "direction": str},
@@ -177,7 +182,7 @@ def _check(template: str, p: dict) -> None:
         raise BacktestError("direction must be long, short or both")
     if p["stop_type"] not in STOP_TYPES:
         raise BacktestError(f"stop_type must be one of {', '.join(sorted(STOP_TYPES))}")
-    if p["target_type"] not in TARGET_TYPES:
+    if p["target_type"] not in (TARGET_TYPES | {"mid"} if template == "band_fade" else TARGET_TYPES):
         raise BacktestError(f"target_type must be one of {', '.join(sorted(TARGET_TYPES))}")
     if p["stop_type"] == "range" and template != "opening_range_breakout":
         raise BacktestError("stop_type range only works with opening_range_breakout")
@@ -185,7 +190,7 @@ def _check(template: str, p: dict) -> None:
         raise BacktestError("target_type r needs a stop")
     if p["stop_type"] in ("points", "pct") and not p["stop_value"] > 0:
         raise BacktestError("stop_value must be above 0")
-    if p["target_type"] != "none" and not p["target_value"] > 0:
+    if p["target_type"] not in ("none", "mid") and not p["target_value"] > 0:
         raise BacktestError("target_value must be above 0")
     if template == "opening_range_breakout" and not 1 <= p["range_bars"] <= 500:
         raise BacktestError("range_bars must be 1 to 500")
@@ -194,6 +199,8 @@ def _check(template: str, p: dict) -> None:
             raise BacktestError("mode must be follow or fade")
         if not p["gap_pct"] >= 0:
             raise BacktestError("gap_pct must be 0 or more")
+    if template == "band_fade" and not (2 <= p["length"] <= 5000 and p["mult"] > 0):
+        raise BacktestError("band_fade needs length 2 to 5000 and mult above 0")
     if template == "ma_cross" and not (1 <= p["fast"] < p["slow"] <= 5000):
         raise BacktestError("need 1 <= fast < slow <= 5000")
     if template == "time_slot":
@@ -274,6 +281,21 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
             entry[j] = side
             stop_level[j] = sl
 
+    elif template == "band_fade":
+        _, upper, lower = _bands(b, p["length"], p["mult"], cache)
+        above, below = b.h > upper, b.l < lower          # beyond the level: a touch alone may not fill a resting order
+        for j in np.flatnonzero(above ^ below):          # a bar through both bands has no known order, so no trade
+            side = -1 if above[j] else 1
+            if not _allow(side, d) or (p["intraday"] and j == last[b.session[j]]):
+                continue
+            band = upper[j] if side < 0 else lower[j]
+            stop = _band_stop(p, side, band)
+            if stop is not None and (b.o[j] - stop) * side <= 0:      # opened past the stop: the order is not left in
+                continue
+            entry[j] = side
+            if stop is not None:
+                stop_level[j] = stop
+
     elif template == "time_slot":
         side = 1 if d == "long" else -1
         if "clock" not in cache:
@@ -337,6 +359,29 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
             if i + 1 < n:
                 exit_[i + 1] = 1 if exit_[i + 1] == 0 else exit_[i + 1]
     return entry, exit_, stop_level
+
+
+def _bands(b: Bars, length: int, mult: float, cache: dict):
+    """Average and bands for each bar, from the `length` bars before it only."""
+    if ("band", length, mult) not in cache:
+        mid, upper, lower = (np.full(b.n, np.nan) for _ in range(3))
+        if b.n > length:
+            w = np.lib.stride_tricks.sliding_window_view(b.c, length)[:-1]
+            mid[length:] = w.mean(axis=1)
+            sd = w.std(axis=1)
+            sd[sd <= 1e-9 * np.abs(mid[length:])] = np.nan       # flat bars have no band
+            upper[length:], lower[length:] = mid[length:] + mult * sd, mid[length:] - mult * sd
+        cache[("band", length, mult)] = mid, upper, lower
+    return cache[("band", length, mult)]
+
+
+def _band_stop(p, side, band):
+    """A stop measured from the band that was touched, not from the fill."""
+    if p["stop_type"] == "points":
+        return band - side * p["stop_value"]
+    if p["stop_type"] == "pct":
+        return band * (1 - side * p["stop_value"] / 100)
+    return None
 
 
 def _mark(entry, exit_, idx, side, d, b, intraday):
@@ -411,6 +456,7 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
     slip, n = ex.slippage_points, b.n
     mult = ex.point_value * ex.contracts
     trades, reasons, ambiguous = [], {}, 0
+    bands = _bands(b, p["length"], p["mult"], {} if cache is None else cache) if template == "band_fade" else None
 
     pos = 0          # index into entries
     j_min = 0
@@ -420,8 +466,19 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
         if j < j_min:
             continue
         side = int(entry[j])
-        px_in = b.o[j] + side * slip
-        stop, tgt = _levels(p, side, b.o[j], stop_level[j])
+        fill = b.o[j]
+        if bands is not None:                              # a resting order at the band, or the open if already past it
+            mid, upper, lower = bands
+            fill = max(b.o[j], upper[j]) if side < 0 else min(b.o[j], lower[j])
+        inside = fill != b.o[j]                            # filled during the bar, not at its open
+        px_in = fill + side * slip
+        stop, tgt = _levels(p, side, fill, stop_level[j])
+        if bands is not None:
+            stop = None if math.isnan(stop_level[j]) else float(stop_level[j])
+            if p["target_type"] == "r":
+                tgt = fill + side * p["target_value"] * abs(fill - stop)
+            elif p["target_type"] == "mid":
+                tgt = float(bands[0][j])
         sig_list = exits_close_long if side > 0 else exits_close_short
         k_sig = sig_list[bisect_right(sig_list, j)] if bisect_right(sig_list, j) < len(sig_list) else n
         timed = hold_bars is not None and j + hold_bars < k_sig
@@ -438,6 +495,10 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
         else:
             s_hit = hi >= stop if stop is not None else np.zeros(len(hi), bool)
             t_hit = lo < past if tgt is not None else np.zeros(len(lo), bool)
+        if inside and tgt is not None and len(t_hit):
+            # The bar may have been at the target before the order filled. Only its close is surely after the fill.
+            t_hit = t_hit.copy()
+            t_hit[0] = side * (b.c[j] - past) > 0
         any_hit = np.flatnonzero(s_hit | t_hit)
 
         skip = False
@@ -491,6 +552,12 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             next_j = k + 1
             mae_hi, mae_lo = b.h[j:k + 1], b.l[j:k + 1]
 
+        if inside:                                         # what the entry bar did before the fill is not the trade's
+            mae_hi, mae_lo = mae_hi.copy(), mae_lo.copy()
+            if side > 0:
+                mae_hi[0] = max(fill, b.c[j]) if k > j else fill
+            else:
+                mae_lo[0] = min(fill, b.c[j]) if k > j else fill
         j_min = next_j
         reasons[why] = reasons.get(why, 0) + 1
         if skip:

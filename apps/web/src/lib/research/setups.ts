@@ -3,9 +3,12 @@
  * 2 times the risk" says when a trade opens and closes, so the desk must not ask for it again. Everything here reads
  * the user's own words and never the model's. Pure, unit tested.
  */
-export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot";
+export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot" | "band_fade";
 
 const ORB = /opening[- ]range|\bORB\b/i;
+/** "2SD", "2 standard deviations", "Bollinger bands". */
+const BAND = /bollinger|\d(\.\d+)?\s*-?\s*(sd\b|std\b|sigma|standard[\s-]+dev)|standard[\s-]+deviation[\s-]+bands?/i;
+const FADE = /\bfad(e|ing)\b|revers|revert|opposite|mean[\s-]?revers/i;
 const NAMED: Record<Template, (w: string) => boolean> = {
   opening_range_breakout: (w) => ORB.test(w) && /break|\bORB\b/i.test(w) && !/\bfad(e|ing)\b|false break|failed break/i.test(w),
   // A gap trade can follow the gap or fade it, so the word alone is not a rule.
@@ -13,6 +16,7 @@ const NAMED: Record<Template, (w: string) => boolean> = {
   // The template averages are simple ones: an EMA cross is left to the model's own code.
   ma_cross: (w) => /(moving average|\bs?mas?\b|golden|death)[\s\S]{0,30}cross|cross[\s\S]{0,30}(moving average|\bsmas?\b)/i.test(w) && !/\bema|exponential/i.test(w),
   rsi_reversion: (w) => /\brsi\b/i.test(w) && /revers|oversold|overbought/i.test(w),
+  band_fade: (w) => BAND.test(w) && FADE.test(w),
   time_slot: (w) => /\b\d{1,2}:\d{2}\b/.test(w) && /\b(buy|sell|long|short)\b/i.test(w) && /\b(exit|close|hold|square)/i.test(w),
 };
 /** These close on their own signal, so no stop or target has to be named. */
@@ -47,12 +51,13 @@ const ENTRY: Record<Template, (p: Record<string, unknown>) => string> = {
   gap: (p) => `the session opens with a gap of at least ${p.gap_pct}%, traded to ${p.mode === "follow" ? "follow" : "fade"} it`,
   ma_cross: (p) => `the ${p.fast} bar average crosses the ${p.slow} bar average, filled at the next open`,
   rsi_reversion: (p) => `RSI(${p.period}) crosses below ${p.lower} or above ${p.upper}, filled at the next open`,
+  band_fade: (p) => `fade a touch of the ${p.mult} SD band around the ${p.length} bar average, filled at the band`,
   time_slot: (p) => `${p.direction === "short" ? "sell" : "buy"} at the open of the ${p.entry_time} bar`,
 };
 
 function exitText(template: Template, p: Record<string, unknown>): string {
-  const stop = p.stop_type === "range" ? "stop at the other side of the range" : p.stop_type === "points" ? `stop ${p.stop_value} points` : p.stop_type === "pct" ? `stop ${p.stop_value}%` : "";
-  const target = p.target_type === "r" ? `target ${p.target_value} times the risk` : p.target_type === "points" ? `target ${p.target_value} points` : p.target_type === "pct" ? `target ${p.target_value}%` : "";
+  const stop = p.stop_type === "range" ? "stop at the other side of the range" : p.stop_type === "points" ? `stop ${p.stop_value} points${template === "band_fade" ? " beyond the band" : ""}` : p.stop_type === "pct" ? `stop ${p.stop_value}%` : "";
+  const target = p.target_type === "r" ? `target ${p.target_value} times the risk` : p.target_type === "points" ? `target ${p.target_value} points` : p.target_type === "pct" ? `target ${p.target_value}%` : p.target_type === "mid" ? "target the middle of the band" : "";
   const own = template === "ma_cross" ? "the opposite cross" : template === "rsi_reversion" ? `RSI back at ${p.exit_level}` : template === "time_slot" ? `exit after ${p.hold_bars} bar${p.hold_bars === 1 ? "" : "s"}` : "";
   return [stop, target, own, p.intraday === true ? "closed at the session's end" : ""].filter(Boolean).join(", ");
 }
@@ -175,7 +180,7 @@ export function optionsAsked(words: string): boolean {
   return false;
 }
 
-const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday"];
+const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday", "length", "mult"];
 const plain = (v: unknown) => (typeof v !== "string" ? v : /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
 
 /**
@@ -280,3 +285,80 @@ export function allStocksCall(said: string[]): AllStocksCall | null {
 /** Whether the latest message asks for something to be run on every stock, not merely mentions them. */
 export const wantsAllStocks = (words: string) =>
   !NOT_A_REQUEST.test(words) && (ONLY_ALL.test(words) || (ALL_SHARES.test(words) && /\b(test\w*|back[\s-]?test\w*|run|find|check|try)\b/i.test(words)));
+
+/** Indian indices by the names they are typed with. "Bank Nifty" is not also "Nifty". */
+const INDEX_NAMES = [
+  { market: "nse", symbol: "NIFTY", re: /(?<!bank[\s-]?)\bnifty\b/i },
+  { market: "nse", symbol: "BANKNIFTY", re: /\bbank[\s-]?nifty\b/i },
+  { market: "bse", symbol: "SENSEX", re: /\bsensex\b/i },
+] as const;
+
+/** Every word a band fade request may hold and still be run without a model, as for the all stocks breakout above. */
+const BAND_WORDS = new Set(("i you we want wanna mean please can to the of on for in at by and or a an is be it its this that them their there own each all these three " +
+  "test testing backtest run check try strategy stratergy rule instruments instuments indices index " +
+  "nifty sensex banknifty bank build their sd std standard deviation deviations band bands bollinger when touch touches touched take opposite " +
+  "fade reverting revert reversion mean reverse reversal back sl stop loss point points pts from beyond outside tp target mid middle with " +
+  "sma period bar bars average min mins minute minutes m timeframe long short both sides directions intraday enter entry exit").split(" "));
+/** A short message that only says to go on with what was asked. */
+const GO_WORDS = new Set(("a yes y ok okay sure go ahead run it that test was is strategy stratergy i want to all there their the these three 3 instruments instuments " +
+  "indices nifty banknifty bank sensex and are you working do please now proceed each on for recommended").split(" "));
+const onlyFrom = (words: string, allowed: Set<string>) => (words.toLowerCase().match(/[a-z]+|\d+/g) ?? []).every((w) => allowed.has(w));
+
+export type BandCall = {
+  market: "nse" | "bse"; symbol: string; timeframe: string; template: "band_fade"; entry: string; exit: string;
+  params: { length: number; mult: number; direction: "long" | "short" | "both"; stop_type: "points"; stop_value: number; target_type: "mid"; target_value: 0; intraday: true };
+};
+export type BandPlan = { calls: BandCall[]; assumed: string[]; ask?: string };
+
+/**
+ * A band fade on Indian indices, read from the user's own words with no model in between: the free models kept
+ * writing it as code with the stop on the wrong side. Null unless the whole rule is there and nothing else is asked.
+ * `said` is oldest first. With no bar size it asks for one, once.
+ */
+export function bandPlan(said: string[]): BandPlan | null {
+  const at = said.findLastIndex((w) => namedSetup("band_fade", w) && /\d/.test(w) && w.length < 600);
+  if (at < 0) return null;
+  const rule = said[at], later = said.slice(at + 1);
+  if (NOT_A_REQUEST.test(rule)) return null;
+  // "5 min", "5m" or "5 minute" may be said in the rule or in a later go ahead.
+  const BAR = /\b(\d+)\s*-?\s*(?:m|min|mins|minute|minutes)\b(?:\s*(?:bars?|candles?|timeframe|chart))?/gi;
+  // "B" answers the bar size question below.
+  const B = /^\s*b\s*[).]?(?=\s|$)/i;
+  if (!later.every((w) => onlyFrom(w.replace(BAR, " ").replace(B, " "), GO_WORDS))) return null;
+  const mult = Number(/(\d+(?:\.\d+)?)\s*-?\s*(?:sd\b|std\b|sigma|standard)/i.exec(rule)?.[1] ?? 2);
+  const length = /\b(\d+)[\s-]*(?:period|bar|candle)?[\s-]*(?:sma|average)\b|\b(?:sma|average)[\s-]*(\d+)\b|\b(\d+)[\s-]*(?:period|bars)\b/i.exec(rule);
+  const stop = /(?:\bsl\b|\bstop(?:[\s-]*loss)?)\s*(?:is\s+|at\s+|of\s+|=\s*|:\s*)?(\d+(?:\.\d+)?)\s*(?:points?|pts?)\b/i.exec(rule);
+  const midTarget = /(?:\btp\b|\btarget|take[\s-]*profit)\s*(?:is\s+|at\s+|=\s*|:\s*)?(?:the\s+)?(?:mid(?:dle)?\b|mean\b|average\b|sma\b)/i.test(rule);
+  if (!stop || !midTarget) return null;
+  // Numbers count only where a phrase says what they are.
+  const left = [BAR, /(\d+(?:\.\d+)?)\s*-?\s*(sd\b|std\b|sigma|standard[\s-]+dev\w*)/gi, /(\d+(?:\.\d+)?)\s*(points?|pts?)\b/gi, length ? new RegExp(length[0], "gi") : /$^/g]
+    .reduce((w, re) => w.replace(re, " "), rule);
+  if (/\d|%/.test(left) || !onlyFrom(left, BAND_WORDS)) return null;
+  const named = INDEX_NAMES.filter((i) => i.re.test(rule));
+  if (!named.length) return null;
+  const bar = [...[rule, ...later.map((w) => w.replace(B, "15 minute"))].join("\n").matchAll(BAR)].at(-1)?.[1];
+  const agreed = later.some((w) => /^\s*(a|y|yes|ok|okay|sure|go|run|proceed)\b/i.test(w));
+  const stated = statedSettings(rule);
+  if (stated.intraday === false) return null;
+  const bars = Number(length?.slice(1).find(Boolean) ?? 20), minutes = Number(bar ?? 5), points = Number(stop[1]);
+  if (!(minutes >= 1 && minutes <= 60 && bars >= 2 && bars <= 500 && mult > 0 && points > 0)) return null;
+  const assumed = [
+    ...(bar ? [] : [`${minutes} minute bars`]),
+    ...(length ? [] : [`bands around the ${bars} bar average`]),
+    "the order waits at the band, so a touch fills there",
+    "the target is the average as it stood at entry",
+    ...(stated.intraday === undefined ? ["trades close the same day"] : []),
+  ];
+  const calls: BandCall[] = named.map((i) => ({
+    market: i.market, symbol: i.symbol, timeframe: `${minutes}m`, template: "band_fade",
+    entry: `fade a touch of the ${mult} SD band around the ${bars} bar average`,
+    exit: `stop ${points} points beyond the band, target the middle of the band, closed the same day`,
+    params: { length: bars, mult, direction: stated.direction ?? "both", stop_type: "points", stop_value: points, target_type: "mid", target_value: 0, intraday: true },
+  }));
+  if (bar || agreed || later.length) return { calls, assumed };
+  return {
+    calls, assumed,
+    ask: `Understood: fade the ${mult} SD bands on ${named.map((i) => i.symbol).join(", ")}, each with its own bands, stop ${points} points beyond the band, target the middle.\n\n` +
+      `One thing you did not say: the bar size.\n\nA) 5 minute (recommended)\nB) 15 minute\n\nReply A or B. I will also assume ${assumed.filter((x) => !x.endsWith("minute bars")).join("; ")}. Say if any of that is wrong.`,
+  };
+}

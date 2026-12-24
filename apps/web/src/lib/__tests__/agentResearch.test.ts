@@ -21,6 +21,7 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
+import { runAgent, type ChatMessage, type ToolRunner } from "../ai";
 import { startingGroups } from "../agentGroups";
 import { allStocksCall } from "../research/setups";
 import { openHeldBack, readUniverse } from "../research/universe";
@@ -392,6 +393,52 @@ describe("test_idea", () => {
     expect(r.summary).toContain("capital 780000 (default)");
     expect(r.summary).toContain("Held back 2024-12-02 to 2026-12-21");
     expect(r.summary.length).toBeLessThan(4000);
+  });
+
+  const first = "I want you to test this on Nifty and Sensex and Banknifty Build there own 2SD and when we touch them take the opposite of touch I mean reverting it to back and sl is 50 points from the band and tp is mid of the band";
+  async function replay(said: string[]) {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: ["NIFTY", "BANKNIFTY", "SENSEX"].map((symbol) => ({ ...s, market: symbol === "SENSEX" ? "bse" : "nse", symbol, rows: 1, first: "", last: "", sessions: 1 })), options: [] }));
+    const history: ChatMessage[] = [], words: string[] = [], replies = [];
+    const fetcher = vi.fn();
+    for (const content of said) {
+      history.push({ role: "user", content });
+      words.push(content);
+      const tools: ToolRunner = async (name, args) => {
+        const r = await runTool({ ...ctx, words: words.join("\n") }, name, args);
+        return { forModel: r.summary, forUser: r.data, runId: r.runId };
+      };
+      const reply = await runAgent(history, { GROQ_API_KEY: "k" }, tools, fetcher as unknown as typeof fetch);
+      history.push({ role: "assistant", content: reply.ok ? reply.text + stepsNote(reply.steps) : reply.error });
+      replies.push(reply);
+    }
+    return { replies, fetcher };
+  }
+
+  it("replays the user's band fade chat: one question for the bar size, then all three indices, with no model", async () => {
+    const { replies, fetcher } = await replay([first, "A"]);
+    expect(replies[0]).toMatchObject({ ok: true, steps: [] });
+    expect(replies[0].ok && replies[0].text).toContain("A) 5 minute (recommended)");
+    expect(fetcher).not.toHaveBeenCalled();
+    const second = replies[1];
+    expect(second.steps.map((x) => [x.ok, (x.args as { symbol: string }).symbol, x.error])).toEqual([[true, "NIFTY", undefined], [true, "BANKNIFTY", undefined], [true, "SENSEX", undefined]]);
+    expect(second.ok && second.text).toContain("Stopped at step 1, Backtest");
+    expect(second.ok && second.text).toContain("5 minute bars");
+    for (const [sent] of h.engine.checks.mock.calls)
+      expect(sent).toMatchObject({ template: "band_fade", resample_minutes: 5, params: { length: 20, mult: 2, direction: "both", stop_type: "points", stop_value: 50, target_type: "mid", intraday: true } });
+  });
+
+  it("runs on their later wording too, and does not run the same idea again on a yes", async () => {
+    const { replies, fetcher } = await replay([first, "Yes go ahead", "I want to test all there instuments Nifty,Banknifty and Sensex.It was a Stratergy test"]);
+    expect(replies[1].steps).toHaveLength(3);
+    expect(fetcher).toHaveBeenCalled();
+    expect(h.engine.checks).toHaveBeenCalledTimes(3);
+  });
+
+  it("drops dates and a lot size a model made up", async () => {
+    const made = { ...idea, start: "2024-12-31", end: "2025-12-31", execution: { point_value: 1, contracts: 1 } };
+    await runTool({ ...ctx, words: "moving average cross on nifty 15m" }, "test_idea", made);
+    expect(h.engine.window.mock.calls[0][0]).toMatchObject({ start: undefined, end: undefined });
+    expect(h.engine.checks.mock.calls[0][0].execution.point_value).toBe(65);
   });
 
   const gap = { market: "nse", symbol: "NIFTY", timeframe: "15m", condition: "the day opens more than 1% up", code: "def condition(bars):\n    return bars['open'] > 0\n" };

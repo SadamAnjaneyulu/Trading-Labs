@@ -47,18 +47,30 @@ export function fitMessages(messages: WireMessage[], budget: number): WireMessag
   let out = [...messages];
   const over = () => messagesTokens(out) > budget;
   if (!over()) return out;
-  const question = out.findLastIndex((m) => m.role === "user");
+  // The app's own reminders are not the question.
+  const asked = (m: WireMessage) => m.role === "user" && !m.content.startsWith("[App note");
+  const question = out.findLastIndex(asked);
   const lastCall = out.findLastIndex((m) => m.role === "assistant" && "tool_calls" in m && !!m.tool_calls);
   for (const chars of [1500, 500]) {
     out = out.map((m, i) => (m.role === "tool" && i < lastCall ? { ...m, content: clip(m.content, chars) } : m));
     if (!over()) return out;
   }
   out = out.map((m, i) => (i < lastCall ? dropCode(m) : m));
-  const turn = () => out.findIndex((m, i) => m.role !== "system" && i < out.length - (messages.length - question));
-  for (let i = turn(); over() && i >= 0; i = turn()) out.splice(i, 1);
+  const tools = (chars: number) => { out = out.map((m) => (m.role === "tool" ? { ...m, content: clip(m.content, chars) } : m)); };
+  // Turns before the question, oldest first, of one role at a time.
+  const after = messages.length - question;
+  const drop = (role: "assistant" | "user") => {
+    const turn = () => out.findIndex((m, i) => m.role === role && i < out.length - after);
+    for (let i = turn(); over() && i >= 0; i = turn()) out.splice(i, 1);
+  };
+  // What a tool sent back can be read again. What the user asked cannot, so their words go last.
+  if (over()) tools(1500);
+  drop("assistant");
+  for (const chars of [700, 300]) if (over()) tools(chars);
+  drop("user");
   for (const chars of [3000, 1500, 700, 300]) {
     if (!over()) return out;
-    out = out.map((m) => (m.role === "tool" ? { ...m, content: clip(m.content, chars) } : m));
+    tools(chars);
   }
   if (over()) out = out.map(dropCode);
   for (const chars of [6000, 3000, 1500]) {
