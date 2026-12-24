@@ -11,3 +11,6 @@ export const alphaNote = (f?: { alpha_t?: number | null } | null) => !isNum(f?.a
 
 /** Profit factor with the engine's infinite flag (no losing trades). */
 export const pf = (v: unknown, infinite?: boolean) => (infinite ? "∞" : num(v));
+
+/** 2024-11-18 as 18 Nov 2024. */
+export const niceDay = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });

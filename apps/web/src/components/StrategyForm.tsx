@@ -264,6 +264,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
             <select className="input" disabled={Boolean(s.validation.from?.oos)} value={s.validation.oos ?? ""} onChange={(e) => setV("oos", e.target.value as Validation["oos"])}>
               <option value="">Not run</option>
               <option value="untouched">Run once, untouched</option>
+              <option value="fail">Run once, failed</option>
               <option value="contaminated">Contaminated, not independent evidence</option>
             </select>
             {s.validation.from?.oos && <From source={s.validation.from.oos} />}

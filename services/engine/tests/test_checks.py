@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from engine.backtest import BacktestError, Bars, run_backtest
-from engine.checks import STEPS, _by_hour, _head, _shuffled_dates, _trades, _without_best_days, Sessions, plan_window, run_checks, run_code_checks
+from engine.checks import STEPS, _by_hour, _exam, _head, _shuffled_dates, _trades, _without_best_days, Sessions, plan_window, run_checks, run_code_checks, run_code_exam, run_exam
 from engine.trades import Trade
 from test_golden import EX, random_walk
 
@@ -309,3 +309,63 @@ def test_shuffled_dates_tells_picked_days_from_any_days():
     # Trading every day leaves no choice of days, so every shuffle does exactly as well.
     every = _shuffled_dates([held_all_day(b, d) for d in range(40)], b, runs=200)
     assert every["shuffles_as_good_pct"] == 100 and _shuffled_dates([], b) is None
+
+
+def exam(b, i=60, j=79, rule=RULE, **kw):
+    return run_exam("ma_cross", PARAMS, b, EX, b.session_date[i], b.session_date[j], rule=rule, **kw)
+
+
+def test_an_exam_on_the_held_back_days_counts_what_step_six_counted():
+    b = bars()
+    r, step = exam(b), run(b, rule=ANYTHING)["steps"][-1]
+    assert r["metrics"] == step["metrics"] and r["market"] == step["market"] and r["sessions"] == 20
+    assert [c["name"] for c in r["checks"]] == ["return_pct", "profit_factor", "luck"]
+
+
+def test_an_exam_reads_nothing_after_its_last_day():
+    b = bars()
+    moved = b.__class__(b.ts, b.session, b.session_date, *(np.where(b.session >= 70, x * 1.5, x) for x in (b.o, b.h, b.l, b.c)))
+    assert exam(b, 60, 69) == exam(moved, 60, 69)
+
+
+def test_code_sits_the_same_exam_as_its_template():
+    b = bars()
+    csv = lambda tr: "\n".join(f"{d['exit_ts']},{t.pnl}" for t, d in tr)
+    at = lambda tr: [d["entry_ts"] for _, d in tr]
+    for intraday in (True, False):
+        p = PARAMS | {"intraday": intraday}
+        head, full = _trades("ma_cross", p, _head(b, 60), EX), _trades("ma_cross", p, _head(b, 75), EX)
+        code = run_code_exam(csv(head), at(head), csv(full), at(full), b, EX, b.session_date[60], b.session_date[74], rule=RULE)
+        plain = run_exam("ma_cross", p, b, EX, b.session_date[60], b.session_date[74], rule=RULE)
+        assert code["checks"] == plain["checks"] and code["note"] == plain["note"]
+
+
+def test_an_exam_without_trades_or_without_days_does_not_pass():
+    b = bars()
+    r = run_exam("gap", {"gap_pct": 90, "mode": "follow", "direction": "both", "stop_type": "none", "stop_value": 0, "target_type": "none", "target_value": 0, "intraday": True},
+                 b, EX, b.session_date[60], b.session_date[79], rule=RULE)
+    assert r["status"] == "fail" and r["note"].startswith("The rule made no trade")
+    with pytest.raises(BacktestError, match="fewer than 2 trading days"):
+        exam(b, 79, 79)
+
+
+def day_trades(daily, days):
+    """One trade a day with the given profit."""
+    return [Trade(d, f"{d}T10:00:00+00:00", float(x), idx=i) for i, (d, x) in enumerate(zip(days, daily))]
+
+
+def pass_rate(true_sharpe, ideas=400, n=160):
+    b = random_walk(1, sessions=n, per=2)
+    rng = np.random.default_rng(7)
+    # Fat tails, like real daily results. Scaled to one unit of risk a day and moved by the true edge.
+    x = rng.standard_t(5, (ideas, n)) / np.sqrt(5 / 3) + true_sharpe / np.sqrt(252)
+    return np.mean([_exam(day_trades(row * 1000, b.session_date), False, b, 0, EX, RULE, "all", 400, 0)["status"] == "pass" for row in x])
+
+
+def test_luck_passes_the_exam_about_one_time_in_twenty():
+    assert 0.02 <= pass_rate(0) <= 0.085
+
+
+def test_a_real_edge_passes_as_often_as_the_page_says():
+    # Shown to the user before the exam: 48% for a true Sharpe of 2 and 77% for 3, on 160 days.
+    assert abs(pass_rate(2) - 0.48) < 0.08 and abs(pass_rate(3) - 0.77) < 0.08

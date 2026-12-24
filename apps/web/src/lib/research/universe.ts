@@ -1,11 +1,10 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { INDIA_FEE_PCT } from "@/lib/baseCosts";
-import { INDICES, parseFuture } from "@/lib/holdings";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { engine } from "@/lib/engine";
 import { gridSize } from "./grid";
-import { underlying } from "./underlying";
+import { isShare, underlying } from "./underlying";
 import type { UniverseHead, UniverseRow, UniverseView } from "./universeTypes";
 
 export const UNIVERSE_LABEL = "All stocks: ";
@@ -15,7 +14,7 @@ const SLIPPAGE_PCT = 0.01;
 export const ALL_SHARES_SERIES = "nse/*/";
 
 export type UniverseRule = { bar_minutes: number; range_minutes: number; direction: "long" | "short" | "both"; target_r: number };
-export const isShare = (a: { market: string; symbol: string }) => a.market.toLowerCase() === "nse" && !(a.symbol.toUpperCase() in INDICES) && !parseFuture(a.symbol.toUpperCase());
+export { isShare };
 
 type BulkGrid = { ideas?: { market: string; symbol: string; params: Record<string, unknown> }[] } | null;
 

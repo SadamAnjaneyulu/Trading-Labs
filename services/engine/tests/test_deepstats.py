@@ -114,3 +114,35 @@ def test_deep_stats_in_sample_equals_the_validation(tmp_path, monkeypatch):
     want = v.json()["rows"][0]["in_sample"]
     for k, x in d["metrics"].items():
         assert x == want[k], k
+
+
+def test_api_final_exam(tmp_path, monkeypatch):
+    """The exam's days are counted without a price, and the exam reads from where the count says it fits."""
+    c = _lake(tmp_path, monkeypatch)
+    days = [d.isoformat() for d in sorted(set(random_walk(9, sessions=60, per=30).session_date))]
+    base = {"market": "cme", "symbol": "MNQ", "timeframe": "1m"}
+    r = _post(c, "/research/days", {**base, "spans": [{"first": days[40], "last": days[49]}, {"first": "2099-01-01", "last": "2099-02-01"}]}).json()
+    s = r["spans"][0]
+    assert (r["last"], s["first"], s["last"], s["sessions"], s["days"]) == (days[-1], days[40], days[49], 10, days[40:50])
+    assert r["spans"][1] == {"first": None, "last": None, "sessions": 0}
+    assert set(s) == {"first", "last", "sessions", "from", "until", "start", "days"}
+    # Ten sessions of 30 bars do not fit in 299, exactly fit in 300, and leave room for one more in 330.
+    span = {"spans": [{"first": days[40], "last": days[49]}], "start": f"{days[0]}T00:00:00Z"}
+    starts = [_post(c, "/research/days", {**base, **span, "max_bars": n}).json()["spans"][0]["start"] for n in (299, 300, 330)]
+    assert starts[0] is None and starts[1] == s["from"] and starts[2] < s["from"]
+
+    one = {"range_bars": 6, "direction": "both", "stop_type": "range", "stop_value": 0, "target_type": "r", "target_value": 2, "intraday": True}
+    rule = [{"metric": "return_pct", "op": ">", "value": 0}]
+    exam = {**base, "execution": EX.__dict__, "first": days[40], "last": days[49], "rule": rule}
+    # The end of the read is the first bar after the last exam day, so a later price cannot reach it.
+    a = _post(c, "/research/exam", {**exam, "template": "opening_range_breakout", "params": one, "end": s["until"]})
+    b = _post(c, "/research/exam", {**exam, "template": "opening_range_breakout", "params": one})
+    assert a.status_code == 200, a.text
+    assert a.json()["sessions"] == 10 and a.json()["metrics"] == b.json()["metrics"] and a.json()["fingerprint"]
+    assert _post(c, "/research/exam", {**exam, "template": "opening_range_breakout", "params": one, "first": "2099-01-01", "last": "2099-02-01"}).status_code == 422
+
+    code = _post(c, "/research/code-exam", {**exam, "before_csv": "", "before_entries": [], "full_csv": "", "full_entries": []})
+    assert code.status_code == 200 and code.json()["status"] == "fail"
+    # The web app sends the same body to both kinds of tests, `hold` included.
+    body = {**base, "execution": EX.__dict__, "is_end": days[39], "rule": rule, "limits": {}, "trades_csv": "", "stressed_csv": "", "entries": [], "lookahead_changed": 0, "lookahead_compared": 0, "hold": True}
+    assert _post(c, "/research/code-checks", body).status_code == 200

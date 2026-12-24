@@ -13,7 +13,10 @@ import { AttachRun } from "@/components/AttachRun";
 import { RunChecks } from "@/components/RunChecks";
 import { CarryOn } from "@/components/CarryOn";
 import { ChecksCard, type ChecksView } from "@/components/ChecksCard";
-import { carryOn } from "@/lib/checks";
+import { carryOn, examReady } from "@/lib/checks";
+import { examState } from "@/lib/research/exam";
+import { ExamPanel } from "@/components/ExamPanel";
+import { RunNote } from "@/components/RunNote";
 import { StoredRows, ToolResultView } from "@/components/ResearchResults";
 import { RowActions } from "@/components/RowActions";
 import { changes, editPlan, ruleLine, type Params } from "@/lib/runEdit";
@@ -30,7 +33,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if ((run.summary as { kind?: string } | null)?.kind === "universe") return <AllStocks run={run} />;
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
-  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { template?: string; execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string> };
+  const dataset = (run.dataset ?? {}) as { symbol?: unknown; timeframe?: unknown; is_end?: string; to?: string; of?: string; edited_from?: string; execution?: Record<string, unknown>; request?: { template?: string; execution?: Record<string, unknown>; code?: string }; sources?: Record<string, string>; exam_of?: string };
   const sent = dataset.request?.execution ?? dataset.execution ?? {};
   // Runs saved before the lot size check can hold a wrong one. A saved instrument is the user's own figure.
   const lot = dataset.sources?.point_value === "saved instrument" ? null : lotWarning(dataset.symbol, dataset.execution);
@@ -61,6 +64,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     ...proof(run.dataset),
   ];
   const next = card?.tool === "run_checks" ? carryOn(card.result as ChecksView) : null;
+  const exams = card?.tool === "run_checks" && examReady(card.result as ChecksView) ? await examState(run.userId, run) : null;
   // An idea is its own source. A later run of it points back to it.
   const source = dataset.of ?? (summary.is_idea ? run.id : null);
   const settings = Object.entries(dataset.sources ?? {}).map(([k, from]) => `${k.replaceAll("_", " ")} ${sent[k]}, ${from}`);
@@ -73,6 +77,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
         {run.deletedAt ? "You deleted this run. It is out of your lists and still counts as a try." : "Saved by the server when the test ran. The model cannot write or change it."}
       </PageHeader>
+      <RunNote runId={run.id} note={run.note} />
       {before && (
         <p className="mb-4 text-[14.5px] text-dim">
           Edited from <Link href={`/app/runs/${before.id}`} className="underline">{runTitle(before.label)}</Link>.{changed.length > 0 && ` Changed ${changed.join("; ")}.`}
@@ -83,13 +88,14 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <div className="mb-4">
           <ChecksCard
             r={{ ...(card.result as ChecksView), code: summary.kind === "checks" ? dataset.request?.code : undefined }}
-            action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : null}
+            sat={exams?.some((e) => e.status === "fail") ? "fail" : exams?.some((e) => e.status === "pass") ? "pass" : null}
+            action={next && source && dataset.is_end ? <CarryOn runId={source} combination={(card.result as ChecksView).combination} isEnd={dataset.is_end} {...next} /> : exams ? <ExamPanel runId={run.id} exams={exams} /> : null}
           />
           {hidden > 0 && <p className="hint mt-1">{hidden === 1 ? "1 strategy is" : `${hidden} strategies are`} not listed: they hold an imported trade list, and a run cannot replace it.</p>}
         </div>
       )}
       {summary.kind === "checks" && dataset.of && (
-        <p className="mb-4 text-[14.5px] text-dim">Tests of <Link href={`/app/runs/${dataset.of}`} className="underline">this run</Link>.</p>
+        <p className="mb-4 text-[14.5px] text-dim">{dataset.exam_of ? "Final exam of" : "Tests of"} <Link href={`/app/runs/${dataset.exam_of ?? dataset.of}`} className="underline">this run</Link>.</p>
       )}
       {combinations.length > 0 && (
         <div className="mb-4">

@@ -1,5 +1,6 @@
 /** The gated tests: the pass mark of the first step, and what a stored result says in words. Pure. */
 import type { ChecksResult, CheckRow, CheckStep, DataWindow } from "@/lib/engine";
+import { shownBy, type StoredRun } from "@/lib/research/seenDays";
 import { underlying } from "@/lib/research/underlying";
 import { INDICES } from "@/lib/holdings";
 
@@ -15,7 +16,7 @@ export const STEP_NAMES: Record<CheckStep["key"], string> = {
   overfitting: "Overfitting",
   walk_forward: "Walk forward",
   stress: "Costs and slippage doubled",
-  held_back: "Held back days",
+  held_back: "Final exam",
 };
 
 export const STATUS_NAMES: Record<CheckStep["status"] | CheckRow["status"], string> = {
@@ -30,7 +31,7 @@ const CHECK_NAMES: Record<string, string> = {
   total_trades: "Trades", win_rate: "Win rate %", profit_factor: "Profit factor", sharpe: "Sharpe", return_pct: "Return %",
   max_drawdown_pct: "Max drawdown %", trades_per_day: "Trades per day", changed_trades: "Trades that changed when later bars were cut off or changed",
   dsr: "Deflated Sharpe", pbo: "Probability of overfitting", top5: "Share of profit from the 5 best trades %", null: "Beats luck in % of resamples",
-  wfe: "Walk forward efficiency",
+  wfe: "Walk forward efficiency", luck: "Luck alone does this well, % of the time",
 };
 
 const OPS: Record<string, string> = { ">": "above", ">=": "at least", "<=": "at most" };
@@ -60,62 +61,35 @@ export function checksVerdict(r: Pick<ChecksResult, "steps">): { bad: boolean; t
   }
   const unmeasured = r.steps.filter((s) => s.status === "not_measured");
   if (unmeasured.length) {
-    const closed = r.steps.at(-1)?.status === "not_run" ? ", so the held back days stay closed" : "";
+    const closed = r.steps.at(-1)?.status === "not_run" ? ", so the final exam has not opened" : "";
     return { bad: true, text: `${unmeasured.map((s) => STEP_NAMES[s.key]).join(", ")} could not be measured${closed}.${seen}` };
   }
   if (seen) return { bad: true, text: `Steps 1 to 5 passed.${seen}` };
+  if (examReady(r)) return { bad: false, text: "Passed steps 1 to 5. Ready for the final exam." };
   return { bad: false, text: "Passed all six steps. Passing is not proof of an edge; paper trade it next." };
 }
 
-/** Where a run stopped, and what the user would be choosing by carrying on. Null when every step ran. */
+/** Steps 1 to 5 have all run, passed or gone past, and the final exam has not been taken. */
+export const examReady = (r: Pick<ChecksResult, "steps">) => r.steps.at(-1)?.status === "not_run" && r.steps.slice(0, -1).every((s) => s.status !== "not_run");
+
+/** Where a run stopped, and what the user would be choosing by carrying on. Null when only the final exam is left: that has its own choice. */
 export function carryOn(r: Pick<ChecksResult, "steps" | "go_past">): { next: CheckStep["key"]; goPast: CheckStep["key"][] } | null {
   const i = r.steps.findIndex((s) => s.status === "not_run");
-  if (i < 1) return null;
-  const next = r.steps[i].key;
+  if (i < 1 || r.steps[i].key === "held_back") return null;
   const failed = r.steps.slice(0, i).filter((s) => s.status === "fail").map((s) => s.key);
-  const goPast = [...new Set([...(r.go_past ?? []), ...failed])];
-  // Opening the held back days cannot be undone, so it is always its own choice and never comes along with another.
-  return { next, goPast: next === "held_back" ? [...goPast, "held_back"] : goPast };
+  return { next: r.steps[i].key, goPast: [...new Set([...(r.go_past ?? []), ...failed])] };
 }
 
-/** Runs that show returns up to their last day, statistics and order book studies included: a rule can be built from them. */
-const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book", "relationship"]);
-
 /**
- * Earlier runs that already showed sessions after is_end, up to the last held back one: those can no longer count as
- * unseen. Looks the out of sample log holds are left to it, so none counts twice.
+ * How many earlier runs already showed sessions after is_end, up to the last held back one: those can no longer count as
+ * unseen. Looks the out of sample log holds are left to it, so none counts twice. The runs are of this instrument, bulk
+ * runs aside, which list theirs.
  */
-export function sawAfter(runs: { dataset: unknown; summary: unknown; grid?: unknown }[], isEnd: string, instrument: string, heldLast: string): number {
-  const startsLater = (from?: string | null) => Boolean(from && from.slice(0, 10) > heldLast);
-  const of = (series: string) => { const [market, symbol = ""] = series.split("/"); return underlying({ market, symbol }); };
-  return runs.filter((r) => {
-    // A run that starts after the held back days never saw them. An unknown start counts as seen.
-    const span = (r.dataset ?? {}) as { from?: string | null; start?: string | null };
-    if (startsLater(span.from ?? span.start)) return false;
-    const s = (r.summary ?? {}) as { kind?: string; in_sample?: unknown; status?: string };
-    // A bulk run searches every session up to its own is_end, and lists its series under ideas.
-    if (s.kind === "bulk") {
-      const asked = (r.grid as { ideas?: { start?: string }[] } | null | undefined)?.ideas ?? [];
-      const b = (r.dataset ?? {}) as { is_end?: string; ideas?: string[] };
-      if (s.status === "failed_to_start" || !b.ideas?.some((k, i) => of(k) === of(instrument) && !startsLater(asked[i]?.start))) return false;
-      return !b.is_end || b.is_end.slice(0, 10) > isEnd;
-    }
-    const own = (r.dataset ?? {}) as { is_end?: string | null; request?: { is_end?: string | null } };
-    // Gated tests read every session up to their own is_end, whether or not they went on to the held back days.
-    if (s.kind === "checks" || s.kind === "events") return !!own.is_end && own.is_end.slice(0, 10) > isEnd;
-    // A validation, ML run or profile was built on every session up to its own cutoff. The log has only what came after
-    // that, so when the held back days end by then, nothing else would count it.
-    const cutoff = (own.is_end ?? own.request?.is_end)?.slice(0, 10);
-    if (cutoff && cutoff > isEnd && cutoff >= heldLast) return true;
-    // A time profile with no is_end studies every session. Later looks by validations, ML runs and profiles with
-    // an is_end are in the out of sample log.
-    if (s.kind === "time_profile" && own.is_end) return false;
-    if (!SHOWS_RETURNS.has(s.kind ?? "")) return false;
-    if (s.in_sample) return false;
-    const d = (r.dataset ?? {}) as { to?: string | null; end?: string | null };
-    const last = d.to ?? d.end;
-    return !last || last.slice(0, 10) > isEnd;
-  }).length;
+export function sawAfter(runs: StoredRun[], isEnd: string, instrument: string, heldLast: string): number {
+  const [market, symbol = ""] = instrument.split("/"), own = underlying({ market, symbol });
+  const bulk = (r: StoredRun) => (r.summary as { kind?: string } | null)?.kind === "bulk";
+  return runs.filter((r) => shownBy(r).some((s) =>
+    (!bulk(r) || s.instrument === own) && s.first <= heldLast && s.last > isEnd && (!s.cut || s.last >= heldLast))).length;
 }
 
 /**
@@ -146,7 +120,7 @@ export function summariseChecks(r: ChecksResult, runId?: string): string {
 Version ${r.combination} of ${r.combinations}, ${r.in_sample.first} to ${r.in_sample.last} (${r.in_sample.sessions} sessions), ${r.held_back.sessions} sessions held back.
 Metrics: ${metrics}${lossNote(r) ? `\nSay this to the user: ${lossNote(r)}` : ""}
 Regimes: ${regimes || "not enough sessions"}
-${steps.join("\n")}`;
+${steps.join("\n")}${examReady(r) ? "\nThe final exam is the user's own press on the run page. Say so, and do not guess its result." : ""}`;
 }
 
 export type IdeaInfo = {

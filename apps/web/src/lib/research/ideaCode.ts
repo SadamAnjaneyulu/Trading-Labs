@@ -1,7 +1,7 @@
 import "server-only";
 /** The gated tests for AI written code. The sandbox runs the code, the engine works out every number. */
 import { runPythonJobs, type CodeJob } from "@/lib/codeRunner";
-import { engine, EngineError, type ChecksResult } from "@/lib/engine";
+import { engine, EngineError, type ChecksResult, type ExamResult } from "@/lib/engine";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { costProbes, ignoredCosts, type FilledExecution, type IdeaSeries } from "./idea";
 import { compareCut, pickCuts, type TradePair } from "./lookahead";
@@ -17,19 +17,20 @@ export type CodeIdea = {
 
 const csv = (t: TradePair[]) => t.map(([ts, pnl]) => `${ts},${pnl}`).join("\n");
 
+async function run(a: Pick<CodeIdea, "code" | "execution" | "params">, bars: Awaited<ReturnType<typeof codeBars>>, jobs: CodeJob[]) {
+  const r = await runPythonJobs(a.code, barsToCsv(bars), a.execution, a.params, jobs);
+  if (!r.ok) throw new EngineError(`The code failed: ${r.error}${r.trace ? `\n${r.trace}` : ""}`);
+  return r.runs;
+}
+
 /** `gates` holds the pass marks, the earlier tries and the steps to go past, as for a template. */
 export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string, unknown>): Promise<ChecksResult> {
-  const run = async (bars: Awaited<ReturnType<typeof codeBars>>, jobs: CodeJob[]) => {
-    const r = await runPythonJobs(a.code, barsToCsv(bars), a.execution, a.params, jobs);
-    if (!r.ok) throw new EngineError(`The code failed: ${r.error}${r.trace ? `\n${r.trace}` : ""}`);
-    return r.runs;
-  };
   // The code gets the in sample bars only, so nothing it does can depend on the held back days.
   const dev = await codeBars(slot, { ...a.series, end: a.inSampleEnd });
   const cuts = pickCuts(dev.columns.session_date as string[], 2);
   const x = a.execution, m = STRESS_MULTIPLE;
   const probes = costProbes(x, a.lowestPrice);
-  const runs = await run(dev, [
+  const runs = await run(a, dev, [
     { name: "base" },
     { name: "stressed", execution: { cost_per_contract: x.cost_per_contract * m, slippage_points: x.slippage_points * m, fee_pct: x.fee_pct * m } },
     ...cuts.map((cut) => ({ name: `cut ${cut}`, cut })),
@@ -59,16 +60,23 @@ export async function runCodeIdea(slot: Slot, a: CodeIdea, gates: Record<string,
     lookahead_compared: cmp.reduce((n, c) => n + c.compared_full, future?.compared ?? 0),
     execution: x, is_end: a.isEnd, stress_multiple: m, ...gates,
   };
-  const first = await slot(() => engine.codeChecks(body));
-  if (!first.held_back_due) return first;
-  // This run sees the held back days, so whatever the code prints or raises in it could carry them. None of it is passed on.
-  const bars = await codeBars(slot, a.series);
-  const full = await run(bars, [{ name: "base" }]).catch((e: unknown) => {
+  return slot(() => engine.codeChecks(body));
+}
+
+/** The final exam of a rule in code: its trades on the bars before the exam, and on the bars up to the exam's last day. */
+export async function runCodeExam(slot: Slot, a: Pick<CodeIdea, "series" | "code" | "params" | "execution">, span: { first: string; last: string; from: string; until: string | null }, rule: unknown): Promise<ExamResult> {
+  const before = await run(a, await codeBars(slot, { ...a.series, end: span.from }), [{ name: "base" }]);
+  // This run sees the exam days, so whatever the code prints or raises in it could carry them. None of it is passed on.
+  const end = span.until ?? undefined;
+  const full = await run(a, await codeBars(slot, { ...a.series, end }), [{ name: "base" }]).catch((e: unknown) => {
     const slow = e instanceof Error && e.message.startsWith("The code ran longer");
     throw new EngineError(
-      (slow ? "The code ran too long on the full history, held back days included. " : "The code ran on the in sample days but failed on the run that includes the held back days. ") +
-      "Its own error message is not shown, because it could carry rows from those days. Common causes are a case the in sample days never had (a gap, a short session, a zero volume bar) or running out of time on the longer history. No result was kept.",
+      (slow ? "The code ran too long on the full history, exam days included. " : "The code ran on the days before the exam but failed on the run that includes the exam days. ") +
+      "Its own error message is not shown, because it could carry rows from those days. Common causes are a case the earlier days never had (a gap, a short session, a zero volume bar) or running out of time on the longer history. No result was kept and the days are not used up.",
     );
   });
-  return slot(() => engine.codeChecks({ ...body, held_csv: csv(full.base.trades), held_entries: full.base.entries }));
+  return slot(() => engine.codeExam({
+    ...a.series, end, before_csv: csv(before.base.trades), before_entries: before.base.entries, full_csv: csv(full.base.trades), full_entries: full.base.entries,
+    execution: a.execution, first: span.first, last: span.last, rule,
+  }));
 }

@@ -27,6 +27,7 @@ export const SECTIONS: Section[] = [
       { href: "/app/assistant", label: "Agent", find: "chat ask ai" },
       { href: "/app/strategies/new", label: "New test", find: "idea backtest form" },
       { href: "/app/runs", label: "Runs", find: "backtests results history" },
+      { href: "/app/seen", label: "Seen days", find: "final exam held back out of sample unseen lock split" },
       { href: "/app/validate", label: "Robustness", find: "overfitting pbo walk forward deflated sharpe reality check" },
       { href: "/app/performance", label: "Performance", find: "drawdown var rolling sharpe monthly returns" },
       { href: "/app/factors", label: "Factors", find: "factor returns ic" },

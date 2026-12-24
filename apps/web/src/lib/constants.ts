@@ -59,7 +59,7 @@ export type Validation = {
   top5?: number | null;
   cost?: "" | "pass" | "fail";
   cross?: "" | "na" | "pass" | "fail";
-  oos?: "" | "untouched" | "contaminated";
+  oos?: "" | "untouched" | "contaminated" | "fail";
   /** Where each computed value came from: a run id, or "import" for an imported trade list. */
   from?: Record<string, string>;
 };
