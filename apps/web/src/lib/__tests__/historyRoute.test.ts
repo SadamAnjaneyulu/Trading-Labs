@@ -15,7 +15,8 @@ const stored = "venue=us&product=future&symbol=ES&date=2026-01-05&tf=60";
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.auth.mockResolvedValue({ user: { id: "viewer" } });
+  process.env.ADMIN_EMAILS = "desk@example.com";
+  mocks.auth.mockResolvedValue({ user: { id: "viewer", email: "desk@example.com" } });
   mocks.lockStart.mockResolvedValue(null);
   mocks.lakeBars.mockResolvedValue({ columns: { ts: ["2026-01-05T14:30:00Z", "2026-01-06T14:30:00Z"],
     session_date: ["2026-01-05", "2026-01-06"], open: [1, 1], high: [2, 2], low: [1, 1], close: [2, 2] } });
@@ -25,7 +26,7 @@ describe("chart history route", () => {
   it("needs a signed-in viewer and a listed timeframe", async () => {
     mocks.auth.mockResolvedValue(null);
     expect((await get(stored)).status).toBe(401);
-    mocks.auth.mockResolvedValue({ user: { id: "viewer" } });
+    mocks.auth.mockResolvedValue({ user: { id: "viewer", email: "desk@example.com" } });
     expect((await get(stored.replace("tf=60", "tf=7"))).status).toBe(400);
     expect(mocks.lakeBars).not.toHaveBeenCalled();
   });

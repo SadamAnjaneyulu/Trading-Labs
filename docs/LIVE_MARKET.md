@@ -1,6 +1,6 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Next day, Option chain, Volatility surface, GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, Similar days ([what followed days like this one](SIMILAR_DAYS.md), Nifty only), GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
@@ -11,17 +11,21 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 ## What to check at the open
 
 1. Check the source and time through which bars are complete. For India the first 09:15 bar can appear after 09:16 IST. Missing bars break the line and suspend the regime and range.
-2. Read **Remaining session** as a historical comparison. The two prices summarize how far this instrument moved down and up from the same minute on previous days. Either boundary can break. Check how often *both* held on later test days.
-3. At 09:30 IST the first 15 completed bars define the opening high and low, shown as dashed lines. The regime compares absolute net movement with total absolute movement over the last 15–30 one-minute log returns. At most 20% is range-like, at least 50% is trending, and the middle is mixed. A flat market is marked separately.
-4. Compare today's realized volatility with the usual level at this minute. A market can move violently and end up close to its open. A range-like reading alone cannot establish that selling a straddle is profitable.
+2. **Today's levels** are fixed at the open and do not move. For Nifty they are the 9:15 forecast (1 and 2 standard deviations from today's open, filled in from ICICI's first bar). For other instruments they are how far price went above and below its open on past days (each passed on 1 day in 10).
+3. **Update from now** is shown separately and is off until asked for. For Nifty it is the during the day forecast; for others it is how far price usually still goes from this minute, so those lines move with price.
+4. **Opening range** adds the first 15 minute high and low and the previous close. The regime in the line above the chart compares absolute net movement with total absolute movement over the last 15–30 one-minute log returns. At most 20% is range-like, at least 50% is trending, and the middle is mixed. It describes what happened and is not a forecast.
 
-The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute, to the latest close. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
+The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute: from the open for today's levels, and from the latest close for the update. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
 The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
 
 ## Charts
 
-The Day view and Next day use TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles or a line, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week. The clock shows exchange time and how long the current bar has left. Every level has its price on the axis and in the list under the chart.
+The Day view uses TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles or a line, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week. The clock shows exchange time, and the time left in the current bar is written under the price on the price scale. Every level has its price on the axis and in the list under the chart, with a note saying what it rests on.
+
+The toolbar on the left draws a trend line, ray, horizontal line, rectangle or Fibonacci retracement. Click to place the points. Click a line to select it, then use the bin or the Delete key. Drawings are kept per instrument, and the lines switched on under **Show** are kept too, in this browser only.
+
+Under the chart, **Full forecast** opens the 9:15 card, the next 15 minutes, the rest of the day, the next session or the past forecasts. The first three and the past forecasts are Nifty only, because they were tested on Nifty only.
 
 Earlier bars come from `/api/live/history`: Binance for crypto, Breeze for India, the stored lake for US series. Breeze returns at most about 1,000 candles a call, so intraday timeframes reach back a limited number of sessions (about 6 for 1 minute, 36 for 5 minutes, 70 for 30 minutes and up).
 
@@ -29,11 +33,11 @@ When the market is shut, or today has no bars yet, India shows the last session 
 
 ## Indian stocks
 
-The search box finds any NSE share by company name, NSE symbol or ICICI code. It reads ICICI's daily security master. A stock opens with its bars and, while the market is open, ICICI's live stream: last price, the five best bids and offers with quantities, total waiting quantities and traded volume. ICICI does not send the orders behind a price or a history of the book. Index charts update once a minute; only stocks tick from the stream. Indian exchange holidays are not known to the clock.
+The search box finds any NSE share by company name, NSE symbol or ICICI code. It reads ICICI's daily security master. A stock opens with its bars and, while the market is open, ICICI's live stream: last price, the five best bids and offers with quantities, total waiting quantities and traded volume. ICICI does not send the orders behind a price or a history of the book. Nifty ticks from the same ICICI connection as its options. Bank Nifty is asked for under its NSE name, which ICICI does not document; if nothing arrives it updates once a minute, as the other indices do. The page says which ("Live" or "Live, once a minute"). Indian exchange holidays are not known to the clock.
 
-## Next day
+## Next session
 
-It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. Look back 1 day, 3 days, 1 week, 1 month or 3 months. The maths is in `services/engine/engine/nextday.py` and `outlook.py`.
+Opened under the chart on the Day view. It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. Look back 1 day, 3 days, 1 week, 1 month or 3 months. The maths is in `services/engine/engine/nextday.py` and `outlook.py`.
 
 - **Expected move.** HAR (Corsi 2009) on each day's squared 5 minute returns plus the overnight gap, refitted daily on earlier days. Its QLIKE error is shown beside an exponential average, last month's average and yesterday. With India VIX stored, Nifty's forecast also uses it.
 - **Probability levels.** The price reached by 1 day in 2, 4 and 10 on each side, from past highs and lows measured in forecast moves. Each is checked walking forward: how often it was reached against the odds stated.
@@ -85,6 +89,20 @@ Indian markets only, on the Volatility view. **Load the day** reads ICICI's 1 mi
 - It describes the day. None of the columns has been shown to predict the next move.
 
 The maths is `services/engine/engine/skew.py`; the fetch is `apps/web/src/lib/live/day.ts`. It has not been run against a live ICICI login, and whether ICICI returns today's candles while the market is open is not yet known.
+
+**Live readings** (added 24 December 2026). Each options tab opens with one plain line or card that moves with the feed, and goes blank when prices are older than 30 seconds.
+
+- Option chain: which strike stands furthest from the fair curve, or that none does.
+- Volatility: the one day move option prices imply, and whether puts or calls cost more.
+- GARCH: the move since the last daily close as a share of a usual day. The price now is the option implied forward less the carry to expiry, so it is not the index print.
+- **Simulation to the close** (Monte Carlo tab, `lib/live/intraday.ts`). Reads the underlying's own bars, so it stays up after the close (for the next session) and needs no option quotes. India uses 5 minute steps over 34 or so past sessions, crypto 30 minute steps over 19 UTC days. The day's size is GARCH(1,1) on daily closes before that day, times the share of a day's movement that happens inside the session. Past sessions give the shape through the day and the moves drawn (half an hour at a time, India). Once under way, the rest is scaled by the average of 1 and how hot today has run (the "Half" rule of [UPDATE_STUDY.md](UPDATE_STUDY.md), tested there with a different day size). The cone set at the open uses nothing from today but the opening price. "Target first or stop first" allows for touches inside a step and counts a step reaching both as the stop. The paths carry no drift, so this is no signal. Whether the bands hold as often as said has not been checked.
+- Monte Carlo: paths from the price now, drawn from real past days five in a row with the drift taken out, over 1 to 20 sessions. The daily closes are ICICI's or Binance's finished days, used as inputs only.
+- Monte Carlo: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal), so nothing is simulated. Touching starts at today's price; finishing is judged around the option implied forward. These are option implied odds and have not been checked against outcomes.
+- GARCH also shows what tomorrow's usual move becomes if today ends at the price now.
+
+The pages built from stored days (GARCH history, Monte Carlo from past days, India VIX against what Nifty did) and the Heston numbers are folded under "More" where a live reading exists. Stocks and US markets have no live reading, so their pages stay open.
+
+The volatility surface keeps to expiries within 45 days, or the two nearest where there are fewer (Bank Nifty is monthly). Options exist for indexes only; stocks have no option readings.
 
 **Fair curve.** Gaps are measured from a sixth degree curve through one expiry's out of the money implied volatilities, in strike distance counted in standard deviations (`ln(K/F) / (ATM IV √T)`), fitted to make the misses in price small (each volatility miss is multiplied by vega). It needs twelve quotes and says nothing about strikes beyond them. It replaced Heston as the comparison line on 24 December 2026. On 180 stored Nifty snapshots Heston's typical gap was 1.06 points; its shape could not follow the smile. On 358 snapshots, guessing a quote the curve was not fitted to, the typical miss was 0.19 points for this curve, 0.28 for a fourth degree one and 0.43 for SVI. Those snapshots use last trades, not bid and ask, from June 2023 to November 2024, Nifty only. The curve is not forced to be free of arbitrage, and a price gap is an in-sample residual. The curve is trusted when its typical (median) miss is within half the typical bid ask gap. A strike is flagged only when it is outside its own half gap and also over 3 times the typical miss, so a quote can sit outside its spread without a flag. The desk suppresses flags on stale or disconnected feeds, too few strikes or forward pairs, or an untrusted curve. This mark replaced the one third rule on 24 December 2026 at the user's choice. It is easier to pass, and it has not been checked on real bid and ask quotes, which are not stored.
 

@@ -138,6 +138,15 @@ export const VIEWS = {
 } as const;
 export type View = keyof typeof VIEWS;
 
+/** Intraday and swing trading use the near expiries. Options further out are left off the surface. */
+export const NEAR_DAYS = 45;
+
+/** The expiries within NEAR_DAYS of `now`, soonest first, and at least the first `min` of them. */
+export function nearExpiries(expiries: string[], min: number, now = Date.now()): string[] {
+  const sorted = [...expiries].sort((a, b) => Date.parse(a) - Date.parse(b));
+  return sorted.filter((e, i) => i < min || Date.parse(e) - now <= NEAR_DAYS * 86_400_000);
+}
+
 /** A move of one and two standard deviations around `level`, for an annual volatility held for `years`. */
 export function moveRange(level: number, vol: number, years: number) {
   const sigma = vol * Math.sqrt(years);

@@ -22,13 +22,21 @@ open high before testing the open low, which can only make a breach more likely;
 first. Overlap between trades is not known from a trade list, so concurrent open positions are treated
 as one after another, which can understate combined open drawdown.
 
+Rules some firms add, all optional:
+  * a second evaluation phase (`phase2_target`): a fresh account after the first phase passes
+  * contract limits by profit (`size_tiers`, `request_minis`): a day is scaled down to what the firm
+    allows at the start of that day, and a tier may bring its own daily loss limit
+  * payouts gated by winning days or profit since the last payout, limited to a share of profit or a
+    multiple of the cycle's profit, capped by payout number, and a threshold that moves after the first one
+  * a starting state (`Start`), to ask what happens from where a live account stands today
+
 Evaluations per funded account = 1 / p. Expected days to the next funded account = E[days per attempt] / p
 (Wald's identity). The median of that total comes from simulated chains of attempts.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 import numpy as np
@@ -108,6 +116,8 @@ class AccountRules:
     daily_loss_mode: Literal["cap", "fail"] = "cap"
     check_open_pnl: bool = False             # test breaches on each trade's open low (needs MAE)
     excursion_order: Literal["worst", "best"] = "worst"
+    size_tiers: list[tuple[float, float, float | None]] | None = None  # (profit from, max minis, daily loss limit)
+    request_minis: float | None = None       # size the trade lists ask for at once, in mini contracts
 
     def validate_account(self) -> None:
         if not _pos(self.size) or not _pos(self.max_drawdown):
@@ -126,6 +136,26 @@ class AccountRules:
                 raise ValueError(f"{name} must be above zero or left empty")
         if self.trailing_lock is not None and self.trailing_lock < self.size - self.max_drawdown:
             raise ValueError("trailing_lock is below the starting threshold (size minus max_drawdown)")
+        if self.request_minis is not None and not _pos(self.request_minis):
+            raise ValueError("request_minis must be above zero or left empty")
+        if self.size_tiers is not None:
+            froms = [t[0] for t in self.size_tiers]
+            if not self.size_tiers or froms != sorted(froms) or any(not _pos(t[1]) for t in self.size_tiers):
+                raise ValueError("size_tiers need rising profit levels and a contract limit above zero")
+            if any(t[2] is not None and not _pos(t[2]) for t in self.size_tiers):
+                raise ValueError("a tier's daily loss limit must be above zero or left empty")
+
+    def limits(self, profit: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | float | None]:
+        """For each account's profit: the share of the requested size it may trade, and its daily limit."""
+        if not self.size_tiers:
+            return None, self.daily_loss_limit
+        froms, minis, dlls = zip(*self.size_tiers)
+        i = np.clip(np.searchsorted(froms, profit, side="right") - 1, 0, len(froms) - 1)
+        share = np.minimum(1.0, np.array(minis)[i] / self.request_minis) if self.request_minis else None
+        if all(d is None for d in dlls):
+            return share, self.daily_loss_limit
+        base = self.daily_loss_limit or np.inf
+        return share, np.array([base if d is None else d for d in dlls], dtype=float)[i]
 
     @property
     def needs_trades(self) -> bool:
@@ -141,11 +171,14 @@ class EvalRules(AccountRules):
     eval_fee: float = 0.0
     activation_fee: float = 0.0
     monthly_fee: float = 0.0                 # charged at the start of every 21 trading days of an attempt
+    phase2_target: float | None = None       # second phase on a fresh account; max_days covers both
 
     def validate(self) -> None:
         self.validate_account()
         if not _pos(self.target):
             raise ValueError("target must be a finite number above zero")
+        if self.phase2_target is not None and not _pos(self.phase2_target):
+            raise ValueError("phase2_target must be above zero or left empty")
         if self.max_days is not None and not (1 <= self.max_days <= HARD_CAP_DAYS):
             raise ValueError(f"max_days must be between 1 and {HARD_CAP_DAYS}")
         if self.min_days < 0:
@@ -171,6 +204,13 @@ class PayoutRules(AccountRules):
     max_payouts: int | None = None
     close_after_max_payouts: bool = False
     consistency_pct: float | None = None     # best day of the payout window at most this % of its profit
+    min_winning_days: int = 0                # days of at least winning_day_min since the last payout
+    winning_day_min: float = 0.0             # 0 = any day that made money
+    min_cycle_profit: float = 0.0            # profit needed since funding or the last payout
+    payout_fraction: float | None = None     # a payout is at most this share of total profit
+    cycle_multiple: float | None = None      # and at most this many times the profit since the last payout
+    max_payout_steps: list[float] | None = None  # cap for payout 1, 2, ...; the last one repeats
+    after_payout_floor: float | None = None  # first payout moves the threshold to size + this
 
     def validate(self) -> None:
         self.validate_account()
@@ -188,6 +228,27 @@ class PayoutRules(AccountRules):
             raise ValueError("max_payouts must be at least 1 or left empty")
         if self.consistency_pct is not None and not (0 < self.consistency_pct <= 100):
             raise ValueError("consistency_pct must be above 0 and at most 100")
+        if self.min_winning_days < 0 or self.winning_day_min < 0 or self.min_cycle_profit < 0:
+            raise ValueError("winning days and cycle profit cannot be negative")
+        if self.payout_fraction is not None and not (0 < self.payout_fraction <= 1):
+            raise ValueError("payout_fraction must be above 0 and at most 1")
+        if self.cycle_multiple is not None and not _pos(self.cycle_multiple):
+            raise ValueError("cycle_multiple must be above zero or left empty")
+        if self.max_payout_steps is not None and (not self.max_payout_steps or any(not _pos(x) for x in self.max_payout_steps)):
+            raise ValueError("max_payout_steps must be amounts above zero")
+        if self.after_payout_floor is not None and self.after_payout_floor < -self.max_drawdown:
+            raise ValueError("after_payout_floor is below the starting threshold")
+
+
+@dataclass
+class Start:
+    """Where an evaluation already stands. Left out, it starts fresh."""
+    balance: float
+    threshold: float
+    peak: float | None = None        # highest balance the threshold has trailed; default from the threshold
+    used_days: int = 0
+    traded_days: int = 0
+    best_day: float = 0.0
 
 
 # ---------------------------------------------------------------- core
@@ -241,10 +302,14 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
     s.used[act] += 1
     s.tdays[act] += pool.traded[k]
     start = s.bal[act].copy()
-    dll = r.daily_loss_limit
+    share, dll = r.limits(start - r.size)
+    if dll is not None:
+        dll = np.broadcast_to(np.asarray(dll, dtype=float), start.shape)
 
     if not r.needs_trades:
         p = pool.day_pnl[k].copy()
+        if share is not None:
+            p *= share
         if dll is not None:
             hit = p <= -dll
             if r.daily_loss_mode == "fail":
@@ -252,7 +317,7 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
                 keep = ~hit
                 act, p, k, start = act[keep], p[keep], k[keep], start[keep]
             else:
-                p[hit] = -dll
+                p[hit] = -dll[hit]
         s.bal[act] += p
         breach = s.bal[act] <= s.thr[act]
         s.outcome[act[breach]] = DD
@@ -270,17 +335,19 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
             ii = np.flatnonzero(m)
             sims, kk = act[ii], k[ii]
             pnl, mae, mfe = pool.t_pnl[kk, j], pool.t_mae[kk, j], pool.t_mfe[kk, j]
+            if share is not None:
+                pnl, mae, mfe = pnl * share[ii], mae * share[ii], mfe * share[ii]
             hi = s.bal[sims] + mfe
             if r.drawdown_type == "intraday" and r.excursion_order == "worst":
                 _trail(s, sims, hi, r)
             lo = s.bal[sims] + mae
             if dll is not None:
-                hit = (lo - start[ii]) <= -dll
+                hit = (lo - start[ii]) <= -dll[ii]
                 if r.daily_loss_mode == "fail":
                     s.outcome[sims[hit]] = DLL
                     alive[ii[hit]] = False
                 else:
-                    s.bal[sims[hit]] = start[ii[hit]] - dll
+                    s.bal[sims[hit]] = start[ii[hit]] - dll[ii[hit]]
                     stopped[ii[hit]] = True
                 ok = ~hit
                 sims, ii, pnl, lo, hi = sims[ok], ii[ok], pnl[ok], lo[ok], hi[ok]
@@ -316,7 +383,7 @@ def _consistent(s: _State, idx: np.ndarray, pct: float | None) -> np.ndarray:
 
 def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.random.Generator, block: int = 1,
                       traded: np.ndarray | None = None, *, min_day_profit: float = 0,
-                      horizon: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+                      horizon: int | None = None, start: Start | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Return outcomes and days used. A research horizon may end before a pass is possible."""
     r.validate()
     if not isinstance(pool, DayPool):
@@ -333,7 +400,18 @@ def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.
     block = max(1, int(block))
     s = _State.new(n, r)
     qualifying = np.zeros(n, dtype=np.int32) if min_day_profit else None
-    goal = r.size + r.target
+    if start is not None:
+        if start.balance <= start.threshold:
+            raise ValueError("the balance is at or below the drawdown threshold: this account has already failed")
+        s.bal[:] = start.balance
+        s.thr[:] = start.threshold
+        peak = start.peak if start.peak is not None else max(r.size, start.threshold + r.max_drawdown)
+        s.peak[:] = max(peak, r.size)
+        s.used[:], s.tdays[:], s.best_day[:] = start.used_days, start.traded_days, start.best_day
+        if qualifying is not None:
+            qualifying[:] = start.traded_days
+        cap = max(0, cap - start.used_days)
+    second = np.zeros(n, dtype=bool)          # in the second phase
     for _ in range(cap):
         act = np.flatnonzero(s.outcome == ACTIVE)
         if act.size == 0:
@@ -345,7 +423,17 @@ def simulate_attempts(pool: DayPool | np.ndarray, r: EvalRules, n: int, rng: np.
             if qualifying is not None:
                 qualifying[act] += s.bal[act] - before[act] >= min_day_profit
             counted = s.tdays if qualifying is None else qualifying
+            goal = r.size + np.where(second[act], r.phase2_target or r.target, r.target)
             won = (s.bal[act] >= goal) & (counted[act] >= r.min_days) & _consistent(s, act, r.consistency_pct)
+            if r.phase2_target:
+                move = act[won & ~second[act]]          # first phase done: a fresh account, same calendar
+                second[move] = True
+                s.bal[move] = s.peak[move] = s.window_start[move] = r.size
+                s.thr[move] = r.size - r.max_drawdown
+                s.best_day[move], s.tdays[move] = 0.0, 0
+                if qualifying is not None:
+                    qualifying[move] = 0
+                won = won & ~np.isin(act, move)
             s.outcome[act[won]] = PASS
     s.outcome[s.outcome == ACTIVE] = TIME
     return s.outcome, s.used
@@ -418,14 +506,16 @@ def compare_sizes(pool: DayPool, r: EvalRules, n_sims: int, seed: int = 1, block
     """The evaluation at several trade sizes, each beside the same size with no edge."""
     out = []
     for k in sizes:
-        at = scaled(pool, k)
-        outcome, used = simulate_attempts(at, r, n_sims, np.random.default_rng(seed), block)
-        luck, _ = simulate_attempts(no_edge(at), r, n_sims, np.random.default_rng(seed), block)
+        at, rk = scaled(pool, k), r
+        if r.request_minis:
+            rk = replace(r, request_minis=r.request_minis * k)     # k times the size asks for k times the contracts
+        outcome, used = simulate_attempts(at, rk, n_sims, np.random.default_rng(seed), block)
+        luck, _ = simulate_attempts(no_edge(at), rk, n_sims, np.random.default_rng(seed), block)
         p, passed = float((outcome == PASS).mean()), used[outcome == PASS]
         out.append({"size": k, "pass_rate": p, "no_edge_pass_rate": float((luck == PASS).mean()),
                     "median_days_to_pass": float(np.median(passed)) if passed.size else None,
                     "fail_drawdown": float((outcome == DD).mean()), "timed_out": float((outcome == TIME).mean()),
-                    "cost_per_funded": _cost(used, p, r)})
+                    "cost_per_funded": _cost(used, p, rk)})
     return out
 
 
@@ -513,19 +603,32 @@ def simulate_funded(pool: DayPool | np.ndarray, r: PayoutRules, n: int = 20000, 
     first_day = np.full(n, -1, dtype=np.int32)
     tdays_at_last = np.zeros(n, dtype=np.int32)
     floor = r.size + r.buffer
+    wins = np.zeros(n, dtype=np.int32)
+    moved = None if r.after_payout_floor is None else r.size + r.after_payout_floor
 
     for d in range(1, r.horizon_days + 1):
         act = np.flatnonzero((s.outcome == ACTIVE) & ~closed)
         if act.size == 0:
             break
+        before = s.bal.copy() if r.min_winning_days else None
         act = _step_day(s, act, pool, r, rng, block)
         if not act.size:
             continue
-        # A payout may never take the balance to or below the drawdown threshold: the threshold is not
-        # lowered after a payout, so the account must keep at least PAYOUT_MARGIN above it.
-        withdrawable = s.bal[act] - np.maximum(floor, s.thr[act] + PAYOUT_MARGIN)
+        if before is not None:
+            wins[act] += s.bal[act] - before[act] >= max(r.winning_day_min, PAYOUT_MARGIN)
+        # A payout may never take the balance to or below the drawdown threshold, including a threshold
+        # the first payout moves up, so the account must keep at least PAYOUT_MARGIN above it.
+        thr = s.thr[act] if moved is None else np.maximum(s.thr[act], moved)
+        withdrawable = s.bal[act] - np.maximum(floor, thr + PAYOUT_MARGIN)
+        cycle = s.bal[act] - s.window_start[act]
+        if r.payout_fraction is not None:
+            withdrawable = np.minimum(withdrawable, r.payout_fraction * (s.bal[act] - r.size))
+        if r.cycle_multiple is not None:
+            withdrawable = np.minimum(withdrawable, r.cycle_multiple * cycle)
         eligible = ((s.tdays[act] - tdays_at_last[act]) >= r.min_days_between) & (withdrawable >= max(r.min_payout, 1e-9))
-        eligible &= _consistent(s, act, r.consistency_pct)
+        eligible &= _consistent(s, act, r.consistency_pct) & (cycle >= r.min_cycle_profit)
+        if r.min_winning_days:
+            eligible &= wins[act] >= r.min_winning_days
         if r.max_payouts is not None:
             eligible &= n_pay[act] < r.max_payouts
         idx = act[eligible]
@@ -534,7 +637,14 @@ def simulate_funded(pool: DayPool | np.ndarray, r: PayoutRules, n: int = 20000, 
         amt = withdrawable[eligible]
         if r.max_payout is not None:
             amt = np.minimum(amt, r.max_payout)
+        if r.max_payout_steps:
+            steps = np.asarray(r.max_payout_steps, dtype=float)
+            amt = np.minimum(amt, steps[np.minimum(n_pay[idx], len(steps) - 1)])
         s.bal[idx] -= amt
+        wins[idx] = 0
+        if moved is not None:
+            first = idx[n_pay[idx] == 0]
+            s.thr[first] = np.maximum(s.thr[first], moved)
         total[idx] += amt * r.profit_split
         n_pay[idx] += 1
         first_day[idx] = np.where(first_day[idx] < 0, d, first_day[idx])

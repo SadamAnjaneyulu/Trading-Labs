@@ -36,6 +36,7 @@ model User {
   recordings    GrowwRecording[]
   chats         ChatSession[]
   brokers       BrokerConnection[]
+  platformRunners PlatformRunner[]
 }
 
 model Account {
@@ -617,4 +618,42 @@ model ForecastRecord {
 
   @@unique([userId, kind, instrument, day, asAt, price])
   @@index([userId, createdAt])
+}
+
+/// A prop firm rule page and the numbers last read on it (lib/propFirms/watch.ts). Shared by all users.
+model RulePage {
+  url       String    @id
+  numbers   Json
+  checkedAt DateTime
+  readAt    DateTime?
+  changedAt DateTime?
+  added     Json?
+  removed   Json?
+  error     String?
+}
+
+/// A connector program on the user's own computer, as the site sees it. The site holds no platform login and
+/// sends no order: it names the tested strategy to run and records Run and Stop presses.
+model PlatformRunner {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Chosen on the computer, one per account and instrument
+  name      String
+  platform  String
+  account   String
+  instrument String
+  /// The tested strategy to run (lib/platform.ts StrategySpec), null until one is chosen
+  strategy  Json?
+  label     String    @default("")
+  running   Boolean   @default(false)
+  /// Goes up on every Run and every Stop press, so a press is never missed between two check ins
+  revision  Int       @default(0)
+  stops     Int       @default(0)
+  /// What the computer last reported (lib/platform.ts Status) and its own limits
+  status    Json      @default("{}")
+  seenAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, name])
 }

@@ -59,7 +59,7 @@ Corners are 6 px on controls and 8 px on panes.
 | Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH, Monte Carlo, Order book, Past days |
 | Research | Agent, New test, Runs, Robustness, Performance, Factors, Import trades |
 | Strategies | All strategies, Pipeline, Paper trading, Live |
-| Portfolio | Brokers, Prop desk, Prop sim |
+| Portfolio | Portfolio (balance, P&L, orders), Brokers (connections), Prop desk, Prop sim |
 | Data | Stored data, Groww live |
 
 Settings and Gates are in the account menu. On a phone the first four sections sit in a bar at the bottom, the rest under More.

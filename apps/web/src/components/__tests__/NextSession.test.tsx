@@ -10,13 +10,13 @@ const bars = Array.from({ length: 12 }, (_, i) => ({ at: start + i * 60_000, ope
 
 // The chart library draws on a canvas, which jsdom lacks, so what is handed to it is checked instead.
 const chart = vi.hoisted(() => {
-  const series = { setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn(() => ({})), removePriceLine: vi.fn() };
+  const series = { setData: vi.fn(), applyOptions: vi.fn(), createPriceLine: vi.fn(() => ({})), removePriceLine: vi.fn(), attachPrimitive: vi.fn() };
   const scale = { applyOptions: vi.fn(), setVisibleLogicalRange: vi.fn() };
   return { series, scale, addSeries: vi.fn(() => series) };
 });
 vi.mock("lightweight-charts", () => ({
   CandlestickSeries: "Candlestick", LineSeries: "Line", CrosshairMode: { Normal: 0 }, LineStyle: { Solid: 0, Dashed: 2 },
-  createChart: () => ({ addSeries: chart.addSeries, timeScale: () => chart.scale, priceScale: () => chart.scale, subscribeCrosshairMove: vi.fn(), remove: vi.fn() }),
+  createChart: () => ({ addSeries: chart.addSeries, timeScale: () => chart.scale, priceScale: () => chart.scale, subscribeCrosshairMove: vi.fn(), subscribeClick: vi.fn(), remove: vi.fn() }),
 }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });

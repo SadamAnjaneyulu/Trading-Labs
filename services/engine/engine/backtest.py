@@ -288,9 +288,8 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
             side = -1 if above[j] else 1
             if not _allow(side, d) or (p["intraday"] and j == last[b.session[j]]):
                 continue
-            band = upper[j] if side < 0 else lower[j]
-            stop = _band_stop(p, side, band)
-            if stop is not None and (b.o[j] - stop) * side <= 0:      # opened past the stop: the order is not left in
+            placed, stop = _band_order(p, side, upper[j] if side < 0 else lower[j], b.o[j])
+            if not placed:
                 continue
             entry[j] = side
             if stop is not None:
@@ -384,6 +383,12 @@ def _band_stop(p, side, band):
     return None
 
 
+def _band_order(p, side, band, open_):
+    """(whether the resting order is left in for a bar that opens at open_, its stop)."""
+    stop = _band_stop(p, side, band)
+    return stop is None or not (open_ - stop) * side <= 0, stop      # opened past the stop: the order is not left in
+
+
 def _mark(entry, exit_, idx, side, d, b, intraday):
     n = len(entry)
     for i in idx:
@@ -443,6 +448,16 @@ def _levels(p, side, entry_px, tmpl_stop):
     return stop, tgt
 
 
+def _band_levels(p, side, fill, band_stop, mid):
+    """Stop and target of a band_fade fill: the stop is set from the band, not from the fill."""
+    stop = None if math.isnan(band_stop) else float(band_stop)
+    if p["target_type"] == "mid":
+        return stop, float(mid)
+    if p["target_type"] == "r":
+        return stop, fill + side * p["target_value"] * abs(fill - stop)
+    return stop, _levels(p, side, fill, band_stop)[1]
+
+
 def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache: dict | None = None, *,
              sig: tuple | None = None, hold_bars: int | None = None):
     """sig: precomputed (entry, exit, stop_level) arrays in place of the template's signals (used by ML models).
@@ -472,13 +487,10 @@ def simulate(template: str, p: dict, b: Bars, ex: Execution, first, last, cache:
             fill = max(b.o[j], upper[j]) if side < 0 else min(b.o[j], lower[j])
         inside = fill != b.o[j]                            # filled during the bar, not at its open
         px_in = fill + side * slip
-        stop, tgt = _levels(p, side, fill, stop_level[j])
-        if bands is not None:
-            stop = None if math.isnan(stop_level[j]) else float(stop_level[j])
-            if p["target_type"] == "r":
-                tgt = fill + side * p["target_value"] * abs(fill - stop)
-            elif p["target_type"] == "mid":
-                tgt = float(bands[0][j])
+        if bands is None:
+            stop, tgt = _levels(p, side, fill, stop_level[j])
+        else:
+            stop, tgt = _band_levels(p, side, fill, stop_level[j], bands[0][j])
         sig_list = exits_close_long if side > 0 else exits_close_short
         k_sig = sig_list[bisect_right(sig_list, j)] if bisect_right(sig_list, j) < len(sig_list) else n
         timed = hold_bars is not None and j + hold_bars < k_sig

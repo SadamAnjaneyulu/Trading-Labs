@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BINANCE_POLL_MS, type BinanceSnapshot } from "@/lib/live/binanceOptions";
+import { publishTick } from "@/lib/live/indexTick";
 import type { Chain, Closes } from "@/lib/live/types";
 import { mergeChain } from "@/lib/live/view";
 
@@ -71,6 +72,7 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
               : "Connected. Waiting for the first quote. Outside 09:15 to 15:30 IST none arrive.",
         }));
       });
+      source.addEventListener("index", (e) => publishTick(code, JSON.parse((e as MessageEvent).data)));
       source.addEventListener("tick", (e) => {
         const delta: Chain = JSON.parse((e as MessageEvent).data).chain;
         setFeed((f) => ({ ...f, chain: f.chain ? mergeChain(f.chain, delta) : delta, disconnected: false }));

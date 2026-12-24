@@ -1,0 +1,68 @@
+name: US futures history
+run-name: "US futures: ${{ inputs.action }} (${{ inputs.source }})"
+
+# Downloads US index futures minute bars into the private Hugging Face bucket. Started by hand from the Actions tab.
+# See docs/US_FUTURES.md. Logs are public: the downloader prints dates, counts and dollar quotes, never prices.
+# Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY, and
+# DATABENTO_API_KEY or MASSIVE_API_KEY for the source chosen.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan first (free quote), then download. build restitches what is saved"
+        type: choice
+        options: [check-storage, plan, download, build]
+        default: plan
+      source:
+        type: choice
+        options: [databento, massive]
+        default: databento
+      roots:
+        description: "some of ES,NQ,YM,RTY"
+        default: "ES,NQ,YM"
+      start:
+        description: "first date, YYYY-MM-DD (empty: as far back as the source goes)"
+        default: ""
+      max_cost:
+        description: "Databento only: most dollars of credit to use in all"
+        default: "100"
+
+# The spend record has one writer, so runs wait for each other.
+concurrency:
+  group: us-futures
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      DATABENTO_API_KEY: ${{ secrets.DATABENTO_API_KEY }}
+      MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+      ACTION: ${{ inputs.action }}
+      SOURCE: ${{ inputs.source }}
+      ROOTS: ${{ inputs.roots }}
+      START: ${{ inputs.start }}
+      MAX_COST: ${{ inputs.max_cost }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - name: Check the bucket
+        if: inputs.action == 'check-storage' || inputs.action == 'download'
+        run: python -m engine.us_futures check-storage
+      - name: Run
+        if: inputs.action != 'check-storage'
+        run: python -m engine.us_futures "$ACTION" --source "$SOURCE" --roots "$ROOTS" --max-cost "$MAX_COST" ${START:+--start "$START"}

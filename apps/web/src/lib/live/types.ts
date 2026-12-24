@@ -125,6 +125,8 @@ export type Distribution = {
 export type Forecast = {
   garch: {
     alpha: number; beta: number; persistence: number; next_vol: number; long_run_vol: number; returns: number;
+    /** In daily log move units. `next_var` is the variance of the first session after the last close. */
+    omega: number; mu: number; next_var: number;
   };
   days_left: number;
   T: number;

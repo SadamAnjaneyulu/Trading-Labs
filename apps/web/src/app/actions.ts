@@ -14,10 +14,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { GATES, MARKETS, STAGE_IDS, type Validation } from "@/lib/constants";
 import { withEngineSlot } from "@/lib/slots";
 import { isAdminEmail } from "@/lib/admin";
+import { licensedRefusal } from "@/lib/licensed";
 import { currencyFor, SOURCES } from "@/lib/propDesk";
 import { newKey } from "@/lib/apiKeys";
 import { checkDeskSize, storedTradesCsv } from "@/lib/deskTrades";
 import { fundedSchema, rulesSchema, simulateFunded, type PayoutInput, type RulesInput } from "@/lib/fundedRun";
+import { pickToday, simulateAccount, type AccountRunInput } from "@/lib/propFirms/run";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -324,6 +326,14 @@ export async function runFundedLab(input: z.input<typeof fundedSchema>) {
   return run(async () => simulateFunded(await requireUserId(), input));
 }
 
+export async function runAccountSim(input: AccountRunInput) {
+  return run(async () => simulateAccount(await requireUserId(), input));
+}
+
+export async function runTodayPick(input: AccountRunInput) {
+  return run(async () => pickToday(await requireUserId(), input));
+}
+
 export async function saveRuleSet(name: string, rules: RulesInput) {
   return run(async () => {
     const userId = await requireUserId();
@@ -472,6 +482,12 @@ export async function runCostStress(input: { strategyId: string; capital: number
 }
 
 // ---------- market data ----------
+/** Stops anyone but an admin from reading a licensed market's bars. */
+async function requireLicensed(market: string): Promise<void> {
+  const refused = licensedRefusal(market, (await auth())?.user?.email);
+  if (refused) throw new EngineError(refused);
+}
+
 /** Market data in the lake is shared by every user, so only admins (ADMIN_EMAILS) may write to it. */
 async function requireAdmin(message = "Only an admin can add market data. Set ADMIN_EMAILS on the server."): Promise<string> {
   const s = await auth();
@@ -523,6 +539,7 @@ export async function marketBars(input: { market: string; symbol: string; timefr
       limit: 2000,
       ...(input.resample_minutes ? { resample_minutes: z.number().int().min(1).max(1440).parse(input.resample_minutes) } : {}),
     };
+    await requireLicensed(body.market);
     return withEngineSlot(userId, () => engine.lakeBars(body));
   });
 }
@@ -697,6 +714,7 @@ export async function chartRegime(input: { market: string; symbol: string; timef
     // The instrument's earliest lock: another bar size, or a test across all stocks, holds the same days back.
     const check = checkLock(await lockStart(userId, d), d, series);
     if (!check.ok) throw new EngineError(check.message);
+    await requireLicensed(d.market);
     return withEngineSlot(userId, () => engine.regimeChart(d));
   });
 }
