@@ -160,6 +160,29 @@ def half_life(x: np.ndarray) -> dict:
     return {"slope": _f(b), "t_stat": _f(t), "half_life": _f(hl)}
 
 
+def day_stats(b: Bars) -> dict:
+    """What a normal session looks like: how far it moves, how it opens, and how often a gap is filled."""
+    first, last = b.session_bounds()
+    o, c = b.o[first], b.c[last]
+    hi = np.maximum.reduceat(b.h, first)
+    lo = np.minimum.reduceat(b.l, first)
+    rng = (hi - lo) / o * 100
+    prev = c[:-1]
+    move = (c[1:] / prev - 1) * 100 if len(c) > 1 else np.array([])
+    gap = (o[1:] / prev - 1) * 100 if len(c) > 1 else np.array([])
+    up_gap, down_gap = gap > 0, gap < 0
+    filled = np.where(up_gap, lo[1:] <= prev, np.where(down_gap, hi[1:] >= prev, False))
+    some = up_gap | down_gap
+    stat = lambda x, f: _f(f(x)) if len(x) else None
+    return {
+        "sessions": int(len(o)),
+        "range_pct_median": stat(rng, np.median), "range_pct_90": stat(rng, lambda x: np.percentile(x, 90)),
+        "move_pct_median_abs": stat(np.abs(move), np.median), "move_pct_90_abs": stat(np.abs(move), lambda x: np.percentile(x, 90)),
+        "up_day_share": stat(move > 0, np.mean), "open_to_close_up_share": stat(c > o, np.mean),
+        "gap_pct_median_abs": stat(np.abs(gap), np.median), "gap_fill_share": stat(filled[some], np.mean),
+    }
+
+
 def series_stats(b: Bars, level: str, max_lag: int, vr_lags: list[int]) -> dict:
     if level == "sessions":
         _, px = session_closes(b)

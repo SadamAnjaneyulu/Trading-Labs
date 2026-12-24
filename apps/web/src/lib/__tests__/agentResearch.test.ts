@@ -21,6 +21,7 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
+import { startingGroups } from "../agentGroups";
 import { allStocksCall } from "../research/setups";
 import { openHeldBack, readUniverse } from "../research/universe";
 
@@ -746,5 +747,46 @@ describe("a finished all stocks test", () => {
     findMany.mockResolvedValueOnce([{ series: "nse/NIFTY/5m" }]);          // an index is not one of the shares
     await openHeldBack("u", done);
     expect(h.db.searchRun.update.mock.calls.at(-1)![0].data.summary.rereads).toBe(false);
+  });
+});
+
+describe("correlation of two instruments", () => {
+  const result = {
+    returns: 900, sessions: 901, first_session: "2021-01-01", last_session: "2024-12-31", corr: 0.6, beta: 1.1, r_squared: 0.36, daily_corr: 0.6, days: 900, max_lag: 1, tests: 3,
+    lags: [{ lag: -1, n: 900, corr: 0.01, p_adjusted: 1, first_half: 0.02, second_half: 0 }, { lag: 0, n: 901, corr: 0.6, p_adjusted: 0, first_half: 0.6, second_half: 0.6 }, { lag: 1, n: 900, corr: 0.2, p_adjusted: 0.001, first_half: 0.21, second_half: 0.19 }],
+    years: [{ year: 2024, returns: 250, corr: 0.58 }],
+  };
+  const ask = { market: "nse", symbol: "RELIANCE", other_market: "nse", other_symbol: "NIFTY" };
+  const daily = (symbol: string) => ({ market: "nse", symbol, timeframe: "1d", rows: 1000, first: "2021-01-01", last: "2026-12-21", sessions: 1000 });
+  beforeEach(() => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [daily("RELIANCE"), daily("NIFTY")] }));
+    h.engine.relationship = vi.fn(async () => result);
+  });
+
+  it("answers, counts the lags as tries and leaves the newest days unread", async () => {
+    const r = await runTool(ctx, "compare_series", ask);
+    expect(h.engine.relationship.mock.calls[0][0]).toMatchObject({ symbol: "RELIANCE", other_symbol: "NIFTY", max_lag: 5, share: 0.7 });
+    expect(r.summary).toContain("Correlation on the same bar 0.600");
+    expect(r.summary).toContain("NIFTY");
+    expect(r.summary).toMatch(/NIFTY.* moved 1 bar before .*RELIANCE/);
+    expect(h.db.searchRun.create.mock.calls[0][0].data).toMatchObject({ combinations: 3 });
+  });
+
+  it("reads both from the same bar size when only one is also stored as daily", async () => {
+    h.engine.lakeHoldings = vi.fn(async () => ({ series: [{ ...daily("RELIANCE"), timeframe: "1m" }, { ...daily("NIFTY"), timeframe: "1m" }, daily("NIFTY")] }));
+    await runTool(ctx, "compare_series", ask);
+    expect(h.engine.relationship.mock.calls[0][0]).toMatchObject({ timeframe: "1m", resample_minutes: 1440 });
+  });
+
+  it("stops before the held back days of either series", async () => {
+    h.db.oosLock.findFirst = vi.fn(async () => ({ oosStart: new Date("2025-01-01T00:00:00Z") }));
+    await runTool(ctx, "compare_series", { ...ask, end: "2026-01-01" });
+    expect(h.engine.relationship.mock.calls[0][0]).toMatchObject({ end: "2024-12-31", share: undefined });
+  });
+
+  it("is offered at once when the question asks for it", () => {
+    expect(startingGroups("", "find correlation in nifty and reliance")).toContain("compare");
+    expect(startingGroups("", "does bank nifty lead or lag nifty")).toContain("compare");
+    expect(startingGroups("", "backtest a breakout on nifty")).toEqual(["backtest"]);
   });
 });

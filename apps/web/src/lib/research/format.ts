@@ -2,7 +2,7 @@
  * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
-import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, RelationshipResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
 import { withinDay, type CutComparison } from "./lookahead";
 import type { FutureTest } from "@/lib/codeRunner";
 
@@ -243,7 +243,37 @@ export function summariseSeriesStats(r: SeriesStatsResult): string {
   return `Log prices, ${r.level === "sessions" ? "one per session" : "every bar"}, ${r.points} points.
 Hurst ${n2(h, 3)} (max lag ${r.max_lag}): ${lean}.
 Variance ratios: ${vr}. A ratio below 1 points to mean reversion, above 1 to trend; p values are per lag, not corrected for testing several.
-Half life ${hl.half_life == null ? "none (no pull back to a mean)" : `${n2(hl.half_life, 1)} ${hl.unit}`}, slope ${n2(hl.slope, 6)}, Dickey Fuller t ${n2(hl.t_stat)} (about -2.86 is the 5% level with a constant).`;
+${daysLine(r)}Half life ${hl.half_life == null ? "none (no pull back to a mean)" : `${n2(hl.half_life, 1)} ${hl.unit}`}, slope ${n2(hl.slope, 6)}, Dickey Fuller t ${n2(hl.t_stat)} (about -2.86 is the 5% level with a constant).`;
+}
+
+const share = (v: number | null) => (v == null ? "n/a" : `${(v * 100).toFixed(1)}%`);
+
+function daysLine({ days: d }: SeriesStatsResult): string {
+  if (!d) return "";
+  return `A normal day over ${d.sessions} sessions: range ${n2(d.range_pct_median)}% (9 days in 10 under ${n2(d.range_pct_90)}%), close to close move ${n2(d.move_pct_median_abs)}% either way (9 in 10 under ${n2(d.move_pct_90_abs)}%), up days ${share(d.up_day_share)}, closes above the open ${share(d.open_to_close_up_share)}, opening gap ${n2(d.gap_pct_median_abs)}%, gaps filled the same day ${share(d.gap_fill_share)}.\n`;
+}
+
+/** The lag, other than the same bar, that correlates most strongly and survives the adjustment for looking at many. */
+export function bestLead(r: RelationshipResult) {
+  return r.lags.filter((l) => l.lag !== 0 && l.corr != null && l.p_adjusted != null && l.p_adjusted < 0.05)
+    .sort((a, b) => Math.abs(b.corr!) - Math.abs(a.corr!))[0];
+}
+
+export function leadText(r: RelationshipResult, a: string, b: string): string {
+  if (!r.max_lag) return "Lead and lag were not checked.";
+  const l = bestLead(r);
+  if (!l) return `No lead or lag stands out: no other bar correlates beyond chance after checking ${r.tests} lags.`;
+  const [first, second] = l.lag > 0 ? [b, a] : [a, b];
+  return `${first} moved ${Math.abs(l.lag)} bar${Math.abs(l.lag) === 1 ? "" : "s"} before ${second} with correlation ${n2(l.corr, 3)} (first half ${n2(l.first_half, 3)}, second half ${n2(l.second_half, 3)}). ` +
+    "A small correlation can pass on many bars and still be far too small to pay costs, and an index can look late only because its shares did not all trade at once.";
+}
+
+export function summariseRelationship(r: RelationshipResult, a: string, b: string): string {
+  return `${a} against ${b}, ${r.first_session} to ${r.last_session}, ${r.sessions} sessions, ${r.returns} shared bar returns. The newest days were not read.
+Correlation on the same bar ${n2(r.corr, 3)}, daily ${n2(r.daily_corr, 3)}, R squared ${n2(r.r_squared, 3)}. Beta of ${a} to ${b} ${n2(r.beta, 3)}.
+By year: ${r.years.map((y) => `${y.year} ${n2(y.corr, 2)}`).join(", ")}.
+${leadText(r, a, b)}
+If one of them is a share inside the other index, part of the correlation is its own weight in it. Correlation is not a trading signal.`;
 }
 
 const pct = (v: number) => r2(v * 100);

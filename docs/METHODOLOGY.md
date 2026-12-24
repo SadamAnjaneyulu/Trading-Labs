@@ -289,6 +289,8 @@ A market (`series_stats`), on log prices of each bar or each session's last clos
 
 These tests describe the history of a market, so `series_stats` obeys the out of sample lock like any discovery run.
 
+Two markets (`compare_series`): log returns of the bars both have, taken inside each session (close to close for daily bars). Pearson correlation and the beta of the first on the second; correlation at each lag from minus to plus `max_lag`, where a positive lag means the second moved first, with p values multiplied by the number of lags looked at (Bonferroni) and both halves of the period shown. An index against one of its own shares is partly correlated by construction, and an index can seem to lag only because its shares did not all trade in the same instant. It is a study: no costs, trades or gates.
+
 ## Selection bias
 
 **Probabilistic Sharpe Ratio** (Bailey and Lopez de Prado, 2012). With SR the per day Sharpe, T days, skew g3 and non excess kurtosis g4 of daily returns (population moments):

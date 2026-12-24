@@ -12,6 +12,7 @@ export function storedResult(run: { combinations: number; dataset: unknown; summ
     case "validation": return { tool: "validate_strategy", result: s };
     case "checks": return { tool: "run_checks", result: s };
     case "series_stats": return { tool: "series_stats", result: s };
+    case "relationship": return { tool: "compare_series", result: s };
     case "backtest": return Array.isArray(s.rows) && d.execution ? backtest(s.template) : null;
     case "code_grid": return s.in_sample ? { tool: "validate_strategy", result: s } : null;
     default: return null;

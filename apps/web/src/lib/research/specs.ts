@@ -559,12 +559,27 @@ export const TOOL_SPECS = {
     description:
       "Tests on log prices of one series, before any strategy: Hurst exponent (0.5 random walk, below mean reverting, above trending), " +
       "Lo and MacKinlay variance ratios with robust z and p values, and the half life of mean reversion with its Dickey Fuller t statistic " +
-      "(not read from the normal table). Respects the out of sample lock. level, max_lag and vr_lags change the result: take them from the user.",
+      "(not read from the normal table). Also the normal day: range, move, share of up days, opening gaps and how often they fill. Respects the out of sample lock. level, max_lag and vr_lags change the result: take them from the user.",
     input: z.object({
       ...series,
       level: z.enum(["bars", "sessions"]).describe("bars: every bar's close, overnight gaps included; sessions: each session's last close"),
       max_lag: z.number().int().min(3).max(500).describe("Largest lag for the Hurst fit, in bars or sessions"),
       vr_lags: z.array(z.number().int().min(2).max(500)).min(1).max(8).describe("Lags q for the variance ratio, for example [2, 4, 8, 16]"),
+    }),
+    readOnly: true,
+  },
+  compare_series: {
+    title: "Correlation, beta and lead or lag between two instruments",
+    description:
+      "Study, not a strategy: how two series move together on the bars they share. Correlation and beta of bar returns, correlation by year, daily correlation, " +
+      "and whether one moves before the other (correlation at each lag, with p values adjusted for the number of lags and both halves of the period). " +
+      "Reads only the days before the held back ones.",
+    input: z.object({
+      ...series,
+      timeframe: z.string().min(1).max(16).default("1d").describe("Bar size, for example 1d, 15m or 1m"),
+      other_market: z.string().min(1).max(64),
+      other_symbol: z.string().min(1).max(64),
+      max_lag: z.number().int().min(0).max(60).default(5).describe("Lags checked each way, in bars"),
     }),
     readOnly: true,
   },
