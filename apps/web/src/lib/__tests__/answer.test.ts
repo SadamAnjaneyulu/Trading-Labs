@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { codeAnswer, FROM_RUNS, guard, looksLikeResult, NO_RUN, UNCHECKED } from "../answer";
 import { ownMessages } from "../pasted";
+import { checkExecution } from "../research/executionSource";
 import { wantsMidTarget } from "../research/setups";
 import { runAgent, type AgentStep } from "../ai";
 
@@ -101,5 +102,12 @@ describe("the agent never shows the model's own results", () => {
     const text = await say("Optimise it on Nifty", model(call, { content: invented }), run);
     expect(text).toContain("-10.43");
     expect(text).not.toContain("1,234");
+  });
+});
+
+describe("Bank Nifty's lot", () => {
+  it("is 30, and 65 is refused", () => {
+    expect(checkExecution("BANKNIFTY", { point_value: 65 }, null)).toHaveProperty("error");
+    expect(checkExecution("BANKNIFTY", { point_value: 30 }, null)).toHaveProperty("sources");
   });
 });

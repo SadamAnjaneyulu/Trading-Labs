@@ -8,6 +8,7 @@ import { currencyFor } from "@/lib/propDesk";
 import { simulateFunded, type RulesInput } from "@/lib/fundedRun";
 import { db } from "@/lib/db";
 import { BASE_COSTS, withExchangeFee } from "@/lib/baseCosts";
+import { theirCosts } from "@/lib/theirCosts";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
 import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
@@ -534,6 +535,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
   args = await shaped(ctx.userId, name, args);
+  if (ctx.via === "agent") args = theirCosts(args, ctx.words ?? "");
   const slot = <T,>(fn: () => Promise<T>) => withEngineSlot(ctx.userId, fn, (ctx.t0 ?? 0) + WAIT_MS);
   if (name === "run_backtest") args = await agentGrid(ctx, args);
   const filled = await fillMissing(ctx, name, args);
@@ -603,17 +605,24 @@ function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"][
   if (wrong) throw new ToolInputError(wrong, RETRYING);
 }
 
-/** A target smaller than what a round trip costs cannot win. It runs only if the user typed that target. */
-function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string) {
-  if (params.target_type !== "points") return;
-  const costs = e.cost_per_contract / e.point_value + 2 * e.slippage_points;
+/**
+ * A target smaller than what a round trip costs cannot win. It runs only if the user typed that target, and then the
+ * result says so. Returns that warning, or null.
+ */
+function refuseHopeless(params: Record<string, unknown>, e: { point_value: number; cost_per_contract: number; slippage_points: number }, words: string): string | null {
+  if (params.target_type !== "points") return null;
+  const costs = e.cost_per_contract / e.point_value + 2 * e.slippage_points, about = Math.round(costs * 10) / 10;
+  let warning: string | null = null;
   for (const target of [params.target_value].flat().map(Number)) {
-    if (target > costs || new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words)) continue;
-    throw new ToolInputError(
-      `A ${target} point target cannot win here: one round trip costs about ${Math.round(costs * 10) / 10} points. Nothing ran and no try was counted. Tell the user this and ask which target they want.`,
-      `Not run: a ${target} point target is smaller than the ${Math.round(costs * 10) / 10} points a round trip costs.`,
-    );
+    if (target > costs) continue;
+    if (!new RegExp(`(?<![\\d.])${target}(?![\\d.])`).test(words))
+      throw new ToolInputError(
+        `A ${target} point target cannot win here: one round trip costs about ${about} points. Nothing ran and no try was counted. Tell the user this and ask which target they want.`,
+        `Not run: a ${target} point target is smaller than the ${about} points a round trip costs.`,
+      );
+    warning = `A ${target} point target is smaller than the ${about} points one round trip costs, so those trades cannot make money.`;
   }
+  return warning;
 }
 
 /**
@@ -681,7 +690,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_backtest": {
       const a = parse(name, args);
-      if (ctx.via === "agent" && a.execution && !isCryptoMarket(a.market)) refuseHopeless(a.params as Record<string, unknown>, a.execution, ctx.words ?? "");
+      const hopeless = ctx.via === "agent" && a.execution && !isCryptoMarket(a.market) ? refuseHopeless(a.params as Record<string, unknown>, a.execution, ctx.words ?? "") : null;
       await enforceLock(ctx.userId, a);
       const before = await searchSize(ctx.userId, a);
       const r: BacktestResult = await slot(() => engine.backtest(a));
@@ -691,7 +700,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         dataset: dataset(a, { from: r.first_session, to: r.last_session, bars: r.bars, execution: r.execution, request: a, fingerprint }),
         summary: { kind: "backtest", template: a.template, rows: r.rows },
       });
-      return { summary: summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, false), data: r, runId };
+      const summary = summariseBacktest(r, { offset: 0, limit: PAGE }, runId) + gauge(a, before, r.combinations, false);
+      return { summary: hopeless ? `${summary}\n${hopeless}` : summary, data: hopeless ? { ...r, warnings: [hopeless] } : r, runId };
     }
     case "validate_strategy": {
       const { count_prior_trials, ...a } = parse(name, args);
@@ -782,7 +792,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       const { execution, sources } = fillExecution(found.market, found.symbol, a.execution ?? {}, saved, w.first_price, a.overnight ?? !(template && params.intraday === true));
         ctx.sources = sources;
-        if (ctx.via === "agent") refuseHopeless(params as Record<string, unknown>, execution, words);
+        const hopeless = ctx.via === "agent" ? refuseHopeless(params as Record<string, unknown>, execution, words) : null;
+        if (hopeless) warnings = [...warnings, hopeless];
 
         const request: IdeaRequest = {
           ...found, start: w.start, ...(end ? { end } : {}), ...(template ? { template } : { code }), params, execution,

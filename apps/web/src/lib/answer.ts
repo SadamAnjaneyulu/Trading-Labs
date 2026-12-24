@@ -30,7 +30,8 @@ const costs = (e: Record<string, unknown> = {}) =>
 
 type Result = {
   steps?: unknown; rows?: { params: Record<string, unknown>; metrics?: Metrics; in_sample?: Metrics; out_of_sample?: Metrics; dsr?: number | null }[];
-  params?: Record<string, unknown>; execution?: Record<string, unknown>; idea?: { instrument: string; bars: string; tries: number };
+  params?: Record<string, unknown>; execution?: Record<string, unknown>; idea?: { instrument: string; bars: string; tries: number; warnings?: string[] };
+  warnings?: string[];
   in_sample?: { first: string; last: string }; report?: { metrics: Metrics; dsr: number | null; n_trials: number };
   first_session?: string; last_session?: string; combinations?: number;
 };
@@ -40,6 +41,8 @@ function hasResult(result: unknown) {
   const r = (result ?? {}) as Result & { kind?: unknown };
   return (Array.isArray(r.steps) && Boolean(r.report && r.in_sample)) || Boolean(r.rows?.length) || r.kind === "universe";
 }
+
+const warned = (r: Result) => [...(r.idea?.warnings ?? []), ...(r.warnings ?? [])].map((w) => `Warning: ${w}`);
 
 function written(s: AgentStep): string {
   const r = (s.result ?? {}) as Result;
@@ -55,6 +58,7 @@ function written(s: AgentStep): string {
       table([], [cells(r.report.metrics)]),
       `Deflated Sharpe ${n(r.report.dsr)}, counting ${n(r.report.n_trials)} tries.`,
       costs(r.execution),
+      ...warned(r),
     ].join("\n\n");
   }
   if (r.rows?.length) {
@@ -73,6 +77,7 @@ function written(s: AgentStep): string {
       table([...varied.map((k) => k.replaceAll("_", " ")), ...(split ? ["Days"] : [])], body),
       ...(best ? [`Highest Sharpe here: ${settings(best.params, varied)} (${n(best.metrics!.sharpe)}). It was picked from ${r.rows.length} versions, so it is not proof of anything.`] : []),
       costs(r.execution),
+      ...warned(r),
     ].join("\n\n");
   }
   return `## ${name}\n\nStarted. There is no result yet; its progress is below.`;
