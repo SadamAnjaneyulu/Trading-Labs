@@ -38,4 +38,29 @@ The test does not run if fewer than 80% of sessions have skew at both 9:20 and 1
 
 ## Result
 
-Not run yet.
+Run once on 24 December 2026. **No try passed**, so the confirm days were not opened.
+
+346 sessions, 342 (98.8%) with skew at both 9:20 and 15:15; 2 had no option file. Luck is the chance that shuffled days link as strongly.
+
+| Try | What | Readings | Link | Luck | Luck for 10 tries | Top fifth, points | Bottom fifth, points |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | level, next session | 269 | 0.01 | 84% | 100% | +70 | +24 |
+| 2 | level, next range | 269 | -0.10 | 9% | 79% | 188 | 267 |
+| 3 | level, next 5 sessions | 265 | 0.02 | 88% | 100% | +193 | +166 |
+| 4 | day's change, next session | 269 | 0.00 | 96% | 100% | +47 | +47 |
+| 5 | day's change, next range | 269 | 0.08 | 23% | 100% | 230 | 245 |
+| 6 | day's change, next 5 sessions | 265 | 0.09 | 13% | 100% | +178 | +97 |
+| 7 | 30 minute change, next 30 minutes | 2,818 | 0.04 | 3% | 26% | +3.4 | -3.1 |
+| 8 | 30 minute change, size of next move | 2,818 | 0.01 | 70% | 100% | 25 | 28 |
+| 9 | first 30 minutes' change, rest of day | 282 | 0.01 | 91% | 100% | -14 | +2 |
+| 10 | first 30 minutes' change, rest of day's range | 282 | 0.08 | 17% | 100% | 202 | 188 |
+
+The point figures are raw averages before anything is taken out, so the market's own rise over these months is in them.
+
+**Reading it**
+
+- Try 7 is the only one under 5% on its own. It does not survive the correction for 10 tries, and trading it would earn about 3 points against a cost of 13.
+- A link much below 0.17 in the next session tries would not be seen with this many days, so a weak effect cannot be ruled out.
+- Check on the readings: median 15:15 skew 12% and at the money volatility 11.4%; skew below zero on under 1% of days. The same readings show the known link between at the money volatility and the next session's range (rank correlation 0.37). This check came after the run and is not a try.
+
+These ten tries are now used. Do not tune them again on the same days.
