@@ -173,6 +173,97 @@ def _shuffled_dates(trades: list[dict], b: Bars, runs: int = SHUFFLES, seed: int
             "shuffles_as_good_pct": float((np.sum(moved >= real - 1e-12) + 1) / (len(moved) + 1) * 100)}
 
 
+def _after(before, full, cut: date) -> tuple[list[Trade], bool]:
+    """The trades of `full` that closed after `cut`, and whether one was carried over it. Both are lists of (trade, info),
+    `before` from the same rule on the bars up to the cut. A position open at the cut was closed at that price there.
+    Only the rest of its result comes after the cut, or the earlier part would count twice."""
+    counted = {d["entry_ts"]: t.pnl for t, d in before if d["reason"] == "data_end"}
+    out = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted) for t, d in full if t.day > cut]
+    return [t for t, _ in out], any(c for _, c in out)
+
+
+def _code_after(before: list[Trade], entries: list[str], full: list[Trade], full_entries: list[str], cut: date) -> tuple[list[Trade], bool]:
+    """The same for the trade lists of AI written code, which do not say why a trade closed. A trade that is only in the
+    shorter run was closed because its bars ended there. The same position goes on in the full run, found by its entry time."""
+    key = lambda t, at: (at[t.idx], t.ts, round(t.pnl, 6))
+    same = Counter(key(t, full_entries) for t in full if t.day <= cut)
+    counted: dict[str, list[float]] = {}
+    for t in before:
+        k = key(t, entries)
+        if same[k] > 0:
+            same[k] -= 1
+        else:
+            counted.setdefault(k[0], []).append(t.pnl)
+    out, carried = [], False
+    for t in full:
+        if t.day <= cut:
+            continue
+        earlier = counted.get(full_entries[t.idx])
+        if earlier:
+            t, carried = replace(t, pnl=t.pnl - earlier.pop(0)), True
+        out.append(t)
+    return out, carried
+
+
+CARRIED = "A position open at the cutoff counts here only from its cutoff price."
+LUCK_LIMIT = 5.0      # the user's pass mark of 24 Dec 2026: luck alone does this well at most 5% of the time
+
+
+def _exam_bars(b: Bars, first: date, last: date) -> tuple[Bars, int]:
+    """The bars up to `last` and how many sessions come before `first`. Nothing after `last` is read."""
+    b = _head(b, sum(d <= last for d in b.session_date))
+    before = sum(d < first for d in b.session_date)
+    if len(b.session_date) - before < MIN_SESSIONS:
+        raise BacktestError(f"There are fewer than {MIN_SESSIONS} trading days from {first} to {last}.")
+    return b, before
+
+
+def _exam(trades: list[Trade], carried: bool, b: Bars, before: int, ex: Execution, rule: list[dict], rule_mode: str, n_boot: int, seed: int) -> dict:
+    """Profit after costs, and how often luck alone does as well. Luck is judged on days, not trades: the daily results
+    with their average taken out are dealt again in blocks of days, and their Sharpe is set against the real one."""
+    days = b.session_date[before:]
+    m = _seven(_metrics(trades, ex, (days[0], days[-1])))
+    checks = _rule_checks(m, rule)
+    passed = _rule_status(checks, rule_mode) == "pass"
+    daily = daily_matrix([trades], days, ex.capital)
+    sd = float(daily.std(ddof=1))
+    luck = None
+    if sd > 0:
+        nulls = null_best_sharpes(daily, n_boot=n_boot, seed=seed)
+        luck = float((np.sum(nulls >= daily.mean() / sd) + 1) / (n_boot + 1) * 100)
+    checks.append(_check("luck", luck, "<=", LUCK_LIMIT))
+    sessions, closes = session_closes(b)
+    base = max(before - 1, 0)   # the day before the exam gives the close its first return starts from
+    note = "The rule made no trade on these days, so there is nothing to pass." if not trades else CARRIED if carried else None
+    return {
+        "first": days[0].isoformat(), "last": days[-1].isoformat(), "sessions": len(days),
+        "status": "pass" if passed and checks[-1]["status"] == "pass" else "fail", "checks": checks, "note": note, "metrics": m,
+        "market": market_fit(trades, sessions[base:], closes[base:], ex.capital, ex.days_per_year),
+    }
+
+
+def run_exam(template: str, params: dict, b: Bars, ex: Execution, first: date, last: date, *,
+             rule: list[dict], rule_mode: str = "all", n_boot: int = 5000, seed: int = 0) -> dict:
+    """The final exam of one frozen version on the sessions from first to last. Earlier bars only warm the rule up."""
+    combos = expand_grid(template, params, 1)
+    b, before = _exam_bars(b, first, last)
+    head = _trades(template, combos[0], _head(b, before), ex) if before else []
+    after, carried = _after(head, _trades(template, combos[0], b, ex), first - timedelta(days=1))
+    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed)
+
+
+def run_code_exam(before_csv: str, before_entries: list[str], full_csv: str, full_entries: list[str], b: Bars, ex: Execution, first: date, last: date, *,
+                  rule: list[dict], rule_mode: str = "all", n_boot: int = 5000, seed: int = 0) -> dict:
+    """The same for AI written code, from its trades on the bars before the exam and on the bars up to its last day."""
+    b, before = _exam_bars(b, first, last)
+    head = code_trades(before_csv, _head(b, before)) if before else []
+    full = code_trades(full_csv, b)
+    if len(head) != len(before_entries) or len(full) != len(full_entries):
+        raise BacktestError("Give one entry time per trade.")
+    after, carried = _code_after(head, before_entries, full, full_entries, first - timedelta(days=1))
+    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed)
+
+
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,
                rule: list[dict], stress_multiple: float = 2.0, trial_sharpe_sd_annual: float | None = None, hold: bool = False, limit_to=None, **kw) -> dict:
     """One version of a template grid through the tests. With hold the held back days stay closed whatever the result.
@@ -197,12 +288,7 @@ def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date
     chosen, p = every[combination - 1], combos[combination - 1]
 
     def held_trades():
-        # A position open at the cutoff was already closed at that price for steps 1 to 5. Only the rest of its
-        # result belongs to the held back days, or the earlier part would count twice.
-        counted = {d["entry_ts"]: t.pnl for t, d in chosen if d["reason"] == "data_end"}
-        full = [(replace(t, pnl=t.pnl - counted.get(d["entry_ts"], 0.0)), d["entry_ts"] in counted)
-                for t, d in _limited(limit_to, _trades(template, p, b, ex)) if t.day > is_end]
-        return [t for t, _ in full], any(c for _, c in full)
+        return _after(chosen, _limited(limit_to, _trades(template, p, b, ex)), is_end)
 
     r = _gates(
         combos, [[t for t, _ in tr] for tr in every], b, dev, ex, is_s, held, combination, rule=rule, stress_multiple=stress_multiple,
@@ -228,26 +314,7 @@ def run_code_checks(params: dict, trades_csv: str, stressed_csv: str, changed: i
         full = code_trades(held_csv, b)
         if len(held_entries or []) != len(full):
             raise BacktestError("Give one entry time per trade.")
-        # A trade that is only in the in sample run was closed because its bars ended there. The same position goes on
-        # in the full run, found by its entry time, and only the rest of its result belongs to the held back days.
-        key = lambda t, at: (at[t.idx], t.ts, round(t.pnl, 6))
-        same = Counter(key(t, held_entries) for t in full if t.day <= is_end)
-        counted: dict[str, list[float]] = {}
-        for t in trades:
-            k = key(t, entries)
-            if same[k] > 0:
-                same[k] -= 1
-            else:
-                counted.setdefault(k[0], []).append(t.pnl)
-        out, carried = [], False
-        for t in full:
-            if t.day <= is_end:
-                continue
-            earlier = counted.get(held_entries[t.idx])
-            if earlier:
-                t, carried = replace(t, pnl=t.pnl - earlier.pop(0)), True
-            out.append(t)
-        return out, carried
+        return _code_after(trades, entries, full, held_entries, is_end)
 
     note = f"{compared} trade comparisons made." if compared else "No trade closed before a cut, so nothing could be compared."
     look = [_check("changed_trades", changed if compared or changed else None, "<=", 0)], note
@@ -364,7 +431,7 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
         days, closes = session_closes(b)
         base = len(is_s) - 1  # the last day built on gives the close the first held back return starts from
         steps[-1]["market"] = market_fit(after, days[base:], closes[base:], ex.capital, ex.days_per_year)
-        note = "A position open at the cutoff counts here only from its cutoff price." if carried else None
+        note = CARRIED if carried else None
         return checks, _rule_status(checks, rule_mode), note
 
     held_back_due = False

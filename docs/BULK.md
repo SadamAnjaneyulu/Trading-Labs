@@ -9,11 +9,11 @@ For searches too big for one backtest call: many ideas, or grids of thousands of
 3. **Combine.** Every combination gets the seven metrics and a deflated Sharpe whose trial count is every combination in the run, plus every combination of your earlier bulk runs, plus everything else already tried on the instruments it searches (ideas, backtests, validations, code and ML runs, time slots).
 4. **Kill gates.** Your gates (for example `profit_factor >= 1.3` and `total_trades >= 100`, combined with `all` or `any`) drop combinations on their in sample metrics. Nothing here ranks or picks a best.
 5. **More checks, still in sample.** For each idea with survivors, PBO and the optional walk forward run over **every** version of that idea, not just the survivors, because the survivors were picked on the same window. They are skipped for an idea with more than 2,000 versions. Cost stress, Monte Carlo and regimes run on the survivors.
-6. **One version goes on.** You pick a version by its number, on the run's page or in chat, and it goes through the six gated tests (`run_checks`), which open the days after `is_end` last.
+6. **One version goes on.** You pick a version by its number, on the run's page or in chat, and it goes through tests 1 to 5 (`run_checks`). The days after `is_end` wait for the final exam you start on the run page.
 
 **The days after `is_end` are never read by a bulk run.** Until 22 Dec 2026 the survivors, up to 2,000 of them, were shown on those days, which would have used them up as a test. No bulk run had been started by then.
 
-When the picked version comes from a grid of up to 500 versions that fits one run, the gated tests run the whole grid again, so PBO and the null percentile cover it. A larger grid cannot be run again there: the version is tested alone, every version still counts as a try with the Sharpe spread of the search, and PBO and the null percentile are reported as not measured. The held back days then stay closed until you open them yourself with the button.
+When the picked version comes from a grid of up to 500 versions that fits one run, the gated tests run the whole grid again, so PBO and the null percentile cover it. A larger grid cannot be run again there: the version is tested alone, every version still counts as a try with the Sharpe spread of the search, and PBO and the null percentile are reported as not measured. The final exam says so before you start it.
 
 Gate values use the same units as the tables: `win_rate`, `return_pct` and `max_drawdown_pct` are percentages.
 

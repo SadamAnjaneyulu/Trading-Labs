@@ -4,6 +4,8 @@ import type { Holdings, OptionExpiry, StoredSeries } from "./engine";
 export const INDICES: Record<string, string> = {
   NIFTY: "Nifty 50", BANKNIFTY: "Bank Nifty", SENSEX: "Sensex", FINNIFTY: "Fin Nifty", MIDCPNIFTY: "Midcap Nifty", BANKEX: "Bankex",
 };
+/** An instrument written market/symbol, by the name people use for it. */
+export const instrumentName = (key: string) => { const [market, symbol = ""] = key.split("/"); return symbol === "*" ? "All NSE stocks" : market === "nse" || market === "bse" ? INDICES[symbol] ?? symbol : symbol; };
 const INDIA = ["nse", "bse"];
 
 export type SeriesKind = { id: string; label: string; series: StoredSeries[]; expiries?: never };

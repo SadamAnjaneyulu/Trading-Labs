@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import hmac
 import os
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta, timezone
 
 import duckdb
+from types import SimpleNamespace
 from typing import Literal
 
 import math
@@ -30,7 +31,7 @@ from .lake import TIMEFRAMES, Lake, LakeError, read_bars_csv
 from .store import StoreError
 from .validation import cost_stress, pbo_cscv, reality_check, walk_forward_efficiency
 from .backtest import TEMPLATES, BacktestError, Bars, Execution, run_backtest
-from .checks import MAX_SEARCH, Sessions, plan_window, run_checks, run_code_checks
+from .checks import MAX_SEARCH, Sessions, plan_window, run_checks, run_code_checks, run_code_exam, run_exam
 from .events import event_study
 from .deepstats import day_stats, deep_backtest, series_stats
 from .relationship import relationship
@@ -626,6 +627,7 @@ class ChecksIn(BacktestIn):
     regime_lookback: int = Field(20, ge=5, le=250)
     stress_multiple: float = Field(2.0, ge=1, le=10)
     go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
+    hold: bool = False
 
 
 @app.post("/research/checks")
@@ -638,10 +640,108 @@ def research_checks(body: ChecksIn):
             body.combination, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode,
             limits=body.limits.model_dump(), prior_trials=body.prior_trials, folds=body.folds,
             regime_lookback=body.regime_lookback, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past),
-            trial_sharpe_sd_annual=body.trial_sharpe_sd_annual)
+            trial_sharpe_sd_annual=body.trial_sharpe_sd_annual, hold=body.hold)
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class ExamIn(BacktestIn):
+    first: date
+    last: date
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    rule_mode: Literal["all", "any"] = "all"
+
+
+@app.post("/research/exam")
+def research_exam(body: ExamIn):
+    """The final exam: one frozen version on the sessions from first to last, with the luck check."""
+    t = _load_bars(body)
+    try:
+        r = run_exam(body.template, body.params, Bars.from_table(t), Execution(**body.execution.model_dump()), body.first, body.last,
+                     rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class CodeExamIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    start: datetime | None = None
+    end: datetime | None = None
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    before_csv: str = Field(max_length=20_000_000)
+    before_entries: list[str] = Field(max_length=1_000_000)
+    full_csv: str = Field(max_length=20_000_000)
+    full_entries: list[str] = Field(max_length=1_000_000)
+    execution: ExecutionIn
+    first: date
+    last: date
+    rule: list[RuleIn] = Field(min_length=1, max_length=10)
+    rule_mode: Literal["all", "any"] = "all"
+
+
+@app.post("/research/code-exam")
+def research_code_exam(body: CodeExamIn):
+    """The final exam for AI written code, from the trade lists the sandbox produced."""
+    t = _load_bars(body)
+    try:
+        r = run_code_exam(body.before_csv, body.before_entries, body.full_csv, body.full_entries, Bars.from_table(t),
+                          Execution(**body.execution.model_dump()), body.first, body.last, rule=[x.model_dump() for x in body.rule], rule_mode=body.rule_mode)
+    except (BacktestError, ValueError) as err:
+        raise HTTPException(422, str(err))
+    return {**r, "fingerprint": run_fingerprint(t)}
+
+
+class SpanIn(Strict):
+    first: date
+    last: date
+
+
+class DaysIn(Strict):
+    market: str = Field(min_length=1, max_length=64)
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: str
+    resample_minutes: int | None = Field(None, ge=1, le=1440)
+    hours: str | None = Field(None, max_length=80)
+    start: datetime | None = None
+    max_bars: int = Field(200_000, ge=100, le=2_000_000)
+    spans: list[SpanIn] = Field(min_length=1, max_length=50)
+
+
+@app.post("/research/days")
+def research_days(body: DaysIn):
+    """The trading days stored in each span, and from where to read so that the days before it warm the rule up without
+    going over max_bars. Dates and bar counts only: no price and no return."""
+    start = body.start or datetime.combine(min(s.first for s in body.spans), time(), timezone.utc) - timedelta(days=2)
+    # Bars are asked for one year at a time, so a long history still fits.
+    try:
+        years = [y for y in Lake.from_env().years(body.market, body.symbol, body.timeframe) or [] if y >= start.year]
+    except LakeError as err:
+        raise HTTPException(422, str(err))
+    series = body.model_dump(exclude={"spans", "max_bars"}) | {"start": start, "end": None}
+    parts = [Sessions.of(Bars.from_table(t)) for t in (_load_bars(SimpleNamespace(**series), y) for y in years or [None]) if t.num_rows]
+    if not parts:
+        return {"last": None, "spans": [{"first": None, "last": None, "sessions": 0} for _ in body.spans]}
+    s = Sessions.join(parts)
+    iso = lambda i: datetime.fromtimestamp(s.first_ts[i] / 1e6, tz=timezone.utc).isoformat()
+    out = []
+    for span in body.spans:
+        inside = [i for i, d in enumerate(s.day) if span.first <= d <= span.last]
+        if not inside:
+            out.append({"first": None, "last": None, "sessions": 0})
+            continue
+        after = inside[-1] + 1
+        # The oldest session from which every bar up to the last day fits. Past the first day, the span itself is too long.
+        room = int(np.searchsorted(np.cumsum(s.bars[:after][::-1]), body.max_bars, side="right"))
+        fits = after - room <= inside[0]
+        out.append({"first": s.day[inside[0]].isoformat(), "last": s.day[inside[-1]].isoformat(), "sessions": len(inside),
+                    "from": iso(inside[0]), "until": iso(after) if after < len(s.day) else None,
+                    "start": iso(after - room) if fits else None, "days": [s.day[i].isoformat() for i in inside]})
+    return {"last": s.day[-1].isoformat(), "spans": out}
 
 
 class CodeChecksIn(Strict):
@@ -667,6 +767,7 @@ class CodeChecksIn(Strict):
     prior_trials: int = Field(0, ge=0, le=10**7)
     stress_multiple: float = Field(2.0, ge=1, le=10)
     go_past: list[Literal["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"]] = Field(default_factory=list, max_length=6)
+    hold: bool = False
 
 
 @app.post("/research/code-checks")
@@ -676,7 +777,7 @@ def research_code_checks(body: CodeChecksIn):
     try:
         r = run_code_checks(
             body.params, body.trades_csv, body.stressed_csv, body.lookahead_changed, body.lookahead_compared, Bars.from_table(t),
-            Execution(**body.execution.model_dump()), body.is_end, entries=body.entries, held_csv=body.held_csv, held_entries=body.held_entries, rule=[x.model_dump() for x in body.rule],
+            Execution(**body.execution.model_dump()), body.is_end, entries=body.entries, held_csv=None if body.hold else body.held_csv, held_entries=body.held_entries, rule=[x.model_dump() for x in body.rule],
             limits=body.limits.model_dump(), prior_trials=body.prior_trials, stress_multiple=body.stress_multiple, go_past=tuple(body.go_past))
     except (BacktestError, ValueError) as err:
         raise HTTPException(422, str(err))

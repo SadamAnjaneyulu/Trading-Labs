@@ -65,7 +65,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | Tool | Stage | What it does |
 | --- | --- | --- |
 | `list_market_data` | Any | Series in the data lake with bar counts and date ranges. `search` finds names; a long list is grouped |
-| `test_idea` | All stages | One idea, start to finish: finds the data, holds back the newest 30% of days, fills in costs and capital, counts every earlier try on the instrument, then runs the six tests in order and stops at the first fail. Takes a template with one value per parameter, or Python code. See [METHODOLOGY.md](METHODOLOGY.md) |
+| `test_idea` | All stages | One idea, start to finish: finds the data, holds back the newest 30% of days, fills in costs and capital, counts every earlier try on the instrument, then runs tests 1 to 5 in order and stops at the first fail. The final exam on the held back days is started by the user on the run page, never over the API or MCP. Takes a template with one value per parameter, or Python code. See [METHODOLOGY.md](METHODOLOGY.md) |
 | `list_instruments` | Any | Point value, lot size, tick size, time zone and session cutover per instrument |
 | `list_templates` | Any | The backtest templates and their parameters |
 | `run_backtest` | Discovery | A template over a parameter grid (up to 500 combinations), seven desk metrics for every combination |
@@ -77,7 +77,7 @@ Call `tools/list` (MCP) or `GET /api/v1` (REST) for the full input schema of eac
 | `score_trades` | Any | Desk metrics for a trade list from any platform, split at `is_end`, with cost stress and Monte Carlo |
 | `list_research_runs` | Ledger | Newest research ledger entries with their ids |
 | `get_research_run` | Ledger | One entry, with its result rows paged by `offset` and `limit` |
-| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: every run, validation included, must end before it; only `test_idea` and `run_checks` open the locked days, after the steps before pass. A later date can only be set by the user |
+| `set_oos_lock` | Any | Locks a series' out of sample window from a date the user gives: every run, validation included, must end before it; only the final exam opens the locked days, and only the user can start it. A later date can only be set by the user |
 | `submit_job` | Any | Queues a call of a heavy tool and returns a job id at once; the job waits for a free engine slot instead of being refused |
 | `get_job`, `cancel_job` | Any | Read a job's status and, when done, its full answer; cancel one that has not started |
 | `rerun_research_run` | Ledger | Runs an entry again from its stored request and says whether the data, the builds and the result are the same |

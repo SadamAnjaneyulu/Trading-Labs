@@ -34,7 +34,7 @@ import { describeCoverage, describeOptions, INDIA_HOURS_NOTE, searchSeries } fro
 import { bulkCombinations, expandCodeGrid, gridSize } from "./grid";
 import { checkExecution, type SettingSource } from "@/lib/research/executionSource";
 import { checkLock, dayBefore, endInstant } from "./oosLock";
-import { datasetFilters, seriesFilters, underlying } from "./underlying";
+import { datasetFilters, isShare, sameMove, seriesFilters, underlying } from "./underlying";
 import { barsToCsv, codeBars, type Slot } from "./bars";
 import { conditionVerdict, horizonName } from "@/lib/runView";
 import { CODE_BARS, defaultDates, barLimit, fillExecution, fillTemplate, oneVersion, resolveSeries, SPLIT_SHARE, STATS_DEFAULTS, withSlots, TEMPLATE_BARS, type FilledExecution, type IdeaSeries, fillStudy, missingRules, studySeries, barMinutes, INDIA_HOURS } from "./idea";
@@ -43,7 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { ALL_SHARES_SERIES, isShare, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
+import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
 /**
@@ -172,9 +172,9 @@ async function earliestLock(userId: string, a: { market: string; symbol: string 
 
 /**
  * The earliest lock on any bar size of the instrument, or of one that moves on the same prices (spot and perpetual,
- * an index and its futures): they all show the same days.
+ * an index and its futures): they all show the same days. Nifty, Bank Nifty and Sensex move together, so they share one.
  */
-export const lockStart = (userId: string, a: { market: string; symbol: string }) => earliestLock(userId, a, seriesFilters(a));
+export const lockStart = (userId: string, a: { market: string; symbol: string }) => earliestLock(userId, a, sameMove(a).flatMap(seriesFilters));
 
 /**
  * Where held back days start for a run that fixes a split. A related instrument's lock applies, but it may not push this
@@ -202,7 +202,7 @@ async function openDaysOnly(ctx: ToolContext, a: { market: string; symbol: strin
   if (ctx.via === "app") return enforceLock(ctx.userId, a);
   const lock = await lockStart(ctx.userId, a);
   if (lock && !checkLock(lock, { end: a.end }, instrument(a)).ok)
-    throw new ToolInputError(`${instrument(a)} has its days from ${lock} held back, and only the gated tests (test_idea, run_checks) open them, after the steps before pass. Set end on or before ${dayBefore(lock)}; an is_end before that end still splits those days into in and out of sample.`);
+    throw new ToolInputError(`${instrument(a)} has its days from ${lock} held back, and only the final exam opens them, which the user starts on the run page. Set end on or before ${dayBefore(lock)}; an is_end before that end still splits those days into in and out of sample.`);
 }
 
 /**
@@ -474,26 +474,15 @@ type GatedRun = {
   run: (gates: Record<string, unknown>) => Promise<ChecksResult>;
 };
 
-/** The tests in order on one version, then the record: whether the held back days were opened, and whether they were seen before. */
+/** Tests 1 to 5 in order on one version, then the record. The held back days stay closed: the final exam is the user's own press (exam.ts). */
 async function gatedTests(ctx: ToolContext, a: GatedRun): Promise<{ result: ChecksResult; runId?: string }> {
-  const r = await a.run({ rule: BACKTEST_RULE, limits: await effectiveGates(ctx.userId), prior_trials: a.prior, go_past: a.goPast });
+  const r = await a.run({ rule: BACKTEST_RULE, limits: await effectiveGates(ctx.userId), prior_trials: a.prior, go_past: a.goPast, hold: true });
   await a.done?.();
-  let seen = 0;
-  if (r.opened_held_back) {
-    seen = (await oosLook(ctx.userId, seriesKey(a.series), r.held_back.first, r.held_back.last, a.label)).looksBefore;
-    const last = r.steps.at(-1)!;
-    if (seen) {
-      const note = `These days were already shown by ${seen} earlier run${seen === 1 ? "" : "s"}. CONTAMINATED OOS: not independent evidence.`;
-      // Seen days cannot prove a success, but a fail on them is still a fail.
-      if (last.status === "fail") last.note = [last.note, note].filter(Boolean).join(" ");
-      else Object.assign(last, { status: "contaminated", note });
-    }
-  }
   const { fingerprint: engineFp, held_back_due: _due, ...result } = r;
   const runId = await ledger(ctx, {
     label: a.label, grid: a.grid, combinations: r.combinations,
     dataset: dataset(a.series, { ...(a.of ? { of: a.of } : {}), is_end: a.isEnd, execution: r.execution, request: a.request, fingerprint: makeFingerprint({ engine: engineFp, code: a.code, request: a.request, result }) }),
-    summary: { kind: "checks", ...(a.of ? { of: a.of } : {}), seen_before: seen, ...result, ...a.summary },
+    summary: { kind: "checks", ...(a.of ? { of: a.of } : {}), ...result, ...a.summary },
   });
   return { result, runId };
 }
@@ -996,9 +985,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_checks": {
       const a = parse(name, args);
-      // Seeing the held back days early cannot be undone, so only the user's own button does it.
-      if (ctx.via !== "app" && a.go_past?.includes("held_back"))
-        throw new ToolInputError("Only the user can open the held back days after a fail: the button on the run page does it.");
+      // Seeing the held back days cannot be undone, so only the user's own press on the run page does it, after every other step.
+      if (a.go_past?.includes("held_back"))
+        throw new ToolInputError("Only the user can start the final exam: the run page does it, once steps 1 to 5 have run.");
       const find = (id: string) => db.searchRun.findFirst({ where: { id, userId: ctx.userId } });
       let src = await find(a.id);
       const goPast = [...(a.go_past ?? [])];
@@ -1084,7 +1073,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         return { summary: summariseChecks(out.result, out.runId), data: { ...out.result, of: src.id }, runId: out.runId };
       } catch (e) {
         if (e instanceof Error && e.message.includes("is_end must leave"))
-          throw new ToolInputError(`There are no sessions after ${isEnd} to hold back. Give an earlier is_end. Because the first backtest already showed those days, the last step will be marked as seen.`);
+          throw new ToolInputError(`There are no sessions after ${isEnd} to hold back. Give an earlier is_end. The first backtest already showed those days, so they cannot be used for a final exam.`);
         throw e;
       }
     }

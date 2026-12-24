@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withExchangeFee } from "../baseCosts";
-import { carryOn, checkText, checksVerdict, sawAfter } from "../checks";
+import { carryOn, checkText, checksVerdict, examReady, sawAfter } from "../checks";
 import type { CheckStep } from "../engine";
 
 const steps = (...s: CheckStep["status"][]): CheckStep[] =>
@@ -20,11 +20,18 @@ describe("what the gated tests say", () => {
     expect(all).toEqual({ bad: true, text: "Failed step 1, Backtest. You chose to run the later tests anyway." });
   });
 
-  it("offers the next step, and opening the held back days only as its own choice", () => {
+  it("offers the next step, and never the final exam", () => {
     expect(carryOn({ steps: steps("fail") })).toEqual({ next: "lookahead", goPast: ["backtest"] });
     expect(carryOn({ steps: steps("fail", "pass", "fail"), go_past: ["backtest"] })).toEqual({ next: "walk_forward", goPast: ["backtest", "overfitting"] });
-    expect(carryOn({ steps: steps("fail", "pass", "pass", "pass", "pass"), go_past: ["backtest"] })).toEqual({ next: "held_back", goPast: ["backtest", "held_back"] });
+    expect(carryOn({ steps: steps("fail", "pass", "pass", "pass", "pass"), go_past: ["backtest"] })).toBeNull();
     expect(carryOn({ steps: steps("pass", "pass", "pass", "pass", "pass", "pass") })).toBeNull();
+  });
+
+  it("says when only the final exam is left", () => {
+    expect(checksVerdict({ steps: steps("pass", "pass", "pass", "pass", "pass") })).toEqual({ bad: false, text: "Passed steps 1 to 5. Ready for the final exam." });
+    expect(checksVerdict({ steps: steps("fail", "pass", "pass", "pass", "pass") }).bad).toBe(true);
+    expect(examReady({ steps: steps("fail", "pass", "pass", "pass", "pass") })).toBe(true);
+    expect(examReady({ steps: steps("pass", "pass", "fail") })).toBe(false);
   });
 
   it("writes each limit beside its value", () => {

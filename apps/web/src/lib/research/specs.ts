@@ -306,7 +306,7 @@ export const TOOL_SPECS = {
     description:
       "The first tool for any trading idea. Takes the instrument, the bar size and the rule, and does the rest: finds the data and its dates, holds back the newest 30% of the days " +
       "(the first idea fixes that split for every later idea on the instrument), fills in costs, slippage and capital from the saved instrument, published charges or plain defaults, and says where each came from. " +
-      "Then runs the tests in order and stops at the first fail: backtest after costs, look ahead, overfitting, walk forward, costs doubled, held back days. Everything tried before on the instrument, " +
+      "Then runs the tests in order and stops at the first fail: backtest after costs, look ahead, overfitting, walk forward, costs doubled. The held back days wait for the final exam, which only the user can start on the run page. Everything tried before on the instrument, " +
       "on any bar size, counts in the deflated Sharpe. Give a template with one value per parameter (the templates of run_backtest), or code: PARAMS = {...} and strategy(bars, ex) returning [{entry_time, exit_time, pnl}] (times are the ts of the bars filled on), otherwise as for " +
       "run_python_strategy. Code that looks ahead or leaves out a cost is refused. Give dates, a split or execution settings only when the user did.",
     input: ideaSchema,
@@ -330,7 +330,7 @@ export const TOOL_SPECS = {
       "the deflated Sharpe (trials = combinations), the probability of backtest overfitting (PBO) on the in sample returns, and optionally " +
       "walk forward inside the in sample window, cost stress, Monte Carlo and volatility and trend regimes. Each call is logged, and a repeat look " +
       "at an overlapping out of sample window is flagged as contaminated. Freeze the candidates on in sample evidence first; picking by out of sample numbers contaminates them. " +
-      "On a locked instrument end must be before the lock: the held back days open only through test_idea or run_checks.",
+      "On a locked instrument end must be before the lock: the held back days open only in the final exam the user starts.",
     input: validateSchema,
     readOnly: false,
   },
@@ -338,15 +338,15 @@ export const TOOL_SPECS = {
     title: "Run the gated tests on a stored run",
     description:
       "Takes one version of a stored template backtest, validation or bulk run, or a stopped test_idea run, through the tests in order and stops at the first fail: backtest " +
-      "(return above 0 and profit factor above 1), look ahead, overfitting (the user's gate limits), walk forward, costs and slippage doubled, " +
-      "then the held back sessions after is_end. Reports every metric, deflated Sharpe, probability of overfitting and regimes. Held back " +
-      "sessions are read only when every step before passes. For a clean held back test, backtest only up to a date first.",
+      "(return above 0 and profit factor above 1), look ahead, overfitting (the user's gate limits), walk forward, costs and slippage doubled. " +
+      "Reports every metric, deflated Sharpe, probability of overfitting and regimes. The sessions after is_end stay closed: they are for the final exam, " +
+      "which only the user can start, on the run page.",
     input: z.object({
       id: z.string().min(1).max(40).describe("Run id of the backtest, validation, bulk run or idea"),
       combination: z.number().int().min(1).optional().describe("Version in that run, from 1. Needed when it has several"),
       is_end: isEnd.optional().describe("Sessions after this date are held back. Left out: the run's is_end or last session"),
       go_past: z.array(z.enum(["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"])).max(6).optional()
-        .describe("Only when the user asks to carry on after a fail: the failed steps to go past. Opening the held back days after a fail is the user's own button, not yours"),
+        .describe("Only when the user asks to carry on after a fail: the failed steps to go past. The final exam (held_back) is the user's own button and is refused here"),
     }),
     readOnly: false,
   },
@@ -652,7 +652,7 @@ export const RESEARCH_RULES = `Trading Labs research rules:
 - For a trading idea, start with test_idea. It works out the data, the split, costs and capital itself, so do not ask the user for them. Say which values it filled in.
 - With the other tools, never guess anything that changes a result: execution settings (point value, contracts, cost, slippage, intrabar rule, capital), the in sample end date, walk forward settings, cost levels, sessions and time zones. Take them from the user, or from list_instruments, where the user saved point value, time zone and their own execution settings per instrument: use saved values without asking, state which ones you used, and say that the cost source line gives where each came from and that slippage is an assumption unless the user set it. If one is still missing, ask one short question with lettered options and do not run.
 - Use only the user's instruments, timeframes, dates and grid. Do not add filters or change ranges.
-- Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates, on days before any lock; the held back days open only through test_idea or run_checks. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
+- Keep the stages apart: discovery with run_backtest on in sample dates only; validation with validate_strategy on frozen candidates, on days before any lock; the held back days open only in the final exam, which the user starts on the run page. Picking by out of sample numbers contaminates it; say so when it happens and when a result reports earlier looks.
 - Report the user's metrics: total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day. Add validation numbers (deflated Sharpe, PBO, walk forward, cost stress, Monte Carlo, regimes) when they were run.
 - Never call a result best unless the user gave the rule, then apply exactly that rule. The top of a mass search can be luck.
 - Before run_python_strategy, call check_strategy_code on the exact same code and fix every error; the run is refused until a check of that code passes. Report its warnings.

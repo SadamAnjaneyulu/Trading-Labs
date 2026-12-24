@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ParameterPlot, LinePlot } from "./Plots";
 import { leadText } from "@/lib/research/format";
 import { UniverseCard } from "./UniverseCard";
@@ -10,7 +11,7 @@ import type { FundedRun } from "@/lib/engine";
 import { fundedRows } from "@/lib/research/format";
 import { ChecksCard, type ChecksView } from "./ChecksCard";
 import { CarryOn } from "./CarryOn";
-import { carryOn } from "@/lib/checks";
+import { carryOn, examReady } from "@/lib/checks";
 import { withinDay } from "@/lib/research/lookahead";
 import type { FutureTest } from "@/lib/codeRunner";
 import { ConditionCard, type ConditionResult } from "./ConditionCard";
@@ -633,7 +634,7 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
   if (tool === "run_checks" || tool === "test_idea") {
     const r = result as ChecksView & { of?: string };
     const next = carryOn(r), source = r.of ?? runId;
-    return <ChecksCard r={r} action={next && source ? <CarryOn runId={source} combination={r.combination} isEnd={r.in_sample.last} {...next} /> : null} />;
+    return <ChecksCard r={r} action={next && source ? <CarryOn runId={source} combination={r.combination} isEnd={r.in_sample.last} {...next} /> : examReady(r) && runId ? <Link href={`/app/runs/${runId}`} className="btn btn-sm mt-2">Choose its final exam</Link> : null} />;
   }
   if (tool === "time_of_day_profile") return <TimeProfileCard r={result as TimeProfileResult} />;
   if (tool === "study_condition") return <ConditionCard r={result as ConditionResult} />;
