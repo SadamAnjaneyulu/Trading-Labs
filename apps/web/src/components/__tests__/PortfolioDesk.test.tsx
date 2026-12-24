@@ -30,20 +30,46 @@ it("totals only the holdings that have both a cost and a price", () => {
 it("shows balance, P&L and orders from every connected broker in one place", async () => {
   const list = all({ zerodha: on, dhan: on });
   const line = { exchange: "NSE", product: "MIS", average: 100, last: 110 };
+  const bought = { id: "1", symbol: "INFY", exchange: "NSE", product: "MIS", side: "Buy" as const, type: "MARKET", quantity: 1, filled: 1, price: null, average: 100, status: "Complete", at: "2026-12-24 09:20:00", note: "" };
   actions.loadPortfolio.mockImplementation(async (id: BrokerId) => reply(list, id === "zerodha"
-    ? book({ funds: [{ label: "Available to trade", value: 5000 }, { label: "Margin in use", value: 200 }], positions: [{ ...line, symbol: "INFY", quantity: 1, pnl: 100 }],
-        orders: [{ id: "1", symbol: "INFY", exchange: "NSE", product: "MIS", side: "Buy", type: "MARKET", quantity: 1, filled: 1, price: null, average: 100, status: "Complete", at: "2026-12-24 09:20:00", note: "" }] })
-    : book({ funds: [{ label: "Available to trade", value: 800 }, { label: "Margin in use", value: 50 }], positions: [{ ...line, symbol: "TCS", quantity: -1, pnl: -30 }] })));
+    ? book({ funds: [{ label: "Available to trade", value: 750 }, { label: "Margin in use", value: 250 }], positions: [{ ...line, symbol: "INFY", quantity: 1, pnl: 100 }],
+        orders: [bought, { ...bought, id: "2", symbol: "SBIN", filled: 0, average: null, status: "Rejected", note: "Insufficient funds." }] })
+    : book({ positions: [{ ...line, symbol: "TCS", quantity: 0, pnl: -30 }] })));
   render(<PortfolioDesk initial={list} />);
-  expect(screen.queryByText("No orders today.")).toBeNull(); // nothing is claimed before the brokers answer
+  expect(screen.queryByText("No positions.")).toBeNull(); // nothing is claimed before the brokers answer
   await pass();
-  const sums = region("Totals");
-  expect(sums.getByText("+70.00")).toBeTruthy();
-  expect(sums.getByText("250.00")).toBeTruthy();
-  expect(within(screen.getByRole("group", { name: "Zerodha balance" })).getByText("5,000.00")).toBeTruthy();
-  expect(region("Positions").getByText("TCS")).toBeTruthy();
-  expect(region("Orders").getByText("24 Dec, 09:20:00")).toBeTruthy();
-  expect(region("Holdings").getByText("No holdings.")).toBeTruthy();
+  const pnl = region("Profit and loss");
+  expect(pnl.getByText("+70.00")).toBeTruthy();
+  expect(pnl.getByText("+100.00")).toBeTruthy(); // open
+  expect(pnl.getByText("-30.00")).toBeTruthy(); // closed
+  expect(within(screen.getByRole("group", { name: "Zerodha balance" })).getByText("₹750.00")).toBeTruthy();
+  expect(screen.getByRole("meter", { name: "Zerodha margin in use" }).getAttribute("aria-valuenow")).toBe("25");
+  expect(region("Account activity").getByText("TCS")).toBeTruthy();
+  // A rejected order is raised above the tables, and one press shows it.
+  fireEvent.click(screen.getByRole("button", { name: "Show" }));
+  const orders = within(screen.getByRole("table", { name: "Today's orders" }));
+  expect(orders.getByText("SBIN")).toBeTruthy();
+  expect(orders.queryByText("INFY")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "All 2" }));
+  expect(within(screen.getByRole("table", { name: "Today's orders" })).getByText("INFY")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: /Holdings/ }));
+  expect(screen.getByText("No holdings.")).toBeTruthy();
+});
+
+it("draws the day's P&L from what it has read, and never from a failed read", async () => {
+  localStorage.clear();
+  const list = all({ dhan: on });
+  const at = (pnl: number) => reply(list, book({ positions: [{ symbol: "TCS", exchange: "NSE", product: "MIS", quantity: 1, average: 100, last: 110, pnl }] }));
+  actions.loadPortfolio.mockResolvedValueOnce(at(500)).mockResolvedValueOnce(at(-200)).mockResolvedValue({ ok: false, error: "Unavailable" });
+  actions.brokerStatus.mockResolvedValue({ ok: true, data: list });
+  render(<PortfolioDesk initial={list} />);
+  await pass();
+  await pass(15_000);
+  await pass(60_000);
+  const pnl = region("Profit and loss");
+  expect(pnl.getByText("Highest seen").nextSibling!.textContent).toBe("+500.00");
+  expect(pnl.getByText("Down from high").nextSibling!.textContent).toBe("-700.00");
+  expect(JSON.parse(localStorage.getItem("tl.pnl.v1")!).points.map((p: number[]) => p[1])).toEqual([500, -200]);
 });
 
 it("updates by itself, waits longer after a failed read, and marks the old figures", async () => {
@@ -59,7 +85,7 @@ it("updates by itself, waits longer after a failed read, and marks the old figur
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(2);
   await pass(20_000);
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(3);
-  fireEvent.click(screen.getByLabelText("Update by itself while this tab is open"));
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   await pass(300_000);
   expect(actions.loadPortfolio).toHaveBeenCalledTimes(3);
 });
@@ -72,7 +98,7 @@ it("drops an account whose login has ended and says where to log in again", asyn
   await pass();
   expect(screen.getByRole("alert").textContent).toMatch(/refused the login/);
   expect(screen.getByRole("link", { name: "Open Brokers" })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Totals" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Profit and loss" })).toBeNull();
 });
 
 it("asks ICICI without a secret key for nothing, and offers to connect when there is no broker", async () => {

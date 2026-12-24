@@ -620,6 +620,18 @@ model ForecastRecord {
   @@index([userId, createdAt])
 }
 
+/// A prop firm rule page and the numbers last read on it (lib/propFirms/watch.ts). Shared by all users.
+model RulePage {
+  url       String    @id
+  numbers   Json
+  checkedAt DateTime
+  readAt    DateTime?
+  changedAt DateTime?
+  added     Json?
+  removed   Json?
+  error     String?
+}
+
 /// A connector program on the user's own computer, as the site sees it. The site holds no platform login and
 /// sends no order: it names the tested strategy to run and records Run and Stop presses.
 model PlatformRunner {

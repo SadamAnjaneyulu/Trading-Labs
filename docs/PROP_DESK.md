@@ -55,3 +55,11 @@ Request `get_example_code` with name `overnight_thirds` from the research agent,
 Deploy the updated engine and apply the additive Prisma migration `20261221000000_forward_snapshot` to the corresponding PostgreSQL database before serving the web release. The existing Vercel web production build runs migrations. A preview needs a migrated, isolated database and the matching engine URL and token. Market data stays in the storage bucket. No storage changes are needed.
 
 Groww, ICICI Direct, Zerodha, NinjaTrader, Tradovate, Rithmic and ProjectX are provenance labels for normalized files. There are no native parsers or authenticated broker sessions. For a future integration, first verify the specific broker or prop firm's permissions, routing platform, API access and automated trading rules. Map the account, instrument, expiry, lot or point value, timezone and strategy to each fill. Reconcile read-only positions, executions, fees and protective orders against broker statements before testing a paper adapter. An always-on worker should handle disconnects, duplicate events, risk limits and emergency stop independently of Vercel requests. Live routing requires a separate activation decision.
+
+## Firm accounts (/app/funded)
+
+- Rules: `apps/web/src/lib/propFirms/catalog.ts`. Each firm lists the pages they were read from and each account lists what is not copied. Change a rule there and move `CHECKED` forward.
+- Rule page check: `/api/rules/check` (daily, `vercel.json`) reads every source page and stores the money amounts, percentages and limits on it (`RulePage` table). A change shows a warning on the firm until `CHECKED` passes it. It never edits a rule. Some firm sites may refuse a server; the page then says they were not read.
+- Pass chance: the existing Monte Carlo (`services/engine/engine/funded.py`) with two phases, contract limits and payout gates.
+- Pick today's strategies (`/funded/today`): every mix of up to 4 lists, from the account's profit and room left. With 60 or more shared days the mix is picked on the older two thirds and measured on the newest third. It does not read today's market.
+- Contract limits treat all lists as if they were in a trade at once. Micros are 0.1 of a mini.
