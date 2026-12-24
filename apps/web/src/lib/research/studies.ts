@@ -10,4 +10,6 @@ export const STUDIES: Study[] = [
   { series: "nse/NIFTY", first: "2025-07-10", last: "2026-03-31", what: "Open interest key levels study", source: "docs/KEY_LEVELS.md" },
   { series: "nse/NIFTY", first: "2025-07-10", last: "2026-12-22", what: "Retest of the site's forecasts", source: "docs/FORECAST_CHECK.md" },
   { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Retest of the site's forecasts", source: "docs/FORECAST_CHECK.md" },
+  { series: "nse/NIFTY", first: "2025-07-10", last: "2026-12-22", what: "Overnight gap test", source: "docs/GAP_STUDY.md" },
+  { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Overnight gap test", source: "docs/GAP_STUDY.md" },
 ];
