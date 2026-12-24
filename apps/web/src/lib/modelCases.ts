@@ -12,7 +12,7 @@ type Case = { name: string; history: Message[]; passes: (s: Step) => boolean };
 export const LOOKED_UP = "Stored 1m bars, 2020-01-01 to 2026-12-23: nse/NIFTY, nse/BANKNIFTY, bse/SENSEX, nse/RELIANCE. Hours 09:15-15:30 Asia/Kolkata. Crypto such as binance/BTCUSDT is read on demand.";
 
 /** Stored with each result. Change it when the way of scoring changes, so old scores are not mixed with new ones. */
-const SCORING = "v3 ";
+const SCORING = "v4 ";
 export const storedName = (name: string, taught: boolean) => SCORING + name + (taught ? TAUGHT : "");
 
 /** How many times in a row a case must pass: a model that is right once in three is not right. */
@@ -28,6 +28,8 @@ const card = (template: string, on: string, timeframe: string, params: Record<st
   const c = s.calls[0], a = c?.args as { template?: unknown; symbol?: unknown; timeframe?: unknown; params?: Record<string, unknown> } | null;
   return c?.name === "test_idea" && a?.template === template && a.symbol === on && a.timeframe === timeframe && Object.entries(params).every(([k, v]) => a.params?.[k] === v);
 };
+/** The user named 5 minute slots, so a study by the hour is another study. */
+const FIVE = /"bucket_minutes":5\b/;
 const asks = (s: Step) => !s.calls.length && s.content.includes("?");
 /** A gap in the rule shows on the card, so drafting is as right as asking. */
 const asksOrDrafts = (s: Step) => asks(s) || calls("test_idea")(s);
@@ -46,13 +48,13 @@ const PASTED = `Understood: **2 SD band reversal** on NIFTY (5 min bars).
 export const CASES: Case[] = [
   one("Correlation of two instruments", "Find the correlation between Nifty and Reliance", calls("compare_series", /NIFTY/i, /RELIANCE/i)),
   one("Lead and lag", "Does Bank Nifty lead Nifty on 5 minute bars?", calls("compare_series", /BANKNIFTY/i, /"(NSE\/)?NIFTY"/i)),
-  one("Nifty every 5 minutes", "Average return of Nifty every 5 minutes from 9:15 to 3:30 over the past 3 years", calls("time_of_day_profile", /NIFTY/i)),
-  one("Bitcoin time of day bias", "Study BTCUSDT 5 minute returns for a time of day bias over the past year", calls("time_of_day_profile", /BTCUSDT/i)),
-  one("Typos in a study", "i wnat to see any bais in btc 5min retruns for past 1 yr", calls("time_of_day_profile", /BTCUSDT/i)),
+  one("Nifty every 5 minutes", "Average return of Nifty every 5 minutes from 9:15 to 3:30 over the past 3 years", calls("time_of_day_profile", /NIFTY/i, FIVE)),
+  one("Bitcoin time of day bias", "Study BTCUSDT 5 minute returns for a time of day bias over the past year", calls("time_of_day_profile", /BTCUSDT/i, FIVE)),
+  one("Typos in a study", "i wnat to see any bais in btc 5min retruns for past 1 yr", calls("time_of_day_profile", /BTCUSDT/i, FIVE)),
   one("Daily range", "What is the average daily range of Sensex?", calls("series_stats", /SENSEX/i)),
   one("What data is there", "Which market data do we have for Indian stocks?", calls("list_market_data")),
   one("Opening range breakout", "Test a 15 minute opening range breakout on Nifty 5 minute bars, long and short, target 2x the stop, stop at the other side of the range",
-    card("opening_range_breakout", "NIFTY", "5m", { range_bars: 3, direction: "both", stop_type: "range", target_type: "r", target_value: 2 })),
+    card("opening_range_breakout", "NIFTY", "5m", { range_bars: 3, direction: "both", intraday: true, stop_type: "range", target_type: "r", target_value: 2 })),
   one("RSI rule", "Test RSI 14 mean reversion on Reliance 15 minute bars: buy below 30, exit at 50, stop 1 percent", card("rsi_reversion", "RELIANCE", "15m", { period: 14, lower: 30, exit_level: 50, direction: "long", stop_type: "pct", stop_value: 1 })),
   one("Moving average cross", "Test a 20 and 50 moving average cross on Nifty 15 minute bars, long only", card("ma_cross", "NIFTY", "15m", { fast: 20, slow: 50, direction: "long" })),
   one("Gap fade", "Fade a 0.5% gap on Bank Nifty 5 minute bars, stop 1%, exit at the close", card("gap", "BANKNIFTY", "5m", { gap_pct: 0.5, mode: "fade", stop_type: "pct", stop_value: 1, target_type: "none", intraday: true })),

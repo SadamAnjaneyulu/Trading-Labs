@@ -2,9 +2,10 @@
  * Turns whatever a model sent for a test into a card's settings. The model only types: what the user plainly said wins
  * over it, a hand edit wins over both, and a blank or impossible setting is named instead of refused. Pure.
  */
-import { barMinutes, fillTemplate } from "./research/idea";
+import { barMinutes, DAY_TRADES, fillTemplate } from "./research/idea";
 import { theirCosts } from "./theirCosts";
 import { bareSize, exitSaid, namedIndices, plainWords, setupsNamed, statedBars, statedParams, TEMPLATES, type Template } from "./research/setups";
+import { wholeRule } from "./wholeRule";
 import { notTested, type Card, type CardField, type CardProblem } from "./card";
 
 type Bag = Record<string, unknown>;
@@ -62,6 +63,7 @@ function read(kind: Kind, value: unknown): unknown {
 const typed = (words: string) => new Set([...words.replace(/(\d),(?=\d)/g, "$1").matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0])));
 
 export const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)\b|\b(last|past|previous|since|till|until|upto|up to)\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|\b(in[\s-]sample|out[\s-]of[\s-]sample|split|dates?|today|yesterday)\b|(?<![:\d])\d{1,2}[/-]\d{1,2}(?![:\d])/i;
+const HOLDS_ON = /over[\s-]?night|\bnext\b|\bdays?\b|\bhold\w*|\bcarry|\bswing|\bweek|\bsessions\b/i;
 const INTRABAR = /stop[\s_-]first|target[\s_-]first|intrabar/i;
 
 /** The instrument as the desk names it: "Nifty 50" is stored as nse/NIFTY. */
@@ -173,6 +175,8 @@ export function draftRule(sent: unknown, d: Drafting): Drafted {
     // Kept as blank: a value the user cleared must not come back as a default.
     const blank = (d.edited ?? []).filter((k) => k.startsWith("params.") && params[k.slice(7)] === undefined).map((k) => k.slice(7));
     if (template === "rsi_reversion") params = { period: 14, lower: 30, upper: 70, ...params };
+    // A day trade held overnight is another rule, and the user's words do not ask for it.
+    if (!same && DAY_TRADES.has(template) && said.params.intraday === undefined && !edited.has("params.intraday") && !HOLDS_ON.test(all)) { delete params.intraday; delete a.overnight; }
     params = fillTemplate(template, params, typeof a.overnight === "boolean" ? a.overnight : undefined).params;
     if (template === "time_slot") params.intraday = true;
     for (const k of blank) delete params[k];
@@ -227,7 +231,10 @@ function changesFrom(prior: Card, a: Bag, params: Bag, template?: Template): str
 export function builtInFor(sent: unknown, d: Drafting): Template | null {
   const a = bag(sent), words = plainWords(d.words), all = d.pasted ? `${d.pasted}\n${words}` : words;
   const [t, more] = setupsNamed(all);
-  if (!text(a.code) || more || (t !== "band_fade" && t !== "opening_range_breakout") || notTested(all, t).length) return null;
+  if (!text(a.code)) return null;
+  const whole = wholeRule(all, instrumentOf(text(a.symbol))?.symbol);
+  if (whole) return whole;
+  if (more || (t !== "band_fade" && t !== "opening_range_breakout") || notTested(all, t).length) return null;
   const said = statedParams(t, all, barMinutes(statedBars(all) ?? text(a.timeframe)) ?? 0);
   return said.params.stop_type && said.params.target_type ? t : null;
 }

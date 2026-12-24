@@ -10,7 +10,9 @@ export type CallRow = { at: Date; outcome: string; tokensIn: number; tokensOut: 
 export type CallResult = { outcome: string; ms: number; tokensIn: number; tokensOut: number; estimated: boolean };
 
 /** `wait` in milliseconds when the provider is full, otherwise `done` to record how the call ended. */
-export type Reservation = { wait: number; busy?: boolean } | { done: (result: CallResult) => Promise<void> };
+export type Reservation = { wait: number; busy?: boolean;
+  /** Only the share kept for the chat is left, and this call is a test. */
+  kept?: boolean } | { done: (result: CallResult) => Promise<void> };
 export type Meter = { reserve: (provider: Provider, model: string, tokens: number) => Promise<Reservation> };
 
 type Limit = {
@@ -26,13 +28,13 @@ type Limit = {
   dayZone?: string;
 };
 
-/** Free plan limits as read on 2026-12-24. Google no longer prints its own, so the two Gemini rows are a developer's reading. */
+/** Free plan limits as read on 2026-12-24 (console.groq.com/docs/rate-limits, Cloudflare's Workers AI pricing). Google no longer prints its own, so the two Gemini rows are a developer's reading. */
 export const LIMITS: Record<Provider, Limit> = {
-  groq: { running: 2, tokensPerMinute: 8_000, tokensPerDay: 200_000 },
+  groq: { running: 2, perMinute: 10, perDay: 100, tokensPerMinute: 8_000, tokensPerDay: 200_000 },
   gemini: { running: 2, perMinute: 5, tokensPerMinute: 250_000, perDay: 20, dayZone: "America/Los_Angeles" },
   gemini_lite: { running: 3, perMinute: 15, tokensPerMinute: 250_000, perDay: 500, dayZone: "America/Los_Angeles" },
   cloudflare: { running: 3, neuronsPerDay: 10_000, dayZone: "UTC" },
-  groq_small: { running: 2, tokensPerMinute: 8_000, tokensPerDay: 200_000 },
+  groq_small: { running: 2, perMinute: 10, perDay: 100, tokensPerMinute: 8_000, tokensPerDay: 200_000 },
   nvidia: { running: 1 },
 };
 
@@ -57,18 +59,32 @@ export function restFor(rows: CallRow[], now: Date): number {
   return last && (last.outcome.startsWith(OVERLOADED) || last.outcome === TOO_LATE) ? Math.max(0, last.at.getTime() + REST - now.getTime()) : 0;
 }
 
-/** How long until a call of about `tokens` fits. 0 is now. */
-export function waitFor(rows: CallRow[], provider: Provider, tokens: number, now: Date): number {
-  const limit = LIMITS[provider], t = now.getTime();
-  const sum = (rs: CallRow[]) => rs.reduce((n, r) => n + r.tokensIn + r.tokensOut, 0);
+/** The model test may use this much of a day's allowance. The rest is kept for the chat. */
+export const TEST_SHARE = 0.5;
 
+const sum = (rs: CallRow[]) => rs.reduce((n, r) => n + r.tokensIn + r.tokensOut, 0);
+
+/** How much of the day's free allowance is used, from 0 to 1, with a call of about `tokens` added when given. Null when no limit is known. */
+export function usedToday(rows: CallRow[], provider: Provider, now: Date, tokens = 0): number | null {
+  const limit = LIMITS[provider], t = now.getTime();
   const since = limit.dayZone ? t - intoDay(limit.dayZone, now) : t - DAY;
-  const day = rows.filter((r) => r.at.getTime() > since);
-  const dayFull =
-    (limit.perDay !== undefined && day.length >= limit.perDay) ||
-    (limit.tokensPerDay !== undefined && sum(day) + tokens > limit.tokensPerDay) ||
-    (limit.neuronsPerDay !== undefined && day.reduce((n, r) => n + neurons(r.tokensIn, r.tokensOut), 0) + neurons(tokens, 500) > limit.neuronsPerDay);
-  if (dayFull) return limit.dayZone ? since + DAY - t : Math.min(...day.map((r) => r.at.getTime())) + DAY - t;
+  const day = rows.filter((r) => r.at.getTime() > since), next = tokens > 0 ? 1 : 0;
+  const parts = [
+    ...(limit.perDay ? [(day.length + next) / limit.perDay] : []),
+    ...(limit.tokensPerDay ? [(sum(day) + tokens) / limit.tokensPerDay] : []),
+    ...(limit.neuronsPerDay ? [(day.reduce((n, r) => n + neurons(r.tokensIn, r.tokensOut), 0) + (next ? neurons(tokens, 500) : 0)) / limit.neuronsPerDay] : []),
+  ];
+  return parts.length ? Math.max(...parts) : null;
+}
+
+/** How long until a call of about `tokens` fits. 0 is now. `share` is how much of the day's allowance it may reach. */
+export function waitFor(rows: CallRow[], provider: Provider, tokens: number, now: Date, share = 1): number {
+  const limit = LIMITS[provider], t = now.getTime();
+  if ((usedToday(rows, provider, now, tokens) ?? 0) > share) {
+    if (limit.dayZone) return DAY - intoDay(limit.dayZone, now);
+    const oldest = rows.map((r) => r.at.getTime()).filter((at) => at > t - DAY);
+    return oldest.length ? Math.min(...oldest) + DAY - t : 0;
+  }
 
   const running = rows.filter((r) => r.outcome === "pending" && t - r.at.getTime() < RUNNING_FOR_MS);
   if (running.length >= limit.running) return 3_000;

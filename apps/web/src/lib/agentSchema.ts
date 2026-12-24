@@ -111,3 +111,17 @@ export function agentTools(names: readonly ToolName[]) {
     };
   });
 }
+
+/**
+ * The same tools with null allowed wherever a setting may be left out. gpt-oss often sends null for those, and Groq
+ * checks each call against the schema and refuses the whole reply. The nulls are taken out before a tool runs.
+ */
+export function allowNull<T extends { function: { parameters: Record<string, unknown> } }>(tools: T[]): T[] {
+  return tools.map((t) => {
+    const { properties, required = [] } = t.function.parameters as { properties?: Record<string, Record<string, unknown>>; required?: string[] };
+    if (!properties) return t;
+    const open = Object.fromEntries(Object.entries(properties).map(([k, p]) => [k, required.includes(k) || typeof p.type !== "string" ? p
+      : { ...p, type: [p.type, "null"], ...(Array.isArray(p.enum) ? { enum: [...p.enum, null] } : {}) }]));
+    return { ...t, function: { ...t.function, parameters: { ...t.function.parameters, properties: open } } };
+  });
+}

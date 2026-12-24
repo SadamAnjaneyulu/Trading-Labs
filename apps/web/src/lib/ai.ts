@@ -4,19 +4,21 @@ import type { ToolName } from "@/lib/research/specs";
 
 import { PROVIDER_NAMES, type Provider } from "./agentProviders";
 import { BASE_TOOLS, groupOf, isToolGroup, offeredTools, startingGroups, TOOL_GROUPS, useGroup, type ToolGroup } from "./agentGroups";
-import { agentTools } from "./agentSchema";
+import { cleanArgs } from "./agentArgs";
+import { agentTools, allowNull } from "./agentSchema";
 import { SCOPE_REPLY } from "./agentScope";
 import { estimateTokens, fitMessages, messagesTokens, type WireMessage } from "./agentTokens";
 import { OVERLOADED, TOO_LATE, type Meter } from "./meter";
-import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, setupsNamed, wantsAllStocks, type AllStocksCall, type BandPlan } from "./research/setups";
+import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, setupsNamed, wantsAllStocks, type AllStocksCall, type BandPlan, type Template } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
 import { codeAnswer, guard, looksLikeResult } from "./answer";
 import { plainError } from "./plainError";
-import { ownMessages, pastedRule } from "./pasted";
+import { ownMessages, ownWords, pastedRule } from "./pasted";
 import { evidence } from "./evidence";
 import { draftSent } from "./draft";
 import { studyNote } from "./studyAsk";
+import { wholeRule } from "./wholeRule";
 import { CARD_TEXT, isCard } from "./card";
 import { STOPPED } from "./chatView";
 import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
@@ -71,7 +73,20 @@ export const MODELS_DOWN = "The free AI models did not answer, so I filled this 
 const TEST_WORDS = /\b(back[\s-]?test|test|strategy|stop|sl|target|entry|breakout|rule)\b/i;
 const ASKS = /\?|\bwhich option\b|let me know|\boption [A-D]\b/i;
 /** It asked, or called the message off topic, instead of working. */
-const holdsBack = (content: string) => ASKS.test(content) || content.trim() === "OUT_OF_SCOPE";
+const holdsBack = (content: string) => ASKS.test(content) || content.trim() === "OUT_OF_SCOPE" || WRITES_CALL.test(content);
+/** A tool call typed out as text, which starts nothing. */
+const WRITES_CALL = /"(?:symbol|template|timeframe|params)"\s*:|\btest_idea\s*[({]/;
+
+/** A rule the desk drafts from the user's words alone, so no model is asked and none of the free allowance is used. */
+export function draftsAlone(history: ChatMessage[]): Template | null {
+  const newest = history.at(-1)?.content ?? "";
+  // After an answer that drafted or ran something, new words may be about that.
+  if (EXPLAINS.test(newest) || history.some((m) => m.role === "assistant" && /\(run id|card drafted, not run/.test(m.content))) return null;
+  return wholeRule(ownWords(history).join("\n"));
+}
+/** Whether the chat answers this without a model. The model test leaves such questions out. */
+export const needsNoModel = (history: ChatMessage[]) =>
+  allStocksCall(history.filter((m) => m.role === "user").map((m) => m.content)) !== null || bandPlan(ownMessages(history)) !== null || draftsAlone(history) !== null;
 
 /** A question about a setup, not a request to test it. */
 const EXPLAINS = /^\s*(what|why|how|when|which|who|explain|tell me|is|are|does|did)\b/i;
@@ -84,7 +99,7 @@ const PICKS = /^\s*(?:[a-d]|\d)\b[\s.),]*(?:$|and\b)/i;
 function reminderFor(history: ChatMessage[]): { note: string; card: boolean } | null {
   const newest = history[history.length - 1].content;
   if (wantsAllStocks(newest)) return { note: NUDGE_ALL, card: false };
-  const said = plainWords([pastedRule(history), ...ownMessages(history)].join("\n"));
+  const said = plainWords([pastedRule(history), ...ownWords(history)].join("\n"));
   // After a test has run, the newest words may be about its result.
   const tested = history.some((m) => m.role === "assistant" && /\(run id/.test(m.content));
   const goOn = newest.length < 120 && (saysRun(newest) || /\b(test|run)\b/i.test(newest));
@@ -106,9 +121,9 @@ function keep(steps: AgentStep[], record: (s: AgentStep) => void, tool: string, 
 }
 
 /** A card filled from the user's words with no model, or null when that is not possible. */
-async function cardFromWords(why: string, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply | null> {
+async function cardFromWords(why: string, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[], args: object = {}): Promise<AgentReply | null> {
   try {
-    const out = await runTool("test_idea", {});
+    const out = await runTool("test_idea", args);
     if (!isCard(out.forUser)) return null;
     keep(steps, record, "test_idea", {}, out);
     return { ok: true, text: `${why}\n\n${CARD_TEXT}`, providers: [], steps };
@@ -343,6 +358,11 @@ type ModelReply = { content: string; toolCalls: ToolCall[]; usage?: Usage };
 
 type Tools = ReturnType<typeof offeredTools> | null;
 
+/** Which setting Groq refused, such as "end: expected string, but got null". Only the name and the types, never a value. */
+const refusedSetting = (body: string) => {
+  const m = /`\/?([\w/]{1,40})`:\s*(expected [a-z]+, but got [a-z]+)/i.exec(body.replaceAll("\\", ""));
+  return m ? ` (${m[1]}: ${m[2]})` : "";
+};
 const badToolCall = (text: string) => /tool_use_failed|tool call validation|output_parse_failed|failed_generation/i.test(text);
 const late = () => new ProviderError(TOO_LATE);
 
@@ -362,7 +382,7 @@ async function readStream(res: Response, onText: (delta: string) => void, signal
     const data = line.slice(5).trim();
     if (data === "[DONE]") { done = true; return; }
     const j = JSON.parse(data) as Chunk;
-    if (j.error) throw new ProviderError("could not form a valid tool call", badToolCall(JSON.stringify(j.error)) ? "retry" : "broken");
+    if (j.error) throw new ProviderError(`could not form a valid tool call${refusedSetting(JSON.stringify(j.error))}`, badToolCall(JSON.stringify(j.error)) ? "retry" : "broken");
     usage = j.usage ?? j.x_groq?.usage ?? usage;
     const choice = j.choices?.[0];
     if (choice?.delta?.content) {
@@ -403,16 +423,17 @@ async function readStream(res: Response, onText: (delta: string) => void, signal
 }
 
 /** The conversation cut to what this provider takes, and what that costs about. */
-function prepare(t: Target, messages: WireMessage[], tools: Tools, requestTokens: number) {
+function prepare(t: Target, messages: WireMessage[], offered: Tools, requestTokens: number) {
+  const tools = offered && t.provider.startsWith("groq") ? allowNull(offered) : offered;
   const output = isGemini(t.provider) ? AI_SETTINGS.geminiOutputTokens : AI_SETTINGS.maxOutputTokens;
   const toolTokens = tools ? estimateTokens(JSON.stringify(tools)) : 0;
   const fitted = fitMessages(messages, requestTokens - output - toolTokens);
-  return { fitted, output, tokens: messagesTokens(fitted) + toolTokens };
+  return { fitted, output, tools, tokens: messagesTokens(fitted) + toolTokens };
 }
 
-async function callModel(t: Target, request: ReturnType<typeof prepare>, tools: Tools, fetcher: typeof fetch, timeout: number,
+async function callModel(t: Target, request: ReturnType<typeof prepare>, fetcher: typeof fetch, timeout: number,
   onText?: (delta: string) => void): Promise<ModelReply> {
-  const { fitted, output } = request;
+  const { fitted, output, tools } = request;
   const signal = AbortSignal.timeout(timeout);
   let res: Response;
   try {
@@ -449,7 +470,7 @@ async function callModel(t: Target, request: ReturnType<typeof prepare>, tools: 
     console.warn(`[agent] ${t.provider} refused the request: ${body.slice(0, 1_000)}`);
     // Google answers a bad key with 400.
     if (/API_KEY_INVALID|API key not valid/i.test(body)) throw new ProviderError("key was refused, check it in Vercel");
-    if (badToolCall(body)) throw new ProviderError("could not form a valid tool call", "retry");
+    if (badToolCall(body)) throw new ProviderError(`could not form a valid tool call${refusedSetting(body)}`, "retry");
     // The code is stored with the call, so the next refusal can be traced after the server log is gone.
     const code = /"(?:code|status|type)"\s*:\s*"([a-z_]{3,40})"/i.exec(body)?.[1];
     throw new ProviderError(`refused the request${code ? ` (${code})` : ""}`, onText ? "broken" : "retry");
@@ -489,11 +510,12 @@ type Health = { dead: Set<Provider>; readyAt: Map<Provider, number>; retried: Se
   plain: Set<Provider> };
 
 /** One call, counted against the provider's allowance and recorded however it ends. */
-async function metered(meter: Meter | undefined, t: Target, request: ReturnType<typeof prepare>, tools: Tools, fetcher: typeof fetch, timeout: number,
+async function metered(meter: Meter | undefined, t: Target, request: ReturnType<typeof prepare>, fetcher: typeof fetch, timeout: number,
   onText?: (delta: string) => void): Promise<ModelReply> {
   const slot = await meter?.reserve(t.provider, t.model, request.tokens);
   if (slot && "wait" in slot) {
     if (slot.busy) throw new ProviderError("was overloaded a few minutes ago, so it is left out for now");
+    if (slot.kept) throw new ProviderError("has used the half of today's free allowance that tests may use; the rest is kept for the chat");
     if (slot.wait <= AI_SETTINGS.maxWaitMs) throw new ProviderError("is at its free limit for this minute", "retry", slot.wait);
     throw new ProviderError("has used up its free allowance for today");
   }
@@ -505,7 +527,7 @@ async function metered(meter: Meter | undefined, t: Target, request: ReturnType<
     estimated: reply?.usage?.prompt_tokens === undefined,
   });
   try {
-    const reply = await callModel(t, request, tools, fetcher, timeout, onText);
+    const reply = await callModel(t, request, fetcher, timeout, onText);
     await record("ok", reply);
     return reply;
   } catch (e) {
@@ -538,7 +560,7 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
     try {
       const onText = words && !h.plain.has(t.provider) ? words.text : undefined;
       const budget = size.get(t.provider) ?? (isGemini(t.provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
-      return { reply: await metered(meter, t, prepare(t, messages, tools, budget), tools, fetcher, timeout, onText), provider: t.provider };
+      return { reply: await metered(meter, t, prepare(t, messages, tools, budget), fetcher, timeout, onText), provider: t.provider };
     } catch (e) {
       const err = e instanceof ProviderError ? e : new ProviderError("failed");
       words?.reset();
@@ -564,7 +586,7 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
 /** What a model is sent first: the rules, the day and the chat. */
 function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = []): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
-  const soFar = ruleSoFar(ownMessages(chat));
+  const soFar = ruleSoFar(ownWords(chat));
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
@@ -597,7 +619,7 @@ export async function firstDecision(history: ChatMessage[], provider: Provider, 
   const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat.at(-1)?.content);
   const messages = opening(chat, new Date(), undefined, lessons);
   const reminder = reminderFor(history);
-  const reading = { words: plainWords(ownMessages(history).join("\n")), pasted: pastedRule(history) || undefined, latest: history.at(-1)?.content };
+  const reading = { words: plainWords(ownWords(history).join("\n")), pasted: pastedRule(history) || undefined, latest: history.at(-1)?.content };
   /** A test is judged by the card it becomes, since that is what the user sees and runs. */
   const onCard = (c: Decision["calls"][number]) => (c.name === "test_idea" ? { ...c, args: draftSent(c.args, reading).args } : c);
   let reminded = false, again = false, looks = 0;
@@ -605,14 +627,14 @@ export async function firstDecision(history: ChatMessage[], provider: Provider, 
     for (;;) {
       const tools = offeredTools(loaded, false);
       const request = prepare(t, messages, tools, isGemini(provider) ? AI_SETTINGS.geminiRequestTokens : AI_SETTINGS.requestTokens);
-      const reply = await metered(meter, t, request, tools, fetcher, timeoutFor(provider)).catch((e: unknown) => {
+      const reply = await metered(meter, t, request, fetcher, timeoutFor(provider)).catch((e: unknown) => {
         // The chat asks once more after a badly written call, so the test does too.
         if (again || !(e instanceof ProviderError) || e.kind !== "retry" || e.waitMs !== undefined) throw e;
         again = true;
         return null;
       });
       if (!reply) continue;
-      const step = { content: reply.content, calls: reply.toolCalls.map((c) => onCard({ name: c.function.name, args: parseArgs(c.function.arguments) })) };
+      const step = { content: reply.content, calls: reply.toolCalls.map((c) => onCard({ name: c.function.name, args: cleanArgs(c.function.name, parseArgs(c.function.arguments), reading.latest ?? "") })) };
       const how = { looks, reminded, fromWords: false };
       if (right(step)) return { ...step, ...how };
       if (!step.calls.length && reminder && holdsBack(step.content)) {
@@ -735,6 +757,13 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const bandDone = !namedSetup("band_fade", said.at(-1) ?? "") && history.some((m) => m.role === "assistant" && /test_idea [^\n]*"template":"band_fade"[^\n]*\(run id/.test(m.content));
   if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
 
+  const alone = draftsAlone(history);
+  if (alone) {
+    if (await stopped()) return { ok: false, error: STOPPED, steps };
+    const drafted = await cardFromWords(FROM_WORDS, runTool, record, steps, { template: alone });
+    if (drafted) return drafted;
+  }
+
   // A card waiting on the page: nothing has run since it was drafted.
   const waitingCard = history.findLastIndex((m) => m.role === "assistant" && m.content.includes("card drafted, not run")) > history.findLastIndex((m) => m.role === "assistant" && /\(run id/.test(m.content));
   const newest = history[history.length - 1].content;
@@ -816,7 +845,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       continue;
     }
     // Told that nothing is missing, it still asks: the words are enough for the card.
-    if (!toolCalls.length && nudged && reminder?.card && !steps.length && ASKS.test(content)) {
+    if (!toolCalls.length && nudged && reminder?.card && !steps.length && (ASKS.test(content) || WRITES_CALL.test(content))) {
       const card = await cardFromWords(FROM_WORDS, runTool, record, steps);
       if (card) return card;
     }
@@ -829,7 +858,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     messages.push({ role: "assistant", content, tool_calls: calls });
     for (const call of calls) {
       if (await stopped()) return halted();
-      const args = parseArgs(call.function.arguments);
+      const args = cleanArgs(call.function.name, parseArgs(call.function.arguments), newest);
       // A tool in use keeps its group on the list, with its neighbours such as the code run after a code check.
       const used = groupOf(call.function.name);
       if (used) useGroup(loaded, used);

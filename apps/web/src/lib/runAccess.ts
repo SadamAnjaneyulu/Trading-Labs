@@ -1,4 +1,4 @@
-import { ownMessages, pastedRule } from "./pasted";
+import { ownWords, pastedRule } from "./pasted";
 /**
  * Which earlier results a chat may open. Every chat starts fresh, so a model cannot read what another chat found and
  * shape the next idea with it. A run is open when this chat made it, or when the user wrote its id here. Pure.
@@ -26,7 +26,7 @@ export function chatAccess(rows: Row[]): ChatAccess {
   return {
     ids: new Set([...notes.matchAll(/ \((?:run|job) id ([\w-]+)\)\]?$/gm)].map((m) => m[1])),
     said: rows.filter((r) => r.role === "user").map((r) => r.content).join("\n"),
-    asked: ownMessages(mine).join("\n"),
+    asked: ownWords(mine).join("\n"),
     pasted: pastedRule(mine),
     latest: rows.findLast((r) => r.role === "user")?.content ?? "",
   };

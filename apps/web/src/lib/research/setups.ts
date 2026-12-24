@@ -204,8 +204,19 @@ export function statedParams(template: Template, words: string, barMin: number):
     const fade = /\bfad(?:e|ing)\b/i.test(words), follow = /\bfollow|continuation|gap and go/i.test(words);
     if (fade !== follow) params.mode = fade ? "fade" : "follow";
   }
+  if (template === "rsi_reversion") Object.assign(params, { ...rsiLevels(words), ...params });
   if (template === "time_slot" && barMin) Object.assign(params, clockTrade(words, barMin));
   return { params, ...(error ? { error } : {}) };
+}
+
+/** "RSI 14, buy below 30, exit at 50". A rule that only buys is long only; "sell above 70" may be an exit or a short, so it sets no side. */
+function rsiLevels(words: string): Record<string, unknown> {
+  const level = (re: RegExp) => { const n = re.exec(words)?.[1]; return n === undefined ? undefined : Number(n); };
+  const period = level(/\brsi\s*[(\s]\s*(\d+)\b(?!\s*(?:m\b|min|%))/i);
+  const lower = level(/\b(?:buy|long|enter)\b[^.,;\n]{0,20}\b(?:below|under)\s+(\d+)\b/i), upper = level(/\b(?:sell|short)\b[^.,;\n]{0,20}\b(?:above|over)\s+(\d+)\b/i);
+  const exit = level(/\bexit\b(?:\s+(?:when|if|at|rsi|is|back|to|reaches|crosses))*\s+(\d+)\b(?!\s*(?:%|percent|points?|pts?|bars?|days?|min|m\b|:|am\b|pm\b))/i);
+  const onlyBuys = lower !== undefined && !/\b(?:sell|short|overbought)\b/i.test(words);
+  return Object.fromEntries(Object.entries({ period, lower, upper, exit_level: exit, direction: onlyBuys ? "long" : undefined }).filter(([, v]) => v !== undefined));
 }
 
 /** "Buy at 10:00 and exit at 15:00": the entry time, the side and the bars held. Empty unless the words name exactly those two times. */
