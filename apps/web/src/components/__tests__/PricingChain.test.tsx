@@ -26,3 +26,13 @@ it("does not present a gap as actionable when trust is false", () => {
   render(<ChainTable slice={slice} strike={null} pick={() => {}} actionable={false} />);
   expect(screen.getByText("Curve read unavailable")).toBeTruthy();
 });
+
+it("marks a quote only when it is outside its spread and well past the usual miss", () => {
+  const at = (strike: number, miss: number) => ({ strike, iv: 0.4, otm: "P", call: null, put: { mid: 1, bid: 0.9, ask: 1.1, iv: 0.4 },
+    fair: { price: 1, iv: 0.4, mispricing: miss, half_spread: 0.1, beyond_spread: Math.abs(miss) > 0.1, iv_points: miss } });
+  const rows = [at(90, 0.05), at(91, 0.05), at(92, 0.05), at(93, 0.12), at(94, 0.9)];
+  render(<ChainTable slice={{ ...slice, forward_strikes: 3, rows } as unknown as AnalyzedSlice} strike={null} pick={() => {}} actionable />);
+  expect(screen.getAllByText("Within the quoted spread")).toHaveLength(3);
+  expect(screen.getByText("Near the curve")).toBeTruthy();
+  expect(screen.getAllByText("Market above curve")).toHaveLength(1);
+});

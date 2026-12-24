@@ -299,6 +299,8 @@ def test_the_fair_curve_follows_a_smile_and_flags_one_quote_off_it():
     out = analyze_chain([{"expiry": expiry, "quotes": quotes}], NOW, r, heston=False)
     rows = {row["strike"]: row for row in out["slices"][0]["rows"]}
     assert rows[22300.0]["fair"]["beyond_spread"] and rows[22300.0]["fair"]["mispricing"] > 15
+    q = rows[22300.0]["call" if rows[22300.0]["otm"] == "C" else "put"]
+    assert rows[22300.0]["fair"]["half_spread"] == pytest.approx((q["ask"] - q["bid"]) / 2)
     assert abs(rows[22000.0]["fair"]["mispricing"]) < 3 and "model" not in rows[22000.0]
     assert rows[23500.0]["fair"] == {"price": None, "iv": None}
     assert out["slices"][0]["curve"]["quotes"] == len(K)

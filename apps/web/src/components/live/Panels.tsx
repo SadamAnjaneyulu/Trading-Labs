@@ -43,18 +43,19 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     </>
   );
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
+  const flagged = new Set(actionable ? mispricings(slice).beyond.map((r) => r.strike) : []);
   const pricingRow = (r: Row) => {
     const q = r.otm === "C" ? r.call : r.put;
     // The gap and its reading come from one run of the curve fit. Bid, ask and mid may be newer than that.
     const mid = q?.mid, diff = r.fair?.mispricing;
     const inside = diff != null && r.fair?.beyond_spread === false;
-    const assessment = !actionable ? "Curve read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : diff > 0 ? "Market above curve" : "Market below curve";
+    const assessment = !actionable ? "Curve read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : !flagged.has(r.strike) ? "Near the curve" : diff > 0 ? "Market above curve" : "Market below curve";
     return <tr key={r.strike} ref={r.strike === atm ? middle : undefined} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
       <td className="whitespace-nowrap">{r.otm === "C" ? "Call" : "Put"}</td>
       <td className="text-center"><button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button></td>
       <td className="num">{price(q?.bid)}</td><td className="num">{price(q?.ask)}</td><td className="num">{price(mid)}</td>
-      <td className="num">{price(r.fair?.price)}</td><td className={`num ${actionable && r.fair?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(diff, Math.abs(diff ?? 0) >= 1 ? 2 : 5)}</td>
-      <td className={actionable && r.fair?.beyond_spread ? "text-caution" : "text-dim"}>{assessment}</td>
+      <td className="num">{price(r.fair?.price)}</td><td className={`num ${flagged.has(r.strike) ? "text-caution" : "text-mute"}`}>{signed(diff, Math.abs(diff ?? 0) >= 1 ? 2 : 5)}</td>
+      <td className={flagged.has(r.strike) ? "text-caution" : "text-dim"}>{assessment}</td>
       <td className="num">{vol(q?.iv)}</td><td className="num">{vol(r.fair?.iv)}</td>
     </tr>;
   };
@@ -82,7 +83,7 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
               </td>
               {put(r)}
               <td className="num">{price(r.fair?.price)}</td>
-              <td className={`num ${actionable && r.fair?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(r.fair?.mispricing, 5)}</td>
+              <td className={`num ${flagged.has(r.strike) ? "text-caution" : "text-mute"}`}>{signed(r.fair?.mispricing, 5)}</td>
             </tr>
           ))}
         </tbody>

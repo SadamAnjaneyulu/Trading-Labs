@@ -71,27 +71,41 @@ export function sideImbalance(slice: AnalyzedSlice, side: "call" | "put"): { val
   return { value: bids + asks > 0 ? (bids - asks) / (bids + asks) : null, strikes };
 }
 
-/** How well the model sits on this expiry, and which quotes are further from it than half their spread. */
+const median = (values: number[]) => {
+  const s = [...values].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** A quote is flagged only when its miss is over this many times the curve's typical miss. */
+const FLAG_TIMES = 3;
+
+/**
+ * The quotes a line was judged on, its typical (median) miss against the typical half bid ask gap, and the quotes that
+ * stand apart from it: outside their own half gap and, for the fair curve, also well past the typical miss.
+ */
 export function mispricings(slice: AnalyzedSlice, line: "fair" | "model" = "fair") {
   const judged = slice.rows.filter((r) => r[line]?.mispricing != null);
-  const beyond = judged.filter((r) => r[line]!.beyond_spread)
+  const typical = median(judged.map((r) => Math.abs(r[line]!.mispricing!)));
+  const half = median(judged.map((r) => r[line]!.half_spread ?? NaN));
+  const beyond = judged.filter((r) => r[line]!.beyond_spread && (line === "model" || Math.abs(r[line]!.mispricing!) > FLAG_TIMES * typical))
     .sort((a, b) => Math.abs(b[line]!.iv_points ?? 0) - Math.abs(a[line]!.iv_points ?? 0));
-  return { judged: judged.length, beyond };
+  return { judged: judged.length, typical, half, beyond };
 }
 
 const TOO_FEW = "Too few comparable quotes or forward pairs on this expiry to assess gaps.";
 
-/** May gaps from the fair curve be shown? Too many quotes off the line means the line is wrong, not the quotes. */
+/** May gaps from the fair curve be shown? A curve that usually misses by more than half the bid ask gap is wrong, not the quotes. */
 export function curveTrust(slice: AnalyzedSlice): { ok: boolean; why: string } {
   if (!slice.curve) return { ok: false, why: "No fair curve for this expiry: it needs twelve two sided quotes and two call and put pairs." };
-  const { judged, beyond } = mispricings(slice);
+  const { judged, typical, half, beyond } = mispricings(slice);
   if (judged < 3 || slice.forward_strikes < 2) return { ok: false, why: TOO_FEW };
-  if (beyond.length > judged / 3)
-    return { ok: false, why: `The fair curve falls outside the bid and ask on ${beyond.length} of ${judged} strikes. Treat this as a poor fit, not mispricing.` };
-  return { ok: true, why: `${judged - beyond.length} of ${judged} quotes sit within half their spread of the fair curve.` };
+  const shown = (v: number) => String(Number(v.toPrecision(2)));
+  if (!(typical <= half))
+    return { ok: false, why: `The fair curve typically misses a quote by ${shown(typical)}, more than half the typical bid ask gap (${shown(half)}). Treat this as a poor fit, not mispricing.` };
+  return { ok: true, why: `The fair curve typically misses a quote by ${shown(typical)}, within half the typical bid ask gap (${shown(half)}). ${beyond.length} of ${judged} strikes stand apart from it.` };
 }
 
-/** May Monte Carlo use the fitted Heston parameters? The same bar as the curve, and no parameter at its limit. */
+/** May Monte Carlo use the fitted Heston parameters? At most a third of quotes outside their spread, and no parameter at its limit. */
 export function hestonTrust(analysis: Analysis, slice: AnalyzedSlice): { ok: boolean; why: string } {
   if (!analysis.heston) return { ok: false, why: analysis.heston_skipped ?? "Heston has not been fitted." };
   const { judged, beyond } = mispricings(slice, "model");

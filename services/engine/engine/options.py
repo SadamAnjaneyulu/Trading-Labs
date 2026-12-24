@@ -439,7 +439,7 @@ def _compare(row: dict, key: str, m: dict, i: int, quoted: set, price: float, iv
         return
     diff = float(m["otm_mid"][i] - price)
     half = (side["ask"] - side["bid"]) / 2
-    row[key] |= {"mispricing": _clean(diff), "beyond_spread": bool(abs(diff) > half),
+    row[key] |= {"mispricing": _clean(diff), "half_spread": _clean(half), "beyond_spread": bool(abs(diff) > half),
                  "iv_points": _clean((row["iv"] - iv) * 100) if math.isfinite(iv) else None}
 
 

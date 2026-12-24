@@ -43,6 +43,8 @@ export type ModelAt = {
   price: number | null;
   iv: number | null;
   mispricing?: number | null;
+  /** Half the bid ask gap of the quote the miss was measured from. */
+  half_spread?: number | null;
   beyond_spread?: boolean;
   iv_points?: number | null;
 };
