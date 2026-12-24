@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Chain, Forecast, ForecastRequest, HestonParams } from "@/lib/live/types";
 import { smileNote, surfaceNote } from "@/lib/live/session";
-import { atTheMoney, curveTrust, depthNote, garchNote, hestonTrust, moveRange, sideImbalance, surface, VIEWS, withQuotes, type View } from "@/lib/live/view";
+import { atTheMoney, curveTrust, depthNote, garchNote, hestonTrust, moveRange, nearExpiries, NEAR_DAYS, sideImbalance, surface, VIEWS, withQuotes, type View } from "@/lib/live/view";
+import { chainLine, dayMove, volLine } from "@/lib/live/read";
 import { num, pct01 } from "@/lib/format";
 import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
-import { ErrorNote, Kpi, Note } from "../ui";
+import { ErrorNote, Kpi, Note, Verdict } from "../ui";
 import { DayTable } from "./DayTable";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
+import { LiveOdds, MoveGauge } from "./LiveRead";
 import { Positioning } from "./Positioning";
 import { ChainTable, FitPanel, ForecastPanel, GarchAgainstIv, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
@@ -91,9 +93,9 @@ function useAnalysis(feed: Feed, rate: number, fitAll: boolean, daysPerYear: 252
 /** What each view shows, said before any quote has arrived so nothing looks missing. */
 const ABOUT: Record<Exclude<View, "Day">, string> = {
   Pricing: "Live bid and ask at each strike beside a fair price from a curve through the smile, with Greeks.",
-  Volatility: "Implied volatility by strike and expiry, the smile against its fitted curve, and a plain reading of both.",
-  Garch: "The volatility GARCH expects until expiry beside the one option prices imply.",
-  MonteCarlo: "Simulated prices at expiry, and model option values beside the market price.",
+  Volatility: "What a usual day is priced at right now, which side costs more, and the near expiries.",
+  Garch: "How much of a usual day the price has used so far, live.",
+  MonteCarlo: "The odds of touching a price from where it is now, live.",
   Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
@@ -145,7 +147,13 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const { analysis, forecast, error, forecastError } = useAnalysis(feed, rates[where], fitAll, where === "india" ? 252 : 365, key);
 
   const data = analysis?.data;
-  const solid = useMemo(() => (data ? solidFromSlices(data.slices) : null), [data]);
+  // The surface and its note keep to near expiries: intraday and swing trades do not use the far ones.
+  const near = useMemo(() => {
+    if (!data) return null;
+    const kept = new Set(nearExpiries(data.slices.map((s) => s.expiry), 2, Date.parse(data.at) || Date.now()));
+    return { ...data, slices: data.slices.filter((s) => kept.has(s.expiry)) };
+  }, [data]);
+  const solid = useMemo(() => (near ? solidFromSlices(near.slices) : null), [near]);
   const slice = data?.slices.find((s) => s.expiry === feed.expiry);
   const atm = slice && atTheMoney(slice);
   // Prices and books are shown as they arrive. The model's numbers stay as of its last run.
@@ -156,12 +164,19 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const at = analysis?.chain.at;
   const recent = useRecent(at);
   const calls = quoted && sideImbalance(quoted, "call"), puts = quoted && sideImbalance(quoted, "put");
-  const grid = useMemo(() => data && surface(data), [data]);
+  const grid = useMemo(() => near && surface(near), [near]);
   const fresh = !paused && !feed.error && !error && !feed.disconnected && recent;
   const actionable = !!(fresh && data && slice && curveTrust(slice).ok);
   const daysPerYear = where === "india" ? 252 : 365;
   const loginHint = <>ICICI options need today’s Breeze login. <Link className="underline" href="/app/brokers">Open Brokers</Link></>;
   const sameExpiry = forecast && forecast.expiry === slice?.expiry ? forecast : null;
+  // Live readings: one day's move from option prices, and the price now as the forward less the carry to expiry.
+  const daysLeft = sameExpiry?.data.days_left;
+  const daySigma = fresh && slice?.atm_iv ? dayMove(slice.atm_iv, slice.T, daysLeft, daysPerYear) : null;
+  const spot = slice ? slice.forward * Math.exp((-rates[where] / 100) * slice.T) : null;
+  const close = feed.closes?.closes.at(-1);
+  const step = slice ? Math.min(...slice.rows.slice(1).map((r, i) => r.strike - slice.rows[i].strike).filter((d) => d > 0)) : 0;
+  const waiting = <p className="panel hint" role="status">Waiting for fresh option prices. This reading is live, so it is blank while the market is shut.</p>;
 
   const menu = !view && (
     <div className="flex flex-wrap gap-1" role="group" aria-label="Option view">
@@ -236,6 +251,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             <Kpi label="Put imbalance" value={num(puts?.value)} note={`${puts?.strikes} strikes`} />
           </div>
           {shown === "Pricing" && <>
+            {actionable && <Verdict bad={false}>{chainLine(slice)}</Verdict>}
             <p className="hint">{curveTrust(slice).why} Select a strike for its Greeks and order book.</p>
             <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Binance"} sends them. IV, Greeks, the fair price and the gap are recalculated every few seconds.</p>
             <ChainTable slice={quoted!} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
@@ -243,10 +259,11 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             <FitPanel analysis={data!} slice={slice} actionable={actionable} />
           </>}
           {shown === "Volatility" && <>
+            {daySigma != null ? <Verdict bad={false}>{volLine(slice, daySigma)}</Verdict> : waiting}
             <section className="panel min-w-0 space-y-3">
               {grid ? <Matrix title="Implied volatility surface" grid={grid} xName="Strike" yName="Days" unit="%" solid={solid} start3d />
                 : <p className="hint">A surface needs at least two shared strikes across two expiries. Try an earlier expiry.</p>}
-              <Note>{surfaceNote(data!.slices)}</Note>
+              <Note>{surfaceNote(near!.slices)} Only expiries within {NEAR_DAYS} days are drawn, or the two nearest.</Note>
             </section>
             <section className="panel min-w-0 space-y-3"><Smile slice={slice} />
               <Note>{smileNote(slice)}</Note>
@@ -264,10 +281,17 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
             </section>
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
           </>}
+          {shown === "Garch" && (daySigma != null && spot != null && close && feed.closes
+            ? <MoveGauge symbol={symbol} now={spot} close={close} closeDay={feed.closes.last} priced={daySigma}
+                history={sameExpiry ? sameExpiry.data.vol_to_expiry * Math.sqrt(sameExpiry.data.T / Math.max(sameExpiry.data.days_left, 1)) : null} />
+            : waiting)}
+          {shown === "MonteCarlo" && (daySigma != null && spot != null && slice.atm_iv
+            ? <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
+            : waiting)}
           {(shown === "Garch" || shown === "MonteCarlo") && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
             {sameExpiry && feed.closes
-              ? <><p className="hint">Prices as they stood at {new Date(sameExpiry.at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })} IST. The simulation does not move with the live feed.</p>
+              ? <><p className="hint">Prices as they stood at {new Date(sameExpiry.at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })} IST. These are redrawn once a minute, not with each price.</p>
                 {shown === "Garch" ? <><GarchAgainstIv forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} /><Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note></>
                   : <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} />}</>
               : !forecastError && <p className="panel hint">{feed.closes ? "Running the GARCH forecast…" : "Daily prices are unavailable. GARCH needs at least 251 closes."}</p>}

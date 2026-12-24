@@ -58,15 +58,18 @@ describe("the sheet", () => {
   });
 });
 
-it("spreads the shown expiries from nearest to furthest and always keeps the chosen one", () => {
-  const all = Array.from({ length: 11 }, (_, i) => `e${String(i).padStart(2, "0")}`);
-  expect(surfaceExpiries(all.slice(0, 4), "e02")).toEqual(all.slice(0, 4));
-  for (const chosen of all) {
-    const got = surfaceExpiries(all, chosen);
+it("spreads the near expiries, leaves the far ones out and always keeps the chosen one", () => {
+  const now = Date.parse("2026-12-24T00:00:00Z"), at = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  const near = [1, 2, 3, 7, 14, 21, 28, 35, 42].map(at), far = [90, 180, 365].map(at), all = [...near, ...far];
+  expect(surfaceExpiries(near.slice(0, 4), near[2], 6, now)).toEqual(near.slice(0, 4));
+  for (const chosen of near) {
+    const got = surfaceExpiries(all, chosen, 6, now);
     expect(got).toContain(chosen);
-    expect([got[0], got.at(-1)]).toEqual(["e00", "e10"]);
+    expect([got[0], got.at(-1)]).toEqual([near[0], near.at(-1)]);
     expect(got.length).toBeLessThanOrEqual(6);
   }
+  expect(surfaceExpiries(all, far[1], 6, now)).toContain(far[1]);
+  expect(surfaceExpiries(all, far[1], 6, now)).not.toContain(far[2]);
 });
 
 it("prints numbers in the colour that reads best, at least 4.5 to 1 everywhere", () => {
