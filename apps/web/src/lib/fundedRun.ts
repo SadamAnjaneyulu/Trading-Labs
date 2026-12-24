@@ -21,7 +21,7 @@ export const rulesSchema = z.object({
   consistency_pct: finite.gt(0).max(100).nullable().default(null),
   trailing_lock: finite.positive().nullable(),
   daily_loss_limit: finite.positive().nullable(),
-  daily_loss_mode: z.enum(["cap", "fail"]),
+  daily_loss_mode: z.enum(["cap", "fail", "fail_below_start"]),
   min_days: z.number().int().min(0).max(1000),
   max_days: z.number().int().min(1).max(1000).nullable(),
   eval_fee: finite.min(0),
@@ -56,6 +56,8 @@ const payoutSchema = z.object({
   cycle_multiple: finite.positive().nullish(),
   max_payout_steps: z.array(finite.positive()).min(1).max(50).nullish(),
   after_payout_floor: finite.nullish(),
+  min_cycle_profit_steps: z.array(finite.positive()).min(1).max(50).nullish(),
+  consistency_steps: z.array(finite.gt(0).max(100)).min(1).max(50).nullish(),
 });
 export type PayoutInput = z.input<typeof payoutSchema>;
 
@@ -76,6 +78,7 @@ export const fundedSchema = z.object({
   days_per_year: z.union([z.literal(252), z.literal(365)]),
   label: z.string().max(120).optional(),
   payout: payoutSchema.nullable().optional(),
+  instant: z.boolean().optional(),
 });
 
 /** Lists that point at a saved strategy load its stored trade list server side. */

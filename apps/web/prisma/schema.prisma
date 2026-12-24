@@ -632,6 +632,22 @@ model RulePage {
   error     String?
 }
 
+/// One rule of one firm account that the daily check can read from a page (lib/propFirms/reader.ts).
+/// value replaces the catalog's figure when the firm changed it; base is the figure it was proven against.
+model RuleReading {
+  key          String    @id
+  accountId    String
+  field        String
+  url          String
+  base         Float
+  value        Float?
+  pending      Float?
+  pendingSince DateTime?
+  changedAt    DateTime?
+
+  @@index([url])
+}
+
 /// A connector program on the user's own computer, as the site sees it. The site holds no platform login and
 /// sends no order: it names the tested strategy to run and records Run and Stop presses.
 model PlatformRunner {

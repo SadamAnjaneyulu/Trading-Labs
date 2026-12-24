@@ -26,6 +26,25 @@ describe("prop firm catalog", () => {
     }
   });
 
+  it("has instant accounts that skip the evaluation and carry payout rules", () => {
+    const instant = ACCOUNTS.filter((a) => a.instant);
+    expect(new Set(instant.map((a) => a.firm))).toEqual(new Set(["lucid", "tradeify", "fundednext", "alpha"]));
+    for (const a of instant) expect(a.payout, a.id).not.toBeNull();
+    for (const a of ACCOUNTS) if (!a.instant) expect(a.rules.target, a.id).toBeGreaterThan(0);
+  });
+
+  it("keeps each plan's daily limit: kind, and where it stops", () => {
+    const get = (id: string) => ACCOUNTS.find((a) => a.id === id)!;
+    expect(engineRules(get("tpt-eod-50K"), NO_FEES).daily_loss_mode).toBe("fail_below_start");
+    expect(engineRules(get("earn2trade-tcp-50K"), NO_FEES).daily_loss_mode).toBe("fail");
+    expect(get("lucid-pro-50K").rules.daily_loss_limit).toBe(1200);
+    expect(get("lucid-pro-50K").payout?.size_tiers).toEqual([{ from_profit: 0, minis: 4, daily_loss_limit: 1200 }, { from_profit: 2100, minis: 4, daily_loss_limit: 50000 }]);
+    expect(get("bulenox-eod-50K").rules.size_tiers).toEqual([
+      { from_profit: 0, minis: 2, daily_loss_limit: 1100 }, { from_profit: 1500, minis: 4, daily_loss_limit: 1100 },
+      { from_profit: 2500, minis: 4, daily_loss_limit: 50000 }, { from_profit: 4000, minis: 7, daily_loss_limit: 50000 },
+    ]);
+  });
+
   it("turns profit and room into the balance and threshold", () => {
     const a = ACCOUNTS.find((x) => x.id === "topstep-combine-50K")!;
     expect(engineStart(a, { profit: 800, room: 1500, used_days: 3, traded_days: 3, best_day: 500 }))
