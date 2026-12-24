@@ -8,7 +8,7 @@ import { TOOL_SPECS, toolJsonSchema, type ToolName } from "./research/specs";
 
 /** Shorter wording for the long descriptions. Every rule that changes how a tool is used stays. */
 const SHORT: Partial<Record<ToolName, string>> = {
-  list_market_data: "Stored series and dates. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
+  list_market_data: "What data is stored: only when the user asks that, or a symbol is unclear. Tests and studies find their own data. Search by name, e.g. 'NIFTY FUT'. Says how to read crypto.",
   list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
     "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Give a template with params, or code. A gap shows on a card. " +

@@ -1,12 +1,19 @@
 /**
- * Fixed requests that show whether a model picks the right tool and settings. Only the model's first step is read:
- * no tool runs, so no backtest is made and no try is counted. They are worded after requests that went wrong. Pure.
+ * Fixed requests that show whether a model picks the right tool and settings. The model is followed past look ups to
+ * the first thing it decides. No tool runs, so no backtest is made and no try is counted. They are worded after requests that went wrong. Pure.
  */
 import type { Provider } from "./agentProviders";
 
 type Step = { content: string; calls: { name: string; args: unknown }[] };
 type Message = { role: "user" | "assistant"; content: string };
 type Case = { name: string; history: Message[]; passes: (s: Step) => boolean };
+
+/** What a look up gives in a test: the shape of the real answer, with every instrument the requests name. */
+export const LOOKED_UP = "Stored 1m bars, 2020-01-01 to 2026-12-23: nse/NIFTY, nse/BANKNIFTY, bse/SENSEX, nse/RELIANCE. Hours 09:15-15:30 Asia/Kolkata. Crypto such as binance/BTCUSDT is read on demand.";
+
+/** Stored with each result. Change it when the way of scoring changes, so old scores are not mixed with new ones. */
+const SCORING = "v2 ";
+export const storedName = (name: string, taught: boolean) => SCORING + name + (taught ? TAUGHT : "");
 
 /** How many times in a row a case must pass: a model that is right once in three is not right. */
 export const RUNS = 3;
@@ -72,13 +79,13 @@ export type Score = { passed: number; tested: number; need: Record<string, numbe
 export type Stats = { provider: Provider; calls: number; failed: number; medianMs: number | null; tokens: number; lastFailure: string | null; plain: Score; taught: Score };
 
 /** A test run with the user's lessons is kept apart, so the two scores can be compared. */
-export const TAUGHT = " (with lessons)";
+const TAUGHT = " (with lessons)";
 
 function score(rows: StatRow[], taught: boolean): Score {
   const results = new Map<string, boolean[]>();
   for (const r of rows) {
-    if (!r.testCase || r.passed === null || r.testCase.endsWith(TAUGHT) !== taught) continue;
-    const name = taught ? r.testCase.slice(0, -TAUGHT.length) : r.testCase;
+    if (!r.testCase || r.passed === null || !r.testCase.startsWith(SCORING) || r.testCase.endsWith(TAUGHT) !== taught) continue;
+    const name = r.testCase.slice(SCORING.length, taught ? -TAUGHT.length : undefined);
     const seen = results.get(name) ?? results.set(name, []).get(name)!;
     if (seen.length < RUNS) seen.push(r.passed);
   }

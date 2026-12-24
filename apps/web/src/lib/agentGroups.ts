@@ -33,19 +33,23 @@ export const isToolGroup = (x: unknown): x is ToolGroup => typeof x === "string"
 /** Room for tool definitions in one request. The newest group is always sent, even if it alone is larger. */
 export const MAX_TOOL_TOKENS = 2_700;
 
-const LOAD_TOOLS = {
+/**
+ * Lists only what is not already sent. Listing every group made Gemini Flash-Lite load tools it had in front of it.
+ * The group is plain text and not a fixed choice, because Groq refuses the whole reply when a model names one that is not listed.
+ */
+const loadTools = (missing: ToolGroup[]) => ({
   type: "function" as const,
   function: {
     name: "load_tools",
-    description: `Get more tools, then call them. Groups: ${GROUP_NAMES.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
-    parameters: { type: "object", properties: { group: { type: "string", enum: GROUP_NAMES } }, required: ["group"] } as Record<string, unknown>,
+    description: `Get tools that are not in this list. Never for a tool already here. Groups: ${missing.map((g) => `${g} (${TOOL_GROUPS[g].join(", ")})`).join("; ")}.`,
+    parameters: { type: "object", properties: { group: { type: "string" } }, required: ["group"] } as Record<string, unknown>,
   },
-};
+});
 
 function build(groups: ToolGroup[], checked: boolean) {
   const names: ToolName[] = [...BASE_TOOLS, ...groups.flatMap((g) => TOOL_GROUPS[g] as readonly ToolName[])];
   // Before a code check exists there is nothing run_python_strategy could run.
-  return [...agentTools(checked ? names : names.filter((n) => n !== "run_python_strategy")), LOAD_TOOLS];
+  return [...agentTools(checked ? names : names.filter((n) => n !== "run_python_strategy")), loadTools(GROUP_NAMES.filter((g) => !groups.includes(g)))];
 }
 
 export const groupOf = (tool: string) => GROUP_NAMES.find((g) => (TOOL_GROUPS[g] as readonly string[]).includes(tool));
