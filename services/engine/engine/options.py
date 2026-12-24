@@ -1,5 +1,6 @@
 """Live option chain analytics: implied forward, implied volatility, Greeks, order book imbalance,
-Heston calibration and mispricing, GARCH(1,1) volatility forecast and Monte Carlo.
+a fair curve through each smile and each quote's gap from it, Heston calibration,
+GARCH(1,1) volatility forecast and Monte Carlo.
 
 Conventions, all echoed to the page so nothing is hidden:
 
@@ -8,15 +9,16 @@ Conventions, all echoed to the page so nothing is hidden:
 * Time to expiry is calendar time to the exact expiry moment, T = seconds / (365 * 86400).
 * Only two sided quotes are used (bid > 0 and ask >= bid). A last traded price is never used as a price,
   because it can be hours old.
-* Heston is calibrated to the out of the money mids of the same chain it is compared with. A difference
-  between market and model is therefore how far one quote sits from a smooth fitted surface, not a forecast.
-  It only counts when it is larger than half the bid ask spread.
+* The fair curve and Heston are fitted to the out of the money quotes of the same chain they are compared
+  with. A difference is therefore how far one quote sits from a smooth fitted line, not a forecast. It only
+  counts when it is larger than half the bid ask spread.
 * GARCH(1,1) is fitted by Gaussian maximum likelihood to daily close to close log returns. It says nothing
   about the direction of the market; Monte Carlo from it has zero drift.
 """
 from __future__ import annotations
 
 import math
+import warnings
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -285,6 +287,45 @@ def calibrate_heston(slices: list[dict], r: float, start: dict | None = None, ma
             "feller": bool(2 * p["kappa"] * p["theta"] > p["xi"] ** 2)}
 
 
+# ---------------------------------------------------------------- the fair curve
+# One expiry's smile as a sixth degree curve in x = ln(K / F) / (atm sqrt(T)), strike distance in standard
+# deviations. Each volatility miss is multiplied by vega before squaring, which makes it about the miss in
+# price, the unit the gaps are in; so strikes whose price barely depends on volatility do not steer it. It is
+# the line quotes are compared with; Heston stays for simulation. Chosen on 358 stored Nifty snapshots by how
+# well each shape guesses a quote it was not fitted to (median miss in points: sixth degree 0.19, fourth 0.28,
+# SVI 0.43; Heston was 1.06 even with the quote included). It says nothing about strikes beyond the quoted ones.
+CURVE_DEGREE = 6
+CURVE_QUOTES = 12
+
+
+def fit_curve(F: float, K, iv, T: float, r: float) -> dict | None:
+    """The curve through the implied volatilities `iv` at strikes `K`. None with fewer than CURVE_QUOTES."""
+    K, iv = np.asarray(K, dtype=float), np.asarray(iv, dtype=float)
+    ok = np.isfinite(iv) & (iv > 0)
+    if ok.sum() < CURVE_QUOTES:
+        return None
+    K, iv = K[ok], iv[ok]
+    atm = float(iv[np.argmin(np.abs(np.log(K / F)))])
+    sd = atm * math.sqrt(T)
+    x = np.log(K / F) / sd
+    vega = np.maximum(greeks(F, K, T, iv, r, True)["vega"], F * 1e-6)
+    weight = vega / vega.max()
+    # Far strikes carry almost no weight, which numpy reports as a poorly determined fit.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", np.exceptions.RankWarning)
+        coef = np.polyfit(x, iv, CURVE_DEGREE, w=weight)
+    error = np.polyval(coef, x) - iv
+    return {"coef": coef, "sd": sd, "low": float(K.min()), "high": float(K.max()), "quotes": int(len(K)),
+            "rmse_vol_points": float(math.sqrt(np.average(error ** 2, weights=weight)) * 100.0)}
+
+
+def curve_iv(curve: dict, F: float, K) -> np.ndarray:
+    """The curve's volatility at each strike; NaN outside the strikes it was fitted to."""
+    K = np.asarray(K, dtype=float)
+    iv = np.maximum(np.polyval(curve["coef"], np.log(K / F) / curve["sd"]), 1e-3)
+    return np.where((K >= curve["low"]) & (K <= curve["high"]), iv, np.nan)
+
+
 # ---------------------------------------------------------------- the chain
 def _moment(value: str) -> datetime:
     t = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -391,6 +432,17 @@ def _slice(raw: dict, now: datetime, r: float, prev_at: datetime | None = None) 
             "_mids": {"K": K, "otm_call": otm_call, "otm_mid": otm_mid}}
 
 
+def _compare(row: dict, key: str, m: dict, i: int, quoted: set, price: float, iv: float) -> None:
+    """Adds to row[key] how far the strike's out of the money quote sits from `price`."""
+    side = row["call" if m["otm_call"][i] else "put"]
+    if not (side and math.isfinite(price) and float(m["K"][i]) in quoted):
+        return
+    diff = float(m["otm_mid"][i] - price)
+    half = (side["ask"] - side["bid"]) / 2
+    row[key] |= {"mispricing": _clean(diff), "half_spread": _clean(half), "beyond_spread": bool(abs(diff) > half),
+                 "iv_points": _clean((row["iv"] - iv) * 100) if math.isfinite(iv) else None}
+
+
 def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = True,
                   start: dict | None = None, fit: list[str] | None = None, prev_at: str | None = None) -> dict:
     """One snapshot of one underlying. `rate` is the annual risk free rate as a fraction.
@@ -420,20 +472,25 @@ def analyze_chain(slices: list[dict], now: str, rate: float, *, heston: bool = T
             why = str(e)
     for s in done:
         m, used = s.pop("_mids"), s.pop("fit")
+        quoted = set(used["K"].tolist())
+        # The fair curve is one expiry's own, so every expiry gets one, whatever Heston was fitted to.
+        curve = fit_curve(s["forward"], used["K"], used["iv"], s["T"], rate) if s["forward_strikes"] >= 2 else None
+        s["curve"] = None
+        if curve:
+            s["curve"] = {"quotes": curve["quotes"], "rmse_vol_points": curve["rmse_vol_points"]}
+            fair_iv = curve_iv(curve, s["forward"], m["K"])
+            fair = black76(s["forward"], m["K"], s["T"], fair_iv, rate, m["otm_call"])
+            for i, row in enumerate(s["rows"]):
+                row["fair"] = {"price": _clean(fair[i]), "iv": _clean(fair_iv[i])}
+                _compare(row, "fair", m, i, quoted, fair[i], fair_iv[i])
         if not model:
             continue
         price = heston_price(s["forward"], m["K"], s["T"], rate, model["params"], m["otm_call"])
         iv = implied_vol(price, s["forward"], m["K"], s["T"], rate, m["otm_call"])
-        quoted = set(used["K"].tolist())
         s["fitted"] = len(quoted) >= 3 and (fit is None or s["expiry"] in fit)
         for i, row in enumerate(s["rows"]):
-            side = row["call" if m["otm_call"][i] else "put"]
             row["model"] = {"price": _clean(price[i]), "iv": _clean(iv[i])}
-            if side and math.isfinite(price[i]) and float(m["K"][i]) in quoted:
-                diff = float(m["otm_mid"][i] - price[i])
-                half = (side["ask"] - side["bid"]) / 2
-                row["model"] |= {"mispricing": _clean(diff), "beyond_spread": bool(abs(diff) > half),
-                                 "iv_points": _clean((row["iv"] - iv[i]) * 100) if math.isfinite(iv[i]) else None}
+            _compare(row, "model", m, i, quoted, price[i], iv[i])
     if model:
         # Do not pass an unresolved calibration to scenario simulation.
         checked = sum(row.get("model", {}).get("mispricing") is not None

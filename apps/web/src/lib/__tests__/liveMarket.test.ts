@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, readShares, searchShares, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
 import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
-import { atTheMoney, mergeChain, modelTrust, sideImbalance, surface, withQuotes } from "../live/view";
+import { atTheMoney, curveTrust, hestonTrust, mergeChain, mispricings, sideImbalance, surface, withQuotes } from "../live/view";
 import type { Analysis, AnalyzedSlice, Quote, Row } from "../live/types";
 
 /** A one file zip, deflated, as small as the format allows. */
@@ -209,10 +209,11 @@ describe("what the page reads off an analysis", () => {
   const row = (strike: number, beyond: boolean): Row => ({
     strike, iv: 0.2, otm: "C", put: null,
     call: { mid: 1, iv: 0.2, bid_size: 30, ask_size: 10 },
-    model: { price: 1, iv: 0.2, mispricing: 0.1, beyond_spread: beyond, iv_points: 0.1 },
+    fair: { price: 1, iv: 0.2, mispricing: 0.1, half_spread: 0.2, beyond_spread: beyond, iv_points: 0.1 },
+    model: { price: 1, iv: 0.2, mispricing: 0.1, half_spread: 0.2, beyond_spread: beyond, iv_points: 0.1 },
   });
   const slice = (expiry: string, T: number, beyond: number): AnalyzedSlice => ({
-    expiry, T, forward: 101, forward_strikes: 3, atm_iv: 0.2,
+    expiry, T, forward: 101, forward_strikes: 3, atm_iv: 0.2, curve: { quotes: 8, rmse_vol_points: 0.1 },
     rows: [90, 100, 110].map((k, i) => row(k, i < beyond)),
   });
   const analysis = (beyond: number): Analysis => ({
@@ -228,11 +229,40 @@ describe("what the page reads off an analysis", () => {
     expect(surface({ ...analysis(0), slices: [slice("a", 0.02, 0)] })).toBeNull();
   });
 
-  it("calls gaps model error when too many quotes are off the line", () => {
-    expect(modelTrust(analysis(1), analysis(1).slices[0]).ok).toBe(true);
-    const bad = modelTrust(analysis(2), analysis(2).slices[0]);
-    expect(bad.ok).toBe(false);
-    expect(bad.why).toMatch(/not mispricing/);
+  it("judges Heston apart from the curve, and leaves it out of Monte Carlo when it misses", () => {
+    expect(hestonTrust(analysis(1), analysis(1).slices[0]).ok).toBe(true);
+    const missing = analysis(2);
+    expect(hestonTrust(missing, missing.slices[0]).why).toMatch(/leaves Heston out/);
+    const off = analysis(0);
+    off.slices[0].rows.forEach((r) => { r.model!.beyond_spread = true; });
+    expect(curveTrust(off.slices[0]).ok).toBe(true);
+    expect(hestonTrust(off, off.slices[0]).ok).toBe(false);
+    expect(hestonTrust({ ...analysis(0), heston: { ...analysis(0).heston!, at_bound: ["xi"] } }, off.slices[0]).ok).toBe(false);
+  });
+
+  /** A slice whose fair curve misses each strike by `miss`, with half the bid ask gap `half`. */
+  const curve = (quotes: [miss: number, half: number][]): AnalyzedSlice => ({
+    ...slice("a", 0.02, 0),
+    rows: quotes.map(([miss, half], i) => ({
+      ...row(90 + i, false),
+      fair: { price: 1, iv: 0.2, mispricing: miss, half_spread: half, beyond_spread: Math.abs(miss) > half, iv_points: miss },
+    })),
+  });
+
+  it("trusts the curve when its typical miss is within half the typical bid ask gap", () => {
+    // Four of five quotes are outside their own spread, yet the typical miss (0.2) is within the typical half gap (0.25).
+    const tight = curveTrust(curve([[0.2, 0.25], [-0.2, 0.25], [0.2, 0.1], [0.3, 0.25], [2, 0.25]]));
+    expect(tight.ok).toBe(true);
+    const off = curveTrust(curve([[0.5, 0.25], [-0.5, 0.25], [0.1, 0.25]]));
+    expect(off.ok).toBe(false);
+    expect(off.why).toMatch(/not mispricing/);
+    expect(curveTrust({ ...curve([[0, 1], [0, 1], [0, 1]]), curve: null }).ok).toBe(false);
+  });
+
+  it("flags only a quote outside its own spread and over three times the typical miss", () => {
+    // Typical miss 0.1. 91 is past 3 times but inside its spread; 92 is outside its spread but not past 3 times.
+    const s = curve([[0.1, 0.25], [0.6, 1], [0.28, 0.25], [-0.6, 0.25], [0.1, 0.25], [0.05, 0.25], [0.1, 0.25]]);
+    expect(mispricings(s).beyond.map((r) => r.strike)).toEqual([93]);
   });
 });
 

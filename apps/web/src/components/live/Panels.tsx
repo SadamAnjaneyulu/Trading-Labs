@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Analysis, AnalyzedSlice, Forecast, Level, Row } from "@/lib/live/types";
-import { atTheMoney, mispricings, modelTrust } from "@/lib/live/view";
+import { atTheMoney, curveTrust, hestonTrust, mispricings } from "@/lib/live/view";
 import { num, pct01 } from "@/lib/format";
 import { Kpi } from "../ui";
 
@@ -43,34 +43,35 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     </>
   );
   const heads = ["OI", "Imbalance", "Delta", "IV", "Bid", "Ask"];
+  const flagged = new Set(actionable ? mispricings(slice).beyond.map((r) => r.strike) : []);
   const pricingRow = (r: Row) => {
     const q = r.otm === "C" ? r.call : r.put;
-    // The gap and its reading come from one model run. Bid, ask and mid may be newer than that.
-    const mid = q?.mid, diff = r.model?.mispricing;
-    const inside = diff != null && r.model?.beyond_spread === false;
-    const assessment = !actionable ? "Model read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : diff > 0 ? "Market above model" : "Market below model";
+    // The gap and its reading come from one run of the curve fit. Bid, ask and mid may be newer than that.
+    const mid = q?.mid, diff = r.fair?.mispricing;
+    const inside = diff != null && r.fair?.beyond_spread === false;
+    const assessment = !actionable ? "Curve read unavailable" : diff == null ? "No reliable comparison" : inside ? "Within the quoted spread" : !flagged.has(r.strike) ? "Near the curve" : diff > 0 ? "Market above curve" : "Market below curve";
     return <tr key={r.strike} ref={r.strike === atm ? middle : undefined} className={r.strike === strike ? "bg-raise" : r.strike === atm ? "bg-line-soft" : ""}>
       <td className="whitespace-nowrap">{r.otm === "C" ? "Call" : "Put"}</td>
       <td className="text-center"><button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button></td>
       <td className="num">{price(q?.bid)}</td><td className="num">{price(q?.ask)}</td><td className="num">{price(mid)}</td>
-      <td className="num">{price(r.model?.price)}</td><td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(diff, Math.abs(diff ?? 0) >= 1 ? 2 : 5)}</td>
-      <td className={actionable && r.model?.beyond_spread ? "text-caution" : "text-dim"}>{assessment}</td>
-      <td className="num">{vol(q?.iv)}</td><td className="num">{vol(r.model?.iv)}</td>
+      <td className="num">{price(r.fair?.price)}</td><td className={`num ${flagged.has(r.strike) ? "text-caution" : "text-mute"}`}>{signed(diff, Math.abs(diff ?? 0) >= 1 ? 2 : 5)}</td>
+      <td className={flagged.has(r.strike) ? "text-caution" : "text-dim"}>{assessment}</td>
+      <td className="num">{vol(q?.iv)}</td><td className="num">{vol(r.fair?.iv)}</td>
     </tr>;
   };
   return (
     <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded border border-line bg-panel">
       <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded px-2 py-1 text-xs ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
       <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
-        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Heston fit", "Gap at model run", "Assessment", "IV", "Model IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
+        {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Fair price", "Gap at fit", "Assessment", "IV", "Curve IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
         <thead>
-          <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Heston</th></tr>
+          <tr><th colSpan={6} className="text-center">Calls</th><th /><th colSpan={6} className="text-center">Puts</th><th colSpan={2} className="text-center">Fair curve</th></tr>
           <tr>
             {heads.map((h) => <th key={"c" + h} className="text-right">{h}</th>)}
             <th className="text-center">Strike</th>
             {[...heads].reverse().map((h) => <th key={"p" + h} className="text-right">{h}</th>)}
-            <th className="text-right">Model price</th>
-            <th className="text-right">Market less model</th>
+            <th className="text-right">Curve price</th>
+            <th className="text-right">Market less curve</th>
           </tr>
         </thead>
         <tbody>
@@ -81,8 +82,8 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
                 <button type="button" className="num font-medium underline-offset-2 hover:underline" aria-pressed={r.strike === strike} onClick={() => pick(r.strike)}>{r.strike}</button>
               </td>
               {put(r)}
-              <td className="num">{price(r.model?.price)}</td>
-              <td className={`num ${actionable && r.model?.beyond_spread ? "text-caution" : "text-mute"}`}>{signed(r.model?.mispricing, 5)}</td>
+              <td className="num">{price(r.fair?.price)}</td>
+              <td className={`num ${flagged.has(r.strike) ? "text-caution" : "text-mute"}`}>{signed(r.fair?.mispricing, 5)}</td>
             </tr>
           ))}
         </tbody>
@@ -151,10 +152,10 @@ export function StrikeDetail({ row, books }: { row: Row; books: { C?: Level[]; P
 
 const W = 1000, H = 260;
 
-/** Market IV at each strike against the Heston line. */
+/** Market IV at each strike against the fair curve. */
 export function Smile({ slice }: { slice: AnalyzedSlice }) {
   const market = slice.rows.filter((r) => r.iv != null).map((r) => [r.strike, r.iv!] as const);
-  const model = slice.rows.filter((r) => r.model?.iv != null).map((r) => [r.strike, r.model!.iv!] as const);
+  const model = slice.rows.filter((r) => r.fair?.iv != null).map((r) => [r.strike, r.fair!.iv!] as const);
   if (market.length < 2) return <p className="hint">The smile needs two or more strikes with a two sided quote.</p>;
   const xs = market.map((p) => p[0]), ys = [...market, ...model.filter(([k]) => k >= market[0][0] && k <= market.at(-1)![0])].map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -165,7 +166,7 @@ export function Smile({ slice }: { slice: AnalyzedSlice }) {
     <figure className="min-w-0 space-y-2">
       <figcaption className="flex flex-wrap justify-between gap-2">
         <span className="font-medium">Volatility smile</span>
-        <span className="text-xs text-dim">● market · ─ Heston · ┊ forward</span>
+        <span className="text-xs text-dim">● market · ─ fair curve · ┊ forward</span>
       </figcaption>
       <div className="flex gap-2">
         <div className="num flex flex-col justify-between text-xs text-mute"><span>{pct01(y1)}</span><span>{pct01(y0)}</span></div>
@@ -214,11 +215,32 @@ export function ImbalanceBars({ slice }: { slice: AnalyzedSlice }) {
   );
 }
 
-export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis, slice).ok }: { analysis: Analysis; slice: AnalyzedSlice; actionable?: boolean }) {
-  const fit = analysis.heston, trust = modelTrust(analysis, slice), { beyond } = mispricings(slice);
+export function FitPanel({ analysis, slice, actionable = curveTrust(slice).ok }: { analysis: Analysis; slice: AnalyzedSlice; actionable?: boolean }) {
+  const fit = analysis.heston, trust = curveTrust(slice), { beyond } = mispricings(slice);
   return (
     <section className="panel space-y-3">
-      <h3 className="font-semibold">Heston pricing and mispricing</h3>
+      <h3 className="font-semibold">Gaps from the fair curve</h3>
+      {slice.curve && <p className="hint">A smooth curve through this expiry’s {slice.curve.quotes} quotes. It typically sits {num(slice.curve.rmse_vol_points)} vol points from them.</p>}
+      <p className={`hint ${trust.ok ? "" : "text-caution"}`}>{trust.why}</p>
+      {actionable && trust.ok && beyond.length > 0 && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr>{["Strike", "Option", "Market less curve", "In vol points"].map((h) => <th key={h} className={h === "Option" ? "" : "text-right"}>{h}</th>)}</tr></thead>
+            <tbody>
+              {beyond.slice(0, 8).map((r) => (
+                <tr key={r.strike}>
+                  <td className="num">{r.strike}</td>
+                  <td>{r.otm === "C" ? "Call" : "Put"}</td>
+                  <td className="num">{signed(r.fair!.mispricing)}</td>
+                  <td className="num">{signed(r.fair!.iv_points)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="hint">The curve is fitted to these same quotes, so a gap says one quote is out of line with its neighbours. It is not a forecast, and it has not been tested for profit after costs.</p>
+      <h4 className="pt-2 text-sm font-semibold">Heston, for Monte Carlo</h4>
       {fit && (
         <>
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -234,25 +256,7 @@ export function HestonPanel({ analysis, slice, actionable = modelTrust(analysis,
           {fit.expiries === 1 && <p className="hint">For one expiry, the fit holds κ at 3 and θ at the square of ATM volatility. One smile tells us little about long-term variance.</p>}
         </>
       )}
-      <p className={`hint ${trust.ok ? "" : "text-caution"}`}>{trust.why}</p>
-      {actionable && trust.ok && beyond.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead><tr>{["Strike", "Option", "Market less model", "In vol points"].map((h) => <th key={h} className={h === "Option" ? "" : "text-right"}>{h}</th>)}</tr></thead>
-            <tbody>
-              {beyond.slice(0, 8).map((r) => (
-                <tr key={r.strike}>
-                  <td className="num">{r.strike}</td>
-                  <td>{r.otm === "C" ? "Call" : "Put"}</td>
-                  <td className="num">{signed(r.model!.mispricing)}</td>
-                  <td className="num">{signed(r.model!.iv_points)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="hint">The model is fitted to these same quotes, so a gap says one quote is out of line with its neighbours. It is not a forecast, and it has not been tested for profit after costs.</p>
+      <p className="hint">{hestonTrust(analysis, slice).why}</p>
     </section>
   );
 }
