@@ -464,6 +464,12 @@ model BrokerConnection {
   /// The broker's client id, when it tells us
   account     String    @default("")
   updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  /// When the broker last accepted this login
+  checkedAt   DateTime? @db.Timestamptz(3)
+  /// When the site last tried to renew the login by itself, which also stops two renewals at once
+  triedAt     DateTime? @db.Timestamptz(3)
+  /// Why the last automatic renewal failed, empty when it worked
+  problem     String    @default("")
 
   @@id([userId, broker])
 }

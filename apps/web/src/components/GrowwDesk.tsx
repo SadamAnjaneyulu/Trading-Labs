@@ -27,7 +27,7 @@ function RecordingTime({ value, fallback = "None yet" }: { value: string | null;
   return value ? <time dateTime={value}>{ist.format(new Date(value))}</time> : fallback;
 }
 
-export function GrowwDesk({ initialStatus, initialError = null }: { initialStatus: GrowwStatus | null; initialError?: string | null }) {
+export function GrowwDesk({ initialStatus, initialError = null, savedKeys = false }: { initialStatus: GrowwStatus | null; initialError?: string | null; savedKeys?: boolean }) {
   const [status, setStatus] = useState(initialStatus);
   const [failure, setFailure] = useState<Failure | null>(initialError ? { operation: "refresh", text: initialError } : null);
   const [pollError, setPollError] = useState<string | null>(null);
@@ -99,7 +99,7 @@ export function GrowwDesk({ initialStatus, initialError = null }: { initialStatu
     const underlying = (underlyingChoice === "custom"
       ? String(fields.get("customUnderlying") ?? "").trim().toUpperCase()
       : underlyingChoice) || null;
-    if (!credentials.apiKey || !credentials.secret) return setFailure({ operation: "connect", text: "Enter your Groww API key and secret." });
+    if (!(savedKeys && !credentials.apiKey && !credentials.secret) && (!credentials.apiKey || !credentials.secret)) return setFailure({ operation: "connect", text: "Enter your Groww API key and secret." });
     if (underlyingChoice === "custom" && !underlying) return setFailure({ operation: "connect", text: "Enter the underlying symbol." });
     if (!depth && !underlying) return setFailure({ operation: "connect", text: "Choose at least one market depth instrument or IV underlying." });
     void run("connect", () => connectGroww({ ...credentials, depth, underlying }));
@@ -168,13 +168,14 @@ export function GrowwDesk({ initialStatus, initialError = null }: { initialStatu
           {status && !status.secure && <ErrorNote>Server credential encryption needs to be configured before Groww can connect.</ErrorNote>}
           <form aria-label="Groww connection" onSubmit={submit} autoComplete="off">
             <fieldset className="space-y-3 disabled:opacity-60" disabled={!!pending || !canConnect}>
+              {savedKeys && <p className="hint">Your Groww keys are saved on the Brokers page. Leave both boxes empty to use them.</p>}
               <label className="field">
                 Groww API key
-                <input ref={apiKey} className="input" type="password" autoComplete="off" required />
+                <input ref={apiKey} className="input" type="password" autoComplete="off" required={!savedKeys} />
               </label>
               <label className="field">
                 Groww API secret
-                <input ref={secret} className="input" type="password" autoComplete="new-password" required />
+                <input ref={secret} className="input" type="password" autoComplete="new-password" required={!savedKeys} />
               </label>
               <label className="field">
                 Market depth instrument (optional)

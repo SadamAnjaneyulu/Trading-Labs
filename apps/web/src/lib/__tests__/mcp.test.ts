@@ -56,6 +56,20 @@ describe("MCP server", () => {
     await client.close();
   });
 
+  it("offers ready made prompts and fills them from the given words only", async () => {
+    const client = await connect("tl_good_key_for_tests_000000");
+    expect((await client.listPrompts()).prompts.map((p) => p.name)).toContain("test_trading_idea");
+    const got = await client.getPrompt({ name: "test_trading_idea", arguments: { idea: "buy the first 5 minute break", instrument: "NIFTY" } });
+    expect((got.messages[0].content as { text: string }).text).toContain("buy the first 5 minute break");
+    await expect(client.getPrompt({ name: "test_trading_idea", arguments: { idea: "x" } })).rejects.toThrow(/instrument/);
+    await client.close();
+  });
+
+  it("refuses a protocol version it does not speak", async () => {
+    const res = await POST(new Request("https://lab.test/api/mcp", { method: "POST", headers: { authorization: "Bearer tl_good_key_for_tests_000000", "mcp-protocol-version": "1999-01-01" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }));
+    expect(res.status).toBe(400);
+  });
+
   it("returns a failed tool run as a readable error result", async () => {
     const client = await connect("tl_good_key_for_tests_000000");
     const r = await client.callTool({ name: "validate_strategy", arguments: {} });

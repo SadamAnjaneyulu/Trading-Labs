@@ -8,6 +8,8 @@ import { ErrorNote, Kpi, Saved } from "./ui";
 
 type Guide = {
   name: string;
+  /** What the user still has to do to stay connected, shown on the card. */
+  effort: string;
   /** Where the user gets the values, and what to expect. */
   steps: string[];
   link: { href: string; label: string };
@@ -20,6 +22,7 @@ type Guide = {
 export const GUIDES: Record<BrokerId, Guide> = {
   zerodha: {
     name: "Zerodha",
+    effort: "One click a day. Exchange rules require you to log in yourself.",
     steps: [
       "Create an app on Kite Connect with your own Zerodha account. The free Personal plan reads holdings and positions.",
       "Set the app's redirect URL to the address below.",
@@ -31,6 +34,7 @@ export const GUIDES: Record<BrokerId, Guide> = {
   },
   upstox: {
     name: "Upstox",
+    effort: "One click a day. Upstox ends every login overnight.",
     steps: [
       "Create an app in Upstox developer settings.",
       "Set the app's redirect URL to the address below.",
@@ -42,9 +46,11 @@ export const GUIDES: Record<BrokerId, Guide> = {
   },
   dhan: {
     name: "Dhan",
+    effort: "Paste a token once. The site renews it for you.",
     steps: [
       "On Dhan Web, open your profile and create an access token.",
-      "Paste it here. It works for up to 24 hours, then paste a new one.",
+      "Paste it here once. The site renews it twice a day, and asks for a new one only if Dhan refuses.",
+      "Renewing ends the pasted token, so give this site a token you do not use anywhere else.",
       "Current prices need Dhan's paid Data API plan. Without it you see quantity and cost.",
     ],
     link: { href: "https://web.dhan.co", label: "Dhan Web" },
@@ -52,10 +58,12 @@ export const GUIDES: Record<BrokerId, Guide> = {
   },
   groww: {
     name: "Groww",
+    effort: "Nothing daily with a TOTP token. One approval a day with an API key and secret.",
     steps: [
-      "Create an API key and secret on Groww. It needs Groww's trading API plan.",
-      "Approve the key on Groww each day.",
-      "Save the key and secret here, then log in.",
+      "On Groww's API keys page choose Generate TOTP token (under Generate API key). It needs Groww's trading API plan.",
+      "Copy the TOTP token and the secret shown with it, and save both here. The site then logs in by itself.",
+      "Groww's guides disagree on whether a TOTP token also needs a daily approval. If it does, this card will say so.",
+      "An API key and secret work too, but Groww asks you to approve that key every day.",
     ],
     link: { href: "https://groww.in/trade-api/api-keys", label: "Groww API keys" },
     keys: { key: "API key", secret: "API secret" },
@@ -63,6 +71,7 @@ export const GUIDES: Record<BrokerId, Guide> = {
   },
   icici: {
     name: "ICICI Direct",
+    effort: "One click a day. ICICI ends every login at midnight.",
     steps: [
       "Register an app on ICICI's Breeze API portal with the redirect URL below.",
       "Save the app key here. Add the secret key to see your portfolio. Live market data works without it.",
@@ -148,7 +157,7 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
         <div>
           <h2 className="panel-title mb-0">{guide.name}{status.account && <span className="font-normal text-mute"> {status.account}</span>}</h2>
           <p className="hint">
-            Logged in until {when.format(new Date(status.loggedInUntil!))} IST{data?.at ? `. Read at ${data.at}.` : "."}
+            {status.renews ? "Stays connected. Current login runs to " : "Logged in until "}{when.format(new Date(status.loggedInUntil!))} IST{data?.at ? `. Read at ${data.at}.` : "."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -177,23 +186,35 @@ function Account({ status, data, onRefresh, onDisconnect, busy }: {
   );
 }
 
+type Saving = { key: string; secret: string; totp?: boolean };
+
+/** The one line a user reads first: is it on, and does it need them. */
+function state(status: BrokerStatus) {
+  if (status.loggedInUntil) return { label: status.renews ? "Connected · renews itself" : "Connected", tone: "text-gain" };
+  if (!status.saved) return { label: "Not connected", tone: "" };
+  return { label: status.problem ? "Needs attention" : "Log in needed", tone: "text-caution" };
+}
+
 function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnect }: {
   status: BrokerStatus; redirect: string; busy: boolean;
-  onSave: (keys: { key: string; secret: string }) => void;
+  onSave: (keys: Saving) => void;
   onLogin: () => void;
   onPaste: (value: string) => void;
   onDisconnect: () => void;
 }) {
   const guide = GUIDES[status.id];
   const [editing, setEditing] = useState(false);
+  const [totp, setTotp] = useState(status.id === "groww");
   const live = !!status.loggedInUntil;
   const showKeys = !!guide.keys && (!status.saved || editing);
+  const chip = state(status);
+  const labels = totp ? { key: "TOTP token", secret: "TOTP secret" } : guide.keys;
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    onSave({ key: String(fields.get("key") ?? "").trim(), secret: String(fields.get("secret") ?? "").trim() });
+    onSave({ key: String(fields.get("key") ?? "").trim(), secret: String(fields.get("secret") ?? "").trim(), ...(totp ? { totp } : {}) });
     form.reset();
     setEditing(false);
   }
@@ -209,11 +230,12 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
     <section className="panel min-w-0 space-y-3" aria-label={`Connect ${guide.name}`}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="panel-title mb-0">{guide.name}</h3>
-        <span className={`chip ${live ? "text-gain" : status.saved ? "text-caution" : ""}`}>
-          {live ? "Connected" : status.saved ? "Log in needed" : "Not connected"}
-        </span>
+        <span className={`chip ${chip.tone}`}>{chip.label}</span>
       </div>
-      <details open={!status.saved}>
+      <p className="text-[14.5px] text-dim">{guide.effort}</p>
+      {status.problem && <p role="alert" className="text-[14.5px] text-caution">{status.problem}</p>}
+      {status.checkedAt && <p className="hint">Last confirmed with {guide.name}: {when.format(new Date(status.checkedAt))} IST</p>}
+      <details>
         <summary className="hint cursor-pointer">How to connect</summary>
         <ol className="mt-2 list-decimal space-y-1 pl-5 text-[14.5px] text-dim">
           {guide.steps.map((s) => <li key={s}>{s}</li>)}
@@ -228,21 +250,30 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
 
       {status.saved && guide.keys && !editing && (
         <p className="hint">
-          {guide.keys.key} {status.masked} saved{guide.keys.secretOptional && !status.hasSecret ? " without the secret key" : ""}.{" "}
+          Key {status.masked} saved{guide.keys.secretOptional && !status.hasSecret ? " without the secret key" : ""}.{" "}
           <button type="button" className="underline" onClick={() => setEditing(true)}>Change</button>
         </p>
       )}
       {showKeys && (
         <form onSubmit={save} className="space-y-2" autoComplete="off">
+          {status.id === "groww" && (
+            <label className="block">
+              <span className="field">Login type</span>
+              <select className="input w-full" value={totp ? "totp" : "key"} onChange={(e) => setTotp(e.target.value === "totp")}>
+                <option value="totp">TOTP token (no daily step)</option>
+                <option value="key">API key and secret (approve daily)</option>
+              </select>
+            </label>
+          )}
           <label className="block">
-            <span className="field">{guide.keys!.key}</span>
+            <span className="field">{labels!.key}</span>
             <input className="input w-full" name="key" type="password" autoComplete="off" required />
           </label>
           <label className="block">
-            <span className="field">{guide.keys!.secret}{guide.keys!.secretOptional ? " (optional)" : ""}</span>
+            <span className="field">{labels!.secret}{guide.keys!.secretOptional ? " (optional)" : ""}</span>
             <input className="input w-full" name="secret" type="password" autoComplete="off" required={!guide.keys!.secretOptional} />
           </label>
-          <button className="btn btn-sm btn-primary" disabled={busy}>Save</button>
+          <button className="btn btn-sm btn-primary" disabled={busy}>{guide.login === "redirect" ? "Save and log in" : "Save and connect"}</button>
         </form>
       )}
 
@@ -266,6 +297,13 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
     </section>
   );
 }
+
+const PROMISES = [
+  ["Read only", "No code on this site can place, change or cancel an order."],
+  ["Encrypted", "Keys and logins are stored with AES-256-GCM, tied to your account, and never shown again."],
+  ["Your password stays with your broker", "We never ask for your broker password or PIN. You type those only on your broker's own page."],
+  ["Off when you say", "Disconnect deletes the saved keys and login from this site and stops any renewal."],
+];
 
 const empty = (id: BrokerId): BrokerStatus => ({ id, saved: false, masked: "", account: "", loggedInUntil: null, hasSecret: false });
 
@@ -310,17 +348,22 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
     }
   }, [list, read]);
 
-  async function change(id: BrokerId, action: () => ReturnType<typeof connectBroker>) {
+  async function change(id: BrokerId, action: () => ReturnType<typeof connectBroker>): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       const result = await action();
-      if (!result.ok) return setError(result.error);
+      if (!result.ok) {
+        setError(result.error);
+        return false;
+      }
       asked.current.delete(id);
       setData((d) => ({ ...d, [id]: undefined }));
       setList(result.data);
+      return true;
     } catch {
       setError("Could not reach the server. Try again.");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -342,10 +385,23 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
   }
 
   const live = list.filter((s) => s.loggedInUntil);
+  const waiting = list.filter((s) => s.saved && !s.loggedInUntil && GUIDES[s.id].login);
   return (
     <div className="space-y-5">
       {error && <ErrorNote>{error}</ErrorNote>}
       {justConnected && !error && <Saved>{GUIDES[justConnected].name} connected.</Saved>}
+      {waiting.length > 0 && (
+        <section className="panel flex flex-wrap items-center gap-3" aria-label="Logins needed">
+          <p className="mr-auto text-[14.5px]">
+            {waiting.length === 1 ? "One broker is waiting for today's login." : `${waiting.length} brokers are waiting for today's login.`}
+          </p>
+          {waiting.map((s) => (
+            <button key={s.id} type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void login(s.id)}>
+              Reconnect {GUIDES[s.id].name}
+            </button>
+          ))}
+        </section>
+      )}
       {live.map((s) => (
         <Account key={s.id} status={s} data={data[s.id]} busy={busy} onRefresh={() => void read(s.id)}
           onDisconnect={() => void change(s.id, () => disconnectBroker(s.id))} />
@@ -354,15 +410,25 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
       <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
         {list.map((s) => (
           <Connect key={s.id} status={s} redirect={redirects[s.id]} busy={busy}
-            onSave={(keys) => void change(s.id, () => saveBrokerKeys(s.id, keys))}
+            onSave={(keys) => void change(s.id, () => saveBrokerKeys(s.id, keys)).then((saved) => {
+              if (saved && GUIDES[s.id].login === "redirect") void login(s.id);
+            })}
             onLogin={() => void login(s.id)}
             onPaste={(value) => void change(s.id, () => connectBroker(s.id, value))}
             onDisconnect={() => void change(s.id, () => disconnectBroker(s.id))} />
         ))}
       </div>
-      <p className="hint max-w-[70ch]">
-        Keys and logins are stored encrypted and are never shown again. We never ask for your password, PIN or one time code. You type those only on your broker&apos;s own page. Disconnect removes them from this site.
-      </p>
+      <section className="panel" aria-label="How your connection is protected">
+        <h2 className="panel-title">How your connection is protected</h2>
+        <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {PROMISES.map(([title, detail]) => (
+            <div key={title}>
+              <dt className="text-[14.5px] font-semibold">{title}</dt>
+              <dd className="text-[14.5px] text-dim">{detail}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </div>
   );
 }

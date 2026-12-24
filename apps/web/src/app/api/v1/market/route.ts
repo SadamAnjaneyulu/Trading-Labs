@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { authenticate } from "@/lib/apiKeys";
 import { db } from "@/lib/db";
 import { maxAge, validateRows } from "@/lib/market";
+import { apiError } from "@/lib/apiReply";
 
 const kind = z.enum(["depth","iv"]);
 const input = z.object({
@@ -14,19 +15,19 @@ const reply = (body: unknown, status = 200) => Response.json(body, { status, hea
 
 export async function POST(req: Request) {
   const a = await authenticate(req);
-  if (!a.ok) return reply({error:a.error},a.status);
+  if (!a.ok) return apiError(a.status,a.error);
   if (!(Number(req.headers.get("content-length")) > 0 && Number(req.headers.get("content-length")) <= 300000))
-    return reply({error:"Provide a content length of at most 300 KB."},413);
+    return apiError(413,"Provide a content length of at most 300 KB.");
   const parsed = input.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return reply({error:"Invalid market snapshot."},400);
+  if (!parsed.success) return apiError(400,"Invalid market snapshot.");
   const {kind,provider,symbol,at,clock,rows} = parsed.data;
   if (kind === "iv" && (provider !== "Groww" || !/:(CE|PE)$/.test(symbol)))
-    return reply({error:"Include a Groww option side in the IV stream key."},400);
+    return apiError(400,"Include a Groww option side in the IV stream key.");
   const observed = new Date(at);
   const age = Date.now()-observed.getTime();
-  if (age < -2000 || age > maxAge(kind)) return reply({error:"Stale or future snapshot."},409);
+  if (age < -2000 || age > maxAge(kind)) return apiError(409,"Stale or future snapshot.");
   try { validateRows(kind,rows); }
-  catch (e) { return reply({error:e instanceof Error ? e.message : "Invalid rows."},400); }
+  catch (e) { return apiError(400,e instanceof Error ? e.message : "Invalid rows."); }
   // A single conditional write prevents overlapping submissions from moving the clock backwards.
   const count = await db.$executeRaw`
     INSERT INTO "MarketFrame" ("userId","kind","provider","symbol","at","clock","rows")
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
     ON CONFLICT ("userId","kind","provider","symbol") DO UPDATE
       SET "at"=EXCLUDED."at", "rows"=EXCLUDED."rows", "clock"=EXCLUDED."clock"
       WHERE "MarketFrame"."at" < EXCLUDED."at"`;
-  return count ? reply({accepted:true}) : reply({error:"Duplicate or out-of-order snapshot."},409);
+  return count ? reply({accepted:true}) : apiError(409,"Duplicate or out-of-order snapshot.");
 }
 
 export async function GET(req: Request) {

@@ -5,7 +5,7 @@ export type BrokerId = (typeof BROKER_IDS)[number];
 export const isBroker = (value: unknown): value is BrokerId => (BROKER_IDS as readonly unknown[]).includes(value);
 
 /** The long lived app credentials a user saves. Dhan needs none; ICICI works for live data without the secret. */
-export type Keys = { key?: string; secret?: string };
+export type Keys = { key?: string; secret?: string; totp?: boolean };
 /** Today's login. `apiSession` is ICICI's one day value, `token` what the broker's calls carry. */
 export type Session = { token: string; apiSession?: string; clientId?: string; dataPlan?: boolean };
 
@@ -23,4 +23,10 @@ export type BrokerStatus = {
   /** When today's login ends, or null when the user has to log in again. */
   loggedInUntil: string | null;
   hasSecret: boolean;
+  /** True when the site renews this login by itself, so the user need not come back each day. */
+  renews?: boolean;
+  /** When the broker last accepted this login. */
+  checkedAt?: string | null;
+  /** Why the last automatic renewal failed. */
+  problem?: string;
 };

@@ -146,6 +146,10 @@ export function ApiKeysPanel() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
+          <h3 className="mb-1.5 text-[15px] font-semibold">Claude app (Connectors, Add custom connector)</h3>
+          <CopyBlock label="the connector settings" text={`URL: ${mcp}\nSign in: API key, sent as Authorization: Bearer\nKey: ${keyRef}`} />
+        </div>
+        <div>
           <h3 className="mb-1.5 text-[15px] font-semibold">Claude Code</h3>
           <CopyBlock label="the Claude Code command" text={`claude mcp add --transport http trading-labs ${mcp} \\\n  --header "Authorization: Bearer ${keyRef}"`} />
         </div>
@@ -162,7 +166,10 @@ export function ApiKeysPanel() {
           <CopyBlock label="the curl example" text={`curl ${origin}/api/v1 -H "Authorization: Bearer ${keyRef}"\n\ncurl -X POST ${origin}/api/v1/tools/list_market_data \\\n  -H "Authorization: Bearer ${keyRef}" -H "content-type: application/json" -d '{}'`} />
         </div>
       </div>
-      <p className="hint mt-3">The full guide, with every tool and its inputs, is in docs/API.md in the repository.</p>
+      <p className="hint mt-3">
+        Check a key with the REST example: it answers <code>{"\"ok\": true"}</code>. For Postman or code generators, use the{" "}
+        <a className="underline" href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI description</a>. The full guide is docs/API.md in the repository.
+      </p>
     </section>
   );
 }
