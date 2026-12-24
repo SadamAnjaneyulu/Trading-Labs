@@ -47,10 +47,19 @@ export function conditionVerdict(s: ConditionSummary): { bad: boolean; text: str
   return { bad: false, text: `A lead, not yet a strategy: the move ${leads.map((r) => `${horizonName(r.horizon)} is ${(r.excess_pct ?? 0) > 0 ? "higher" : "lower"} than usual`).join(", ")}.` };
 }
 
+/** A stock exam's one line. It never speaks for the instrument the idea was built on. */
+export function stockVerdict(r: { status: "pass" | "fail"; rows?: unknown[]; metrics: { total_trades: number } }): { bad: boolean; text: string } {
+  const n = r.rows?.length ?? 50;
+  return r.status === "pass"
+    ? { bad: false, text: `Passed on ${n} stocks: the idea works on stocks. This is not a pass on the instrument it was built on.` }
+    : { bad: true, text: r.metrics.total_trades ? `Failed on ${n} stocks: it did not make money after costs by more than luck would.` : `Failed on ${n} stocks: the rule made no trade.` };
+}
+
 /** One factual line. It counts losing versions and never ranks them or calls one good. */
 export function verdict(summary: unknown): { bad: boolean; text: string } | null {
   const s = (summary ?? {}) as Summary;
   if (s.kind === "checks") return checksVerdict(summary as ChecksResult);
+  if (s.kind === "stock_exam") return stockVerdict(summary as Parameters<typeof stockVerdict>[0]);
   if (s.kind === "events") return conditionVerdict(summary as unknown as ConditionSummary);
   const rows = s.rows ?? [];
   if (!rows.length) return null;
@@ -128,12 +137,12 @@ export type Glance = {
 /** The figures a list shows for a run of one version. A search has many versions, so it has none: showing one would be picking it. */
 export function glance(summary: unknown): Glance | null {
   type Full = Seven & { profit_factor?: number | null; profit_factor_infinite?: boolean; max_drawdown_pct?: number | null };
-  const s = (summary ?? {}) as Summary & { report?: { metrics?: Full }; steps?: { status: string }[]; curve?: { pnl: number }[] };
-  const one = s.rows?.length === 1 ? s.rows[0] : null;
-  const m = (s.kind === "checks" ? s.report?.metrics : one?.metrics ?? one?.in_sample) as Full | undefined;
+  const s = (summary ?? {}) as Summary & { metrics?: Full; report?: { metrics?: Full }; steps?: { status: string }[]; curve?: { pnl: number }[] };
+  const one = s.kind !== "stock_exam" && s.rows?.length === 1 ? s.rows[0] : null, whole = s.kind === "checks" || s.kind === "stock_exam";
+  const m = (s.kind === "stock_exam" ? s.metrics : s.kind === "checks" ? s.report?.metrics : one?.metrics ?? one?.in_sample) as Full | undefined;
   if (!m) return null;
   const out: Glance = { sharpe: m.sharpe, profit_factor: m.profit_factor ?? null, profit_factor_infinite: m.profit_factor_infinite, max_drawdown_pct: m.max_drawdown_pct ?? null, total_trades: m.total_trades };
-  if (s.kind !== "checks" && !one?.metrics) out.inSample = true;
+  if (!whole && !one?.metrics) out.inSample = true;
   if (s.steps?.length) {
     out.steps = s.steps.length;
     out.passed = s.steps.filter((t) => t.status === "pass").length;

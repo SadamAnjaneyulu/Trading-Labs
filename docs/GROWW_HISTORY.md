@@ -47,7 +47,9 @@ missing. It also rebuilds the catalog, which a cancelled download does not. It n
   (close x volume) in any calendar year from 2020. The list is chosen on the first download and saved in
   `groww/universe.json` with each year's list. To avoid hindsight, a backtest should use the list of the year before.
 - **Delisted stocks are missing,** because the instrument list holds current ones. Backtests look better than they were.
-- **Price adjustment for splits and bonuses is not verified.** Check a stock with a known split first.
+- **Prices are not adjusted for splits and bonuses.** Of 200 stocks read over 2023 to 17 Nov 2024, 16 had an overnight move
+  beyond -30% or +40%, most of them near a half, a third, a fifth or a tenth. A test that holds a stock overnight counts
+  a split as a loss.
 - **Sensex has a shorter history.** Groww returned no Sensex index rows for 2020 to 2022 (it has them from January
   2023) and listed no Sensex futures or options expiries for those years.
 - **Some rows arrive twice** (Bank Nifty in January 2020, identical copies). One is kept and `duplicates` counts it.

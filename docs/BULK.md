@@ -54,3 +54,13 @@ adds them into all stocks, sectors and single stocks. Each trade puts in the sam
 is the average stock's total, without compounding. Delisted companies are not stored, so results are
 flattered by survivorship. When the message holds the whole rule and nothing else, the app starts the test from the
 user's words without asking a model (`allStocksCall`). The page shows in sample first; held back results open only on the user's own click.
+
+## Stock exam
+
+A spec with `"kind": "stock_exam"` holds a run id and nothing else. The rule and the 50 drawn stocks are in the lake at
+`bulk/<run id>/spec.json`, written by the web app through the engine, because this repository and its logs are public. No
+step prints a name, a price or a result. The rules are in [METHODOLOGY.md](METHODOLOGY.md#the-final-exam). Only the signed
+in user's press starts one.
+
+**Other bulk specs are public.** An idea search or all stocks test sends its rule as a workflow input, and anyone can read
+the inputs and logs of a public repository.

@@ -291,12 +291,17 @@ def _key(spec: dict, name: str) -> str:
 def main(argv: list[str]) -> int:
     step = argv[1] if len(argv) > 1 else ""
     raw = json.loads(os.environ["SPEC"])
-    if isinstance(raw, dict) and raw.get("kind") == "universe" and step in ("plan", "shard", "reduce"):
-        from . import universe
+    if isinstance(raw, dict) and raw.get("kind") in ("universe", "stock_exam") and step in ("plan", "shard", "reduce"):
+        from . import stock_exam, universe
         if not RUN_ID.match(str(raw.get("run_id", ""))):
             raise SpecError("run_id must be 1 to 64 letters, digits, - or _")
         try:
-            universe.step(step, raw, Lake.from_env(), dict(os.environ))
+            lake = Lake.from_env()
+            if raw["kind"] == "stock_exam":
+                spec, *steps = stock_exam.job(raw["run_id"], lake)
+                universe.run_step(step, spec, lake, dict(os.environ), *steps)
+            else:
+                universe.step(step, raw, lake, dict(os.environ))
         except universe.UniverseError as e:
             raise SpecError(str(e)) from None
         return 0

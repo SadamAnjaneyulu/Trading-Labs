@@ -366,6 +366,10 @@ export type ExamResult = {
   first: string; last: string; sessions: number; status: "pass" | "fail"; checks: CheckRow[]; note: string | null;
   metrics: ChecksMetrics; market: MarketFit | null; fingerprint?: EngineFingerprint;
 };
+/** The names a stock exam may draw from, and the days they all have. */
+export type StockPool = { stocks: string[]; ranked: number; ranked_from: string; ranked_to: string; first: string; last: string };
+/** A finished stock exam. The daily result is the average of the group. */
+export type StockExamResult = ExamResult & { kind: "stock_exam"; rows: { symbol: string; trades: number; days: number; return_pct: number; note: string | null }[] };
 /** Trading days in a span. `from` and `until` are the instants its bars start and end, `start` is where to read from so all of it fits. */
 export type SpanDays = { first: string | null; last: string | null; sessions: number; from?: string; until?: string | null; start?: string | null; days?: string[] };
 
@@ -493,6 +497,8 @@ export const engine = {
   days: (b: unknown) => post<{ last: string | null; spans: SpanDays[] }>("/research/days", b),
   exam: (b: unknown) => post<ExamResult>("/research/exam", b),
   codeExam: (b: unknown) => post<ExamResult>("/research/code-exam", b),
+  stockPool: () => get<StockPool>("/research/stock-pool"),
+  storeStockExam: (id: string, b: unknown) => post<{ stored: true }>(`/research/stock-exam/${encodeURIComponent(id)}`, b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
   orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
