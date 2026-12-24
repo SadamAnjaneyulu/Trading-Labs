@@ -31,11 +31,13 @@ import csv
 import gzip
 import io
 import json
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 
 import pyarrow as pa
@@ -134,6 +136,11 @@ def _text(body: bytes) -> str:
 
 def _rows(text: str) -> list[list[str]]:
     return [[c.strip() for c in r] for r in csv.reader(io.StringIO(text)) if any(c.strip() for c in r)]
+
+
+def shape(body: bytes) -> str:
+    """The first lines of an unreadable CSV with every digit hidden, to fix the reader without printing data."""
+    return "\n".join("      | " + re.sub(r"\d", "#", ln[:300]) for ln in _text(body[:1500]).splitlines()[:4])
 
 
 def _day_of(value: str) -> date | None:
@@ -375,36 +382,45 @@ def rebuild(lake: Lake, touched=None, say=print) -> dict:
     out = {}
 
     def days(d, year=None):
-        for day in sorted(led[d]["done"]):
-            if year is None or day.startswith(f"{year}-"):
-                raw = lake.store.get(raw_key(d, date.fromisoformat(day)))
+        chosen = [x for x in sorted(led[d]["done"]) if year is None or x.startswith(f"{year}-")]
+        with ThreadPoolExecutor(16) as pool:
+            raws = pool.map(lambda x: lake.store.get(raw_key(d, date.fromisoformat(x))), chosen)
+            for day, raw in zip(chosen, raws):
                 if raw is None:
                     raise NseError(f"the raw copy of {d} {day} is gone")
                 yield date.fromisoformat(day), raw, led[d]["done"][day]["published"]
 
-    def write(key, rows, schema=None):
-        if rows:
-            names = list(dict.fromkeys(k for r in rows for k in r))
-            table = pa.Table.from_pylist([{k: r.get(k) for k in names} for r in rows], schema=schema)
+    def write(key, tables):
+        if tables:
+            table = pa.concat_tables(tables, promote_options="default")
             lake.store.put(key, _parquet_bytes(table))
             out[key] = table.num_rows
             say(f"{key}: {table.num_rows:,} rows")
 
+    def table(rows, schema=None):
+        return pa.Table.from_pylist(rows, schema=schema)
+
     fo_schema = pa.schema([("session_date", pa.date32()), ("instrument", pa.string()), ("symbol", pa.string()),
                            ("expiry", pa.date32()), ("option_type", pa.string()), ("format", pa.string()),
                            *[(k, pa.float64()) for k in FO_NUMBERS]])
+    eq_schema = pa.schema([("session_date", pa.date32()), ("symbol", pa.string()), ("series", pa.string()),
+                           *[(k, pa.float64()) for k in EQUITY.values()]])
     for year in sorted(y for d, y in want if d == "fo"):
         write(f"nse/fo_index/year={year}/data.parquet",
-              [r for day, raw, _ in days("fo", year) for r in fo_rows(day, raw)], fo_schema)
+              [table(fo_rows(day, raw), fo_schema) for day, raw, _ in days("fo", year)])
     for year in sorted(y for d, y in want if d == "equity"):
-        rows = [r for day, raw, _ in days("equity", year) for r in equity_rows(day, raw)]
-        write(f"nse/equity/year={year}/data.parquet", rows,
-              pa.schema([("session_date", pa.date32()), ("symbol", pa.string()), ("series", pa.string()),
-                         *[(k, pa.float64()) for k in EQUITY.values()]]))
+        write(f"nse/equity/year={year}/data.parquet",
+              [table(equity_rows(day, raw), eq_schema) for day, raw, _ in days("equity", year)])
     if any(d.startswith("participant") for d, _ in want):
-        write("nse/participant/data.parquet",
-              [r for d, report in (("participant_oi", "oi"), ("participant_vol", "volume"))
-               for day, raw, published in days(d) for r in participant_rows(day, report, raw, published)])
+        parts = []
+        for d, report in (("participant_oi", "oi"), ("participant_vol", "volume")):
+            for day, raw, published in days(d):
+                rows = participant_rows(day, report, raw, published)
+                names = list(rows[0])
+                parts.append(table(rows, pa.schema(
+                    [(n, pa.date32() if n == "session_date" else
+                      pa.string() if n in ("report", "client_type", "published") else pa.float64()) for n in names])))
+        write("nse/participant/data.parquet", parts)
     return out
 
 
@@ -438,6 +454,8 @@ def sample(client: Client, datasets, say=print) -> dict:
             except Blocked as e:
                 say(str(e))
                 return {"files": got, "stopped": str(e)}
+            except BadFile as e:
+                say(f"{d} {day}: {e}" + ("\n" + shape(body) if d != "fo" else ""))
             except NseError as e:
                 say(f"{d} {day}: {e}")
     return {"files": got, "stopped": None}

@@ -50,4 +50,4 @@ jobs:
           INPUT_DATASETS: ${{ inputs.datasets }}
         run: |
           read -r ACTION DATASETS < <(if [ -n "$INPUT_ACTION" ]; then echo "$INPUT_ACTION $INPUT_DATASETS"; else cat .github/nse-run; fi)
-          python -m engine.nse_history "$ACTION" --datasets "${DATASETS:-all}"
+          python -m engine.nse_history "$ACTION" --datasets "${DATASETS:-all}" --max-minutes 270
