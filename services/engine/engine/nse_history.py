@@ -479,7 +479,7 @@ INDEX_SIDES = ("future_index_long", "future_index_short", "option_index_call_lon
 
 def title_date(line: str) -> date | None:
     """The "as on" date in a participant file's title, however it is written."""
-    for pattern, order in ((r"([A-Za-z]{3,9})\.? *(\d{1,2})[ ,]+(\d{4})", (1, 0, 2)),
+    for pattern, order in ((r'([A-Za-z]{3,9})\.? *(\d{1,2})[ ,"]+(\d{4})', (1, 0, 2)),
                            (r"(\d{1,2})[- ]([A-Za-z]{3,9})[-, ]+(\d{4})", (0, 1, 2)),
                            (r"(\d{1,2})[-/](\d{1,2})[-/](\d{4})", (0, 1, 2))):
         m = re.search(pattern, line)

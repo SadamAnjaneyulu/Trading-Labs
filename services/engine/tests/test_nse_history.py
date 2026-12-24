@@ -243,7 +243,7 @@ def test_a_download_cut_half_way_is_asked_again():
 
 
 def test_title_dates_are_read_however_written():
-    for line in ('"... as on Dec 23, 2026",,,', "as on December 23,2026", "as on 23-Dec-2026", "as on 23/12/2026"):
+    for line in ('"... as on Dec 23, 2026",,,', "as on December 23,2026", 'as on Dec 23,"2026""""",,,', "as on 23-Dec-2026", "as on 23/12/2026"):
         assert nh.title_date(line) == date(2026, 12, 23), line
     assert nh.title_date("Participant wise open interest") is None
 
