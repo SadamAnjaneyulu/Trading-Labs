@@ -4,7 +4,8 @@ run-name: "Groww history: ${{ inputs.action }}"
 # Downloads Groww's minute history into the private Hugging Face bucket. Started by hand from the Actions tab.
 # See docs/GROWW_HISTORY.md.
 # Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY, and for
-# everything except check-storage, rebuild and coverage also GROWW_API_KEY and GROWW_API_SECRET (approve the key that day).
+# everything except check-storage, rebuild and coverage also GROWW_API_KEY and GROWW_API_SECRET (approve the key that day),
+# or GROWW_TOTP_TOKEN and GROWW_TOTP_SECRET (Groww's docs disagree on whether these need the daily approval).
 
 permissions:
   contents: read
@@ -41,6 +42,9 @@ jobs:
       S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
       GROWW_API_KEY: ${{ secrets.GROWW_API_KEY }}
       GROWW_API_SECRET: ${{ secrets.GROWW_API_SECRET }}
+      # Optional. When both are set they are used in place of the key and secret above.
+      GROWW_TOTP_TOKEN: ${{ secrets.GROWW_TOTP_TOKEN }}
+      GROWW_TOTP_SECRET: ${{ secrets.GROWW_TOTP_SECRET }}
       PYTHONPATH: services/engine
       PYTHONUNBUFFERED: "1"
       ACTION: ${{ inputs.action }}
