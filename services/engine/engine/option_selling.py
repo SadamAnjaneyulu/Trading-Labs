@@ -22,8 +22,8 @@ Cycles    weekly : every option expiry once weekly expiries exist for the index 
           One trade at a time per series, no overlap. The cycle is dropped (and counted) when the expiry day is not
           stored, a needed price is missing, or the forecast is not ready.
 Entry     Close prices of the entry day, only strikes with at least one contract traded that day. Stops can only be
-          checked once a day on this data; there is no stop: every trade is held to expiry and settled at the final
-          settlement price, read from the expiring options' settle prices by put call parity on expiry day.
+          checked once a day on this data; there is no stop: every trade is held to expiry and settled at the expiry
+          day's closing level, read from the expiring options' last trades by put call parity.
 Strikes   width move M = F x sqrt(width variance). Short call: traded strike above F nearest F + k M; short put: traded
           strike below F nearest F - k M. k in (1, 1.5, 2).
           width "forecast": width variance = the HAR holding forecast.
@@ -233,11 +233,13 @@ def forward(chain: dict) -> tuple[float, float] | None:
 
 
 def final_price(chain: dict | None) -> float | None:
-    """Final settlement price from expiring options' settle prices on expiry day: K + C - P is the same for all."""
+    """The expiry day's closing index level from the expiring options: K + C - P at their last trades, the median
+    over strikes where both traded. (Their settle prices are not the intrinsic values in these files: a check
+    against the futures, run 51834141628, found them off by hundreds of points.)"""
     if not chain:
         return None
-    xs = [k + v["C"][1] - v["P"][1] for k, v in chain.items()
-          if "C" in v and "P" in v and np.isfinite(v["C"][1]) and np.isfinite(v["P"][1])]
+    xs = [k + v["C"][0] - v["P"][0] for k, v in chain.items()
+          if "C" in v and "P" in v and v["C"][2] > 0 and v["P"][2] > 0 and v["C"][0] > 0 and v["P"][0] > 0]
     return float(np.median(xs)) if xs else None
 
 

@@ -7,8 +7,8 @@ Data      NSE's daily index F&O files in the lake (nse/fo_index), NIFTY and BANK
           is intraday.
 Cycles    As option_selling.py: weekly (every option expiry once weeklies exist: Bank Nifty from 2016, Nifty from
           2019) and monthly (every futures expiry). Measured at the close of the first session after the previous
-          expiry, scored at that expiry's final settlement price S (from put call parity on the expiring options'
-          settle prices). Four series: index x cycle. No two cycles of a series overlap.
+          expiry, scored at the expiry day's closing level S (put call parity on the expiring options' last trades,
+          where both traded; this matched the same expiry's future within 1 basis point, run 51834141628). Four series: index x cycle. No two cycles of a series overlap.
 At entry  From that day's chain of the traded expiry, closes and open interest only:
           F    forward, K + C - P at the strike where call and put are nearest (both traded).
           M    move size: F x sqrt(point in time HAR holding forecast), as in option_selling.py.
@@ -39,6 +39,9 @@ Return    r = log(S / F) / (M / F): the move to expiry in forecast moves, so siz
           Candidate: the same plus the log of call wall OI over put wall OI. Both walk forward on earlier breaks
           (at least 40). Chance: bootstrap of the mean log loss gain over the rival (10,000).
           Pass: Holm chance < 5%, gain above zero in both halves.
+Fix       The first run (51833511700) read S from the expiring options' settle prices. Those are not intrinsic values
+          in these files (off by 2% to 3% against the futures), so every result in it is void. Found because the
+          index ended above its forward in only 30% of cycles. No rule was changed; the same 28 tries run again.
 Count     All 28 tries are corrected together (Holm). Earlier tries on these files (nse_ml_study.py, 4) are named
           beside the result; none of them were option chain features at expiry.
 Metrics   Where a trade exists: total trades, win rate, profit factor, Sharpe (scaled by cycles a year), return

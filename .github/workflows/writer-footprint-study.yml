@@ -3,6 +3,7 @@ name: Option writers footprint study
 # Direction to expiry, where expiry settles, which side breaks: three forecasts from the NIFTY and BANKNIFTY option
 # chains. Reads the stored NSE daily index F&O files, writes nothing to the lake and prints totals only (this
 # repository is public). The rules are fixed in services/engine/engine/writer_footprint.py.
+# Second run: the final price now comes from the options' last trades (see Fix in the rules).
 
 permissions:
   contents: read

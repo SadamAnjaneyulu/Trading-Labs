@@ -46,7 +46,7 @@ def made_up(seed=1):
             for k in range(-20, 21):
                 K = round(price / 100) * 100.0 + 100 * k
                 for right in ("CE", "PE"):
-                    p = bs(price, K, 1.2 * vol ** 2 * left, right == "CE")
+                    p = max(bs(price, K, 1.2 * vol ** 2 * left, right == "CE"), 0.05)
                     rows.append({"session_date": day, "instrument": "option", "symbol": "NIFTY", "expiry": e,
                                  "option_type": right, "strike": K, "open": p, "high": p, "low": p, "close": p,
                                  "settle": p, "volume": 10.0,
@@ -65,7 +65,9 @@ def store(tmp_path, rows) -> Lake:
 
 
 def test_final_price_and_payoff():
-    chain = {9900.0: {"C": (0, 150.0, 1), "P": (0, 0.0, 1)}, 10100.0: {"C": (0, 0.0, 1), "P": (0, 50.0, 1)}}
+    # settle prices are ignored: they are not intrinsic values in NSE's files
+    chain = {9900.0: {"C": (150.0, 999.0, 1), "P": (0.05, 1.0, 1)}, 10100.0: {"C": (0.05, 7.0, 1), "P": (50.0, 0.0, 1)},
+             10200.0: {"C": (0.05, 3.0, 0), "P": (150.0, 0.0, 1)}}
     assert study.final_price(chain) == pytest.approx(10050.0)
     entry = {9800.0: {"C": (260.0, 0, 1), "P": (10.0, 0, 1)}, 10000.0: {"C": (100.0, 0, 1), "P": (100.0, 0, 1)},
              10200.0: {"C": (20.0, 0, 1), "P": (220.0, 0, 1)}, 10400.0: {"C": (5.0, 0, 1), "P": (405.0, 0, 1)},
