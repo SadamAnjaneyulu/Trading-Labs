@@ -1,10 +1,36 @@
 # The next 15 minutes: NQ, ES, BTC, Nifty, Bank Nifty, Sensex
 
-**Not run on real data yet.** Rules and code: `services/engine/engine/next15_markets.py`, committed before the first run.
-Plain language rules: https://claude.ai/artifact/LGFozdN4SRcnPh3ZZmKGFQ
+**Run once on 25 December 2026** (https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51719405587).
+Rules and code: `services/engine/engine/next15_markets.py`, committed before the run.
+Rules and results in plain language: https://claude.ai/artifact/LGFozdN4SRcnPh3ZZmKGFQ
 
 Asks, at every 5 minute close: will price be higher 15 minutes later, will that move be one way or back and forth,
 how far will it move, and what followed eight "if X" events. Recent days of every market are kept unseen.
+
+## Result
+
+Days up to 30 June 2025 (NQ, ES, BTC) and 14 November 2024 (India). Later days are unread.
+
+| Market | Up or down | One way or choppy | Size |
+| --- | --- | --- | --- |
+| NQ | no | no | **yes** (line) |
+| ES | no | no | **yes** (line) |
+| BTC | **yes** (trees), far below cost | **yes** (trees) | not proven |
+| Nifty | no | no (trees missed the bar against the clock) | held, as in the earlier study |
+| Bank Nifty | no | no | held, as in the earlier study |
+| Sensex | no | no | beats both simple rules; short history, misses the bar against the clock |
+
+- Size error (QLIKE) was about 14 to 16% under the best simple rule on NQ, ES and the Indian indices.
+- BTC up: the tenth leaned up said 58% and got 57%; leaned down said 43% and got 44%. It also held started 5 minutes
+  later. The average move in the leaned direction was under 0.01%, against a 0.10% round trip.
+- X events that changed direction: only on BTC. After a sharp 15 minute drop the next 15 minutes closed up 58% of
+  the time (usual 50%, 1,103 days), and after the first close under yesterday's low 59% (465 days), though price
+  still fell on average in the second case.
+- 16 of the 18 passing events are about size. BTC moved 1.8 to 1.9 times usual after breaking yesterday's high or low.
+  NQ moved 0.78 times usual after first breaking the first 30 minutes' high. Nifty was quieter after the same (0.74)
+  and after breaking yesterday's high (0.68).
+- BTC has no paired market, so its passes had one check fewer. Ether and other coins were not tried. Two earlier
+  studies had read BTC's later days for other questions.
 
 ## Checked on made-up data (`services/engine/tests/test_next15_markets.py`)
 

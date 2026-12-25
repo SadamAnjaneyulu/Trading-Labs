@@ -9,9 +9,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:                        # temporary: the approved first run, removed right after
-    branches: [claude/project-thread-2r2qvf]
-    paths: [.github/workflows/next15-markets.yml]
 
 jobs:
   study:

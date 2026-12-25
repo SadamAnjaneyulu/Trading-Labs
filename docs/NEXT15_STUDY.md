@@ -1,5 +1,9 @@
 # Can the next 15 minutes be called?
 
+> **Correction, 25 December 2026:** the "up" pass below does not hold. Its rival, the share at each time of day, is
+> noisy enough for a model to beat it with no information. Against a rival that knows only the clock, Nifty's and Bank
+> Nifty's up gains were within luck (33% and 23%). See `NEXT15_MARKETS.md`.
+
 **Up or down: passed the rule, by very little. Range or directional: failed.** Rules and code:
 `services/engine/engine/next15_study.py`, committed before the first run on real data.
 Run: https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51248902097
