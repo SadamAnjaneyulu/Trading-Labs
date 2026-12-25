@@ -474,16 +474,6 @@ export type Outlook = {
   ranges: { day: RangeSpan; week: RangeSpan; vol_next: number; vol_usual: number };
   probabilities: { day: { name: string; all: Count; like: Count }[]; week: { name: string; all: Count }[]; close_at: "bottom" | "middle" | "top" };
 };
-export type PriceMonteCarlo = {
-  close: number; horizon: number; paths: number; returns: number; first: string; last: string; garch_needs: number | null;
-  edges: number[]; history: number[]; locked_from?: string | null;
-  methods: {
-    key: string; name: string; bands: Record<"p5" | "p25" | "p50" | "p75" | "p95", number[]>;
-    end: { p5: number; p50: number; p95: number }; highest: number; lowest: number; checked: { inside: number; of: number };
-    /** `sample` is some of the paths, `density` counts all of them by day and price step, `quantiles` are the 0th to the 100th. */
-    sample: number[][]; density: number[][]; quantiles: Record<"end" | "high" | "low", number[]>;
-  }[];
-};
 export type TradeMonteCarlo = {
   trades: number; runs: number; at: number[]; actual: { return_pct: number; drawdown_pct: number; equity: number[] };
   methods: {
@@ -504,8 +494,6 @@ type NiftyRecent = { nifty: Minute[]; vix: Minute[] };
 
 export const engine = {
   sessionProfile: (b: { market: string; symbol: string; before: string; recent?: Minute[] }) => post<import("./live/session").Profile>("/options/session-profile", b),
-  similar: (b: { today: string; held_from: string; held_to: string; mark: number; unit: string; match: string; gap: number; move: number; prev_close?: number; gap_band?: [number, number]; move_band?: [number, number] }) =>
-    post<import("./live/similar").Similar>("/markets/similar", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>
     post<Analysis>("/options/analyze", b),
@@ -552,7 +540,6 @@ export const engine = {
   blocks15: (b: { symbol: string; today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
     post<Blocks15>("/markets/blocks15", b),
   garch: (b: { market: string; symbol: string; before: string; ahead: number; recent?: Minute[] }) => post<import("./live/garch").GarchView>("/markets/garch", b),
-  priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number; recent?: Minute[] }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
   lakeHoldings: () => get<Holdings>("/lake/holdings", 60),

@@ -24,6 +24,8 @@ it("says calm or high against the instrument's own average", () => {
   expect(garchHeadline(v)).toContain("Volatility is high");
   expect(garchHeadline(v)).toContain("expected to fade");
   expect(garchHeadline({ ...v, next: 0.8 })).toContain("calm for this instrument and is expected to rise");
+  expect(garchHeadline({ ...v, har: 1.3 })).toContain("±1.30% by HAR, ±1.50% by GARCH");
+  expect(garchHeadline(v)).toContain("For sizing risk, not direction.");
 });
 
 it("reads the share of paths above a price from the quantiles", () => {

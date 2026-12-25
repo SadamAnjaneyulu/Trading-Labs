@@ -59,7 +59,7 @@ Corners come from `--r-ctl` and `--r-pane`: 0 and 2 px in light, 7 and 10 px in 
 | Section | Pages |
 | --- | --- |
 | Desk | What to test, strategy counts, what needs you, latest runs |
-| Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH, Monte Carlo, Order book, Past days |
+| Markets | An instrument list, and for the chosen one: Day view, Next day, Option chain, Volatility surface, GARCH, Order book, Past days |
 | Research | Agent, New test, Runs, Robustness, Performance, Factors, Import trades |
 | Strategies | All strategies, Pipeline, Paper trading, Live |
 | Portfolio | Portfolio (balance, P&L, orders), Brokers (connections), Prop desk, Prop sim |
