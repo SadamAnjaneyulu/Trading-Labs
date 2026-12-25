@@ -49,7 +49,7 @@ function Choice<T extends string>({ label, options, value, set }: { label: strin
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="w-24 flex-none text-[14px] text-mute">{label}</span>
-      <div role="group" aria-label={label} className="flex flex-wrap rounded-[6px] border border-line-strong p-0.5">
+      <div role="group" aria-label={label} className="flex flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => set(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
       </div>
     </div>
@@ -119,7 +119,7 @@ function Answer({ data: d }: { data: Similar }) {
           const close = at(s, "close")!;
           const [verdict, tone] = VERDICT[close.verdict];
           return (
-            <section key={s.unit} aria-label={BY[s.unit]} className="rounded-[8px] border border-line bg-panel px-4 py-3">
+            <section key={s.unit} aria-label={BY[s.unit]} className="rounded-[var(--r-pane)] border border-line bg-panel px-4 py-3">
               <h3 className="text-[14.5px] text-mute">{BY[s.unit]}{s.used.gap && `: gap ${ranged(s.unit, s.used.gap)}`}{s.used.move && `, move ${ranged(s.unit, s.used.move)}`}</h3>
               {s.n ? <>
                 <p className="mt-1 text-[19px] font-semibold leading-snug">{s.n} past {s.n === 1 ? "day" : "days"} looked like this at {d.time}. Nifty then closed higher on {close.up} ({share(close.up, close.n)}). On all days it did {pct01(close.base_up, 0)}.</p>

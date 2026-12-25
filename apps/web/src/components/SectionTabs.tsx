@@ -4,10 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { locate } from "@/lib/nav";
 
-/** A row of links. It wraps rather than scrolls, so no page is hidden off the edge on a phone. */
+/** A row of links. On a phone it scrolls sideways in one line, so the tabs never stack into a block. */
 export function TabRow({ label, tabs, current }: { label: string; tabs: { href: string; label: string }[]; current: string }) {
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-x-1 border-b border-line">
+    <nav aria-label={label} className="flex gap-x-0.5 overflow-x-auto border-b border-line">
       {tabs.map((t) => {
         const on = t.href === current;
         return (
@@ -15,7 +15,7 @@ export function TabRow({ label, tabs, current }: { label: string; tabs: { href: 
             key={t.href}
             href={t.href}
             aria-current={on ? "page" : undefined}
-            className={`-mb-px border-b-[3px] px-3 pb-2.5 pt-3 text-[15.5px] transition-colors ${on ? "border-accent font-semibold text-accent" : "border-transparent font-medium text-dim hover:text-text"}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2.5 text-[14.5px] transition-colors ${on ? "border-accent font-semibold text-text" : "border-transparent font-medium text-dim hover:text-text"}`}
           >
             {t.label}
           </Link>

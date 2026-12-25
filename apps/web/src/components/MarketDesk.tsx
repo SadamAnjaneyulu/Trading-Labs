@@ -25,6 +25,7 @@ const OPTION_VIEWS: Record<string, View> = {
   [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth", "/app/markets/positioning": "Positioning",
 };
 const KEY = "tl-instrument";
+const LIST_KEY = "tl-watchlist";
 const FIRST = WATCH[0].items[0];
 const id = (i: Instrument) => `${i.venue}:${i.symbol}`;
 
@@ -105,10 +106,13 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const [expiry, setExpiry] = useState("");
   const [paused, setPaused] = useState(false);
   const [coin, setCoin] = useState(true);
+  const [list, setList] = useState(true);
   useEffect(() => {
     try { setLast(parseInstrument(localStorage.getItem(KEY))); } catch { /* storage is blocked: open on the first instrument */ }
+    try { if (localStorage.getItem(LIST_KEY) === "0") setList(false); } catch { /* keep it shown */ }
     setReady(true);
   }, []);
+  const showList = (on: boolean) => { setList(on); try { localStorage.setItem(LIST_KEY, on ? "1" : "0"); } catch { /* nothing to remember it in */ } };
   const at = asked ?? last ?? FIRST, key = id(at);
   useEffect(() => {
     if (!asked) return;
@@ -138,13 +142,23 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
   return (
-    <div className="bg-panel lg:grid lg:min-h-[calc(100vh-57px)] lg:grid-cols-[280px_minmax(0,1fr)]">
-      <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={{ ...at, label }} go={go} /></div></aside>
+    <div className={`bg-panel lg:grid lg:min-h-[calc(100vh-53px)] ${list ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+      {list && (
+        <aside aria-label="Instruments" className="hidden border-r border-line lg:block">
+          <div className="sticky top-[53px] max-h-[calc(100vh-53px)] overflow-y-auto pb-6">
+            <div className="flex items-center justify-between pl-4 pr-1.5 pt-2 text-[13px] text-mute">Watchlist
+              <button type="button" className="btn-ghost btn-sm !px-2" aria-label="Hide the watchlist" title="Hide the watchlist" onClick={() => showList(false)}>‹</button>
+            </div>
+            <List at={{ ...at, label }} go={go} />
+          </div>
+        </aside>
+      )}
       <div className="min-w-0">
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
-          <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : label}</h1>
+          {!list && <button type="button" className="btn btn-sm hidden lg:inline-flex" onClick={() => showList(true)}>› Watchlist</button>}
+          <h1 className="text-[26px] font-semibold leading-tight tracking-[-.01em]">{past ? "Past days" : label}</h1>
           {!past && path === HOME && choices.length > 1 && (
-            <div role="group" aria-label="Price shown" className="flex rounded-[6px] border border-line-strong p-0.5">
+            <div role="group" aria-label="Price shown" className="flex rounded-[var(--r-ctl)] border border-line-strong p-0.5">
               {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
             </div>
           )}
@@ -169,7 +183,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
                 : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
-                <div role="group" aria-label="Which order book" className="flex w-fit rounded-[6px] border border-line-strong p-0.5">
+                <div role="group" aria-label="Which order book" className="flex w-fit rounded-[var(--r-ctl)] border border-line-strong p-0.5">
                   {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
                 </div>
               )}

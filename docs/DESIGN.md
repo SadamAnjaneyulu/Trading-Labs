@@ -5,15 +5,17 @@ The look and voice of the web app, and the rules that keep every page consistent
 
 ## Direction
 
-A broker terminal you can read. The site is used for hours by one person who reads quickly, so pages have one action
-colour, large plain type and thin lines instead of shadows. Light is white panes on a cool grey. Dark is neutral black.
+Two themes with one set of parts. Dark is the evidence terminal: graphite panes, amber for the action, soft corners.
+Light is the research report: white paper, ink for the action, square corners and hairline rules. The site is used for
+hours by one person who reads quickly, so pages have one action colour, large plain type and thin lines instead of shadows.
 
 1. **Green and red only ever mean money, pass and fail, or buyers against sellers in an order book.** The `caution`
-   colour is a warning: brown in light, pale yellow in dark.
-2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: petrol blue in light,
-   amber in dark. The second line is brown in light and pale grey in dark. Dark has no blue outside plots: its surfaces are
-   greys with equal red, green and blue.
-3. **Every plot carries a plain note**: what it shows, and what it cannot tell you. Use `Note`, or the plot's `hint`.
+   colour is a warning: ochre in light, pale yellow in dark.
+2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: ink in light, amber in
+   dark. No blue or violet anywhere, plots and heatmaps included.
+3. **Screens show live readings, not lessons.** A screen opens with one sentence on what is happening now, `LiveLine`.
+   How to read a plot belongs in the docs, so `Note` renders nothing. Facts about the data itself stay: a cut off
+   series, the dates a model was fitted on, a stale feed.
 4. **The answer comes first.** A result page opens with its verdict, then the numbers, then the evidence.
 
 ## Themes
@@ -26,28 +28,31 @@ Components never name a hex colour. They use the tokens, which hold a light and 
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `ink` | `#f3f6f7` | `#050505` | The page |
-| `desk` | `#f3f6f7` | `#171717` | Table heads and tinted areas inside a pane |
-| `panel` | `#ffffff` | `#0f0f0f` | Panes, tables, the top bar |
-| `raise` | `#ebf0f2` | `#222222` | Hover, selected, notes |
-| `line` / `line-soft` / `line-strong` | `#dce3e6` / `#ebf0f2` / `#b4c1c7` | `#2e2e2e` / `#1f1f1f` / `#525252` | Borders, row dividers, controls |
-| `text` / `dim` / `mute` | `#12232c` / `#435660` / `#5a6c76` | `#ededed` / `#b9b9b9` / `#999999` | Text, from strong to quiet |
-| `accent` / `accent-soft` | `#0b5f7a` / `#e2f0f4` | `#ffa028` / `#2e1f08` | Actions, links, first series |
-| `second` | `#9e5406` | `#cfcfcf` | Second series |
+| `ink` | `#ffffff` | `#08090a` | The page |
+| `desk` | `#f7f7f5` | `#0c0d0f` | Table heads and wells inside a pane |
+| `panel` | `#ffffff` | `#101113` | Panes, tables, the top bar |
+| `raise` | `#f3f3f1` | `#16181b` | Hover and selected |
+| `line` / `line-soft` / `line-strong` | `#e4e3df` / `#efeeea` / `#a9aaae` | `#22252a` / `#1a1c20` / `#3a3e44` | Borders, row dividers, controls |
+| `text` / `dim` / `mute` | `#141518` / `#4a4c52` / `#6c6e74` | `#ecebe8` / `#b4b1ab` / `#85827c` | Text, from strong to quiet |
+| `accent` / `accent-soft` | `#141518` / `#efefec` | `#ffa028` / amber at 12% | Actions, links, first series |
+| `second` | `#8a5d00` | `#cfcdc8` | Second series |
 | `bid` / `ask` | as `gain` / `loss` | as `gain` / `loss` | Order book sides |
-| `gain` / `loss` / `caution` | `#0a7446` / `#be2e27` / `#8a5a00` | `#26b089` / `#f6605c` / `#ffe066` | Outcomes only |
+| `gain` / `loss` / `caution` | `#0f7a4f` / `#b8322a` / `#8a5d00` | `#34c493` / `#f2695a` / `#e8c547` | Outcomes only |
 
-Heatmaps and surfaces take their colours from `lib/heat.ts`: Rainbow (blue low, red high) or Viridis, picked beside the
-plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number printed on them.
+Heatmaps and surfaces take their colours from `lib/heat.ts`: Amber (graphite low, amber high) or Red to green, picked
+beside the plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number
+printed on them.
 
-`calm` and `storm` (blue and orange) mark calm and high volatility days. They are data colours too, the same in both themes, and are used nowhere else.
+`calm` and `storm` (grey and amber) mark calm and high volatility days. They are data colours too, and are used nowhere else.
+
+Figures use IBM Plex Mono with tabular digits and a slashed zero (`.num`, `td.num`, `.figure`). Words use Anek Latin.
 
 3D plots share `Box3D`: the axes, the turning and the sliders. `Surface3D` puts a sheet in it and `Bars3D` puts bars.
 
 Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
 focus shows a 2 px outline on every control.
 
-Corners are 6 px on controls and 8 px on panes.
+Corners come from `--r-ctl` and `--r-pane`: 0 and 2 px in light, 7 and 10 px in dark.
 
 ## Places
 

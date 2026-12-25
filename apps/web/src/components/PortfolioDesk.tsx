@@ -298,7 +298,7 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
 
             <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
             {failed.length > 0 && (
-              <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-loss/35 bg-loss-soft px-4 py-3">
+              <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--r-pane)] border border-loss/35 bg-loss-soft px-4 py-3">
                 <p className="mr-auto min-w-0 text-[14.5px]">
                   <b className="font-semibold text-loss">{failed.length === 1 ? "1 order rejected" : `${failed.length} orders rejected`}.</b>{" "}
                   {failed[0].side} {failed[0].symbol}{failed[0].note && `: ${failed[0].note}`}

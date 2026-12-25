@@ -59,7 +59,7 @@ function ExecutionLine({ ex }: { ex: BacktestExecution }) {
 function OosBadge({ looks }: { looks: number | null | undefined }) {
   if (looks === null || looks === undefined) return null;
   return looks > 0 ? (
-    <p className="mb-2 rounded-[6px] border border-loss/40 bg-loss/10 px-3 py-2 text-[14.5px] text-loss">
+    <p className="mb-2 rounded-[var(--r-ctl)] border border-loss/40 bg-loss/10 px-3 py-2 text-[14.5px] text-loss">
       Contaminated out of sample: this window on this series was looked at {looks} time{looks === 1 ? "" : "s"} before, so it is no longer independent evidence.
     </p>
   ) : (
@@ -104,23 +104,23 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       <ParameterPlot rows={r.rows.map(x => ({ params: x.params, score: x.in_sample.sharpe }))} />
       {wf?.folds?.length ? <LinePlot title="Walk-forward test return (%)" labels={wf.folds.map(f => f.test[1])} values={wf.folds.map(f => f.test_metrics?.return_pct ?? null)} hint="Each point is a held-out fold. Check whether one period explains most of the gains." /> : null}
       <div className="mb-3 grid gap-2 text-[14.5px] sm:grid-cols-3">
-        <div className="rounded-[6px] border border-line bg-panel px-3 py-2">
+        <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Probability of overfitting (PBO)</div>
           <div className="num text-[15px]">{pbo ? pct(pbo.pbo * 100) : "Skipped"}</div>
           <div className="hint">{pbo ? `${pbo.n_splits} splits of the in sample returns` : "skipped" in r.pbo ? r.pbo.skipped : ""}</div>
         </div>
-        <div className="rounded-[6px] border border-line bg-panel px-3 py-2">
+        <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Best annual Sharpe from noise alone</div>
           <div className="num text-[15px]">{num(r.deflated_sharpe.null_best_sharpe_annual)}</div>
           <div className="hint">Expected top of {r.deflated_sharpe.n_trials} random tries; DSR per row below</div>
         </div>
-        <div className="rounded-[6px] border border-line bg-panel px-3 py-2">
+        <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Walk forward efficiency</div>
           <div className="num text-[15px]">{wf ? num(wf.efficiency?.wfe) : "Not run"}</div>
           <div className="hint">{wf ? `${wf.mode}, ${wf.n_folds} folds inside in sample, ${wf.efficiency?.oos_positive_folds ?? 0} positive` : "Add walk forward settings to run it"}</div>
         </div>
       </div>
-      <div className="table-scroll max-h-96 overflow-auto rounded-[6px] border border-line bg-panel">
+      <div className="table-scroll max-h-96 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
         <table className="table">
           <thead>
             <tr>
@@ -156,7 +156,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       {wf && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[14.5px] text-dim">Walk forward folds ({wf.n_folds}), picked by {wf.select_by.replace("_", " ")}</summary>
-          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[6px] border border-line bg-panel">
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
                 <tr><th>Fold</th><th>Train</th><th>Test</th><th>Picked</th>{SEVEN_HEADS.map((h) => <th key={h} className="text-right">{h}</th>)}</tr>
@@ -183,7 +183,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       {costs.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[14.5px] text-dim">Cost stress: profit factor and Sharpe after extra cost per trade</summary>
-          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[6px] border border-line bg-panel">
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
                 <tr>
@@ -208,7 +208,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       {r.rows.some((x) => x.monte_carlo?.runs) && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[14.5px] text-dim">Monte Carlo on in sample trades ({r.rows[0].monte_carlo?.runs} runs)</summary>
-          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[6px] border border-line bg-panel">
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
                 <tr>
@@ -247,7 +247,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       {r.regimes && "rule" in r.regimes && (
         <details className="mt-2">
           <summary className="cursor-pointer text-[14.5px] text-dim">Regimes: {r.regimes.lookback_sessions} session lookback, volatility terciles and trend</summary>
-          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[6px] border border-line bg-panel">
+          <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
                 <tr>
@@ -287,7 +287,7 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
         {r.is_end ? `, ${r.flagged_and_held_out_of_sample} kept the same sign after ${r.is_end}` : ""}.
       </p>
       {r.is_end && <OosBadge looks={r.oos_looks_before} />}
-      <div className="overflow-x-auto rounded-[6px] border border-line bg-panel p-3">
+      <div className="overflow-x-auto rounded-[var(--r-ctl)] border border-line bg-panel p-3">
         <svg viewBox={`0 0 ${w} ${h}`} className="h-40 w-full min-w-[480px]" role="img" aria-label="Mean return per bucket, in sample">
           <line x1={0} x2={w} y1={mid} y2={mid} stroke="var(--color-line)" />
           {vals.map((v, i) => {
@@ -311,7 +311,7 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
       </div>
       <details className="mt-2">
         <summary className="cursor-pointer text-[14.5px] text-dim">Every bucket ({r.buckets.length})</summary>
-        <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[6px] border border-line bg-panel">
+        <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
           <table className="table">
             <thead>
               <tr>
@@ -444,7 +444,7 @@ export function MlCard({ r }: { r: MlResult & { oos_looks_before?: number; prior
         {r.model} model, {r.mode} mode. Prediction quality out of fold (hit rate: share of calls on the right side; information coefficient: rank correlation of prediction and outcome, 0 means no skill).
         {r.prior_trials ? ` ${r.prior_trials} earlier ML combinations on this series are counted in the deflated Sharpe.` : ""}
       </p>
-      <div className="table-scroll mb-3 overflow-auto rounded-[6px] border border-line bg-panel">
+      <div className="table-scroll mb-3 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
         <table className="table">
           <thead>
             <tr><th>Model setting</th><th className="text-right">Hit rate IS</th><th className="text-right">Hit rate OOS</th><th className="text-right">IC IS</th><th className="text-right">IC OOS</th></tr>
@@ -496,7 +496,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
         {r.label}, combination {r.combination}: {Object.entries(r.params).map(([k, v]) => `${k} ${v}`).join(", ")}
         {r.in_sample_to ? `. In sample only, to ${r.in_sample_to}.` : "."}
       </p>
-      <div className="table-scroll mb-3 overflow-auto rounded-[6px] border border-line bg-panel">
+      <div className="table-scroll mb-3 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
         <table className="table">
           <thead><tr>{SEVEN_HEADS.map((h) => <th key={h} className="text-right">{h}</th>)}</tr></thead>
           <tbody><tr><SevenCells m={r.metrics as Seven} /></tr></tbody>
@@ -504,7 +504,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
       </div>
       <EquityCharts trades={r.curve} total={r.all} capital={r.capital ?? 0} />
       {d.trades ? (
-        <details open className="rounded-[6px] border border-line bg-panel p-3">
+        <details open className="rounded-[var(--r-ctl)] border border-line bg-panel p-3">
           <summary className="mb-2 cursor-pointer text-[14.5px] font-semibold">Deeper stats</summary>
           <StatGrid
             items={[
@@ -580,7 +580,7 @@ export function SeriesStatsCard({ r }: { r: SeriesStatsResult }) {
       {r.variance_ratios.length > 1 && (
         <LinePlot title="Variance ratio by lag" labels={r.variance_ratios.map((v) => `q ${v.q}`)} values={r.variance_ratios.map((v) => v.ratio)} hint="A random walk sits at 1." />
       )}
-      <div className="table-scroll overflow-auto rounded-[6px] border border-line bg-panel">
+      <div className="table-scroll overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
         <table className="table">
           <thead><tr><th>Lag q</th><th className="text-right">Variance ratio</th><th className="text-right">z</th><th className="text-right">p value</th></tr></thead>
           <tbody>

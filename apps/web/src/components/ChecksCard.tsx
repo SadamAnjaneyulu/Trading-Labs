@@ -50,7 +50,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
   return (
     <div className="mt-3 space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
-      {lossNote(r) && <p className="rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">{lossNote(r)}</p>}
+      {lossNote(r) && <p className="rounded-[var(--r-ctl)] border border-loss px-3 py-2 text-[14.5px] text-loss">{lossNote(r)}</p>}
 
       {r.idea && (
         <div className="text-[14.5px] text-dim">
@@ -66,7 +66,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
 
       <section>
         <h3 className="mb-2 text-[18px] font-semibold">The six tests, in order</h3>
-        <ol className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
+        <ol className="divide-y divide-line-soft rounded-[var(--r-pane)] border border-line bg-panel">
           {r.steps.map((s, i) => (
             <li key={s.key} className="flex gap-3.5 px-4 py-3">
               <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-[13.5px] font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>

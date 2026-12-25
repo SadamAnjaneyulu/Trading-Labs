@@ -53,7 +53,7 @@ export default async function Overview() {
       <h1 className="sr-only">Desk</h1>
       <IdeaBox agent={agent} />
 
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--r-pane)] border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
         {counts.map(([label, n]) => (
           <div key={label} className="flex flex-col-reverse justify-end bg-panel px-5 py-4">
             <dt className="text-[15px] text-dim">{label}</dt>

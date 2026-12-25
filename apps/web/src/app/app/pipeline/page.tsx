@@ -28,7 +28,7 @@ export default async function Pipeline() {
         {STAGES.map((st) => {
           const items = rows.filter((r) => r.stage === st.id);
           return (
-            <section key={st.id} aria-label={st.name} className="min-h-48 rounded-[6px] border border-line bg-panel p-3">
+            <section key={st.id} aria-label={st.name} className="min-h-48 rounded-[var(--r-ctl)] border border-line bg-panel p-3">
               <h2 className="flex items-baseline justify-between text-[15px] font-semibold">
                 {st.name} <span className={`num text-[14.5px] ${items.length ? "text-accent" : "text-mute"}`}>{items.length}</span>
               </h2>
@@ -36,7 +36,7 @@ export default async function Pipeline() {
               <ul className="space-y-2">
                 {items.map((s) => (
                   <li key={s.id}>
-                    <Link href={`/app/strategies/${s.id}`} className="block rounded-[6px] border border-line bg-desk p-3 transition-colors hover:border-line-strong">
+                    <Link href={`/app/strategies/${s.id}`} className="block rounded-[var(--r-ctl)] border border-line bg-desk p-3 transition-colors hover:border-line-strong">
                       <span className="block text-[15px] font-medium">{s.name}</span>
                       <span className="mt-1.5 flex flex-wrap gap-1">
                         <span className="chip">{s.market}</span>

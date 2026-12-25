@@ -74,10 +74,10 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
   const setting = (f: CardField) => <Setting key={`${f.key}=${f.value}#${refusals}`} field={f} disabled={busy} save={(key, value) => change({ [key]: value })} />;
 
   return (
-    <div className="mt-2 rounded-[6px] border border-line-strong px-3 py-3">
+    <div className="mt-2 rounded-[var(--r-ctl)] border border-line-strong px-3 py-3">
       {card.changes && card.changes.length > 0 && <p className="mb-3 text-[14.5px]"><span className="text-mute">Changed. </span>{card.changes.join(". ")}</p>}
       {problems.length > 0 && (
-        <div className="mb-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px]">
+        <div className="mb-3 rounded-[var(--r-ctl)] border border-loss px-3 py-2 text-[14.5px]">
           <p className="font-medium text-loss">Finish this before you run:</p>
           <ul className="mt-1 flex flex-col gap-3">
             {problems.map((p) => {
@@ -115,11 +115,11 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
       {card.code && (
         <details className="mt-3">
           <summary className="cursor-pointer text-[14.5px]">Show the AI&apos;s code</summary>
-          <pre className="mt-2 max-h-72 overflow-auto rounded-[6px] border border-line p-2 text-[13px]">{card.code}</pre>
+          <pre className="mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line p-2 text-[13px]">{card.code}</pre>
         </details>
       )}
       {card.notTested.length > 0 && (
-        <div className="mt-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">
+        <div className="mt-3 rounded-[var(--r-ctl)] border border-loss px-3 py-2 text-[14.5px] text-loss">
           <p className="font-medium">Check before you run:</p>
           <ul className="list-disc pl-5">{card.notTested.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>

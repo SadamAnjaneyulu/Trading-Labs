@@ -284,7 +284,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
       </section>
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="sticky bottom-12 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-[6px] border border-line bg-desk/95 px-4 py-3 backdrop-blur">
+      <div className="sticky bottom-12 z-10 -mx-1 flex flex-wrap items-center gap-3 rounded-[var(--r-ctl)] border border-line bg-desk/95 px-4 py-3 backdrop-blur">
         <button className={agent ? "btn" : "btn-primary"} type="submit" disabled={pending}>
           {pending && !confirming ? "Saving" : s.id ? "Save changes" : "Create strategy"}
         </button>

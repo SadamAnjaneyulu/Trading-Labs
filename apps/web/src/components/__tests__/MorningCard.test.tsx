@@ -24,7 +24,7 @@ describe("the 9:15 card", () => {
     expect(await screen.findByText(/A calm day is expected/)).toBeTruthy();
     expect(fetch).toHaveBeenCalledWith("/api/markets/morning?open=24000", expect.anything());
     expect(screen.getByText("+2 SD")).toBeTruthy();
-    expect(screen.getByText(/gives no range or trend call/)).toBeTruthy();
+    expect(screen.queryByText(/gives no range or trend call/)).toBeNull();
     expect(screen.getByText(/Expiry is now Tuesday/)).toBeTruthy();
     expect(screen.getByText(/held back: they are read here only as today's inputs/)).toBeTruthy();
   });

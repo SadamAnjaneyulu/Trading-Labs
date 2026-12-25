@@ -51,7 +51,7 @@ export function StockSearch({ go }: { go: (i: Instrument) => string }) {
         <input className="input" type="search" placeholder="Name or symbol, like Tata Steel" value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       {hits.length > 0 && (
-        <ul aria-label="Matching stocks" className="mt-2 max-h-[320px] overflow-y-auto rounded-[6px] border border-line-strong">
+        <ul aria-label="Matching stocks" className="mt-2 max-h-[320px] overflow-y-auto rounded-[var(--r-ctl)] border border-line-strong">
           {hits.map((s) => (
             <li key={s.code} className="border-b border-line-soft last:border-b-0">
               <Link href={to(s)} onClick={() => setText("")} className="block px-3 py-2 text-[15px] leading-snug hover:bg-raise">

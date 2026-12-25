@@ -139,7 +139,7 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
           )}
           {c.failed.length > 0 && <p className="text-[14.5px] text-caution">Step {c.failed.join(" and ")} did not pass. A pass here would not change that, and the days are used up all the same.</p>}
           {asked.length > 0 && (
-            <div className="rounded-[6px] border border-line p-3">
+            <div className="rounded-[var(--r-ctl)] border border-line p-3">
               <p className="text-[14.5px]">These rules ran on {c.ask.length > 0 && `an index that moves with ${instrumentName(c.instrument)}`}{c.ask.length > 0 && c.stocks.ask.length > 0 && " or on "}{c.stocks.ask.length > 0 && "a stock"}. If yours is the same kind of rule, those days are not fresh for it.</p>
               <SeenRows rows={asked} />
               <label className="mt-2 flex items-start gap-2 text-[15px]">

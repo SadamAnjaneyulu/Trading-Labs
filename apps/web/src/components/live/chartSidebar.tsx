@@ -30,7 +30,7 @@ export function Icon({ name }: { name: string }) {
   return <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICONS[name]} /></svg>;
 }
 
-const square = (on?: boolean) => `flex h-9 w-9 flex-none cursor-pointer items-center justify-center rounded-[6px] disabled:cursor-default disabled:opacity-30 ${on ? "bg-accent-soft text-accent" : "text-dim hover:bg-raise hover:text-text"}`;
+const square = (on?: boolean) => `flex h-9 w-9 flex-none cursor-pointer items-center justify-center rounded-[var(--r-ctl)] disabled:cursor-default disabled:opacity-30 ${on ? "bg-accent-soft text-accent" : "text-dim hover:bg-raise hover:text-text"}`;
 
 function Action({ icon, label, on, onClick, disabled }: { icon: string; label: string; on?: boolean; onClick: () => void; disabled?: boolean }) {
   return <button type="button" title={label} aria-label={label} aria-pressed={on} disabled={disabled} onClick={onClick} className={square(on)}><Icon name={icon} /></button>;
@@ -87,11 +87,11 @@ export function ChartSidebar(p: SidebarProps) {
       </div>
       {group && (
         <div role="menu" aria-label={group.name} style={{ top: Math.max(4, at) }}
-          className="absolute left-full z-30 ml-1 w-max min-w-[230px] rounded-[8px] border border-line-strong bg-panel p-1 shadow-lg">
+          className="absolute left-full z-30 ml-1 w-max min-w-[230px] rounded-[var(--r-pane)] border border-line-strong bg-panel p-1 shadow-lg">
           <p className="px-2.5 py-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">{group.name}</p>
           {group.tools.map((t) => (
             <button key={t} type="button" role="menuitem" onClick={() => choose(group.name, t)}
-              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[5px] px-2.5 py-2 text-left text-[14.5px] ${p.tool === t ? "bg-accent-soft font-semibold text-accent" : "text-text hover:bg-raise"}`}>
+              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[var(--r-ctl)] px-2.5 py-2 text-left text-[14.5px] ${p.tool === t ? "bg-accent-soft font-semibold text-accent" : "text-text hover:bg-raise"}`}>
               <Icon name={t} />{TOOL_NAMES[t]}
             </button>
           ))}

@@ -57,7 +57,7 @@ export default async function Login() {
           <p className="mt-2 text-[15px] leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
           <div className="mt-8 flex flex-col gap-3">
             {providerList.length === 0 && (
-              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-[14.5px] leading-relaxed text-caution">
+              <p role="alert" className="rounded-[var(--r-ctl)] border border-caution/35 bg-caution/10 px-3 py-2 text-[14.5px] leading-relaxed text-caution">
                 Sign in is not set up on this server yet. The owner needs to add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET, or the Google pair, to the environment.
               </p>
             )}

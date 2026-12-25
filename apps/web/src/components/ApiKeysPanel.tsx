@@ -88,7 +88,7 @@ export function ApiKeysPanel() {
       </form>
 
       {fresh && (
-        <div className="mb-4 rounded-[6px] border border-accent/50 bg-accent-soft p-3">
+        <div className="mb-4 rounded-[var(--r-ctl)] border border-accent/50 bg-accent-soft p-3">
           <p className="mb-2 text-[14.5px] font-medium">Copy this key now. It is shown once and only its fingerprint is stored.</p>
           <CopyBlock text={fresh} label="the API key" />
           <button type="button" className="btn btn-sm mt-2" onClick={() => setFresh(null)}>I saved it</button>

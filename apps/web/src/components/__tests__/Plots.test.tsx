@@ -40,7 +40,7 @@ it("uses the supplied domain for color and surface height, and marks clipped sca
   const fills = [...container.querySelectorAll("circle")].map((c) => c.getAttribute("fill"));
   expect(fills).toHaveLength(4);
   expect(new Set(fills).size).toBe(3);   // 20 and 25 share the top of the scale
-  expect(screen.getByText(/Higher implied volatility/)).toBeTruthy();
+  expect(screen.queryByText(/Higher implied volatility/)).toBeNull();
 });
 
 it("never leaves an old value on the inspected cell", () => {

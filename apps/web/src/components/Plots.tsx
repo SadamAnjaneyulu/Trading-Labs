@@ -103,7 +103,7 @@ export function Matrix({ grid, solid, title, xName, yName, unit = "", domain, st
   return <section className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <h3 className="text-[19px] font-semibold">{title}</h3>
-      <div className="ml-auto flex rounded-[6px] border border-line-strong p-0.5" role="group" aria-label={`How to show ${title}`}>{["Numbers","3D view"].map((name,i) =>
+      <div className="ml-auto flex rounded-[var(--r-ctl)] border border-line-strong p-0.5" role="group" aria-label={`How to show ${title}`}>{["Numbers","3D view"].map((name,i) =>
         <button type="button" className={button(view === !!i)} aria-pressed={view === !!i} key={name} onClick={() => setView(!!i)}>{name}</button>)}</div>
     </div>
     <div className="num flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[14px] text-dim">
@@ -121,7 +121,7 @@ export function Matrix({ grid, solid, title, xName, yName, unit = "", domain, st
     {view ? sheet ? <Surface3D solid={sheet} title={title} heat={heat} scale={scale} range={[min, max]} />
       : <p className="hint">A surface needs at least two values on each side. The numbers are in the other view.</p>
       : <p className="num text-[14.5px] text-dim">{spot && z[spot[0]]?.[spot[1]] !== undefined ? label(...spot) : "Inspect any cell for its coordinates."}</p>}
-    {!view && <div className="table-scroll max-h-[30rem] overflow-auto rounded-[6px] border border-line">
+    {!view && <div className="table-scroll max-h-[30rem] overflow-auto rounded-[var(--r-ctl)] border border-line">
       <table className="table"><thead><tr><th>{yName} / {xName}</th>{x.map(v => <th key={v} className="!text-right">{v}</th>)}</tr></thead>
         <tbody>{z.map((row,i) => <tr key={y[i]}><td className="sticky left-0 bg-panel font-medium">{y[i]}</td>{row.map((v,j) =>
           <td key={x[j]} className="num" title={label(i,j)} onPointerMove={() => setSpot([i,j])} onClick={() => setSpot([i,j])}

@@ -94,7 +94,7 @@ function AutoRules({ account, values }: { account: Account; values: (RuleValue &
   return (
     <>
       {changed.length > 0 && (
-        <ul className="mb-2 list-disc rounded-[6px] border border-caution/35 px-4 py-2.5 pl-9 text-[15px] text-caution">
+        <ul className="mb-2 list-disc rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 pl-9 text-[15px] text-caution">
           {changed.map((v) => (
             <li key={v.field}>
               Changed by itself on {v.changedAt}: {FIELD_NAMES[v.field]} was {fieldValue(v.field, v.base)}, now {fieldValue(v.field, v.value!)}.{" "}
@@ -159,7 +159,7 @@ function WatchNote({ watch }: { watch: RuleWatch | undefined }) {
     return <p className="hint">The daily check has not read this firm&apos;s rule pages yet, so a rule change would not show here.</p>;
   if (watch.changed.length)
     return (
-      <div className="rounded-[6px] border border-caution/35 px-4 py-2.5 text-[15px] text-caution">
+      <div className="rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 text-[15px] text-caution">
         <p>Numbers changed on {firmById(watch.firm)?.name}&apos;s rule pages after the rules here were checked. Read the page before relying on these results.</p>
         <ul className="mt-1 list-disc pl-5">
           {watch.changed.map((c) => (

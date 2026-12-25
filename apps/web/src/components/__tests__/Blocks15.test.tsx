@@ -37,7 +37,7 @@ describe("the 15 minute ranges", () => {
     const text = () => document.body.textContent!;
     expect(text()).toContain("09:30 to 09:45: fixed at 09:30 from 24,100");
     expect(text()).toContain("0 of 1 finished blocks");                 // 80%: the first block went to 24,035, over 24,030
-    expect(text()).toContain("not which way");
+    expect(text()).not.toContain("not which way"); // teaching notes are kept off the screen
     fireEvent.click(screen.getByRole("button", { name: "90%" }));
     expect(text()).toContain("1 of 1 finished blocks");
   });
