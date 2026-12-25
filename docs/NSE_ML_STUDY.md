@@ -45,6 +45,34 @@ random in time, but they add more error than they remove, so they fail.
 
 - The ridge line's direction calls were better than shuffled calls over all 1,645 days, but it lost money in the
   later half. That is not something to trade.
-- Which inputs carried the first half was not examined. Looking now would be a new search on days already used.
 - The 160 unseen sessions, 18 November 2024 to 9 July 2025, were not opened.
 - Per the rules: not retuned on these days.
+
+## Why the ridge line faded (looked at afterwards, not a test)
+
+The owner asked to improve the simple model, so the same forecasts were taken apart
+(`services/engine/engine/nse_ml_diagnose.py`, run 51703908780). These days are already used: what follows suggests
+ideas and proves nothing.
+
+Percent of price per trade. Cost is 0.053.
+
+| Year | Trades | Right | Before cost | After cost |
+|---|---:|---:|---:|---:|
+| 2018 (from 9 Feb) | 218 | 53.7% | 0.076 | 0.023 |
+| 2019 | 244 | 53.3% | 0.066 | 0.013 |
+| 2020 | 252 | 54.8% | 0.186 | 0.133 |
+| 2021 | 225 | 57.8% | 0.053 | 0.000 |
+| 2022 | 248 | 53.2% | 0.068 | 0.015 |
+| 2023 | 241 | 47.3% | -0.009 | -0.062 |
+| 2024 (to 12 Nov) | 217 | 53.5% | 0.025 | -0.028 |
+
+- **2020 made all the profit.** It earned 33.6%; the other years together lost 9.1% after cost.
+- **Few days.** Before cost the run summed to 111.7%; the best 10 trades were 50.7 of it, the best 30 were 93.6.
+- **Stronger calls were not better.** By forecast strength there is no order, and after July 2021 the strongest
+  fifth did worst. Skipping weak calls has no support.
+- **Neither side is the problem.** Long and short calls both weakened.
+- **Inputs faded.** Correlation with the next open-to-close move, first half then second: call wall distance 0.14 to
+  -0.02, FII futures change 0.11 to -0.02, Client futures change -0.09 to -0.01. Today's return (-0.05, -0.09) and
+  FII put change (-0.04, -0.05) kept their sign. All are small.
+- **Overnight gap.** The calls lost 0.035% a day in the gap in the first half and gained 0.030% in the second, so
+  more of the move may now happen before the open. Weak evidence: it includes the market's usual overnight drift.
