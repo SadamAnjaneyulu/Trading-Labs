@@ -98,13 +98,6 @@ const DAY: Record<string, string> = {
   "Missing bars": "Some minutes are missing, so the day cannot be read.",
 };
 
-function Facts({title, rows, children}: {title: string; rows: [string, React.ReactNode][]; children?: React.ReactNode}) {
-  return <section className="min-w-0"><h3 className="mb-1 text-title font-semibold">{title}</h3>
-    <dl>{rows.map(([k,v]) => <div key={k} className="flex items-baseline justify-between gap-4 border-b border-line-soft py-2.5 text-body"><dt className="text-dim">{k}</dt><dd className="num text-right font-semibold">{v}</dd></div>)}</dl>
-    {children}
-  </section>;
-}
-
 const dayOf = (at: number, venue: Venue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
 type View = "morning" | "blocks" | "during" | "next" | "record";
@@ -298,10 +291,29 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   ];
 
   return <section className="space-y-5" aria-label={name}>
-    <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <strong className="text-page font-semibold leading-none">{price(newest)}</strong>
-      {!gap && <span className={`text-lead ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
-      <span className="ml-auto text-label text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+    <div className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pb-4">
+      <div className="num">
+        <strong className="block text-[34px] font-medium leading-none tracking-[-.02em]">{price(newest)}</strong>
+        <span className="mt-1.5 block text-label">
+          {!gap && <span className={change < 0 ? "text-loss" : "text-gain"}>{change > 0 ? "+" : ""}{pct01(change,2)} </span>}
+          <span className="text-mute">{state}, {data?.source}, {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+        </span>
+      </div>
+      <dl className="flex flex-wrap gap-y-2 sm:ml-auto">
+        {([
+          ["Regime", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime, false],
+          ["Efficiency", gap || bars.length < 15 ? "n/a" : pct01(efficiency,0), true],
+          ["Swings vs usual", sample && sample.rv50 > 0 ? `${(rv/sample.rv50).toFixed(2)}x` : "n/a", true],
+          ["Usual rise left", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "n/a", true],
+          ["Usual fall left", sample ? pct01(sample.low,2) : "n/a", true],
+          ["First 15 min", !gap && bars.length >= 15 ? `${price(lo)} to ${price(hi)}` : "n/a", true],
+        ] as [string, string, boolean][]).map(([k, v, n]) => (
+          <div key={k} className="border-l border-line px-4 first:border-l-0 sm:first:border-l">
+            <dt className="text-caption text-mute">{k}</dt>
+            <dd className={`text-body font-medium ${n ? "num" : ""}`}>{v}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
     <h2 className="flex items-baseline gap-2.5 rounded-[var(--r-pane)] border border-line bg-panel px-3.5 py-2.5 text-lead font-medium leading-snug">
       <span aria-hidden className={`size-[7px] flex-none self-center rounded-full ${delayed || shut || stored ? "bg-mute" : "bg-gain shadow-[0_0_0_3px_var(--color-gain-soft)]"}`} />
@@ -331,17 +343,5 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     <Note>{basis.length ? basis.join(" ") : shut ? "The session is over." : "Turn on a line above to see it on the chart, with what it rests on."} {!delayed && !shut && explanation}</Note>
     {full}
     {share && <Book {...live}/>}
-    <details className="border-t border-line pt-4">
-      <summary className="cursor-pointer text-title font-semibold">Today in numbers</summary>
-    <div className="grid gap-x-10 gap-y-6 pt-4 md:grid-cols-2 xl:grid-cols-3">
-      <Facts title="What the day looks like" rows={[
-        ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
-        ["Moves that went somewhere", gap || bars.length < 15 ? "—" : pct01(efficiency,0)],
-        ["Swings against a usual day", sample && sample.rv50 > 0 ? `${(rv/sample.rv50).toFixed(2)} times` : "—"],
-        ["Most it usually rises from here", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "—"],
-        ["Most it usually falls from here", sample ? pct01(sample.low,2) : "—"],
-      ]}>{!sample && profile && <p className="hint mt-2">{shut ? "The session has ended." : paused || delayed || gap ? "The past-days comparison is off for now." : profiled.error || "Reading past sessions."}</p>}</Facts>
-    </div>
-    </details>
   </section>;
 }
