@@ -21,7 +21,7 @@ it("puts each address in one section", () => {
   expect(at("/app/runs/abc")).toBe("Research / Runs");
   expect(at("/app/gates")).toBe("Settings / Gates");
   expect(at("/app/markets")).toBe("Markets / Day view");
-  expect(at("/app/markets/montecarlo")).toBe("Markets / Monte Carlo");
+  expect(at("/app/markets/garch")).toBe("Markets / GARCH");
   expect(at("/app/labrador")).toBeNull();
 });
 
@@ -36,7 +36,7 @@ it("keeps every page of the app reachable from a menu item or its tabs", () => {
 
 it("finds a page by its name or by another word for it", () => {
   const find = (text: string, admin = false) => findPages(text, admin).map((p) => p.label);
-  expect(find("monte carlo")).toEqual(["Monte Carlo"]);
+  expect(find("monte carlo")).toEqual([]);
   expect(find("greeks")).toEqual(["Option chain"]);
   expect(find("smile")).toEqual(["Volatility surface"]);
   expect(find("groww live")).toEqual([]);

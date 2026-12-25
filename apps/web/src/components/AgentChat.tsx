@@ -96,7 +96,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/app/validate": "validation tools", "/app/gates": "gates", "/app/funded": "funded lab", "/app/data": "market data",
   "/app/live": "live and paper", "/app/settings": "settings", "/app/assistant": "research agent",
   [NEW_STRATEGY_PATH]: "new strategy", "/app/markets": "live market",
-  "/app/markets/chain": "option chain", "/app/markets/volatility": "volatility surface", "/app/markets/garch": "GARCH forecast", "/app/markets/montecarlo": "Monte Carlo", "/app/markets/book": "order book",
+  "/app/markets/chain": "option chain", "/app/markets/volatility": "volatility surface", "/app/markets/garch": "GARCH forecast", "/app/markets/book": "order book",
   "/app/runs": "test runs",
 };
 

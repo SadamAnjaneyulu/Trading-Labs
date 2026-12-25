@@ -68,7 +68,8 @@ function Drawn({ v }: { v: GarchView }) {
       <HeldBack last={v.last} from={v.locked_from} />
       <Verdict bad={false}>{garchHeadline(v)}</Verdict>
       <Metrics items={[
-        { label: "Usual move, next session", value: `±${v.next.toFixed(2)}%`, note: `±${price((v.close * v.next) / 100)} on a close of ${price(v.close)}` },
+        ...(v.har != null ? [{ label: "Usual move, next session (HAR)", value: `±${v.har.toFixed(2)}%`, note: `±${price((v.close * v.har) / 100)} on a close of ${price(v.close)}` }] : []),
+        { label: "Usual move, next session (GARCH)", value: `±${v.next.toFixed(2)}%`, note: `±${price((v.close * v.next) / 100)} on a close of ${price(v.close)}` },
         { label: "Bad day, 1 in 20", value: `−${(v.loss * v.next - v.mean).toFixed(2)}%`, note: "Value at risk for the next session" },
         { label: "Volatility a year", value: `${(v.next * Math.sqrt(v.year)).toFixed(1)}%`, note: `${v.year} days a year, to compare with IV` },
         { label: "Average volatility", value: `${v.flat.toFixed(2)}%`, note: `A day, over ${v.dates.length} days` },

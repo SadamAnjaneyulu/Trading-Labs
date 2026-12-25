@@ -1,7 +1,7 @@
 /** Reading the engine's GARCH view of one instrument. Every size is in percent. Pure. */
 export type GarchView = {
   first: string; last: string; close: number; year: number; dates: string[]; returns: number[]; sigma: number[];
-  mean: number; flat: number; next: number; slot_share: number;
+  mean: number; flat: number; next: number; har: number | null; slot_share: number;
   slots: { minutes: number; from: string[]; to: string[]; moves: (number | null)[][] };
   fit: { omega: number; alpha: number; beta: number; persistence: number; long_run: number; half_life: number };
   ahead: number[]; band: number; loss: number;
@@ -37,11 +37,12 @@ export function afterMove(v: Pick<GarchView, "fit" | "next" | "mean">, move: num
   return [v.next, ...Array.from({ length: Math.max(0, days - 1) }, (_, k) => Math.sqrt(long + (h - long) * persistence ** k))];
 }
 
-/** Whether the next session is a high volatility one, and which way the forecast leans from there. */
+/** The next session's usual move for sizing risk: HAR first, GARCH beside it, and which way volatility leans. */
 export function garchHeadline(v: GarchView): string {
   const high = v.next > v.flat, later = v.ahead[Math.min(20, v.ahead.length - 1)] - v.next;
   const lean = Math.abs(later) < 0.05 * v.next ? "and is expected to stay about there" : later > 0 ? "and is expected to rise back towards normal" : "and is expected to fade";
-  return `GARCH expects the next session to stay within ${v.next.toFixed(2)}% either way on about 2 days in 3. Volatility is ${high ? "high" : "calm"} for this instrument ${lean}.`;
+  const usual = v.har != null ? `Usual move next session: ±${v.har.toFixed(2)}% by HAR, ±${v.next.toFixed(2)}% by GARCH.` : `Usual move next session: ±${v.next.toFixed(2)}% by GARCH.`;
+  return `${usual} Volatility is ${high ? "high" : "calm"} for this instrument ${lean}. For sizing risk, not direction.`;
 }
 
 /** The share of simulated paths beyond `price`, read from 101 evenly spaced quantiles. */

@@ -11,18 +11,16 @@ import { BookStudy } from "./BookStudy";
 import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
 import { GarchPanel } from "./live/GarchPanel";
-import { PriceSimulation } from "./live/PriceSimulation";
 import { SessionPanel } from "./live/SessionPanel";
-import { SimilarDays } from "./live/SimilarDays";
 import { VixRealised } from "./live/VixRealised";
 import { StoredNext, StoredSeries, StoredUS } from "./live/StoredUS";
 import { OrderBook } from "./OrderBook";
 import { TabRow } from "./SectionTabs";
 
 const TABS = SECTIONS.find((s) => s.label === "Markets")!.tabs;
-const HOME = "/app/markets", PAST = "/app/markets/past", GARCH = "/app/markets/garch", MONTE = "/app/markets/montecarlo";
+const HOME = "/app/markets", PAST = "/app/markets/past", GARCH = "/app/markets/garch";
 const OPTION_VIEWS: Record<string, View> = {
-  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", [MONTE]: "MonteCarlo", "/app/markets/book": "Depth", "/app/markets/positioning": "Positioning",
+  [HOME]: "Day", "/app/markets/chain": "Pricing", "/app/markets/volatility": "Volatility", [GARCH]: "Garch", "/app/markets/book": "Depth", "/app/markets/positioning": "Positioning",
 };
 const KEY = "tl-instrument";
 const LIST_KEY = "tl-watchlist";
@@ -137,8 +135,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const series = share ? new URLSearchParams({ market: "nse", symbol: share.symbol }).toString()
     : at.venue === "us" ? "" : sessionInput(at.venue, at.stock ? "stock" : at.venue === "india" ? "cash" : kind === "perp" ? "perp" : "spot", at.symbol).profile;
   const stored = Object.fromEntries(new URLSearchParams(series)) as { market?: string; symbol?: string };
-  const study = path === GARCH ? (s: { market: string; symbol: string }) => <GarchPanel key={`${s.market}:${s.symbol}`} market={s.market} symbol={s.symbol} />
-    : path === MONTE ? (s: { market: string; symbol: string }) => <PriceSimulation key={`${s.market}:${s.symbol}`} market={s.market} symbol={s.symbol} /> : null;
+  const study = path === GARCH ? (s: { market: string; symbol: string }) => <GarchPanel key={`${s.market}:${s.symbol}`} market={s.market} symbol={s.symbol} /> : null;
   const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
   return (
@@ -195,7 +192,6 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
           {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
             : sessions ? study(sessions)
             : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
-          {ready && path === "/app/markets/similar" && <SimilarDays paused={paused} nifty={at.venue === "india" && at.symbol === "NIFTY" && !at.stock} />}
           {ready && path === "/app/markets/volatility" && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <VixRealised />}
         </div>
       </div>

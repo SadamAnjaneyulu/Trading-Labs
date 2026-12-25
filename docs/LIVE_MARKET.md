@@ -1,6 +1,6 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, Similar days ([what followed days like this one](SIMILAR_DAYS.md), Nifty only), GARCH, Monte Carlo, Order book and Past days. The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US markets) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, GARCH, Order book and Past days. Monte Carlo and Similar days were removed on 25 December 2026 after they failed outcome checks ([MODEL_CHECK.md](MODEL_CHECK.md), [MODEL_FIX.md](MODEL_FIX.md)). The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ The engine needs matching one-minute history for the selected index, stock short
 
 ## Live and stored data
 
-Live pages show data up to now. Stored history holds what was last downloaded, and nothing downloads it daily. So the live forecasts (the 9:15 card, during the day, next 15 minutes, past day levels and Next session) read the latest finished sessions, up to 12 weekdays, from the signed in person's ICICI login and add them to the stored days for that request only. Nothing is written to storage. They are added only when they join on to the last stored day, so a gap is never skipped over. Without a login, or if ICICI fails, only stored days are used and the date they end on is shown. The stored-days GARCH and Monte Carlo pages get the same top-up for India; the VIX tab does not. A held back window still stops them.
+Live pages show data up to now. Stored history holds what was last downloaded, and nothing downloads it daily. So the live forecasts (the 9:15 card, during the day, next 15 minutes, past day levels and Next session) read the latest finished sessions, up to 12 weekdays, from the signed in person's ICICI login and add them to the stored days for that request only. Nothing is written to storage. They are added only when they join on to the last stored day, so a gap is never skipped over. Without a login, or if ICICI fails, only stored days are used and the date they end on is shown. The stored-days GARCH page gets the same top-up for India; the VIX tab does not. A held back window still stops them.
 
 ## Charts
 
@@ -60,7 +60,9 @@ Opened under the chart on the Day view. It reads finished sessions only (stored,
 
 ## GARCH
 
-It reads finished past sessions (stored ones, plus for India the latest from ICICI), never today and never a held back out of sample window, so it works with the market closed. The maths is in `services/engine/engine/garch.py`, on the GARCH(1,1) fit in `options.py`. It forecasts the size of the next move, not its direction.
+It reads finished past sessions (stored ones, plus for India the latest from ICICI), never today and never a held back out of sample window, so it works with the market closed. The maths is in `services/engine/engine/garch.py`, on the GARCH(1,1) fit in `options.py`. It forecasts the size of the next move, not its direction, and is meant for sizing risk.
+
+- **Usual move.** HAR first (`nextday.har_forecast` on each day's 5 minute moves plus the overnight gap, scaled to a close to close move by the last 250 days), GARCH beside it. In the outcome checks HAR beat one flat volatility on NIFTY, BANKNIFTY and SENSEX; neither beat a plain 20 day average. GARCH's 2 sigma band held about 19 days in 20; its 1 sigma band held about 3 in 4, not 2 in 3.
 
 - **3D bars.** One bar is the size of the real move in one equal part of one session (25 minutes for India, 30 for US shares, 60 for crypto and US futures). A day is a high volatility day when its forecast is above the volatility of the whole period, so no threshold was picked by hand. The line is the daily forecast scaled to one bar: `σ × √(mean squared bar move ÷ mean squared daily move)`. Overnight gaps count in the forecast and have no bar.
 - **Bands.** Each day's move inside ±2σ, once with one constant volatility and once with that day's GARCH forecast. The fit has seen these days.
@@ -70,10 +72,6 @@ It reads finished past sessions (stored ones, plus for India the latest from ICI
 - **Against options.** With a live option chain, GARCH volatility to expiry beside ATM IV.
 - **Limits.** Falls and rises of one size count alike, shocks are taken as bell shaped, and it cannot see an event coming.
 
-## Monte Carlo
-
-On the Monte Carlo tab, four methods draw future daily closes from stored days (bell curve, shuffled days, blocks of 5 days, GARCH with past shocks). Each shows how often its 8 in 10 band held from earlier starting days. 150 paths are drawn, and the 3D bars, the end counts and the chance of a price use all 10,000. With a live option chain the tab also simulates prices at expiry. On a stored run's page, four replays of its trades (new order, drawn again, runs of 5, 1 in 10 missed). Replays measure luck, not edge.
-
 ## Reading options
 
 `MarketDesk` owns the instrument list and the tabs, and stays mounted while tabs change, so the feed opens once. It passes `LiveOptions` the `view` to draw. Every tab is listed before any quote arrives.
@@ -82,7 +80,7 @@ On the Monte Carlo tab, four methods draw future daily closes from stored days (
 - **Pricing** compares the bid, ask and midpoint with a fair price from a smooth curve fitted to each expiry of the current chain. Select a strike to see the Greeks and available book. The forward comes from put-call parity. IV and Greeks use Black-76 at each strike's own implied volatility. Check the editable rate before interpreting prices.
 - **Volatility** opens on a 3D surface that turns and tilts; the other view is a table of numbers with the same colours. The floor is strike as a percent of each expiry's forward against days to expiry on a square root scale. The sheet passes through every out of the money quote: a monotone cubic between strikes, a straight line in total variance between expiries, and nothing beyond the quotes. Crypto sends up to six expiries spread from the nearest to the furthest, India three. `lib/solid.ts` builds the sheet and `Surface3D` draws it with WebGL. The table keeps the 15 shared strikes nearest the money, so its range can be narrower. The notes compare near and later expiries, and state the selected expiry's skew now and at the previous close. A near-term premium can point to an event. Skew alone cannot establish direction.
 - **Depth** shows visible size across up to five levels. Positive imbalance means larger displayed bids. This measure cannot identify hidden orders or predict whether resting orders will stay.
-- **GARCH and Monte Carlo** show expiry scenarios from daily returns using GARCH and, when the fit passes checks, Heston. The saved snapshot identifies which chain and closes were used. The scenarios serve a different horizon from the remaining-session estimate.
+- **GARCH** shows GARCH volatility to expiry beside ATM IV. The saved snapshot identifies which chain and closes were used.
 
 ### Skew
 
@@ -106,17 +104,16 @@ The maths is `services/engine/engine/skew.py`; the fetch is `apps/web/src/lib/li
 - Volatility: the one day move option prices imply, and whether puts or calls cost more.
 - GARCH: the move since the last daily close as a share of a usual day. The price now is the option implied forward less the carry to expiry, so it is not the index print.
 - **Simulation to the close**: taken off on 25 December 2026. Checked on stored NIFTY, BANKNIFTY and SENSEX days up to 14 November 2024, it did not beat the site's touch odds, its odds above 70% came true about 61% of the time, and its close bands were no better than a plain normal band (`docs/MC_CHECK.md`). `lib/live/intraday.ts` still sizes the session for the GARCH tab when there are no option quotes.
-- Monte Carlo: paths from the price now, drawn from real past days five in a row with the drift taken out, over 1 to 20 sessions. The daily closes are ICICI's or Binance's finished days, used as inputs only.
-- Monte Carlo: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal), so nothing is simulated. Touching starts at today's price; finishing is judged around the option implied forward. These are option implied odds and have not been checked against outcomes.
+- Volatility: odds of touching and of finishing beyond a price, within one day or by expiry. It is a closed formula on the at the money volatility (lognormal), so nothing is simulated. Touching starts at today's price; finishing is judged around the option implied forward. In the outcome check on NIFTY the finish odds held within 2 points and beat the same odds on GARCH volatility; the touch odds ran 5 to 8 points high.
 - GARCH also shows what tomorrow's usual move becomes if today ends at the price now.
 
-The pages built from stored days (GARCH history, Monte Carlo from past days, India VIX against what Nifty did) and the Heston numbers are folded under "More" where a live reading exists. Stocks and US markets have no live reading, so their pages stay open.
+The pages built from stored days (GARCH history, India VIX against what Nifty did) and the Heston numbers are folded under "More" where a live reading exists. Stocks and US markets have no live reading, so their pages stay open.
 
 The volatility surface keeps to expiries within 45 days, or the two nearest where there are fewer (Bank Nifty is monthly). Options exist for indexes only; stocks have no option readings.
 
 **Fair curve.** Gaps are measured from a sixth degree curve through one expiry's out of the money implied volatilities, in strike distance counted in standard deviations (`ln(K/F) / (ATM IV √T)`), fitted to make the misses in price small (each volatility miss is multiplied by vega). It needs twelve quotes and says nothing about strikes beyond them. It replaced Heston as the comparison line on 24 December 2026. On 180 stored Nifty snapshots Heston's typical gap was 1.06 points; its shape could not follow the smile. On 358 snapshots, guessing a quote the curve was not fitted to, the typical miss was 0.19 points for this curve, 0.28 for a fourth degree one and 0.43 for SVI. Those snapshots use last trades, not bid and ask, from June 2023 to November 2024, Nifty only. The curve is not forced to be free of arbitrage, and a price gap is an in-sample residual. The curve is trusted when its typical (median) miss is within half the typical bid ask gap. A strike is flagged only when it is outside its own half gap and also over 3 times the typical miss, so a quote can sit outside its spread without a flag. The desk suppresses flags on stale or disconnected feeds, too few strikes or forward pairs, or an untrusted curve. This mark replaced the one third rule on 24 December 2026 at the user's choice. It is easier to pass, and it has not been checked on real bid and ask quotes, which are not stored.
 
-**Heston** is fitted as well and only feeds Monte Carlo, and only when no more than a third of comparable quotes are outside their spread and no parameter is at a limit. With one expiry, it fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.
+**Heston** is fitted as well. It fed only the Monte Carlo tab, which was removed on 25 December 2026, so nothing uses it now. Its gate was: only when no more than a third of comparable quotes are outside their spread and no parameter is at a limit. With one expiry, it fixes mean reversion and long-run variance because a single smile provides little information about their evolution. Use **Fit Heston to all shown expiries** to include other maturities. Check spreads, costs, liquidity and subsequent outcomes before relying on any difference.
 
 ## Operating notes
 

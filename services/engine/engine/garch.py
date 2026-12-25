@@ -14,6 +14,7 @@ from pydantic import Field
 
 from .api import Strict, app
 from .lake import ON_DEMAND
+from .nextday import har_forecast
 from .options import MIN_GARCH_RETURNS, fit_garch, garch_variances
 from .outlook import HOURS, Sessions, _known, load
 from .recent import MOST, Bars
@@ -84,6 +85,27 @@ def slot_moves(s: Sessions, step: int, zone: ZoneInfo | timezone) -> dict:
             "to": [clock(min(opening + (k + 1) * size, opening + length)) for k in range(count)]}
 
 
+SCALE_DAYS = 250      # days used to turn HAR's measured variance into a close to close one
+
+
+def har_next(s: Sessions, r: np.ndarray) -> float | None:
+    """The next session's usual move, in percent, from HAR (nextday.har_forecast) on each day's measured variance:
+    5 minute moves from the open plus the overnight gap. Scaled to a close to close move by the ratio of squared
+    daily moves to measured variance over the last 250 days. None until HAR has enough days."""
+    rv = []
+    for k, rows in enumerate(s.rows):
+        prices = np.log(np.r_[float(s.o5[rows[0]]), s.c5[rows].astype(float)])
+        gap = math.log(float(s.o5[rows[0]]) / float(s.C[k - 1])) if k else 0.0
+        rv.append(float(np.sum(np.diff(prices) ** 2)) + gap * gap)
+    rv = np.maximum(np.array(rv), 1e-12)
+    h = har_forecast(rv)[-1]
+    if not np.isfinite(h):
+        return None
+    days = min(SCALE_DAYS, len(r))
+    scale = float(np.sum(r[-days:] ** 2) / np.sum(rv[-days:]))
+    return 100 * math.sqrt(h * scale)
+
+
 def garch_view(s: Sessions, step: int, crypto: bool, zone: ZoneInfo | timezone, ahead: int = 60) -> dict:
     r = np.diff(np.log(s.C))
     if len(r) < MIN_GARCH_RETURNS:
@@ -108,7 +130,7 @@ def garch_view(s: Sessions, step: int, crypto: bool, zone: ZoneInfo | timezone, 
         "fit": {"omega": fit["omega"] * 1e4, "alpha": fit["alpha"], "beta": fit["beta"], "persistence": p,
                 "long_run": 100 * math.sqrt(fit["omega"] / (1 - p)), "half_life": math.log(0.5) / math.log(p) if p > 0 else 0.0},
         "ahead": pct(100 * np.sqrt(garch_variances(fit, ahead))),
-        "band": BAND, "loss": LOSS, "checked": past_check(r, year),
+        "band": BAND, "loss": LOSS, "checked": past_check(r, year), "har": har_next(s, r),
     }
 
 

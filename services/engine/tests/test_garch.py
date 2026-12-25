@@ -120,3 +120,10 @@ def test_monte_carlo_pictures_hold_every_path():
         assert q["end"][50] == pytest.approx(m["end"]["p50"], rel=1e-4)
         assert all(lo <= e <= hi for lo, e, hi in zip(q["low"], q["end"], q["high"]))
     assert len(v["edges"]) == o.STEPS + 1 and v["history"][-1] == pytest.approx(v["close"], rel=1e-5)
+
+
+def test_har_gives_a_usual_move_beside_garch(seen):
+    s, v = seen
+    # HAR is fitted on each day's 5 minute moves plus the gap, then scaled to a close to close move.
+    assert v["har"] is not None and v["har"] > 0
+    assert v["har"] == pytest.approx(v["next"], rel=0.5)

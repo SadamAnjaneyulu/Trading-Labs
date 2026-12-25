@@ -38,7 +38,7 @@ const LOOK = [
   { href: "/app/markets", title: "Is today trending or range bound?", tab: "Day view" },
   { href: "/app/markets/chain", title: "Is an option dear against the model?", tab: "Option chain" },
   { href: "/app/markets/volatility", title: "Which strikes cost the most?", tab: "Volatility surface" },
-  { href: "/app/markets/montecarlo", title: "Where could the price finish?", tab: "Monte Carlo" },
+  { href: "/app/markets/garch", title: "How big is a usual day?", tab: "GARCH" },
 ];
 
 const START = [

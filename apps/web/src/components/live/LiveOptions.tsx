@@ -13,9 +13,9 @@ import { ErrorNote, Kpi, Note, Verdict } from "../ui";
 import { DayTable } from "./DayTable";
 import { DaySize } from "./DaySize";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
-import { LiveOdds, LivePaths, MoveGauge, TomorrowSize } from "./LiveRead";
+import { LiveOdds, MoveGauge, TomorrowSize } from "./LiveRead";
 import { Positioning } from "./Positioning";
-import { ChainTable, FitPanel, ForecastPanel, GarchAgainstIv, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
+import { ChainTable, FitPanel, GarchAgainstIv, ImbalanceBars, Smile, StrikeDetail } from "./Panels";
 
 const ANALYZE_EVERY_MS = 3_000;
 const FORECAST_EVERY_MS = 60_000;
@@ -96,7 +96,6 @@ const ABOUT: Record<Exclude<View, "Day">, string> = {
   Pricing: "Live bid and ask at each strike beside a fair price from a curve through the smile, with Greeks.",
   Volatility: "What a usual day is priced at right now, which side costs more, and the near expiries.",
   Garch: "How big a usual day is, and how much of it the price has used so far.",
-  MonteCarlo: "Where the price could be over the coming days, and the odds option prices give of touching a level.",
   Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
@@ -292,18 +291,14 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
                 history={sameExpiry ? sameExpiry.data.vol_to_expiry * Math.sqrt(sameExpiry.data.T / Math.max(sameExpiry.data.days_left, 1)) : null} />
             : null)}
           {shown === "Garch" && daySigma != null && spot != null && close && sameExpiry && <TomorrowSize fit={sameExpiry.data.garch} now={spot} close={close} />}
-          {shown === "MonteCarlo" && (daySigma != null && spot != null && slice.atm_iv
-            ? <>
-              {feed.closes && <LivePaths closes={feed.closes.closes} now={spot} />}
-              <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
-            </>
+          {shown === "Volatility" && (daySigma != null && spot != null && slice.atm_iv
+            ? <LiveOdds now={spot} forward={slice.forward} daySigma={daySigma} expirySigma={slice.atm_iv * Math.sqrt(slice.T)} expiry={slice.expiry} step={Number.isFinite(step) ? step : 0} />
             : <p className="panel hint">The odds read from option prices need live option quotes, so they are blank while the market is shut.</p>)}
-          {(shown === "Garch" || shown === "MonteCarlo") && <>
+          {shown === "Garch" && <>
             {forecastError && <ErrorNote>{forecastError}</ErrorNote>}
             {sameExpiry && feed.closes
               ? <><p className="hint">Prices as they stood at {new Date(sameExpiry.at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })} IST. These are redrawn once a minute, not with each price.</p>
-                {shown === "Garch" ? <><GarchAgainstIv forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} /><Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note></>
-                  : <ForecastPanel forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} closesNote={sameExpiry.closesNote} />}</>
+                <GarchAgainstIv forecast={sameExpiry.data} slice={sameExpiry.input} yearDays={daysPerYear} /><Note>{garchNote(sameExpiry.data, sameExpiry.input.atm_iv)}</Note></>
               : !forecastError && <p className="panel hint">{feed.closes ? "Running the GARCH forecast…" : "Daily prices are unavailable. GARCH needs at least 251 closes."}</p>}
           </>}
           <Snapshot data={{ chain: analysis!.chain, analysis: data, forecast }} name="live-options" />
