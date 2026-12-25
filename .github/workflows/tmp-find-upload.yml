@@ -1,0 +1,45 @@
+name: "Temporary: find uploaded files"
+# Lists names and sizes in the data bucket. It reads no file contents. Removed after one run.
+permissions:
+  contents: read
+on:
+  push:
+    branches: [claude/project-thread-gqx2e7]
+    paths: [.github/workflows/tmp-find-upload.yml]
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUCKET: ${{ secrets.HF_BUCKET }}
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      AWS_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q boto3
+      - run: |
+          python - <<'PY'
+          import os, re, boto3
+          from botocore.config import Config
+          s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT"], region_name="us-east-1", config=Config(
+              s3={"addressing_style": "path"}, request_checksum_calculation="when_required", response_checksum_validation="when_required"))
+          groups, shown = {}, []
+          for page in s3.get_paginator("list_objects_v2").paginate(Bucket=os.environ["BUCKET"]):
+              for o in page.get("Contents", []):
+                  key, parts = o["Key"], o["Key"].split("/")
+                  head = "/".join(parts[:3]) if len(parts) > 3 else "/".join(parts[:-1]) or "(top)"
+                  g = groups.setdefault(head, [0, 0, o["LastModified"]])
+                  g[0] += 1; g[1] += o["Size"]; g[2] = max(g[2], o["LastModified"])
+                  ours = re.match(r"(lake/)?(bars/market=(nse|bse|nse_breeze|bse_breeze)/|options/|raw/(groww|dhan|nse)|quality/|catalog/|inbox/)", key)
+                  if not ours and len(shown) < 200 and (re.search(r"(?i)(^|[^a-z])(m?es|m?nq)([^a-z]|$)|1s|sec|cme|ohlcv", key) or not key.startswith("lake/")):
+                      shown.append((key, o["Size"], o["LastModified"]))
+          print("folders (files, MB, newest):")
+          for head in sorted(groups):
+              n, size, newest = groups[head]
+              print(f"  {head}: {n}, {size / 1e6:.1f}, {newest:%Y-%m-%d %H:%M}")
+          print("possible uploads:")
+          for key, size, at in shown:
+              print(f"  {key} | {size / 1e6:.1f} MB | {at:%Y-%m-%d %H:%M}")
+          PY
