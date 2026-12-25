@@ -223,7 +223,13 @@ def _read(today: date, recent: Recent | None) -> tuple[ds.Days, dict, object]:
     bars = _BARS.get(today)               # one look: another request may replace it at any time
     if recent is None or bars is None:
         return days, vix, bars
-    extra = added(bars, recent.nifty, today)
+    return joined(days, vix, bars, recent.nifty, recent.vix, today)
+
+
+def joined(days: ds.Days, vix: dict, bars, series: list, vix_bars: list, today: date) -> tuple[ds.Days, dict, object]:
+    """The stored days, VIX closes and minute bars of one series, with the finished sessions the store lacks."""
+    stored = days
+    extra = added(bars, series, today)
     if extra.num_rows:
         more = ds.to_days(extra)
         if more.n:
@@ -237,14 +243,13 @@ def _read(today: date, recent: Recent | None) -> tuple[ds.Days, dict, object]:
         # India VIX is only its close here, so a day counts once its bars reach the end of the session.
         last = max(vix)
         closes = {}
-        for b in sorted(recent.vix, key=lambda b: b.at):
+        for b in sorted(vix_bars, key=lambda b: b.at):
             day, second = divmod(b.at // 1000 + IST_SECONDS, 86_400)
             day = date(1970, 1, 1) + timedelta(days=day)
             if last < day < today and second // 60 < CLOSE_MINUTE:
                 closes[day] = (second // 60, b.close)
         vix = vix | {d: c for d, (minute, c) in closes.items() if minute >= CLOSE_MINUTE - 5}
     # The newest day must have its India VIX close, or the forecast would refuse to run: leave added days off until it does.
-    stored = _stored(today)[0]
     while days.n and stored.n and days.dates[-1] > stored.dates[-1] and days.dates[-1] not in vix:
         days = _until(days, days.dates[-1])
     return days, vix, bars
