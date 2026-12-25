@@ -303,9 +303,11 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
       {!gap && <span className={`text-lead ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
       <span className="ml-auto text-label text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
     </div>
-    <h2 className="max-w-[60ch] text-heading font-semibold leading-snug sm:text-figure">
-      {delayed ? "The prices are late, so the day is not read."
-        : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
+    <h2 className="flex items-baseline gap-2.5 rounded-[var(--r-pane)] border border-line bg-panel px-3.5 py-2.5 text-lead font-medium leading-snug">
+      <span aria-hidden className={`size-[7px] flex-none self-center rounded-full ${delayed || shut || stored ? "bg-mute" : "bg-gain shadow-[0_0_0_3px_var(--color-gain-soft)]"}`} />
+      <span className="flex-1">{delayed ? "The prices are late, so the day is not read."
+        : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}</span>
+      <span className="num flex-none text-caption font-normal text-mute">{clock(last.at + minute, venue)}</span>
     </h2>
     <div className="space-y-3">
       {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels} boxes={boxes}
@@ -330,7 +332,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     {full}
     {share && <Book {...live}/>}
     <details className="border-t border-line pt-4">
-      <summary className="cursor-pointer text-lead font-semibold">More about today</summary>
+      <summary className="cursor-pointer text-title font-semibold">Today in numbers</summary>
     <div className="grid gap-x-10 gap-y-6 pt-4 md:grid-cols-2 xl:grid-cols-3">
       <Facts title="What the day looks like" rows={[
         ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
@@ -339,14 +341,6 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         ["Most it usually rises from here", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "—"],
         ["Most it usually falls from here", sample ? pct01(sample.low,2) : "—"],
       ]}>{!sample && profile && <p className="hint mt-2">{shut ? "The session has ended." : paused || delayed || gap ? "The past-days comparison is off for now." : profiled.error || "Reading past sessions."}</p>}</Facts>
-      <section className="space-y-3 text-body leading-relaxed xl:col-start-3"><h3 className="text-title font-semibold">Before you pick a strategy</h3>
-        <p>This describes the last 30 minutes. It has not been tested as a signal, and a quiet morning can still end in a big move.</p>
-        <Link href="/app/strategies/new" className="btn-primary">Test an idea on past days</Link>
-      </section>
-      <section className="space-y-2 text-body text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-title font-semibold text-text">How this is worked out</h3>
-        <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
-        {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual rise and fall:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute.</p>}
-      </section>
     </div>
     </details>
   </section>;
