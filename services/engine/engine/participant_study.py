@@ -59,6 +59,17 @@ Stages   "dev": 26 Dec 2014 to 14 Nov 2024, read before by nse_ml_study.py (reus
          the 20th session of that span. Prices on these days were read before by FORECAST_CHECK and MODEL_FIX:
          reused. 18 Nov 2024 to 9 Jul 2025 is never read: no file is asked for those days.
 
+Hints    (added 26 Dec 2026 after the dev run, which passed nothing; the owner asked for this check) three tries
+         picked after looking at dev results, so this is exploratory, not proof:
+           BANKNIFTY | gap | H6 Option positioning      (raw chance 4.6%, beat all 50 shuffles)
+           NIFTY | size | H5 DII futures                 (raw 0.1%, 11% after correction)
+           NIFTY | size | ML (nse_ml_study inputs)       (error 0.93 of plain, raw 1.0%)
+         Scored once on the "new" span exactly as "new" above (fitted on every earlier day, scored from the 20th
+         session), Holm over these 3 tries only, same pass rule. The ML inputs on new days are built by
+         nse_ml_study.py's own functions (positions, market, table) on files read with the same columns and filters
+         as its load(), which itself refuses days after 13 Nov 2024. Nothing else changes.
+         Run: python -m engine.participant_study hints OUTPUT.json
+
 Prints counts, rates and scores only: NSE's files are licensed for private research, and this repository's logs
 are public. Run: python -m engine.participant_study OUTPUT.json
 """
@@ -316,12 +327,41 @@ def inputs(dates: list, people: dict) -> dict:
     return f
 
 
-def ml_inputs(lake: Lake, dates: list) -> np.ndarray:
-    """nse_ml_study.py's 15 inputs by its own code, on dev days only, one row per date (NaN where it has none)."""
+def _ml_load(lake: Lake, a: date, b: date) -> tuple[dict, dict]:
+    """nse_ml_study.load's reading for one span: the same columns and filters, without its date lock."""
     from . import nse_ml_study as ml
-    people, days = ml.load(lake, DEV[0], min(DEV[1], ml.LAST))
-    rows, _ = ml.table(people, days)
-    by = {r["date"]: r["x"] for r in rows}
+    _check_span(a, b)
+    if b <= ml.LAST:
+        return ml.load(lake, a, b)
+    span = [("session_date", ">=", a), ("session_date", "<=", b)]
+    people: dict = {}
+    cols = ["session_date", "client_type", "future_index_long", "future_index_short", "option_index_call_long",
+            "option_index_call_short", "option_index_put_long", "option_index_put_short"]
+    for r in ml._table(lake, "nse/participant/data.parquet", cols, span + [("report", "=", "oi")]):
+        people.setdefault(r["session_date"], {})[r["client_type"]] = r
+    days: dict = {}
+    for year in range(a.year, b.year + 1):
+        if lake.store.get(f"nse/fo_index/year={year}/data.parquet") is None:
+            continue
+        for r in ml._table(lake, f"nse/fo_index/year={year}/data.parquet", ml.FO, span + [("symbol", "=", "NIFTY")]):
+            d = days.setdefault(r["session_date"], {"futures": {}, "options": {}})
+            oi = r["open_interest"] or 0.0
+            if r["instrument"] == "future":
+                d["futures"][r["expiry"]] = (r["open"], r["high"], r["low"], r["close"], oi)
+            elif r["option_type"] in ("CE", "PE"):
+                d["options"].setdefault(r["expiry"], {})[(r["option_type"], r["strike"])] = oi
+    return people, days
+
+
+def ml_inputs(lake: Lake, dates: list, spans=(DEV,)) -> np.ndarray:
+    """nse_ml_study.py's 15 inputs by its own code, one row per date (NaN where it has none), each span apart."""
+    from . import nse_ml_study as ml
+    by: dict = {}
+    for a, b in spans:
+        b = min(b, ml.LAST) if a <= ml.LAST else b
+        people, days = _ml_load(lake, a, b)
+        rows, _ = ml.table(people, days)
+        by |= {r["date"]: r["x"] for r in rows}
     return np.array([by.get(d, [math.nan] * len(ml.FEATURES)) for d in dates], dtype=float)
 
 
@@ -512,6 +552,10 @@ def mark(results: dict, earlier: int) -> None:
         results[k]["passes"] = bool(results[k].get("beats") and a < PASS)
 
 
+HINTS = ("BANKNIFTY | gap | H6 Option positioning", "NIFTY | size | H5 DII futures",
+         "NIFTY | size | ML (nse_ml_study inputs)")
+
+
 def build(lake: Lake, spans, with_ml: bool):
     people = load_people(lake, spans)
     dates = sorted(d for d, rows in people["oi"].items() if all(w in rows for w in WHO))
@@ -519,7 +563,7 @@ def build(lake: Lake, spans, with_ml: bool):
     bars = {s: load_futures(lake, s, spans) for s in ("NIFTY", "BANKNIFTY")}
     bars["SENSEX"], source = load_sensex(lake, spans)
     Q = {s: questions(dates, bars[s]) for s in INDICES if bars[s]}
-    ml = ml_inputs(lake, dates) if with_ml else None
+    ml = ml_inputs(lake, dates, spans) if with_ml else None
     return dates, F, Q, ml, {"sensex": source, "price days": {s: len(bars[s]) for s in INDICES}}
 
 
@@ -554,8 +598,24 @@ def study(lake: Lake, shuffles: int = SHUFFLES) -> dict:
     return out
 
 
+def hints(lake: Lake) -> dict:
+    dates, F, Q, ml, info = build(lake, (DEV, NEW), True)
+    d = np.array(dates)
+    start = int(np.searchsorted(d, NEW[0])) + NEW_WARM
+    res = run_stage(dates, F, Q, ml, d >= dates[min(start, len(dates) - 1)], start, set(HINTS))
+    mark(res, 0)
+    return {"label": "exploratory: tries picked after the dev run", "participant days": len(dates),
+            "new participant days": int((d >= NEW[0]).sum()), "scored from": dates[min(start, len(dates) - 1)].isoformat(),
+            **info, "ml rows on new days": int(np.isfinite(ml[d >= NEW[0]]).all(axis=1).sum()),
+            "new": res, "new passes": [k for k, r in res.items() if r["passes"]]}
+
+
 def main(argv: list[str]) -> None:
-    result = clean(study(Lake.from_env()))
+    if argv and argv[0] == "hints":
+        argv = argv[1:]
+        result = clean(hints(Lake.from_env()))
+    else:
+        result = clean(study(Lake.from_env()))
     with open(argv[0], "w") as f:
         json.dump(result, f, indent=1)
     short = {k: v for k, v in result.items() if k not in ("dev", "new", "noise floor")}
@@ -570,7 +630,7 @@ def main(argv: list[str]) -> None:
                   "| after correction", r.get("chance after correction"), "| passes", r.get("passes"), "|", r.get("note"))
             if "trade" in r:
                 print("   trade", r["trade"], "\n   always buy", r["always buy"])
-    for k, v in result["noise floor"].items():
+    for k, v in (result.get("noise floor") or {}).items():
         print("floor |", k, "|", v)
 
 

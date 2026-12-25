@@ -11,6 +11,7 @@ on:
   workflow_dispatch:
   # Runs once when this file lands on the study branch, after the rules are committed.
   # Second push: the same run printed in full (the first log printed corrected chances only). No rule changed.
+  # Third push: the dev run (51832720038) passed nothing; the owner asked to check three hints once on newer days.
   push:
     branches: [study/participant-leads]
     paths: [.github/workflows/participant-study.yml]
@@ -34,7 +35,7 @@ jobs:
       - run: pip install -r services/engine/requirements-dev.txt
       - name: Tests before any day is scored
         run: python -m pytest -q services/engine/tests/test_participant_study.py
-      - run: python -m engine.participant_study participant_study.json
+      - run: python -m engine.participant_study hints participant_hints.json
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: participant-study, path: participant_study.json, if-no-files-found: ignore }
+        with: { name: participant-study, path: participant_hints.json, if-no-files-found: ignore }

@@ -106,3 +106,15 @@ def test_held_window_is_refused():
     except SystemExit:
         return
     raise AssertionError("the held back window was let through")
+
+
+def test_hints_score_only_the_three_tries_on_new_days(monkeypatch):
+    dates, people, bars = made_up(1400)
+    F, q = ps.inputs(dates, people), ps.questions(dates, bars)
+    ml = np.column_stack([F["fii change"], F["dii change"]])
+    monkeypatch.setattr(ps, "build", lambda lake, spans, with_ml: (dates, F, {s: q for s in ps.INDICES}, ml, {}))
+    monkeypatch.setattr(ps, "NEW", (dates[1000], dates[-1]))
+    out = ps.hints(None)
+    assert set(out["new"]) == set(ps.HINTS)
+    for r in out["new"].values():
+        assert r["from"] >= dates[1000 + ps.NEW_WARM].isoformat()
