@@ -6,6 +6,14 @@ import { MARKETS, STAGES } from "@/lib/constants";
 import { IdeaBox } from "@/components/IdeaBox";
 import { RunTable } from "@/components/RunTable";
 import { StrategyTable } from "@/components/StrategyTable";
+import { LiveLine } from "@/components/ui";
+
+/** The desk in one sentence: what is live, what is on paper, what waits on you. */
+function deskLine(all: number, live: number, paper: number, checked: number, waiting: number): string {
+  if (!all) return "No strategies yet.";
+  const parts = [`${live} live`, `${paper} on paper`, `${checked} being checked`];
+  return `${all} strateg${all === 1 ? "y" : "ies"}: ${parts.join(", ")}${waiting ? `; ${waiting} still need rules` : ""}.`;
+}
 
 export const metadata = { title: "Desk" };
 
@@ -34,9 +42,9 @@ const LOOK = [
 ];
 
 const START = [
-  { href: "/app/gates", title: "Set your pass marks", body: "Choose what a strategy must clear: deflated Sharpe, overfitting, walk forward and trade concentration." },
-  { href: "/app/strategies/new", title: "Test your first idea", body: "Describe it above, then save the ones worth keeping as strategies." },
-  { href: "/app/lab", title: "Measure trades you already have", body: "Paste date and profit lines to get every metric and the luck checks." },
+  { href: "/app/gates", title: "Set your pass marks" },
+  { href: "/app/strategies/new", title: "Test your first idea" },
+  { href: "/app/lab", title: "Measure trades you already have" },
 ];
 
 export default async function Overview() {
@@ -50,14 +58,17 @@ export default async function Overview() {
   ];
   return (
     <div className="space-y-8">
-      <h1 className="sr-only">Desk</h1>
+      <header className="space-y-3">
+        <h1 className="text-page font-semibold tracking-[-.01em]">Desk</h1>
+        <LiveLine>{deskLine(rows.length, count("live"), count("paper"), count("validate", "oos"), unwritten.length)}</LiveLine>
+      </header>
       <IdeaBox agent={agent} />
 
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--r-pane)] border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
         {counts.map(([label, n]) => (
-          <div key={label} className="flex flex-col-reverse justify-end bg-panel px-5 py-4">
-            <dt className="text-body text-dim">{label}</dt>
-            <dd className="num text-[28px] font-semibold leading-tight">{n}</dd>
+          <div key={label} className="flex flex-col-reverse justify-end bg-panel px-4 py-3.5">
+            <dt className="text-label text-mute">{label}</dt>
+            <dd className={`num text-figure font-medium leading-tight ${n ? "" : "text-mute"}`}>{n}</dd>
           </div>
         ))}
       </dl>
@@ -68,10 +79,7 @@ export default async function Overview() {
           <ul className="space-y-3">
             {unwritten.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center justify-between gap-3">
-                <span>
-                  <span className="block font-medium">{s.name}</span>
-                  <span className="hint">Still an idea. No rules written yet.</span>
-                </span>
+                <span className="font-medium">{s.name} <span className="font-normal text-mute">has no rules yet</span></span>
                 <Link href={`/app/strategies/${s.id}`} className="btn">Write the rules</Link>
               </li>
             ))}
@@ -111,7 +119,6 @@ export default async function Overview() {
             {START.map((s) => (
               <li key={s.href}>
                 <Link href={s.href} className="text-lead font-semibold text-accent hover:underline">{s.title}</Link>
-                <p className="mt-1 text-body leading-relaxed text-dim">{s.body}</p>
               </li>
             ))}
           </ul>
