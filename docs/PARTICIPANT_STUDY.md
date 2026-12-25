@@ -75,4 +75,20 @@ Buy when the chance of up is above the past share, else sell; 0.053% a round tri
   second half), and next day size from DII futures and from the ML model's inputs (1% to 7% smaller error). Picked
   after looking, so any check of them on newer days is a new, exploratory test.
 - A gap call cannot be traded on NSE before the open.
-- 18 Nov 2024 to 9 Jul 2025 was not read. 10 Jul 2025 onward was not read.
+- 18 Nov 2024 to 9 Jul 2025 was not read.
+
+## The three hints on newer days (exploratory, 26 December 2026)
+
+The owner asked to check the three hints once. Rules committed before the run, run 51834361375. Fitted on every
+earlier day, scored 7 Aug 2025 to 22 Dec 2026 (about 340 days; prices on these days were read before by other
+studies, the participant files were not). Holm over these 3 tries. No pass.
+
+| Hint | Result on newer days | Both halves | Chance (raw) | After correction | Verdict |
+|---|---|---|---:|---:|---|
+| Bank Nifty gap from option positioning | right 51.6%, usual side 51.3%, log loss gain +0.0002 | no | 49% | 98% | fail |
+| Nifty size from DII futures | error 1.007 of plain (worse) | no | 82% | 98% | fail |
+| Nifty size from the ML model's inputs | error 0.945 of plain | yes, barely in the second | 2.8% | 8.5% | fail |
+
+The ML model's inputs cut next day size error by 7% on dev days and 5.5% on newer days. That is the only thing seen
+twice, but it missed the bar, and most of those inputs are price, range and option wall figures, not participant
+positions, so it is not evidence for the participant files.
