@@ -116,3 +116,39 @@ def test_live_answers_end_to_end(bars, tmp_path):
     out = mc.score_live(json.loads(json.dumps(asks)), answers)
     assert len(answers["usual"]) == len(asks["usual"]) and all(a > 0 for a in answers["usual"])
     assert set(out["6 monte carlo live paths"]) == {"1 sessions", "5 sessions", "10 sessions", "20 sessions"}
+
+
+# ------------------------------------------------------------------ model_fix
+from engine import model_fix as mf
+from engine import reel_study as rs
+
+
+def test_touch_jumps_matches_the_formula_with_no_gap():
+    rng = np.random.default_rng(1)
+    levels = np.log(np.array([1.01, 1.02, 0.99, 0.98]))
+    got = mf.touch_jumps(levels, [("path", 1e-4)], -0.5e-4, rng)
+    want = [mf.touch_formula(a, 0.01, -0.5e-4) for a in levels]
+    assert got == pytest.approx(want, abs=0.02)
+    # A gap with no path can only lower the chance of a touch.
+    split = mf.touch_jumps(levels, [("path", 0.6e-4), ("jump", 0.3e-4), ("path", 0.1e-4)], -0.5e-4, np.random.default_rng(1))
+    assert (split <= got + 0.01).all()
+
+
+def test_shrink_weight_needs_spread_beyond_sampling_error():
+    rows = [{"day": k // 3, "upn": 20, "n": 40, "base": 0.5} for k in range(300)]
+    assert all(math.isinf(m) for m in mf.shrink_weights(rows))       # no spread at all
+    rng = np.random.default_rng(2)
+    rows = [{"day": k // 3, "upn": int(rng.binomial(40, 0.2 if k % 2 else 0.8)), "n": 40, "base": 0.5} for k in range(600)]
+    ms = mf.shrink_weights(rows)
+    assert math.isinf(ms[0]) and np.isfinite(ms[-1]) and 0 < ms[-1] < 20
+
+
+def test_spot_rows_use_only_earlier_days(bars):
+    d = rs.to_days(bars)
+    a = mf.spot_rows(d, date(2021, 3, 1), date(2021, 6, 30))
+    t = a["rows"][0]["t"]
+    later = d.c.copy(); later[t:] *= 1.1               # the asking day's own close and after
+    d2 = rs.Days(d.dates, d.o, d.h, d.l, later, d.v)
+    b = mf.spot_rows(d2, date(2021, 3, 1), date(2021, 6, 30))
+    x, y = a["rows"][0], b["rows"][0]
+    assert x["garch"] == pytest.approx(y["garch"]) and x["har"] == pytest.approx(y["har"], nan_ok=True)
