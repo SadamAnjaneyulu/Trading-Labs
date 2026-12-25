@@ -130,3 +130,22 @@ def test_walls_and_shares():
     assert out["put wall distance"] == pytest.approx(1 - 98 / 102)
     assert out["puts less calls oi change"] == pytest.approx((50 - 25) / 70)
     assert out["range today"] == pytest.approx(math.log(4 / 100))
+
+
+def test_the_retry_learns_only_from_earlier_rows_and_keeps_to_its_window(tmp_path, made):
+    from engine import nse_ml_retry as retry
+
+    rows = study.table(*study.load(store(tmp_path, *made)))[0]
+    X = np.array([r["x"] for r in rows])
+    y = np.array([np.sign(r["move"]) for r in rows])
+    # With no window it is the first study's walk.
+    assert np.allclose(retry.walk(X, y, None), study.walk(X, y, study.ridge), equal_nan=True)
+    # Rows older than the window, and the row just before a block, change nothing in that block.
+    changed = y.copy()
+    changed[:100] = -changed[:100]
+    changed[study.TRAIN - 1] = -changed[study.TRAIN - 1]
+    block = slice(study.TRAIN, study.TRAIN + study.STEP)
+    assert np.array_equal(retry.walk(X, y, 400)[block], retry.walk(X, changed, 400)[block])
+    out = retry.retry(rows, shuffles=200)
+    assert [out[name]["trades"] for name in retry.VARIANTS] == [out["forecast"]] * 3
+    assert out["target"]["right"] > 0.8 and out["target"]["passes"] and out["tries"] == 7
