@@ -78,7 +78,7 @@ STAGES = {
     "new": {"read": ("2020-01-01", "2026-04-01"), "score": (date(2025, 7, 10), date(2026, 3, 31))},
 }
 HELD = (date(2024, 11, 18), date(2025, 7, 9))      # inputs only in stage new, never scored or summarised
-CHOSEN = None                                      # "har" or "garch", written in after stage dev
+CHOSEN = "har"                                     # stage dev, run 51822061541: HAR QLIKE below GARCH on NIFTY and BANKNIFTY
 LIVE_DAYS = 1430
 PAST_Z, LEAST_Z = 500, 120
 SCALE_DAYS = 250
@@ -240,6 +240,13 @@ def spot_rows(d: rs.Days, first: date, last: date) -> dict:
                 block = rescaled[block_index(len(x), MC_PATHS, k, 5, rng)].sum(axis=1)
                 row["mc"][k] = {name: in_band(np.percentile(v, [5, 10, 25, 75, 90, 95]), out)
                                 for name, v in (("normal", normal), ("bootstrap", boot), ("block", block))}
+                # the tab's current methods on the same day, for before and after
+                xs = xr - xr.mean()
+                cur = {"normal": xs[-250:].std(ddof=1) * math.sqrt(k) * rng.standard_normal(MC_PATHS),
+                       "bootstrap": xs[rng.integers(0, len(xs), size=(MC_PATHS, k))].sum(axis=1),
+                       "block": xs[block_index(len(xs), MC_PATHS, k, 5, rng)].sum(axis=1)}
+                row["mc_current"] = row.get("mc_current", {})
+                row["mc_current"][k] = {name: in_band(np.percentile(v, [5, 10, 25, 75, 90, 95]), out) for name, v in cur.items()}
             # Live, asked at the close of day t: closes through t-1, the price now is close t.
             b = mc.window(dates, t, LIVE_DAYS)
             cl = C[b:t]
@@ -333,10 +340,33 @@ def score_spot(s: dict, chosen: str | None) -> dict:
                 "inside the 19 in 20 band": cover(Q2, np.abs(lm) <= lq[:, 1] * np.sqrt(lv), "miss"),
                 "skill against last 20 days": beats(qlike(lm ** 2, [x["month"] for x in lk]) - qlike(lm ** 2, lv), 1.0, halves=True),
                 "skill against flat": beats(qlike(lm ** 2, [x["flat"] for x in lk]) - qlike(lm ** 2, lv), 1.0, halves=True)}
-    # the current views on the same days
-    sd = np.sqrt([x["garch"] for x in rows])
+    # the current views on the same days (shown, not counted as tries)
+    vg = np.array([x["garch"] for x in rows]); sd = np.sqrt(vg)
     out["1 next session, current"] = {"inside 1 sigma": cover(Q1, np.abs(move) <= sd),
-                                      "inside 2 sigma": cover(Q2, np.abs(move) <= 2 * sd, "miss")}
+                                      "inside 2 sigma": cover(Q2, np.abs(move) <= 2 * sd, "miss"),
+                                      "skill against last 20 days": beats(qlike(move ** 2, [x["month"] for x in rows]) - qlike(move ** 2, vg), 1.0, halves=True),
+                                      "skill against flat": beats(qlike(move ** 2, [x["flat"] for x in rows]) - qlike(move ** 2, vg), 1.0, halves=True)}
+    out["2 high or calm, current"] = {"bigger on high days": mc.label_beats(vg > np.array([x["flat"] for x in rows]), move)}
+    three = {}
+    for k in HORIZONS:
+        got = [x["ahead"][k] for x in rows if k in x["ahead"]]
+        o, vv = np.array([g["out"] for g in got]), np.array([g["garch"] for g in got])
+        three[f"{k} sessions"] = {"inside 1 sigma": cover(Q1, np.abs(o) <= np.sqrt(vv)),
+                                  "skill against last 20 days": beats(qlike(o ** 2, [g["month"] for g in got]) - qlike(o ** 2, vv), 1.0, halves=True)}
+    out["3 path ahead, current"] = three
+    lm, lv = np.array([x["tomorrow"] for x in live]), np.array([x["garch"] for x in live])
+    out["4 live tomorrow, current"] = {"inside 1 sigma": cover(Q1, np.abs(lm) <= np.sqrt(lv)),
+                                       "inside 2 sigma": cover(Q2, np.abs(lm) <= 2 * np.sqrt(lv), "miss"),
+                                       "skill against last 20 days": beats(qlike(lm ** 2, [x["month"] for x in live]) - qlike(lm ** 2, lv), 1.0, halves=True),
+                                       "skill against flat": beats(qlike(lm ** 2, [x["flat"] for x in live]) - qlike(lm ** 2, lv), 1.0, halves=True)}
+    cur5 = {}
+    for k in HORIZONS:
+        for name in ("normal", "bootstrap", "block"):
+            got = np.array([x["mc_current"][k][name] for x in rows if k in x.get("mc_current", {})], float)
+            if len(got):
+                cur5[f"{name}, {k} sessions"] = {"5 to 95": cover(0.9, got[:, 0], "miss"), "10 to 90": cover(0.8, got[:, 1]),
+                                                 "25 to 75": cover(0.5, got[:, 2])}
+    out["5 monte carlo tab, current"] = cur5
     five = {}
     for k in HORIZONS:
         for name in ("normal", "bootstrap", "block"):
@@ -524,14 +554,15 @@ def tries(results: dict, stage_tries: list[str]) -> int:
     """Holm over the skill marks this stage counts; the current views' skill marks are shown, not counted."""
     found = []
 
-    def walk(node):
+    def walk(node, current):
         if isinstance(node, dict):
             for k, v in node.items():
-                if isinstance(v, dict) and "luck" in v and any(k.startswith(s) for s in stage_tries) and "current" not in k:
+                here = current or "current" in str(k)
+                if isinstance(v, dict) and "luck" in v and any(k.startswith(s) for s in stage_tries) and not here:
                     found.append(v)
                 elif isinstance(v, dict):
-                    walk(v)
-    walk(results)
+                    walk(v, here)
+    walk(results, False)
     for m, p in zip(found, holm([m["luck"] for m in found])):
         m["luck after holm"] = p
         m["passes"] = bool(m["gain"] > 0 and m["first_half"] > 0 and m["second_half"] > 0 and p < mc.LUCK)
