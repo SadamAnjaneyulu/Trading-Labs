@@ -291,7 +291,7 @@ def score_spot(s: dict, chosen: str | None) -> dict:
     move = np.array([x["move"] for x in rows])
     out = {"days": len(rows)}
     zg = np.array(s["z_garch"])
-    out["diagnosis"] = {
+    out["diagnosis, spot"] = {
         "garch z, excess kurtosis": kurtosis(zg), "garch z inside 1": float(np.mean(np.abs(zg) <= 1)),
         "garch z inside 2": float(np.mean(np.abs(zg) <= 2)),
         "tab window sd over next 20 days' sd, median": float(np.nanmedian(s["diag"]["window_ratio"])),
@@ -431,7 +431,7 @@ def option_rows(lake: Lake, d: rs.Days, dates: list, C: np.ndarray, first: date,
 
 
 def score_options(rows: list[dict]) -> dict:
-    out = {"days": len(rows), "diagnosis": {
+    out = {"days": len(rows), "diagnosis, options": {
         "overnight share, median": float(np.median([r["shares"][0] for r in rows])) if rows else None,
         "share of a session after 09:20, median": float(np.median([r["shares"][1] for r in rows])) if rows else None}}
     for span, name in (("day", "one day"), ("expiry", "by expiry")):
@@ -559,8 +559,8 @@ def run(stage: str, output: str) -> None:
         print("DONE", symbol, r["days"], "scored days", flush=True)
     n = tries(results, ["skill against", "bigger on", "skill, fixed"])
     if stage == "dev":
-        g = sum(results[s]["diagnosis"]["qlike garch"] for s in ("NIFTY", "BANKNIFTY"))
-        h = sum(results[s]["diagnosis"]["qlike har"] for s in ("NIFTY", "BANKNIFTY"))
+        g = sum(results[s]["diagnosis, spot"]["qlike garch"] for s in ("NIFTY", "BANKNIFTY"))
+        h = sum(results[s]["diagnosis, spot"]["qlike har"] for s in ("NIFTY", "BANKNIFTY"))
         choice = "har" if h < g else "garch"
     else:
         choice = CHOSEN
