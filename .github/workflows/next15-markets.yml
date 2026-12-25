@@ -9,6 +9,9 @@ permissions:
 
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-2r2qvf]
+    paths: [.github/workflows/next15-markets.yml]
 
 jobs:
   study:
@@ -29,4 +32,24 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
       - run: pip install -r services/engine/requirements.txt lightgbm==4.7.0
-      - run: python -m engine.next15_markets next15_markets.json
+      - name: Check that each index's live model loads on the stored data
+        run: |
+          python - <<'PY'
+          import time
+          from datetime import date, timedelta
+          from engine import blocks15_live as live, day_study as ds
+          from engine.lake import Lake
+          for symbol, market in live.SYMBOLS.items():
+              began = time.time()
+              days, vix = live.read(date(2026, 12, 28), symbol, None)
+              loaded = time.time() - began
+              day = days.dates[-1]
+              print(f"LOAD {symbol}: stored to {day}, India VIX to {max(vix)}, {days.n} days, {loaded:.1f}s", flush=True)
+              t = Lake.from_env().read_bars(market, symbol, "1m", f"{day}T00:00:00+00:00", f"{day + timedelta(days=1)}T00:00:00+00:00", hours=ds.HOURS)
+              first = int(day.strftime("%s")) + ds.OPEN_UTC
+              minutes = [((int(at.timestamp()) - first) // 60, o, h, l, c) for at, o, h, l, c in
+                         zip(*(t[k].to_pylist() for k in ("ts", "open", "high", "low", "close")))]
+              began = time.time()
+              out = live.reading(days, vix, day, minutes, date(2026, 12, 28), symbol)
+              print(f"LIVE {symbol}: {len(out['blocks'])} blocks, model fitted to {out['fitted_to']}, {time.time() - began:.1f}s", flush=True)
+          PY
