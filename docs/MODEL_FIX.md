@@ -13,7 +13,7 @@ Newer days run (10 Jul 2025 to 30 Mar 2026, once): https://github.com/SadamAnjan
 | --- | --- |
 | Hypothesis | Each failure has one structural cause; fixing that cause makes the view's claim true |
 | Variants | 2 for the size views (GARCH, HAR), picked on dev days by a fixed rule (lower QLIKE, NIFTY and BANKNIFTY pooled): HAR. 1 for every other view |
-| Skill tries on newer days | 26, Holm's correction over all of them |
+| Skill tries on newer days | 26, Holm's correction over all of them. The run's own count left out the two touch tries by a naming slip; the correction was redone over all 26 from the run's output, and no verdict changed |
 | Held back window | 18 Nov 2024 to 9 Jul 2025 was read as inputs only (fits and past averages). Nothing on those days was scored or printed. Not scored, since no fix passed |
 | Not read | 1 Apr 2026 on, which earlier studies keep sealed |
 
