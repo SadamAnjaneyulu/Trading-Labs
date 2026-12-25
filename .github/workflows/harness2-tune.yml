@@ -1,0 +1,56 @@
+name: Tune the agent (harness2)
+
+# Rewrites the agent's system prompt with harness2 and reports the proposal. It changes nothing.
+# Logs and files are public: they hold only the prompt and the Test questions, never keys or data.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: Agent model to tune for
+        type: choice
+        options: [gemini_lite, gemini]
+        default: gemini_lite
+      editor_model:
+        description: Gemini model that rewrites the prompt (empty = the site's Flash)
+        required: false
+      case:
+        description: Question number (empty = the first that fails)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness2-tune
+
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+        working-directory: apps/web
+      - name: Run harness2
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PROVIDER: ${{ inputs.provider }}
+          EDITOR_MODEL: ${{ inputs.editor_model }}
+          CASE: ${{ inputs.case }}
+        run: |
+          [ -n "$GEMINI_API_KEY" ] || { echo "Add the GEMINI_API_KEY repository secret first."; exit 1; }
+          python services/harness2/tune.py --provider "$PROVIDER" ${EDITOR_MODEL:+--editor-model "$EDITOR_MODEL"} ${CASE:+--case "$CASE"} --out report.json
+          { echo '```json'; jq 'del(.system, .diff)' report.json; echo '```'; echo '```diff'; jq -r '.diff // ""' report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: harness2-report
+          path: report.json

@@ -61,3 +61,10 @@ def test_limits_are_not_fails(tmp_path):
         return [{"index": i, "error": "rate limited"} for i in indices]
     report = tune.tune(INFO, limited, editor(GOOD), "x", tmp_path)
     assert not report["adopted"] and report["calls"]["editor"] == 0
+
+
+def test_an_unreachable_editor_is_said_plainly(tmp_path):
+    def down(system, user):
+        raise tune.ProposerError("503")
+    report = tune.tune(INFO, agent(), down, "x", tmp_path)
+    assert not report["adopted"] and report["why"] == "the model that rewrites the prompt could not be reached"

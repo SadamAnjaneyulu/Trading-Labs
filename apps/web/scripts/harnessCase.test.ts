@@ -23,10 +23,12 @@ it.skipIf(!file)("harness2 job", { timeout: 30 * 60_000 }, async () => {
   for (const index of job.cases ?? []) {
     const test = CASES[index];
     const provider = job.provider ?? configured(env)[0];
-    let step = await firstDecision(test.history, provider, env, LOOKED_UP, test.passes, fetch, undefined, [], job.system);
-    for (let tries = 0; "waitMs" in step && tries < 3; tries++) {
-      await new Promise((r) => setTimeout(r, Math.min((step as { waitMs: number }).waitMs, 60_000)));
-      step = await firstDecision(test.history, provider, env, LOOKED_UP, test.passes, fetch, undefined, [], job.system);
+    const ask = () => firstDecision(test.history, provider, env, LOOKED_UP, test.passes, fetch, undefined, [], job.system);
+    let step = await ask();
+    // Free models are often busy: wait out a limit or an outage a few times before giving up.
+    for (let tries = 0; tries < 3 && ("waitMs" in step || ("error" in step && step.error !== "has no key set")); tries++) {
+      await new Promise((r) => setTimeout(r, "waitMs" in step ? Math.min(step.waitMs, 60_000) : 15_000 * (tries + 1)));
+      step = await ask();
     }
     // A limit or an outage is "not run", never a fail.
     if ("waitMs" in step) results.push({ index, error: "rate limited" });

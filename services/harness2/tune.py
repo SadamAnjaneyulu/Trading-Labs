@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -129,11 +130,14 @@ def gemini(model: str, system: str, user: str) -> str:
         raise ProposerError("set GEMINI_API_KEY")
     body = {"model": model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
     req = urllib.request.Request(GEMINI_URL, json.dumps(body).encode(), {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=180) as res:
-            return json.load(res)["choices"][0]["message"]["content"]
-    except Exception as exc:
-        raise ProposerError(f"model call failed: {type(exc).__name__}: {exc}") from exc
+    for attempt in range(1, 5):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as res:
+                return json.load(res)["choices"][0]["message"]["content"]
+        except Exception as exc:
+            if attempt == 4:
+                raise ProposerError(f"model call failed: {type(exc).__name__}: {exc}") from exc
+            time.sleep(20 * attempt)
 
 
 class ApiProposer(Proposer):
@@ -202,6 +206,9 @@ def tune(info: dict, run_cases, ask, provider: str, root: Path, case: int | None
         propose_workers=1, rollout_workers=1,
     )
     report["question"] = info["cases"][case]["name"]
+    report["editor_errors"] = [s.error[:200] for s in result.stages if s.execution_failed]
+    if len(report["editor_errors"]) == len(result.stages):
+        return {**report, "why": "the model that rewrites the prompt could not be reached"}
 
     seen: set[str] = {base}
     held_before = None
