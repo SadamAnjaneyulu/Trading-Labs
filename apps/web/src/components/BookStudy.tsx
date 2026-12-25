@@ -55,7 +55,7 @@ export function BookStudy() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {r && (
         <>
-          <p className="text-[15px]">
+          <p className="text-body">
             {passed.length === 0
               ? `Nothing passes. Across ${r.tests} tests, no link between the lean and the next move is stronger than luck can produce.`
               : `${passed.length} of ${r.tests} tests pass, and ${steady.length} of those point the same way in both halves of the period. That is before spread, fees and funding, so it is a lead to follow, not a strategy.`}
@@ -79,8 +79,8 @@ export function BookStudy() {
             <li>{r.symbol}, {r.start} to {r.end}, {r.samples.toLocaleString("en-US")} samples 5 minutes apart. {r.missing_days.length ? `Binance has no file for ${r.missing_days.join(", ")}.` : "No missing days."} Saved in your research ledger.</li>
           </ul>
           <details>
-            <summary className="cursor-pointer text-[14.5px] text-dim">All numbers</summary>
-            <div className="table-scroll mt-2 max-h-96 overflow-auto rounded border border-line">
+            <summary className="cursor-pointer text-label text-dim">All numbers</summary>
+            <div className="table-scroll mt-2 max-h-96 overflow-auto rounded-[8px] border border-line">
               <table className="table">
                 <thead>
                   <tr>{["Within", "Next", "Samples", "Separate", "Corr", "t", "First half", "Second half", "Most asks", "2", "3", "4", "Most bids"].map((h) => <th key={h} className="!text-right">{h}</th>)}</tr>
@@ -110,7 +110,7 @@ function Reading({ c }: { c: BookCell }) {
   return (
     <td className="num">
       <span className={c.passes ? "font-semibold text-text" : "text-mute"}>{sign(c.corr, 3)}</span>
-      <span className="block text-[13px] text-mute">t {sign(c.t, 1)} · {sign(gap, 1)} bps</span>
+      <span className="block text-caption text-mute">t {sign(c.t, 1)} · {sign(gap, 1)} bps</span>
     </td>
   );
 }

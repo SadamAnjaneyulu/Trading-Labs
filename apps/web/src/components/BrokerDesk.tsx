@@ -128,21 +128,21 @@ function Connect({ status, redirect, busy, onSave, onLogin, onPaste, onDisconnec
         <h3 className="panel-title mb-0">{name}</h3>
         <span className={`chip ${chip.tone}`}>{chip.label}</span>
       </div>
-      <p className="text-[14.5px] text-dim">{guide.effort}</p>
+      <p className="text-label text-dim">{guide.effort}</p>
       {live && (
-        <p className="text-[14.5px]">
+        <p className="text-label">
           {status.account && <span className="font-medium">{status.account}. </span>}
           {status.renews ? "Stays connected. Current login runs to " : "Logged in until "}{when.format(new Date(status.loggedInUntil!))} IST.
         </p>
       )}
-      {status.problem && <p role="alert" className="text-[14.5px] text-caution">{status.problem}</p>}
+      {status.problem && <p role="alert" className="text-label text-caution">{status.problem}</p>}
       {status.checkedAt && <p className="hint">Last confirmed with {name}: {when.format(new Date(status.checkedAt))} IST</p>}
       <details>
         <summary className="hint cursor-pointer">How to connect</summary>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-[14.5px] text-dim">
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-label text-dim">
           {guide.steps.map((s) => <li key={s}>{s}</li>)}
         </ol>
-        <p className="mt-2 text-[14.5px]">
+        <p className="mt-2 text-label">
           <a className="underline" href={guide.link.href} target="_blank" rel="noreferrer">{guide.link.label}</a>
         </p>
         {guide.login === "redirect" && (
@@ -266,7 +266,7 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
       )}
       {waiting.length > 0 && (
         <section className="panel flex flex-wrap items-center gap-3" aria-label="Logins needed">
-          <p className="mr-auto text-[14.5px]">
+          <p className="mr-auto text-label">
             {waiting.length === 1 ? "One broker is waiting for today's login." : `${waiting.length} brokers are waiting for today's login.`}
           </p>
           {waiting.map((s) => (
@@ -276,7 +276,7 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
           ))}
         </section>
       )}
-      <h2 className="text-[15px] font-semibold">{live ? "Add or manage a broker" : "Connect a broker"}</h2>
+      <h2 className="text-body font-semibold">{live ? "Add or manage a broker" : "Connect a broker"}</h2>
       <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
         {list.map((s) => (
           <Connect key={s.id} status={s} redirect={redirects[s.id]} busy={busy}
@@ -293,8 +293,8 @@ export function BrokerDesk({ initial, redirects, justConnected, loginError }: {
         <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {PROMISES.map(([title, detail]) => (
             <div key={title}>
-              <dt className="text-[14.5px] font-semibold">{title}</dt>
-              <dd className="text-[14.5px] text-dim">{detail}</dd>
+              <dt className="text-label font-semibold">{title}</dt>
+              <dd className="text-label text-dim">{detail}</dd>
             </div>
           ))}
         </dl>

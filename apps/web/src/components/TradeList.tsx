@@ -36,7 +36,7 @@ export function TradeList({ runId, combination }: { runId: string; combination: 
         </>
       ) : (
         <>
-          <p className={`text-[14.5px] ${data.matches === false ? "text-loss" : "text-dim"}`}>
+          <p className={`text-label ${data.matches === false ? "text-loss" : "text-dim"}`}>
             {data.matches ? "Rebuilt now, and they are the same trades the run stored. " : data.matches === false ? "Rebuilt now, these differ from what the run stored. The data or the engine has changed since. " : ""}
             {data.of_all ? `The first ${data.trades.length.toLocaleString("en-US")} of ${data.of_all.toLocaleString("en-US")} trades` : `${data.trades.length.toLocaleString("en-US")} trades`}
             {data.in_sample_to ? `, built-on days only, to ${data.in_sample_to}.` : "."}

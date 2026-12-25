@@ -20,7 +20,7 @@ export function Ledger({ strategyId, entries }: { strategyId: string; entries: E
   return (
     <section className="panel">
       <h2 className="panel-title">Research ledger</h2>
-      <p className="-mt-2 mb-4 max-w-[70ch] text-[15px] leading-relaxed text-dim">
+      <p className="-mt-2 mb-4 max-w-[70ch] text-body leading-relaxed text-dim">
         <span className="num text-text">{entries.length}</span> {entries.length === 1 ? "experiment" : "experiments"} and{" "}
         <span className="num text-text">{totalCombos.toLocaleString("en-US")}</span> combinations logged. Each change tested on the same data
         raises the chance that the result is selection noise, so log every one.
@@ -94,7 +94,7 @@ export function Ledger({ strategyId, entries }: { strategyId: string; entries: E
           </tbody>
         </table>
       </div>
-      <h3 className="mb-3 mt-6 text-[15px] font-semibold">Log an experiment</h3>
+      <h3 className="mb-3 mt-6 text-body font-semibold">Log an experiment</h3>
       <form
         className="grid gap-3 md:grid-cols-6"
         onSubmit={(ev) => {

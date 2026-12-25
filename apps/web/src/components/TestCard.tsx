@@ -27,7 +27,7 @@ function Setting({ field, disabled, save }: { field: CardField; disabled: boolea
   const done = () => { if (text.trim() !== field.value) save(field.key, text); };
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 block text-[13px] text-mute">{field.label}</label>
+      <label htmlFor={id} className="mb-1 block text-caption text-mute">{field.label}</label>
       {field.kind === "choice" ? (
         <select id={id} className="input" value={field.value} disabled={disabled} onChange={(e) => save(field.key, e.target.value)}>
           {!field.options!.some(([v]) => v === field.value) && <option value="">Choose</option>}
@@ -75,9 +75,9 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
 
   return (
     <div className="mt-2 rounded-[6px] border border-line-strong px-3 py-3">
-      {card.changes && card.changes.length > 0 && <p className="mb-3 text-[14.5px]"><span className="text-mute">Changed. </span>{card.changes.join(". ")}</p>}
+      {card.changes && card.changes.length > 0 && <p className="mb-3 text-label"><span className="text-mute">Changed. </span>{card.changes.join(". ")}</p>}
       {problems.length > 0 && (
-        <div className="mb-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px]">
+        <div className="mb-3 rounded-[6px] border border-loss px-3 py-2 text-label">
           <p className="font-medium text-loss">Finish this before you run:</p>
           <ul className="mt-1 flex flex-col gap-3">
             {problems.map((p) => {
@@ -93,12 +93,12 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
           </ul>
         </div>
       )}
-      <dl className="flex flex-col gap-2 text-[14.5px]">
+      <dl className="flex flex-col gap-2 text-label">
         {card.rows.map((r) => {
           const mine = fieldsOf(r, fields).filter((f) => !problems.some((p) => p.field === f.key));
           return (
             <div key={r.label}>
-              <dt className="text-[13px] text-mute">{r.label} <span className={unasked(r.from) ? "text-loss" : ""}>({r.from})</span></dt>
+              <dt className="text-caption text-mute">{r.label} <span className={unasked(r.from) ? "text-loss" : ""}>({r.from})</span></dt>
               <dd className="flex items-start justify-between gap-3">
                 <span className="min-w-0 break-words">{r.value}</span>
                 {mine.length > 0 && (
@@ -114,17 +114,17 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
       </dl>
       {card.code && (
         <details className="mt-3">
-          <summary className="cursor-pointer text-[14.5px]">Show the AI&apos;s code</summary>
-          <pre className="mt-2 max-h-72 overflow-auto rounded-[6px] border border-line p-2 text-[13px]">{card.code}</pre>
+          <summary className="cursor-pointer text-label">Show the AI&apos;s code</summary>
+          <pre className="mt-2 max-h-72 overflow-auto rounded-[6px] border border-line p-2 text-caption">{card.code}</pre>
         </details>
       )}
       {card.notTested.length > 0 && (
-        <div className="mt-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">
+        <div className="mt-3 rounded-[6px] border border-loss px-3 py-2 text-label text-loss">
           <p className="font-medium">Check before you run:</p>
           <ul className="list-disc pl-5">{card.notTested.map((x) => <li key={x}>{x}</li>)}</ul>
         </div>
       )}
-      {err && <p role="alert" className="mt-3 text-[14.5px] text-loss">{err}</p>}
+      {err && <p role="alert" className="mt-3 text-label text-loss">{err}</p>}
       <button type="button" onClick={() => void run()} disabled={busy || problems.length > 0} className="btn-primary btn-sm mt-3">
         {saving ? "Saving your change" : card.notTested.length ? "Run without these" : "Run this test"}
       </button>

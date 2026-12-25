@@ -20,11 +20,11 @@ export function MoveGauge({ symbol, now, close, closeDay, priced, history }: {
   const share = Math.round(100 * used);
   return (
     <section className="panel space-y-3" aria-label="Today so far">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         {symbol} is {move >= 0 ? "up" : "down"} {pct01(Math.abs(Math.expm1(move)), 2)} since the close of {date(closeDay)}: {share}% of a usual day is used.
       </h3>
-      <div className="relative h-4 rounded bg-desk" role="meter" aria-label="Share of a usual day's move used" aria-valuemin={0} aria-valuemax={200} aria-valuenow={Math.min(share, 200)}>
-        <div className={`h-full rounded ${used > 1 ? "bg-caution" : "bg-accent"}`} style={{ width: `${Math.min(used / 2, 1) * 100}%` }} />
+      <div className="relative h-4 rounded-[4px] bg-desk" role="meter" aria-label="Share of a usual day's move used" aria-valuemin={0} aria-valuemax={200} aria-valuenow={Math.min(share, 200)}>
+        <div className={`h-full rounded-[4px] ${used > 1 ? "bg-caution" : "bg-accent"}`} style={{ width: `${Math.min(used / 2, 1) * 100}%` }} />
         <div className="absolute inset-y-[-3px] left-1/2 w-0.5 bg-text" />
       </div>
       <div className="num flex justify-between text-xs text-mute"><span>0%</span><span>100%, a usual day</span><span>200%</span></div>
@@ -58,7 +58,7 @@ export function LiveOdds({ now, forward, daySigma, expirySigma, expiry, step }: 
   const when = span === "day" ? "within one day" : `before ${date(expiry.slice(0, 10))}`;
   return (
     <section className="panel space-y-3" aria-label="Odds from the price now">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         From {price(from)}, about {chance(touch(level))} chance of touching {price(level)} {when}, and {chance(beyond(level))} of finishing {above ? "above" : "below"} it.
       </h3>
       <div className="flex flex-wrap items-end gap-4">
@@ -93,7 +93,7 @@ export function TomorrowSize({ fit, now, close }: { fit: GarchFit; now: number; 
   const move = Math.log(now / close), usual = usualAhead(fit, move, AHEAD), today = Math.sqrt(fit.next_var);
   return (
     <section className="panel space-y-3" aria-label="Tomorrow's usual move">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         If today ends here, a usual day tomorrow is ±{pct01(usual[0], 2)} (±{price(now * usual[0])} points). Today's was ±{pct01(today, 2)}.
       </h3>
       <LinePlot title="Usual move of each coming session, %" labels={usual.map((_, k) => `Day ${k + 1}`)} values={usual.map((v) => 100 * v)}
@@ -121,7 +121,7 @@ export function LivePaths({ closes, now }: { closes: number[]; now: number }) {
   const end = bands[days - 1];
   return (
     <section className="panel space-y-3" aria-label="Simulation from the price now">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         From {price(now)}, 9 in 10 paths end between {price(at(end[0]))} and {price(at(end[4]))} after {days === 1 ? "1 session" : `${days} sessions`}.
       </h3>
       <Choice label="Sessions ahead" options={[[1, "1 day"], [5, "5 days"], [10, "10 days"], [20, "20 days"]] as const} value={days} onChange={setDays} />

@@ -12,18 +12,18 @@ export function StockExamCard({ r }: { r: StockExamResult & { different?: string
     <div className="space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
       <section>
-        <h2 className="mb-1 text-[18px] font-semibold">The pass mark</h2>
-        <ul className="num text-[15px]">
+        <h2 className="mb-1 text-title font-semibold">The pass mark</h2>
+        <ul className="num text-body">
           {r.checks.map((c) => <li key={c.name}>{checkText(c)}, <span className={`font-medium ${c.status === "no_limit" ? "" : CHECK_STYLE[c.status]}`}>{STATUS_NAMES[c.status]}</span></li>)}
         </ul>
-        <p className="mt-1 text-[14.5px] text-dim">
+        <p className="mt-1 text-label text-dim">
           {r.sessions} trading days, {niceDay(r.first)} to {niceDay(r.last)}. Nobody had opened these {r.rows.length} stocks. They were drawn at random before the exam ran.
           {r.different?.length ? ` You said this is a different kind of rule from: ${r.different.join("; ")}.` : ""}
         </p>
         {r.note && <p className="hint">{r.note}</p>}
       </section>
       <section>
-        <h2 className="mb-2 text-[18px] font-semibold">The {r.rows.length} stocks as one group</h2>
+        <h2 className="mb-2 text-title font-semibold">The {r.rows.length} stocks as one group</h2>
         <Metrics items={[
           { label: "Sharpe", value: num(m.sharpe) },
           { label: "Profit factor", value: pf(m.profit_factor, m.profit_factor_infinite) },
@@ -38,8 +38,8 @@ export function StockExamCard({ r }: { r: StockExamResult & { different?: string
         <div className="mt-2"><Note>A day&apos;s result is the average of the group, with the same amount in every trade and no compounding, so {r.rows.length} stocks that move together on one day count once. {SURVIVORS_NOTE}</Note></div>
       </section>
       <details>
-        <summary className="cursor-pointer text-[15px]">Every stock, in name order. {r.rows.filter((s) => s.return_pct > 0).length} of {r.rows.length} made money</summary>
-        <p className="mt-2 text-[14.5px] text-dim">Some look good by luck. A stock picked from this table is not proof of an edge.</p>
+        <summary className="cursor-pointer text-body">Every stock, in name order. {r.rows.filter((s) => s.return_pct > 0).length} of {r.rows.length} made money</summary>
+        <p className="mt-2 text-label text-dim">Some look good by luck. A stock picked from this table is not proof of an edge.</p>
         <div className="table-wrap mt-2">
           <table className="table">
             <thead><tr><th>Stock</th><th className="text-right!">Trades</th><th className="text-right!">Return</th></tr></thead>

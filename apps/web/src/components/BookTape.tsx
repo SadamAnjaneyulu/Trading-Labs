@@ -122,7 +122,7 @@ export function BookTape({ samples, step, decimals, span, label }: { samples: Sa
 
   return (
     <div className="space-y-2">
-      <p className="num min-h-10 text-[14.5px] text-dim sm:min-h-5">{hit ?? "Point at the picture to read a price and time."}</p>
+      <p className="num min-h-10 text-label text-dim sm:min-h-5">{hit ?? "Point at the picture to read a price and time."}</p>
       <div ref={box} className="relative" style={{ height: HEIGHT }} onPointerLeave={() => setSpot(null)} onPointerMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
         setSpot({ x: e.clientX - r.left, y: e.clientY - r.top });

@@ -21,7 +21,7 @@ function Spark({ line }: { line: number[] }) {
 function Tests({ g }: { g: Row["glance"] }) {
   if (!g?.steps) return <span className="text-mute">Not run</span>;
   const all = g.passed === g.steps;
-  return <span className={`inline-block rounded-[4px] px-2 py-0.5 text-[14px] font-medium ${g.failed ? "bg-loss-soft text-loss" : all ? "bg-gain-soft text-gain" : "bg-raise text-dim"}`}>{g.passed} of {g.steps} passed</span>;
+  return <span className={`inline-block rounded-[4px] px-2 py-0.5 text-label font-medium ${g.failed ? "bg-loss-soft text-loss" : all ? "bg-gain-soft text-gain" : "bg-raise text-dim"}`}>{g.passed} of {g.steps} passed</span>;
 }
 
 /** Stored runs with the figures of the one version tested. A search shows how many versions it had and names none. */
@@ -43,9 +43,9 @@ export function RunTable({ rows, deleted = false, full = false }: { rows: Row[];
               <tr key={r.id}>
                 <td className="max-w-[24rem] !whitespace-normal">
                   <Link href={`/app/runs/${r.id}`} className="font-medium text-text hover:text-accent hover:underline">{r.title}</Link>
-                  {r.rules && <span className="block text-[14px] text-dim md:truncate" title={r.rules}>{r.rules}</span>}
-                  <span className="num block text-[14px] text-mute">{when(r.createdAt)} IST{full && `, ${WHO[r.via] ?? r.via}`}</span>
-                  {g && !g.steps && r.outcome && <span className={`block text-[14px] ${r.outcome.bad ? "text-loss" : "text-dim"}`}>{r.outcome.text}{g.inSample && " The figures here are in sample."}</span>}
+                  {r.rules && <span className="block text-label text-dim md:truncate" title={r.rules}>{r.rules}</span>}
+                  <span className="num block text-label text-mute">{when(r.createdAt)} IST{full && `, ${WHO[r.via] ?? r.via}`}</span>
+                  {g && !g.steps && r.outcome && <span className={`block text-label ${r.outcome.bad ? "text-loss" : "text-dim"}`}>{r.outcome.text}{g.inSample && " The figures here are in sample."}</span>}
                   {/* a phone has no room for the columns, so the same figures sit under the name */}
                   <div className="mt-2 space-y-2 md:hidden">
                     {g ? <p className="num flex flex-wrap items-center gap-x-4 gap-y-1">

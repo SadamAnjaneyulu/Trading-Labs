@@ -33,14 +33,14 @@ export function Months({ data }: { data: { month: string; pct: number }[] }) {
   const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${(Math.abs(d.pct) / top) * 100}%` : "0");
   return (
     <figure className="space-y-1.5">
-      <figcaption className="text-[17px] font-semibold">Monthly returns (%)</figcaption>
+      <figcaption className="text-title font-semibold">Monthly returns (%)</figcaption>
       <div className="flex gap-px overflow-x-auto">
         {data.map((d) => (
           <div key={d.month} className="min-w-11 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
             <div className="flex h-14 items-end"><div className="w-full bg-gain" style={{ height: half(d, true) }} /></div>
             <div className="flex h-14 items-start border-t border-line"><div className="w-full bg-loss" style={{ height: half(d, false) }} /></div>
-            <div className="num text-[13px] text-text">{d.pct.toFixed(1)}</div>
-            <div className="num text-[13px] text-mute">{d.month.slice(2)}</div>
+            <div className="num text-caption text-text">{d.pct.toFixed(1)}</div>
+            <div className="num text-caption text-mute">{d.month.slice(2)}</div>
           </div>
         ))}
       </div>

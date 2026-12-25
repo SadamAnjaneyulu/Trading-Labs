@@ -11,7 +11,7 @@ export function RunNote({ runId, note }: { runId: string; note: string | null })
   const [pending, start] = useTransition();
   if (text === null)
     return (
-      <p className="mb-4 text-[14.5px] text-dim">
+      <p className="mb-4 text-label text-dim">
         {note && <span className="text-caution">{note}. </span>}
         <button type="button" className="underline" onClick={() => setText(note ?? "")}>{note ? "Change this label" : "Add a label"}</button>
       </p>

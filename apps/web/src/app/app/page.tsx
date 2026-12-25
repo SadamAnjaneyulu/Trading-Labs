@@ -14,7 +14,7 @@ function Bars({ items }: { items: { label: string; n: number }[] }) {
   return (
     <ul className="space-y-2.5">
       {items.map((i) => (
-        <li key={i.label} className="grid grid-cols-[10.5rem_1fr_2rem] items-center gap-3 text-[15px]">
+        <li key={i.label} className="grid grid-cols-[10.5rem_1fr_2rem] items-center gap-3 text-body">
           <span className="truncate text-dim">{i.label}</span>
           <span className="h-2 rounded-[2px] bg-raise">
             <span className={`block h-2 rounded-[2px] ${i.n ? "bg-accent" : ""}`} style={{ width: `${(i.n / max) * 100}%` }} />
@@ -56,7 +56,7 @@ export default async function Overview() {
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-line bg-line sm:grid-cols-3 lg:grid-cols-6">
         {counts.map(([label, n]) => (
           <div key={label} className="flex flex-col-reverse justify-end bg-panel px-5 py-4">
-            <dt className="text-[15px] text-dim">{label}</dt>
+            <dt className="text-body text-dim">{label}</dt>
             <dd className="num text-[28px] font-semibold leading-tight">{n}</dd>
           </div>
         ))}
@@ -82,8 +82,8 @@ export default async function Overview() {
       {runs.total > 0 && (
         <section aria-labelledby="latest">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 id="latest" className="text-[19px] font-semibold">Latest runs</h2>
-            <Link href="/app/runs" className="text-[15px] font-medium text-accent hover:underline">All {runs.total} runs</Link>
+            <h2 id="latest" className="text-heading font-semibold">Latest runs</h2>
+            <Link href="/app/runs" className="text-body font-medium text-accent hover:underline">All {runs.total} runs</Link>
           </div>
           <RunTable rows={runs.rows.slice(0, 5)} />
         </section>
@@ -94,7 +94,7 @@ export default async function Overview() {
           <h2 id="look" className="panel-title">Markets today</h2>
           <ul className="divide-y divide-line-soft">
             {LOOK.map((l) => (
-              <li key={l.href}><Link href={l.href} className="group flex flex-wrap items-baseline justify-between gap-x-4 py-2.5"><span className="font-medium group-hover:text-accent">{l.title}</span><span className="text-[14.5px] text-mute">{l.tab}</span></Link></li>
+              <li key={l.href}><Link href={l.href} className="group flex flex-wrap items-baseline justify-between gap-x-4 py-2.5"><span className="font-medium group-hover:text-accent">{l.title}</span><span className="text-label text-mute">{l.tab}</span></Link></li>
             ))}
           </ul>
         </section>
@@ -110,8 +110,8 @@ export default async function Overview() {
           <ul className="grid gap-6 md:grid-cols-3">
             {START.map((s) => (
               <li key={s.href}>
-                <Link href={s.href} className="text-[16px] font-semibold text-accent hover:underline">{s.title}</Link>
-                <p className="mt-1 text-[15px] leading-relaxed text-dim">{s.body}</p>
+                <Link href={s.href} className="text-lead font-semibold text-accent hover:underline">{s.title}</Link>
+                <p className="mt-1 text-body leading-relaxed text-dim">{s.body}</p>
               </li>
             ))}
           </ul>
@@ -119,11 +119,11 @@ export default async function Overview() {
       ) : (
         <section aria-labelledby="recent">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 id="recent" className="text-[19px] font-semibold">Strategies changed lately</h2>
-            <Link href="/app/strategies" className="text-[15px] font-medium text-accent hover:underline">All strategies</Link>
+            <h2 id="recent" className="text-heading font-semibold">Strategies changed lately</h2>
+            <Link href="/app/strategies" className="text-body font-medium text-accent hover:underline">All strategies</Link>
           </div>
           <StrategyTable rows={rows.slice(0, 8)} gates={gates} />
-          <details className="mt-4"><summary className="cursor-pointer text-[15px] text-dim">Count by market</summary><div className="panel mt-3"><Bars items={MARKETS.map((m) => ({ label: m, n: rows.filter((r) => r.market === m).length }))} /></div></details>
+          <details className="mt-4"><summary className="cursor-pointer text-body text-dim">Count by market</summary><div className="panel mt-3"><Bars items={MARKETS.map((m) => ({ label: m, n: rows.filter((r) => r.market === m).length }))} /></div></details>
         </section>
       )}
     </div>

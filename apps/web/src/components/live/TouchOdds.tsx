@@ -16,12 +16,12 @@ export function TouchOdds({ rows, open }: { rows: TouchRow[]; open: number }) {
   const at = times.includes(picked) ? picked : times[0];
   return (
     <section className="space-y-3 border-t border-line-soft pt-4" aria-label="Chance of touching a level">
-      <h4 className="text-[18px] font-semibold">Chance of touching a level</h4>
+      <h4 className="text-title font-semibold">Chance of touching a level</h4>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[14.5px] text-dim">From</span>
+        <span className="text-label text-dim">From</span>
         <div role="group" aria-label="From what time" className="flex w-fit flex-wrap rounded-[6px] border border-line-strong p-0.5">
           {times.map((t) => <button key={t} type="button" aria-pressed={t === at} onClick={() => pick(t)}
-            className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${t === at ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{t}</button>)}
+            className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${t === at ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{t}</button>)}
         </div>
       </div>
       {HORIZONS.map((h) => (

@@ -21,8 +21,8 @@ export function ConnectList({ list, busy, onLogin }: { list: BrokerStatus[]; bus
   const returning = list.some((s) => s.saved && !s.loggedInUntil);
   return (
     <section className="panel min-w-0" aria-label="Your brokers">
-      <h2 className="text-[21px] font-bold leading-snug">{returning ? "Log in to see today" : "Connect a broker to see your day here"}</h2>
-      <p className="mt-1 max-w-[62ch] text-[15px] leading-relaxed text-dim">
+      <h2 className="text-figure font-bold leading-snug">{returning ? "Log in to see today" : "Connect a broker to see your day here"}</h2>
+      <p className="mt-1 max-w-[62ch] text-body leading-relaxed text-dim">
         Positions P&amp;L through the day, balance and margin in use, and every order with the reason when one is rejected.
         Broker connections are read only.
       </p>
@@ -30,12 +30,12 @@ export function ConnectList({ list, busy, onLogin }: { list: BrokerStatus[]; bus
         {rows.map((s) => (
           <li key={s.id} className="flex items-center gap-3 py-3">
             <div className="mr-auto min-w-0">
-              <p className="text-[16px] font-semibold">
+              <p className="text-lead font-semibold">
                 {BROKER_NAMES[s.id]}
-                {s.saved && !s.loggedInUntil && <span className="ml-2 text-[13.5px] font-medium text-caution">{s.problem ? "Needs attention" : "Logged out"}</span>}
-                {s.loggedInUntil && <span className="ml-2 text-[13.5px] font-medium text-mute">Market prices only</span>}
+                {s.saved && !s.loggedInUntil && <span className="ml-2 text-caption font-medium text-caution">{s.problem ? "Needs attention" : "Logged out"}</span>}
+                {s.loggedInUntil && <span className="ml-2 text-caption font-medium text-mute">Market prices only</span>}
               </p>
-              <p className="text-[13.5px] leading-snug text-mute">{s.loggedInUntil ? "Add its secret key to see this account here." : s.problem || GUIDES[s.id].effort}</p>
+              <p className="text-caption leading-snug text-mute">{s.loggedInUntil ? "Add its secret key to see this account here." : s.problem || GUIDES[s.id].effort}</p>
             </div>
             <Action status={s} busy={busy} onLogin={onLogin} />
           </li>

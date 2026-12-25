@@ -42,8 +42,8 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
                 aria-current={c.id === chatId ? "true" : undefined}
                 className="min-w-0 flex-1 cursor-pointer px-2.5 py-2 text-left"
               >
-                <span id={`chat-${c.id}`} className="block truncate text-[15px] text-text" title={c.title}>{c.title}</span>
-                <span className="flex items-center gap-1.5 text-[14px] text-mute">
+                <span id={`chat-${c.id}`} className="block truncate text-body text-text" title={c.title}>{c.title}</span>
+                <span className="flex items-center gap-1.5 text-label text-mute">
                   {(c.busy || unread.has(c.id)) && <span aria-hidden className={`size-1.5 rounded-full bg-accent ${c.busy ? "animate-pulse" : ""}`} />}
                   {c.busy ? "Working" : unread.has(c.id) ? "New answer" : when(c.updatedAt)}
                 </span>
@@ -61,7 +61,7 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
             </div>
             {asking === c.id && (
               <div role="group" aria-label="Confirm delete" className="mb-1 rounded-[6px] border border-line bg-panel px-2.5 py-2">
-                <p className="text-[14px] text-dim">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
+                <p className="text-label text-dim">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
                 {failed === c.id && <ErrorNote>It could not be deleted. Try again.</ErrorNote>}
                 <div className="mt-2 flex gap-2">
                   <button type="button" onClick={async () => { setGone(c.id); if (await remove(c.id)) return setAsking(null); setGone(null); setFailed(c.id); }} className="btn btn-sm text-loss">Delete</button>

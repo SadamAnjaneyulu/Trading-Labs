@@ -61,8 +61,8 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     </tr>;
   };
   return (
-    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded border border-line bg-panel">
-      <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded px-2 py-1 text-xs ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
+    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[8px] border border-line bg-panel">
+      <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-[4px] px-2 py-1 text-label ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
       <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
         {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Fair price", "Gap at fit", "Assessment", "IV", "Curve IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
         <thead>
@@ -172,7 +172,7 @@ export function Smile({ slice }: { slice: AnalyzedSlice }) {
       <div className="flex gap-2">
         <div className="num flex flex-col justify-between text-xs text-mute"><span>{pct01(y1)}</span><span>{pct01(y0)}</span></div>
         <svg className="h-64 min-w-0 grow overflow-visible" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Implied volatility by strike">
-          {[12, H / 2, H - 12].map((v) => <line key={v} x2={W} y1={v} y2={v} className="stroke-line" />)}
+          {[12, H / 2, H - 12].map((v) => <line key={v} x2={W} y1={v} y2={v} className="stroke-line [stroke-dasharray:2_3]" />)}
           {slice.forward >= x0 && slice.forward <= x1 && <line x1={x(slice.forward)} x2={x(slice.forward)} y2={H} className="stroke-mute" strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />}
           <path d={line} className="stroke-second" strokeWidth="1.5" fill="none" vectorEffect="non-scaling-stroke" />
           {market.map(([k, v]) => (
@@ -307,7 +307,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
           );
         })}
       </div>
-      <div className="table-scroll max-h-72 overflow-auto rounded border border-line">
+      <div className="table-scroll max-h-72 overflow-auto rounded-[8px] border border-line">
         <table className="table">
           <thead>
             <tr>

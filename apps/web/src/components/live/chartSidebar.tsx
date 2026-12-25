@@ -70,7 +70,7 @@ export function ChartSidebar(p: SidebarProps) {
               {g.tools.length > 1 && (
                 <button type="button" aria-label={`More: ${g.name}`} title={`More: ${g.name}`} aria-expanded={open === g.name}
                   onClick={(e) => { setAt(e.currentTarget.parentElement!.offsetTop - (e.currentTarget.closest("[role=toolbar]")?.scrollTop ?? 0)); setOpen(open === g.name ? "" : g.name); }}
-                  className="absolute -bottom-0.5 -right-1.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[3px] text-mute hover:bg-raise hover:text-text">
+                  className="absolute -bottom-0.5 -right-1.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-[2px] text-mute hover:bg-raise hover:text-text">
                   <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden><path d="M2 1l4 3-4 3" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>
                 </button>
               )}
@@ -87,11 +87,11 @@ export function ChartSidebar(p: SidebarProps) {
       </div>
       {group && (
         <div role="menu" aria-label={group.name} style={{ top: Math.max(4, at) }}
-          className="absolute left-full z-30 ml-1 w-max min-w-[230px] rounded-[8px] border border-line-strong bg-panel p-1 shadow-lg">
-          <p className="px-2.5 py-1 text-[12.5px] font-semibold uppercase tracking-wide text-mute">{group.name}</p>
+          className="absolute left-full z-30 ml-1 w-max min-w-[230px] rounded-[8px] border border-line-strong bg-panel p-1 shadow-pop">
+          <p className="px-2.5 py-1 text-caption font-semibold uppercase tracking-wide text-mute">{group.name}</p>
           {group.tools.map((t) => (
             <button key={t} type="button" role="menuitem" onClick={() => choose(group.name, t)}
-              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[5px] px-2.5 py-2 text-left text-[14.5px] ${p.tool === t ? "bg-accent-soft font-semibold text-accent" : "text-text hover:bg-raise"}`}>
+              className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-left text-label ${p.tool === t ? "bg-accent-soft font-semibold text-accent" : "text-text hover:bg-raise"}`}>
               <Icon name={t} />{TOOL_NAMES[t]}
             </button>
           ))}
