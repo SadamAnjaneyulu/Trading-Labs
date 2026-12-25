@@ -32,12 +32,12 @@ Newer days run (10 Jul 2025 to 30 Mar 2026, once): https://github.com/SadamAnjan
 | View | Current | Fixed | Verdict |
 | --- | --- | --- | --- |
 | 1 Next session band, 2 in 3 | 75% / 79% / 75% | 56% / 61% / 61% | FAIL, now too narrow |
-| 1 Next session band, 19 in 20 | 97% / 96% / 95% | 94% / 94% / 95% | NIFTY fails a half |
+| 1 Next session band, 19 in 20 | 97% / 96% / 96% | 94% / 94% / 95% | NIFTY fails a half |
 | 1 and 4 Beats flat volatility | 2 of 3 | 3 of 3, luck under 1% after correction | holds |
 | 1 and 4 Beats 20 day average | 0 of 3 | 0 of 3 | FAIL |
 | 2 High or calm | no | no (luck 78% to 90% after correction) | FAIL |
-| 3 Path ahead, 5 sessions, 2 in 3 | 82% / 81% | 69% / 68% / 70% | holds |
-| 3 Path ahead, 20 sessions, 2 in 3 | 89% / 82% | 69% / 61% / 76%, halves apart | FAIL |
+| 3 Path ahead, 5 sessions, 2 in 3 | 82% / 81% / 71% | 69% / 68% / 70% | holds |
+| 3 Path ahead, 20 sessions, 2 in 3 | 89% / 82% / 81% | 69% / 61% / 76%, halves apart | FAIL |
 | 5 Monte Carlo tab, rescaled draws | too wide | NIFTY 5 sessions close (91% in the 9 in 10 band), the rest too wide | FAIL |
 | 6 Live paths, rescaled | too wide | closer (NIFTY 9 in 10 band 90% to 93%), middle half 46% to 66% | FAIL |
 | 7 Touch odds, one day | worst tenth off 9.1 points | 7.6 points, Brier 0.1670 against 0.1687, luck 53% after correction | FAIL |
