@@ -230,3 +230,24 @@ def test_endpoints_read_the_lake(tmp_path, monkeypatch):
     assert client.post("/markets/outlook", json=ask | {"market": "made-up"}).status_code == 422
     r = client.post("/research/trade-monte-carlo", json={"pnl": [5.0, -3.0] * 10, "capital": 1000})
     assert r.status_code == 200 and r.json()["trades"] == 20
+
+
+def test_volatility_and_price_paths_reach_the_last_finished_session(tmp_path, monkeypatch):
+    """The stored days end where the last download did; finished sessions sent with the request are added."""
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path))
+    monkeypatch.delenv("ENGINE_TOKEN", raising=False)
+    table, last = walk(301, step=1, per_day=375)
+    days = table["session_date"].to_pylist()
+    previous = max(d for d in days if d < last)
+    Lake.from_env().write_bars(table.filter(pa.array([d < last for d in days])), "nse", "NIFTY", "1m")
+    rows = [r for r in table.to_pylist() if r["session_date"] >= previous]      # the newest stored day joins them up
+    recent = [{"at": int(r["ts"].timestamp() * 1000), **{k: r[k] for k in ("open", "high", "low", "close")}} for r in rows]
+    client = TestClient(app)
+    ask = {"market": "nse", "symbol": "NIFTY", "before": str(last + timedelta(days=1))}
+    for path, extra in (("/markets/garch", {"ahead": 10}), ("/markets/montecarlo", {"horizon": 5})):
+        stored = client.post(path, json=ask | extra)
+        topped = client.post(path, json=ask | extra | {"recent": recent})
+        assert stored.status_code == 200 and topped.status_code == 200, stored.text + topped.text
+        assert stored.json()["last"] == str(previous) and topped.json()["last"] == str(last)
+        held = client.post(path, json=ask | extra | {"before": str(last), "recent": recent}).json()
+        assert held["last"] == str(previous)                                    # a held back day is not let in

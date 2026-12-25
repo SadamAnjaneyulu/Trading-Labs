@@ -541,6 +541,7 @@ class PriceMonteCarloIn(Strict):
     symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9._-]+$")
     before: date
     horizon: int = Field(5, ge=1, le=60)
+    recent: Bars | None = Field(None, max_length=MOST)
 
 
 class TradeMonteCarloIn(Strict):
@@ -577,7 +578,7 @@ def markets_vix(body: VixIn):
 def markets_montecarlo(body: PriceMonteCarloIn):
     try:
         _known(body.market)
-        s, _ = load(body.market, body.symbol, body.before)
+        s, _ = load(body.market, body.symbol, body.before, body.recent)
         return price_monte_carlo(s.C, body.horizon) | {"first": s.dates[0], "last": s.dates[-1]}
     except (ValueError, OverflowError) as err:
         raise HTTPException(422, str(err))

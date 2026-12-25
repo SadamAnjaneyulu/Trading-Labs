@@ -16,6 +16,7 @@ from .api import Strict, app
 from .lake import ON_DEMAND
 from .options import MIN_GARCH_RETURNS, fit_garch, garch_variances
 from .outlook import HOURS, Sessions, _known, load
+from .recent import MOST, Bars
 
 BAND = 2.0            # the band drawn, in standard deviations
 LOSS = 1.645          # a loss this many standard deviations deep is a 1 in 20 day on a bell curve
@@ -116,13 +117,14 @@ class GarchIn(Strict):
     symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9._-]+$")
     before: date
     ahead: int = Field(60, ge=5, le=120)
+    recent: Bars | None = Field(None, max_length=MOST)      # finished sessions the store may lack, see recent.py
 
 
 @app.post("/markets/garch")
 def markets_garch(body: GarchIn):
     try:
         _known(body.market)
-        s, step = load(body.market, body.symbol, body.before)
+        s, step = load(body.market, body.symbol, body.before, body.recent)
         crypto = body.market in ON_DEMAND
         zone = timezone.utc if crypto else timezone(timedelta(minutes=330)) if body.market in HOURS else ZoneInfo("America/New_York")
         return garch_view(s, step, crypto, zone, body.ahead)

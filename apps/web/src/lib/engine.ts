@@ -542,8 +542,8 @@ export const engine = {
     post<Intraday>("/markets/intraday", b),
   next15: (b: { today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
     post<Next15>("/markets/next15", b),
-  garch: (b: { market: string; symbol: string; before: string; ahead: number }) => post<import("./live/garch").GarchView>("/markets/garch", b),
-  priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
+  garch: (b: { market: string; symbol: string; before: string; ahead: number; recent?: Minute[] }) => post<import("./live/garch").GarchView>("/markets/garch", b),
+  priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number; recent?: Minute[] }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),
   /** Kept for a minute, so opening the Data page does not list the whole bucket each time. */
   lakeHoldings: () => get<Holdings>("/lake/holdings", 60),
