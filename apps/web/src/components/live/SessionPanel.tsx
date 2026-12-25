@@ -8,13 +8,14 @@ import { pct01 } from "@/lib/format";
 import { group, offsetMs, tfName, withPrice, ZONES } from "@/lib/live/candles";
 import { dayLevels, liveLine } from "@/lib/live/dayLevels";
 import { useIndexTick } from "@/lib/live/indexTick";
-import type { Intraday, Morning, Next15 as Fifteen, Outlook } from "@/lib/engine";
+import type { Blocks15 as Fifteen, Intraday, Morning, Outlook } from "@/lib/engine";
 import type { Quote } from "@/lib/live/types";
 import { ChartControls, price, PriceChart, useChartChoice, type Level } from "./PriceChart";
+import type { Box } from "./chartPrimitives";
 import { DuringDay } from "./DuringDay";
 import { ForecastRecord } from "./ForecastRecord";
 import { MorningCard } from "./MorningCard";
-import { Next15 } from "./Next15";
+import { Blocks15 } from "./Blocks15";
 import { NextSession } from "./NextSession";
 import { useOverlays, type Overlay } from "./overlays";
 import { useIndicators } from "./chartMenus";
@@ -106,7 +107,9 @@ function Facts({title, rows, children}: {title: string; rows: [string, React.Rea
 
 const dayOf = (at: number, venue: Venue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
-type View = "morning" | "next15" | "during" | "next" | "record";
+type View = "morning" | "blocks" | "during" | "next" | "record";
+/** The indices with fixed 15 minute ranges. */
+const RANGED = ["market=nse&symbol=NIFTY", "market=nse&symbol=BANKNIFTY", "market=bse&symbol=SENSEX"];
 /** The longer, still pictures of each forecast, opened by a button under the chart. */
 function Forecasts({ views, view, show, children }: { views: [View, string][]; view: View | ""; show: (v: View | "") => void; children: React.ReactNode }) {
   if (!views.length) return null;
@@ -127,6 +130,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const asked = new URLSearchParams(query);
   const series = Object.fromEntries(new URLSearchParams(profile)) as {market?: string; symbol?: string};
   const nifty = venue === "india" && asked.get("product") === "cash" && profile === "market=nse&symbol=NIFTY";
+  const ranged = venue === "india" && asked.get("product") === "cash" && RANGED.includes(profile);
   const choice = useChartChoice("tl-chart-day", 5);
   const [on, flip, setOverlays] = useOverlays();
   const [indicators, flipIndicator, setIndicators] = useIndicators();
@@ -162,9 +166,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const open = bars.length && clock(bars[0].at, venue) === (venue === "india" ? "09:15" : venue === "us" ? "09:30" : "00:00") ? bars[0].open : 0;
   const morning = useSeries<Morning>(nifty && isToday && open && on.levels ? `/api/markets/morning?${new URLSearchParams({open: String(open)})}` : "");
   const wantsDuring = nifty && isToday && !paused && (on.update || view === "during");
-  const wantsNext15 = nifty && isToday && !paused && (on.next15 || view === "next15");
+  const wantsBlocks = ranged && isToday && !paused && (on.ranges || view === "blocks");
   const during = useReading<Intraday>("/api/markets/morning/now", wantsDuring);
-  const next15 = useReading<Fifteen>("/api/markets/next15", wantsNext15);
+  const blocks = useReading<Fifteen>(`/api/markets/blocks15?symbol=${series.symbol}`, wantsBlocks);
   const outlook = useSeries<Outlook>(profile && on.tomorrow ? `/api/markets/outlook?${profile}&days=5` : "");
 
   // Older bars come from `history`, the session being read from the one minute bars, the newest price from the stream.
@@ -197,13 +201,15 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   }
 
   const views: [View, string][] = [
-    ...(nifty ? [["morning", "9:15 forecast"], ["next15", "Next 15 minutes"], ["during", "Rest of the day"]] as [View, string][] : []),
+    ...(nifty ? [["morning", "9:15 forecast"]] as [View, string][] : []),
+    ...(ranged ? [["blocks", "15 minute ranges"]] as [View, string][] : []),
+    ...(nifty ? [["during", "Rest of the day"]] as [View, string][] : []),
     ...(series.market && series.symbol ? [["next", "Next session"]] as [View, string][] : []),
     ...(nifty ? [["record", "Past forecasts"]] as [View, string][] : []),
   ];
   const full = <Forecasts views={views} view={view} show={show}>
     {view === "morning" && <MorningCard open={isToday && open ? open : undefined} />}
-    {view === "next15" && <Next15 shared={wantsNext15 ? next15 : undefined} />}
+    {view === "blocks" && <Blocks15 symbol={series.symbol!} name={name} shared={wantsBlocks ? blocks : undefined} />}
     {view === "during" && <DuringDay shared={wantsDuring ? during : undefined} />}
     {view === "next" && series.market && series.symbol && <NextSession market={series.market} symbol={series.symbol} name={name} india={venue === "india"} />}
     {view === "record" && <ForecastRecord />}
@@ -262,13 +268,17 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
       basis.push("Update: how far price usually still goes from this minute of the day, measured from the latest price. These two lines move as price moves.");
     }
   }
-  const fifteen = next15.data;
-  if (on.next15 && !shut && fifteen && fifteen.date === day && now < Date.parse(`${fifteen.date}T${fifteen.until}:00+05:30`)) {
-    const one = fifteen.ranges.find((r) => r.sd === 1);
-    if (one) levels.push({price: one.high, label: `By ${fifteen.until} +1 SD`}, {price: one.low, label: `By ${fifteen.until} −1 SD`});
-    basis.push(`Next 15 minutes: the size of the move from ${price(fifteen.price)} at ${fifteen.as_at} to ${fifteen.until}, one standard deviation each way. The size held on newer days. It says nothing about direction.`);
-  }
-  if (shut && (on.update || on.next15) && !stored) basis.push("The update and next 15 minute lines are drawn only while the market is open.");
+  // The boxes stay after the close: they are the day's record, and none of them moves.
+  let boxes: Box[] | undefined;
+  const fixed = blocks.data;
+  if (on.ranges && ranged && fixed && fixed.date === day && choice.tf <= 15) {
+    const at = (clock: string) => Date.parse(`${fixed.date}T${clock}:00+05:30`);
+    boxes = fixed.blocks.map((b) => ({from: at(b.from), to: at(b.to), low: b.ranges.stays["80"].low, high: b.ranges.stays["80"].high,
+      outerLow: b.ranges.stays["90"].low, outerHigh: b.ranges.stays["90"].high}));
+    const current = fixed.blocks[fixed.blocks.length - 1];
+    basis.push(`15 minute ranges: the shaded box is where price stayed for a whole block about 8 times in 10 on past days, the dashed outline 9 in 10. Each box was fixed when its block started. ${current.from} to ${current.to}: ${price(current.ranges.stays["80"].low)} to ${price(current.ranges.stays["80"].high)}. It says nothing about direction.`);
+  } else if (on.ranges && ranged && choice.tf > 15) basis.push("The 15 minute boxes are drawn on charts of 15 minutes or less.");
+  if (shut && on.update && !stored) basis.push("The update lines are drawn only while the market is open.");
   if (on.tomorrow && outlook.data) {
     for (const r of outlook.data.reach.rows.filter((r) => r.chance < 0.5)) levels.push({price: r.price, label: `Next, 1 in ${Math.round(1 / r.chance)} ${r.side}`});
     basis.push(`Next session means the one after ${outlook.data.last}, the last day in the stored data: prices it reaches 1 day in 4 and 1 day in 10.`);
@@ -277,12 +287,12 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     if (!gap && bars.length >= 15) levels.push({price: hi, label: "First 15 min high"}, {price: lo, label: "First 15 min low"});
     if (previous && choice.tf < 1440) levels.push({price: previous.close, label: venue === "crypto" ? "Close at 00:00 UTC" : "Previous close"});
   }
-  const trouble = [on.levels && morning.error, on.update && during.error, on.next15 && next15.error, on.tomorrow && outlook.error].filter(Boolean);
+  const trouble = [on.levels && morning.error, on.update && during.error, on.ranges && blocks.error, on.tomorrow && outlook.error].filter(Boolean);
 
   const toggles: [Overlay, string][] = [
     ...(profile ? [["levels", "Today’s levels"]] as [Overlay, string][] : []),
     ...(profile && !stored ? [["update", "Update from now"]] as [Overlay, string][] : []),
-    ...(nifty ? [["next15", "Next 15 minutes"]] as [Overlay, string][] : []),
+    ...(ranged ? [["ranges", "15 minute ranges"]] as [Overlay, string][] : []),
     ...(profile ? [["tomorrow", "Next session"]] as [Overlay, string][] : []),
     ["opening", "Opening range"],
   ];
@@ -298,7 +308,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
     </h2>
     <div className="space-y-3">
-      {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels}
+      {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels} boxes={boxes}
         drawKey={`${venue}:${asked.get("product")}:${asked.get("symbol")}`}
         fit={`${query}:${choice.tf}:${history.data ? "all" : "day"}`}
         label={`${name}, ${choice.style === "line" ? "closing prices" : "candles"} of ${tfName(choice.tf)}`}

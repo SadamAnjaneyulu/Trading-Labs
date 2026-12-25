@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 /** What is drawn over the price. */
-export type Overlay = "levels" | "update" | "next15" | "tomorrow" | "opening";
-const FIRST: Record<Overlay, boolean> = { levels: true, update: false, next15: false, tomorrow: false, opening: false };
+export type Overlay = "levels" | "update" | "ranges" | "tomorrow" | "opening";
+const FIRST: Record<Overlay, boolean> = { levels: true, update: false, ranges: true, tomorrow: false, opening: false };
 const KEY = "tl-overlays";
 
 /** The choice is kept in this browser. */

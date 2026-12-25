@@ -15,7 +15,7 @@ import hashlib
 import math
 from datetime import date, datetime, timedelta, timezone
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -223,7 +223,13 @@ def _read(today: date, recent: Recent | None) -> tuple[ds.Days, dict, object]:
     bars = _BARS.get(today)               # one look: another request may replace it at any time
     if recent is None or bars is None:
         return days, vix, bars
-    extra = added(bars, recent.nifty, today)
+    return joined(days, vix, bars, recent.nifty, recent.vix, today)
+
+
+def joined(days: ds.Days, vix: dict, bars, series: list, vix_bars: list, today: date) -> tuple[ds.Days, dict, object]:
+    """The stored days, VIX closes and minute bars of one series, with the finished sessions the store lacks."""
+    stored = days
+    extra = added(bars, series, today)
     if extra.num_rows:
         more = ds.to_days(extra)
         if more.n:
@@ -237,14 +243,13 @@ def _read(today: date, recent: Recent | None) -> tuple[ds.Days, dict, object]:
         # India VIX is only its close here, so a day counts once its bars reach the end of the session.
         last = max(vix)
         closes = {}
-        for b in sorted(recent.vix, key=lambda b: b.at):
+        for b in sorted(vix_bars, key=lambda b: b.at):
             day, second = divmod(b.at // 1000 + IST_SECONDS, 86_400)
             day = date(1970, 1, 1) + timedelta(days=day)
             if last < day < today and second // 60 < CLOSE_MINUTE:
                 closes[day] = (second // 60, b.close)
         vix = vix | {d: c for d, (minute, c) in closes.items() if minute >= CLOSE_MINUTE - 5}
     # The newest day must have its India VIX close, or the forecast would refuse to run: leave added days off until it does.
-    stored = _stored(today)[0]
     while days.n and stored.n and days.dates[-1] > stored.dates[-1] and days.dates[-1] not in vix:
         days = _until(days, days.dates[-1])
     return days, vix, bars
@@ -329,13 +334,18 @@ def markets_intraday(body: IntradayIn):
         raise HTTPException(422, str(err))
 
 
-@app.post("/markets/next15")
-def markets_next15(body: IntradayIn):
-    from . import next15                      # here, because next15 builds on this module
+class BlocksIn(IntradayIn):
+    symbol: Literal["NIFTY", "BANKNIFTY", "SENSEX"] = "NIFTY"
+
+
+@app.post("/markets/blocks15")
+def markets_blocks15(body: BlocksIn):
+    from . import blocks15_live               # here, because it builds on this module
     try:
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
-        days, vix, _ = _read(body.today, body.recent)
-        return next15.reading(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
+        days, vix = blocks15_live.read(body.today, body.symbol, body.recent)
+        out = blocks15_live.reading(days, vix, body.today, minutes, body.frozen_before, body.symbol)
+        return out | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))

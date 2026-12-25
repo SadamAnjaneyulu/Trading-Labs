@@ -11,7 +11,7 @@ import {
 } from "@/lib/live/drawings";
 import { ema, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
 import type { LayoutData } from "@/lib/live/layouts";
-import { Countdown, Drawings, scaleX, VolumeProfile } from "./chartPrimitives";
+import { Boxes, type Box, Countdown, Drawings, scaleX, VolumeProfile } from "./chartPrimitives";
 import { ChartSidebar } from "./chartSidebar";
 import { IndicatorMenu, LayoutMenu, type Indicator, type Indicators } from "./chartMenus";
 import { barStart, offsetMs, TIMEFRAMES, tfName, tfShort, ZONES, type ChartVenue } from "@/lib/live/candles";
@@ -137,10 +137,11 @@ function previousLevels(before: SessionBar[], earlier: Profile | null): Level[] 
  * Drag to move in time or price, use the wheel or pinch to zoom, drag the price scale to stretch it, double click a
  * scale to reset it. Every level is a line with its price on the scale.
  */
-export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], fit, live, drawKey, controls, extras, indicators, flip, volumeNote, layout }: {
+export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], boxes, fit, live, drawKey, controls, extras, indicators, flip, volumeNote, layout }: {
   bars: SessionBar[]; style: ChartStyle; tf: number; venue: ChartVenue; label: string;
   /** The finest bars held, for VWAP and the volume profile. The drawn bars are used when absent. */ fine?: SessionBar[];
   levels?: Level[];
+  /** Ranges fixed for stretches of time. */ boxes?: Box[];
   /** When this text changes the view goes back to the newest bars. */ fit: string;
   /** Shows the exchange clock and the time left in the bar. */ live?: boolean;
   /** Names the instrument whose drawings these are. Without it there are no drawing tools. */ drawKey?: string;
@@ -157,6 +158,8 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], f
   const shown = useRef("");
   const levelsNow = useRef<Level[]>(levels);
   levelsNow.current = levels;
+  const boxesNow = useRef<Box[] | undefined>(boxes);
+  boxesNow.current = boxes;
   const [hover, setHover] = useState<number | null>(null);
   const theme = useColours();
   const last = bars.at(-1)!;
@@ -174,7 +177,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], f
   const [pointer, setPointer] = useState<Point | null>(null);
   const [writing, setWriting] = useState<{ point: Point; x: number; y: number; text: string } | null>(null);
   const [mode, setMode] = useState({ magnet: false, locked: false, hidden: false });
-  const marks = useRef<{ drawings: Drawings; countdown: Countdown; profile: VolumeProfile } | null>(null);
+  const marks = useRef<{ drawings: Drawings; countdown: Countdown; profile: VolumeProfile; boxes: Boxes } | null>(null);
   const drag = useRef<Drag | null>(null);
   const drawings = drawKey && kept.key === drawKey ? kept.list : [];
   useEffect(() => {
@@ -298,7 +301,8 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], f
     const up = token("gain", "#0a7446"), down = token("loss", "#be2e27");
     const options = {
       autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
-        const found = original(), prices = levelsNow.current.map((l) => l.price);
+        const newest = boxesNow.current?.at(-1);              // the running box must be on screen
+        const found = original(), prices = [...levelsNow.current.map((l) => l.price), ...(newest ? [newest.outerLow, newest.outerHigh] : [])];
         if (!found || !prices.length) return found;
         return { ...found, priceRange: { minValue: Math.min(found.priceRange.minValue, ...prices), maxValue: Math.max(found.priceRange.maxValue, ...prices) } };
       },
@@ -318,7 +322,8 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], f
       fast: line(calm, 1), slow: line(storm, 1),
     };
     made.subscribeCrosshairMove((e) => setHover(typeof e.time === "number" ? e.time : null));
-    const layers = { drawings: new Drawings(), countdown: new Countdown(), profile: new VolumeProfile() };
+    const layers = { drawings: new Drawings(), countdown: new Countdown(), profile: new VolumeProfile(), boxes: new Boxes() };
+    series.attachPrimitive?.(layers.boxes);
     series.attachPrimitive?.(layers.profile);
     series.attachPrimitive?.(layers.drawings);
     series.attachPrimitive?.(layers.countdown);
@@ -400,6 +405,9 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], f
       drawings: mode.hidden ? [] : [...drawings, ...preview], selected, times: at, step,
       ink: token("text", "#222222"), gain: token("gain", "#0a7446"), loss: token("loss", "#be2e27"),
     });
+  });
+  useEffect(() => {
+    marks.current?.boxes.set({ boxes: boxes ?? [], times: at, step, colour: token("accent", "#0b5f7a") });
   });
   const left = live ? barLeft(now, last.at, tf, venue) : null;
   useEffect(() => {

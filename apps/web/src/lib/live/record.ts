@@ -1,11 +1,11 @@
 import "server-only";
 import { after } from "next/server";
 import { db } from "@/lib/db";
-import type { Intraday, Morning, Next15 } from "@/lib/engine";
+import type { Intraday, Morning } from "@/lib/engine";
 import { sessionDay } from "@/lib/live/session";
 import { type BreezeLogin, dayBars, type SessionBar, SessionBarsError } from "@/lib/live/sessionBars";
 
-export type Shown = { kind: "morning"; data: Morning } | { kind: "during"; data: Intraday } | { kind: "next15"; data: Next15 };
+export type Shown = { kind: "morning"; data: Morning } | { kind: "during"; data: Intraday };
 
 const INSTRUMENT = "nse:NIFTY";
 const MINUTE = 60_000;
@@ -27,12 +27,8 @@ export function row(shown: Shown, frozenBefore: string) {
     const { levels, closes, size, gap, vix } = data;
     return { ...base, asAt: "09:15", horizonEnd: "15:30", price: data.open, detail: { levels, closes, size, gap, vix } };
   }
-  if (kind === "during") {
-    const { levels, closes, label, reading, open } = data;
-    return { ...base, asAt: data.as_at, horizonEnd: "15:30", price: data.price, detail: { levels, closes, label, reading, open } };
-  }
-  const { ranges, up } = data;
-  return { ...base, asAt: data.as_at, horizonEnd: data.until, price: data.price, upChance: up.chance, detail: { ranges, up } };
+  const { levels, closes, label, reading, open } = data;
+  return { ...base, asAt: data.as_at, horizonEnd: "15:30", price: data.price, detail: { levels, closes, label, reading, open } };
 }
 
 /** Saves a forecast if its horizon has not ended. The first save for a moment wins. */

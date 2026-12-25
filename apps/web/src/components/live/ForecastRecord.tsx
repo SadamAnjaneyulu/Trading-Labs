@@ -36,7 +36,7 @@ export function ForecastRecord() {
   return (
     <section className="panel space-y-4" aria-label="Forecast record">
       <h2 className="panel-title">Forecast record</h2>
-      <p className="hint">The 9:15, next 15 minutes and during the day forecasts are saved when shown, before their time is up. Touch odds are not. Nothing runs by itself, so a day you did not open a panel has no forecast.</p>
+      <p className="hint">The 9:15 and during the day forecasts are saved when shown, before their time is up. Touch odds and the 15 minute ranges are not. Nothing runs by itself, so a day you did not open a panel has no forecast.</p>
       <button type="button" className="btn-primary" onClick={read} disabled={busy}>{busy ? "Reading" : data ? "Read again" : "Show the record"}</button>
       {error && <ErrorNote>{error}</ErrorNote>}
       {data && (
