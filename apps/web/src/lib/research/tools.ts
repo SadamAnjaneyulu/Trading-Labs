@@ -535,6 +535,40 @@ async function shaped(userId: string, name: string, args: unknown): Promise<unkn
   return typeof raw?.hours === "string" ? { ...raw, hours: normalHours(raw.hours, String(raw.market ?? "")) } : args;
 }
 
+/** One version of a stored run, run again from its stored request. Its trades stop at the split, so held back days stay unseen. */
+async function rebuildTrades(ctx: ToolContext, slot: Slot, id: string, combination: number) {
+  const r = await db.searchRun.findFirst({ where: { id: id, userId: ctx.userId } });
+  if (!r) throw new ToolInputError("No research run with that id.");
+  const ds = (r.dataset ?? {}) as Record<string, unknown>;
+  const stored = (r.summary ?? {}) as Record<string, unknown>;
+  // An idea or checks run holds one version in its request rather than a table of rows.
+  const one = stored.kind === "checks" ? templateVersion(ds.request) : null;
+  if ((stored.kind !== "backtest" && stored.kind !== "validation" && !one) || !ds.request)
+    throw new ToolInputError("Trades are listed for template ideas, backtests and validations saved after reruns were recorded.");
+  const rows = one ? [{ params: one }] : Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
+  const row = rows[combination - 1];
+  if (!row) throw new ToolInputError(`That run has ${rows.length} combinations.`);
+  const q = ds.request as Record<string, unknown>;
+  // An idea's trades stop at its split for the same reason: the held back days stay with the gated tests.
+  const isEnd = (stored.kind === "validation" || one) && typeof q.is_end === "string" ? q.is_end : null;
+  // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
+  // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
+  // session is on or before is_end, the same split the validation used. The deeper statistics use those trades only.
+  const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: q.end, resample_minutes: q.resample_minutes, hours: q.hours, template: q.template, params: row.params, execution: q.execution });
+  await enforceLock(ctx.userId, isEnd ? { ...req, is_end: isEnd } : { ...req, ...searchSplit(ds) });
+  const x = await slot(() => engine.deepStats(isEnd ? { ...req, is_end: isEnd } : req));
+  let trades: ListedTrade[] = x.trades ?? [];
+  if (isEnd) trades = trades.filter((t) => (t.session ?? t.exit_ts.slice(0, 10)) <= isEnd);
+  const truncated = x.total_trades > (x.trades ?? []).length;
+  return { r, row, isEnd, req, x, trades, truncated };
+}
+
+/** Every listed trade of one version, for the run page's table and file. */
+export async function listRunTrades(userId: string, id: string, combination: number) {
+  const t0 = Date.now();
+  return rebuildTrades({ userId, via: "app", t0 }, (fn) => withEngineSlot(userId, fn, t0 + WAIT_MS), id, combination);
+}
+
 export async function runTool(ctx: ToolContext, name: string, args: unknown): Promise<ToolResult> {
   if (!isToolName(name)) throw new ToolInputError(`Unknown tool ${name}`);
   ctx = { ...ctx, t0: Date.now() };
@@ -1324,30 +1358,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "get_run_trades": {
       const a = parse(name, args);
-      const r = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId } });
-      if (!r) throw new ToolInputError("No research run with that id.");
-      const ds = (r.dataset ?? {}) as Record<string, unknown>;
-      const stored = (r.summary ?? {}) as Record<string, unknown>;
-      // An idea or checks run holds one version in its request rather than a table of rows.
-      const one = stored.kind === "checks" ? templateVersion(ds.request) : null;
-      if ((stored.kind !== "backtest" && stored.kind !== "validation" && !one) || !ds.request)
-        throw new ToolInputError("Trades are listed for template ideas, backtests and validations saved after reruns were recorded.");
-      const rows = one ? [{ params: one }] : Array.isArray(stored.rows) ? (stored.rows as { params: Record<string, string | number | boolean> }[]) : [];
-      const row = rows[a.combination - 1];
-      if (!row) throw new ToolInputError(`That run has ${rows.length} combinations.`);
-      const q = ds.request as Record<string, unknown>;
-      // An idea's trades stop at its split for the same reason: the held back days stay with the gated tests.
-      const isEnd = (stored.kind === "validation" || one) && typeof q.is_end === "string" ? q.is_end : null;
-      // A validation's trades stop at is_end: listing out of sample trades would be another look at the locked period.
-      // The run reads the validation's own window, so trades match it bar for bar, and keeps the trades whose exit
-      // session is on or before is_end, the same split the validation used. The deeper statistics use those trades only.
-      const req = parse("run_backtest", { market: q.market, symbol: q.symbol, timeframe: q.timeframe, start: q.start, end: q.end, resample_minutes: q.resample_minutes, hours: q.hours, template: q.template, params: row.params, execution: q.execution });
-      await enforceLock(ctx.userId, isEnd ? { ...req, is_end: isEnd } : { ...req, ...searchSplit(ds) });
-      const x = await slot(() => engine.deepStats(isEnd ? { ...req, is_end: isEnd } : req));
-      let trades: ListedTrade[] = x.trades ?? [];
-      if (isEnd) trades = trades.filter((t) => (t.session ?? t.exit_ts.slice(0, 10)) <= isEnd);
+      const { r, row, isEnd, req, x, trades, truncated } = await rebuildTrades(ctx, slot, a.id, a.combination);
       const page = { offset: a.offset ?? 0, limit: a.limit ?? 50 };
-      const truncated = x.total_trades > (x.trades ?? []).length;
       const stats = tradeStats(trades);
       const shown = trades.slice(page.offset, page.offset + page.limit);
       const lines = shown.map((t, i) => `${page.offset + i + 1}. ${t.side} ${t.entry_ts} @ ${t.entry} -> ${t.exit_ts} @ ${t.exit} ${t.reason} pnl ${t.pnl} mae ${t.mae ?? "n/a"} mfe ${t.mfe ?? "n/a"}`);

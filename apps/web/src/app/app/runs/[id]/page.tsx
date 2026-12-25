@@ -9,6 +9,7 @@ import { getGates, getSearchRun, listStrategies } from "@/lib/data";
 import { requireUserId } from "@/auth";
 import { RunEvidence } from "@/components/RunEvidence";
 import { TradeSimulation } from "@/components/TradeSimulation";
+import { TradeList } from "@/components/TradeList";
 import { templateVersion } from "@/lib/research/tools";
 import { checkRows, runTitle, verdict } from "@/lib/runView";
 import { AttachRun } from "@/components/AttachRun";
@@ -127,7 +128,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         <RunChecks runId={run.id} combinations={combinations} isEnd={dataset.is_end ?? dataset.to ?? ""} />
       )}
       {summary.kind === "bulk" && summary.status !== "failed_to_start" && <RunChecks runId={run.id} combinations={[]} count={run.combinations} isEnd={dataset.is_end ?? ""} />}
-      {summary.kind === "checks" && templateVersion(dataset.request) && <div className="my-6"><TradeSimulation runId={run.id} combination={1} /></div>}
+      {summary.kind === "checks" && templateVersion(dataset.request) && <div className="my-6 space-y-6"><TradeList runId={run.id} combination={1} /><TradeSimulation runId={run.id} combination={1} /></div>}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <section className="panel my-6">
         <h2 className="panel-title">Proof this really ran</h2>

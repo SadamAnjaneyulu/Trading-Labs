@@ -2,9 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireUserId } from "@/auth";
+import { auth, requireUserId } from "@/auth";
 import { db } from "@/lib/db";
-import { lockStart, runTool } from "@/lib/research/tools";
+import { listRunTrades, lockStart, runTool } from "@/lib/research/tools";
+import type { ListedTrade } from "@/lib/research/tradeStats";
+import { licensedRefusal } from "@/lib/licensed";
+import { sameTrades, tradeZone } from "@/lib/tradeList";
 import { openHeldBack } from "@/lib/research/universe";
 import { engine, type TradeMonteCarlo } from "@/lib/engine";
 import { withEngineSlot } from "@/lib/slots";
@@ -43,6 +46,27 @@ export async function runCharts(input: { runId: string; combination: number }): 
     const row = (stored?.summary as { rows?: { metrics?: Stored; in_sample?: Stored }[] } | null)?.rows?.[d.combination - 1];
     const before = row?.in_sample ?? row?.metrics;
     return { ok: true, data: { curve: x.curve, capital: x.capital, total: x.all, exit_reasons: x.exit_reasons ?? {}, in_sample_to: x.in_sample_to, matches: Boolean(before && sameResult(before, x.metrics)) } };
+  } catch (e) {
+    return { ok: false, error: toolError(e).message };
+  }
+}
+
+export type RunTrades = { trades: ListedTrade[]; zone: string; futures: boolean; in_sample_to: string | null; of_all: number | null; matches: boolean | null };
+
+/** Every trade of one version with its prices. Licensed markets' prices go to admins only. */
+export async function runTrades(input: { runId: string; combination: number }): Promise<{ ok: true; data: RunTrades } | { ok: false; error: string }> {
+  try {
+    const userId = await requireUserId();
+    const d = z.object({ runId: z.string().min(1).max(40), combination: z.number().int().min(1) }).parse(input);
+    const stored = await db.searchRun.findFirst({ where: { id: d.runId, userId }, select: { dataset: true, summary: true } });
+    const market = String((stored?.dataset as { market?: unknown } | null)?.market ?? "");
+    const refused = licensedRefusal(market, (await auth())?.user?.email);
+    if (refused) return { ok: false, error: refused };
+    const { req, isEnd, x, trades, truncated } = await listRunTrades(userId, d.runId, d.combination);
+    const summary = stored?.summary as { kind?: string; curve?: { exit_ts: string; pnl: number }[] } | null;
+    // Only a run of the gated tests keeps its trades. Others are compared by their totals in the charts above.
+    const matches = summary?.kind === "checks" ? sameTrades(summary.curve, trades) : null;
+    return { ok: true, data: { trades, zone: tradeZone(req.market, req.hours), futures: req.market === "cme", in_sample_to: isEnd, of_all: truncated ? x.total_trades : null, matches } };
   } catch (e) {
     return { ok: false, error: toolError(e).message };
   }
