@@ -9,9 +9,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-2r2qvf]
-    paths: [.github/workflows/next15-markets.yml]
 
 jobs:
   study:
@@ -32,36 +29,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
       - run: pip install -r services/engine/requirements.txt lightgbm==4.7.0
-      - name: Count the fixed ranges year by year, on days already read
-        run: |
-          python - <<'PY'
-          import numpy as np
-          from engine import blocks15 as bk, day_study as ds, next15_markets as m
-          from engine.lake import Lake
-          lake = Lake.from_env()
-          vix = ds.vix_closes(lake)[0]
-          for name in ("NIFTY", "BANKNIFTY", "SENSEX"):
-              spec = m.MARKETS[name]
-              g = m.load(lake, spec)
-              every = np.ones(g.n, bool)
-              x = bk.inputs(spec, g, vix)
-              held = {k: bk.ranges(x, s, every) for k, s in (("line", bk.line_said(x, every)), ("clock", bk.usual_said(x)))}
-              use = np.isfinite(held["line"]["stays"][0.9]) & np.isfinite(held["clock"]["stays"][0.9]) & np.isfinite(x["ahead"])
-              size = bk.moved(x)
-              year = np.array([d.year for d in g.dates])
-              first = (np.arange(use.shape[1]) == 0)[None, :]
-              for y in sorted(set(year[use.any(axis=1)])):
-                  at = use & (year == y)[:, None]
-                  row = [f"days {int(at.any(axis=1).sum())}"]
-                  for who in ("line", "clock"):
-                      for level in (0.8, 0.9):
-                          s = bk.score(x, held[who]["stays"][level], at)
-                          row.append(f"{who}{int(100 * level)} {100 * s['stayed_inside']:.1f}% {s['points']:.0f}pts")
-                  out = (size["stays"] > held["line"]["stays"][0.9]) & at
-                  per_day = out.sum(axis=1)[at.any(axis=1)]
-                  row.append(f"days_with_6plus_breaks {100 * np.mean(per_day >= 6):.1f}%")
-                  row.append(f"days_with_no_break {100 * np.mean(per_day == 0):.1f}%")
-                  s = bk.score(x, held["line"]["stays"][0.9], at & first)
-                  row.append(f"first90 {100 * s['stayed_inside']:.1f}%")
-                  print(f"YEAR {name} {y}: " + " | ".join(row), flush=True)
-          PY
+      - run: python -m engine.next15_markets next15_markets.json
