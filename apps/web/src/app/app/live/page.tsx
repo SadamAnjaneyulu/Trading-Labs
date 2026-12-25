@@ -17,7 +17,7 @@ export default async function Live() {
         Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
         drop is usually the first sign that the backtest edge was selection noise or curve fitting.
       </PageHeader>
-      <h2 className="mb-2 text-[19px] font-bold">Futures platforms</h2>
+      <h2 className="mb-2 text-heading font-bold">Futures platforms</h2>
       {platforms.runners.length === 0 ? (
         <div className="panel mb-6">
           <Empty title="No computer connected yet" action={<Link className="btn" href="/app/brokers#platforms">Set up a futures platform</Link>}>
@@ -31,7 +31,7 @@ export default async function Live() {
           <PlatformRunners {...platforms} />
         </div>
       )}
-      <h2 className="mb-2 text-[19px] font-bold">Forward results</h2>
+      <h2 className="mb-2 text-heading font-bold">Forward results</h2>
       {rows.length === 0 ? (
         <div className="panel">
           <Empty title="Nothing in paper or live yet">

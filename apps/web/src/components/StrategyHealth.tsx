@@ -55,7 +55,7 @@ function Cone({ data, currency }: { data: Monitor; currency: Currency }) {
       </div>
       <input type="range" className="mt-2 w-full accent-text" aria-label="Inspect trade" min="0" max={curve.length - 1}
         value={i} onChange={e => setIndex(Number(e.target.value))} />
-      <div className="num mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[14.5px]">
+      <div className="num mt-2 flex flex-wrap gap-x-5 gap-y-1 text-label">
         <span>{point.day} · #{data.observed - curve.length + i + 1}</span><span>Observed {fmt(point.value)}</span>
         <span>Median {fmt(point.bands[2])}</span><span>5–95% {fmt(point.bands[0])} to {fmt(point.bands[4])}</span>
       </div>

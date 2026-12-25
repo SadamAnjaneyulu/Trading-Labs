@@ -213,7 +213,7 @@ export function OrderBook({ coin = "BTC" }: { coin?: string }) {
               <button key={s} type="button" aria-pressed={span === s} className={span === s ? "btn px-2.5" : "btn-ghost px-2.5"} onClick={() => setSpan(s)}>{name}</button>
             ))}
           </div>
-          <p role="status" className={`ml-auto inline-flex items-center gap-1.5 text-[14.5px] ${status === "reconnecting" ? "text-caution" : "text-dim"}`}>
+          <p role="status" className={`ml-auto inline-flex items-center gap-1.5 text-label ${status === "reconnecting" ? "text-caution" : "text-dim"}`}>
             <span aria-hidden className={`size-1.5 rounded-full ${status === "live" ? "bg-gain" : status === "reconnecting" ? "bg-caution" : "bg-mute"}`} />
             {error && status !== "live" ? "Not connected" : status === "live" ? "Live" : status === "reconnecting" ? "Reconnecting" : "Connecting"}
           </p>
@@ -228,7 +228,7 @@ export function OrderBook({ coin = "BTC" }: { coin?: string }) {
               <Kpi label="Trade flow, last 10 s" value={bought + sold > 0 ? signed((bought - sold) / (bought + sold)) : "No trades"} note={`Bought ${size(bought)}, sold ${size(sold)}`} />
             </div>
             <BookTape samples={samples} step={step} decimals={decimals} span={span} label={`${view.symbol} order book over time. The current levels are in the table below.`} />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[14.5px] text-dim">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-label text-dim">
               <Key rgb={BID}>Bids waiting</Key><Key rgb={ASK}>Asks waiting</Key>
               <span className="inline-flex items-center gap-2"><span aria-hidden className="h-0.5 w-4 bg-text" />Middle price</span>
               <span>Stronger colour means more size. One row is {step} wide. Your local time.</span>
@@ -260,7 +260,7 @@ export function OrderBook({ coin = "BTC" }: { coin?: string }) {
 function Key({ rgb, children }: { rgb: string; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <span aria-hidden className="h-2.5 w-8 rounded-sm" style={{ background: `linear-gradient(to right,color-mix(in srgb,var(--color-${rgb}) 10%,transparent),var(--color-${rgb}))` }} />{children}
+      <span aria-hidden className="h-2.5 w-8 rounded-[2px]" style={{ background: `linear-gradient(to right,color-mix(in srgb,var(--color-${rgb}) 10%,transparent),var(--color-${rgb}))` }} />{children}
     </span>
   );
 }
@@ -295,9 +295,9 @@ function DepthCurve({ sample, step, decimals }: { sample: Sample; step: number; 
   return (
     <section className="panel min-w-0 space-y-3">
       <SectionHead title="Size waiting around the price">How much a market order would have to eat to move the price that far.</SectionHead>
-      <p className="num min-h-5 text-[14.5px] text-dim">{text ?? "Point at the curve to read it."}</p>
+      <p className="num min-h-5 text-label text-dim">{text ?? "Point at the curve to read it."}</p>
       <div className="flex gap-2">
-        <div className="num flex w-12 flex-col justify-between text-right text-[13px] text-mute"><span>{size(max)}</span><span>0</span></div>
+        <div className="num flex w-12 flex-col justify-between text-right text-caption text-mute"><span>{size(max)}</span><span>0</span></div>
         <svg viewBox="0 0 1000 200" preserveAspectRatio="none" className="h-56 min-w-0 grow bg-desk" role="img" aria-label="Total bid and ask size by distance from the middle price"
           onPointerLeave={() => setAt(null)} onPointerMove={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
@@ -312,8 +312,8 @@ function DepthCurve({ sample, step, decimals }: { sample: Sample; step: number; 
           {at != null && <line x1={(at + 0.5) * w} x2={(at + 0.5) * w} y1="0" y2="200" className="stroke-mute" vectorEffect="non-scaling-stroke" />}
         </svg>
       </div>
-      <div className="num flex justify-between pl-14 text-[13px] text-mute"><span>{edge(0).toFixed(decimals)}</span><span>{sample.mid.toFixed(decimals)}</span><span>{edge(cum.length).toFixed(decimals)}</span></div>
-      <div className="flex gap-5 text-[14.5px] text-dim"><Key rgb={BID}>Bids</Key><Key rgb={ASK}>Asks</Key></div>
+      <div className="num flex justify-between pl-14 text-caption text-mute"><span>{edge(0).toFixed(decimals)}</span><span>{sample.mid.toFixed(decimals)}</span><span>{edge(cum.length).toFixed(decimals)}</span></div>
+      <div className="flex gap-5 text-label text-dim"><Key rgb={BID}>Bids</Key><Key rgb={ASK}>Asks</Key></div>
     </section>
   );
 }
@@ -376,7 +376,7 @@ function SignalTest({ samples }: { samples: Sample[] }) {
                     ) : (
                       <>
                         <span className={c.t != null && Math.abs(c.t) >= STRICT ? "font-semibold text-text" : "text-mute"}>{sign(c.corr, 2)}</span>
-                        <span className="block text-[13px] text-mute">t {c.t == null ? "n/a" : sign(c.t, 1)} · {c.strong == null ? "n/a" : `${sign(c.strong, 2)} bps`}</span>
+                        <span className="block text-caption text-mute">t {c.t == null ? "n/a" : sign(c.t, 1)} · {c.strong == null ? "n/a" : `${sign(c.strong, 2)} bps`}</span>
                       </>
                     )}
                   </td>

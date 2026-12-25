@@ -11,7 +11,7 @@
 @theme {
   /* surfaces */
   --color-ink: #ffffff; /* the page */
-  --color-desk: #f7f7f5; /* tinted areas inside a pane: table heads, wells */
+  --color-desk: #f7f7f5; /* tinted areas inside a pane: notes, table heads */
   --color-panel: #ffffff; /* panes */
   --color-raise: #f3f3f1; /* hover and selected */
   --color-line: #e4e3df;
@@ -48,14 +48,36 @@
   --color-loss-soft: #fbeceb;
   --color-caution: #8a5d00;
 
+  /* words: Anek Latin. Figures: IBM Plex Mono, so every digit has one width and prices read like a terminal tape */
   --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
-  /* figures and code: one width per digit, a slashed zero */
+  --font-figure: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --text-xs: 0.875rem;
+  /* one type scale, eight steps; nothing in the app sits between two of them and nothing is below 13 px */
+  --text-caption: 0.8125rem; /* 13: axis notes, table footers, phone tab labels */
+  --text-caption--line-height: 1.4;
+  --text-label: 0.90625rem; /* 14.5: field labels, metric names, table heads, hints */
+  --text-label--line-height: 1.45;
+  --text-body: 0.9375rem; /* 15: table cells, buttons, controls, body text */
+  --text-body--line-height: 1.5;
+  --text-lead: 1rem; /* 16: the line under a page title, prose */
+  --text-lead--line-height: 1.55;
+  --text-title: 1.125rem; /* 18: pane and plot titles */
+  --text-title--line-height: 1.35;
+  --text-heading: 1.25rem; /* 20: section headings inside a page */
+  --text-heading--line-height: 1.3;
+  --text-figure: 1.375rem; /* 22: the value in a metric tile */
+  --text-figure--line-height: 1.15;
+  --text-page: 1.625rem; /* 26: the page title */
+  --text-page--line-height: 1.15;
+  /* older names, kept equal to the steps above */
+  --text-xs: 0.90625rem;
   --text-xs--line-height: 1.45;
   --text-sm: 0.9375rem;
   --text-sm--line-height: 1.5;
+
+  /* one elevation, used only by things that float over the page: menus, search, popovers */
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.28), 0 2px 6px -2px rgb(0 0 0 / 0.16);
 }
 
 :root {
@@ -114,12 +136,13 @@ body {
   color: var(--color-text);
 }
 
-/* numbers line up in every table and figure */
+/* numbers line up in every table and figure, set in the figure face with a slashed zero so 0 and O never mix */
 .figure,
 td.num,
 .num {
-  font-family: var(--font-mono);
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum", "zero";
   letter-spacing: -0.01em;
 }
 
@@ -127,6 +150,10 @@ td.num,
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
   border-radius: 4px;
+}
+/* inputs already draw their own border, so the ring sits tight on it */
+.input:focus-visible {
+  outline-offset: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -146,13 +173,13 @@ td.num,
   @apply rounded-[var(--r-pane)] border border-line bg-panel p-5 md:p-6;
 }
 @utility panel-title {
-  @apply mb-4 text-[18px] font-semibold text-text;
+  @apply mb-4 text-title font-semibold text-text;
 }
 @utility field {
-  @apply flex flex-col gap-1.5 text-[14.5px] font-medium text-dim;
+  @apply flex flex-col gap-1.5 text-label font-medium text-dim;
 }
 @utility input {
-  @apply w-full min-w-0 rounded-[var(--r-ctl)] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
+  @apply w-full min-w-0 rounded-[var(--r-ctl)] border border-line-strong bg-panel px-3 text-body font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
 }
 /* single line controls share one height; multi line text areas size to their rows or their own height class */
 .input:not(textarea) {
@@ -162,14 +189,14 @@ input[type="file"].input {
   height: auto;
   padding: 0.25rem;
   color: var(--color-dim);
-  font-size: 14px;
+  font-size: var(--text-label);
 }
 input[type="file"].input::file-selector-button {
   margin-right: 0.75rem;
   height: 1.75rem;
   padding: 0 0.75rem;
   border: 1px solid var(--color-line);
-  border-radius: 5px;
+  border-radius: var(--r-ctl);
   background: var(--color-raise);
   color: var(--color-text);
   font: inherit;
@@ -177,24 +204,24 @@ input[type="file"].input::file-selector-button {
   cursor: pointer;
 }
 @utility btn {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-panel px-4 text-body font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-primary {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-accent bg-accent px-4 text-body font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-danger {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-transparent px-4 text-body font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-ghost {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-transparent px-3 text-body font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-sm {
-  @apply h-8 px-3 text-[14px];
+  @apply h-8 px-3 text-label;
 }
 @utility table {
-  @apply w-full border-collapse text-[15px] tabular-nums;
+  @apply w-full border-collapse text-body tabular-nums;
   & th {
-    @apply whitespace-nowrap border-b border-line bg-desk px-3 py-2.5 text-left align-bottom text-[14px] font-semibold text-dim;
+    @apply whitespace-nowrap border-b border-line bg-desk px-3 py-2 text-left align-bottom text-label font-medium text-dim;
   }
   & th.text-right {
     @apply text-right;
@@ -203,7 +230,11 @@ input[type="file"].input::file-selector-button {
     @apply text-center;
   }
   & td {
-    @apply whitespace-nowrap border-b border-line-soft px-3 py-2.5;
+    @apply whitespace-nowrap border-b border-line-soft px-3 py-2;
+  }
+  /* the row under the pointer, so a long row of figures can be read across without losing the line */
+  & tbody tr:hover > td {
+    background-color: color-mix(in srgb, var(--color-raise) 60%, transparent);
   }
   & tbody tr:last-child td {
     @apply border-b-0;
@@ -219,15 +250,15 @@ input[type="file"].input::file-selector-button {
   @apply relative overflow-x-auto rounded-[var(--r-pane)] border border-line bg-panel;
 }
 @utility chip {
-  @apply inline-flex items-center rounded-[4px] bg-raise px-2 py-0.5 text-[13px] font-medium text-dim;
+  @apply inline-flex items-center rounded-[4px] border border-line bg-desk px-2 py-0.5 text-caption font-medium text-dim;
 }
 @utility hint {
-  @apply text-[14px] leading-relaxed text-mute;
+  @apply text-label leading-relaxed text-mute;
 }
 
 /* the plain words under a plot: what it shows and what it cannot tell you */
 @utility note {
-  @apply rounded-[var(--r-ctl)] bg-raise px-4 py-3 text-[15px] leading-normal text-text;
+  @apply rounded-r-[6px] border-l-2 border-line-strong bg-raise px-4 py-3 text-body leading-normal text-text;
 }
 
 /* multi line inputs keep the input look but size to their rows */

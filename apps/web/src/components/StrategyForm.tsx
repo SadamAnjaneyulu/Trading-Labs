@@ -20,10 +20,10 @@ type Source = string | undefined;
 
 /** Where a stored number came from, so a typed one from before is never mistaken for a result. */
 function From({ source }: { source: Source }) {
-  if (!source) return <span className="text-[13px] text-mute">no source recorded</span>;
-  if (source === "import") return <span className="text-[13px] text-mute">imported trades</span>;
+  if (!source) return <span className="text-caption text-mute">no source recorded</span>;
+  if (source === "import") return <span className="text-caption text-mute">imported trades</span>;
   return (
-    <Link href={`/app/runs/${source}`} className="text-[13px] text-dim underline">
+    <Link href={`/app/runs/${source}`} className="text-caption text-dim underline">
       stored run
     </Link>
   );
@@ -32,8 +32,8 @@ function From({ source }: { source: Source }) {
 function Value({ label, value, source }: { label: string; value: string | null; source: Source }) {
   return (
     <div>
-      <dt className="text-[14.5px] text-mute">{label}</dt>
-      <dd className="num text-[15px]">{value ?? <span className="text-mute">not filled</span>}</dd>
+      <dt className="text-label text-mute">{label}</dt>
+      <dd className="num text-body">{value ?? <span className="text-mute">not filled</span>}</dd>
       {value !== null && <dd>{<From source={source} />}</dd>}
     </div>
   );
@@ -275,7 +275,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
       <section className="panel">
         <h2 className="panel-title">Forward results, paper or live</h2>
         <Metrics value={s.forward} source={s.validation.from?.forward} />
-        {s.forward.since && <p className="num mt-2 text-[14.5px] text-dim">Forward since {s.forward.since}</p>}
+        {s.forward.since && <p className="num mt-2 text-label text-dim">Forward since {s.forward.since}</p>}
         <p className="hint mt-3">Filled by saving a forward trade list in Import trades.</p>
       </section>
 
@@ -295,12 +295,12 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
         )}
         {agent && <BacktestRulesButton s={s} before={saveBeforeTest} disabled={pending} />}
         {saved && !dirty && <Saved>{savedText}</Saved>}
-        {dirty && s.id && <span className="text-[14.5px] text-mute">Unsaved changes</span>}
+        {dirty && s.id && <span className="text-label text-mute">Unsaved changes</span>}
         {s.id && (
           <span className="ml-auto flex items-center gap-2">
             {confirming ? (
               <>
-                <span className="text-[14.5px] text-dim">Delete this strategy and its ledger for good?</span>
+                <span className="text-label text-dim">Delete this strategy and its ledger for good?</span>
                 <button className="btn-danger btn-sm" type="button" onClick={remove} disabled={pending}>
                   {pending ? "Deleting" : "Delete for good"}
                 </button>

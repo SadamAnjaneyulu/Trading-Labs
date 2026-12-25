@@ -117,8 +117,8 @@ export function GrowwDesk({ initialStatus, initialError = null, savedKeys = fals
           </div>
           {connection ? (
             <>
-              {connection.message && <p className="text-[15px] text-dim">{connection.message}</p>}
-              <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-x-3 gap-y-2.5 text-[15px]">
+              {connection.message && <p className="text-body text-dim">{connection.message}</p>}
+              <dl className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] gap-x-3 gap-y-2.5 text-body">
                 <dt className="text-mute">API key</dt><dd className="break-all font-mono">{connection.masked}</dd>
                 <dt className="text-mute">Market depth</dt><dd className="break-words">{connection.depth ?? "Off"}</dd>
                 <dt className="text-mute">Options IV</dt><dd className="break-words">{connection.underlying ? `${connection.underlying} · CE and PE` : "Off"}</dd>
@@ -131,7 +131,7 @@ export function GrowwDesk({ initialStatus, initialError = null, savedKeys = fals
               <p className="hint">Times are in IST.</p>
             </>
           ) : (
-            <p className="text-[15px] text-dim">{status ? "Connect to start collecting the feeds you select." : "Refresh to check the server and storage connection."}</p>
+            <p className="text-body text-dim">{status ? "Connect to start collecting the feeds you select." : "Refresh to check the server and storage connection."}</p>
           )}
           {failure && failure.operation !== "connect" && <ErrorNote>{failure.text}</ErrorNote>}
           {pollError && <ErrorNote>{pollError}</ErrorNote>}
@@ -161,7 +161,7 @@ export function GrowwDesk({ initialStatus, initialError = null, savedKeys = fals
         <section className="panel min-w-0 space-y-4" aria-labelledby="groww-connect">
           <div>
             <h2 id="groww-connect" className="panel-title">{connection ? "Update connection" : "Connect Groww"}</h2>
-            <p className="text-[15px] text-dim">Enter the API key and secret from <a className="underline" href={KEYS} target="_blank" rel="noopener noreferrer">Groww’s API keys page</a>. You enter them once.</p>
+            <p className="text-body text-dim">Enter the API key and secret from <a className="underline" href={KEYS} target="_blank" rel="noopener noreferrer">Groww’s API keys page</a>. You enter them once.</p>
             <p className="hint mt-2">Groww ends every login at 06:00 IST, so approve the key on that page each trading day. The desk only reads market data and never places orders.</p>
           </div>
           {status && !status.storage && <ErrorNote>Hugging Face storage needs to be configured before recording can start.</ErrorNote>}
@@ -208,7 +208,7 @@ export function GrowwDesk({ initialStatus, initialError = null, savedKeys = fals
       </div>
       <section className="panel" aria-labelledby="groww-schedule">
         <h2 id="groww-schedule" className="panel-title">Recording schedule</h2>
-        <p className="max-w-[78ch] text-[15px] leading-relaxed text-dim">
+        <p className="max-w-[78ch] text-body leading-relaxed text-dim">
           The server queue targets a sample every 15 seconds on weekdays from 09:15 to 15:30 IST while the key is approved for the day. If Groww refuses the login, it tries again every 10 minutes, or straight away when you press Resume recording.
           Exchange holidays follow the weekday schedule. Queue and storage usage may incur charges.
           Disconnect here to stop the recorder, or revoke the key in Groww.

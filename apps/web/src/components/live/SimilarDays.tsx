@@ -48,9 +48,9 @@ const share = (k: number, n: number) => (n ? pct01(k / n, 0) : "—");
 function Choice<T extends string>({ label, options, value, set }: { label: string; options: readonly (readonly [T, string])[]; value: T; set: (v: T) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="w-24 flex-none text-[14px] text-mute">{label}</span>
+      <span className="w-24 flex-none text-label text-mute">{label}</span>
       <div role="group" aria-label={label} className="flex flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
-        {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => set(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
+        {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => set(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
       </div>
     </div>
   );
@@ -65,9 +65,9 @@ function WhatIf({ start, match, ask }: { start: Case; match: Match; ask: (c: Cas
   const ready = gap.trim() !== "" && Number.isFinite(Number(gap)) && (mark === 0 || (move.trim() !== "" && Number.isFinite(Number(move))));
   return (
     <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (ready) ask({ mark, gap: Number(gap), move: mark ? Number(move) : 0, prev: start.prev }); }}>
-      <label className="text-[14px] text-dim">Gap, points (minus is down)<input className="input num mt-1 !w-32" inputMode="decimal" value={gap} onChange={(e) => setGap(e.target.value)} /></label>
-      <label className="text-[14px] text-dim">Time<select className="input num mt-1 !w-28" value={mark} onChange={(e) => setMark(Number(e.target.value))}>{Array.from({ length: MARKS }, (_, k) => <option key={k} value={k}>{markTime(k)}</option>)}</select></label>
-      {mark > 0 && <label className="text-[14px] text-dim">{moved}, points<input className="input num mt-1 !w-32" inputMode="decimal" value={move} onChange={(e) => setMove(e.target.value)} /></label>}
+      <label className="text-label text-dim">Gap, points (minus is down)<input className="input num mt-1 !w-32" inputMode="decimal" value={gap} onChange={(e) => setGap(e.target.value)} /></label>
+      <label className="text-label text-dim">Time<select className="input num mt-1 !w-28" value={mark} onChange={(e) => setMark(Number(e.target.value))}>{Array.from({ length: MARKS }, (_, k) => <option key={k} value={k}>{markTime(k)}</option>)}</select></label>
+      {mark > 0 && <label className="text-label text-dim">{moved}, points<input className="input num mt-1 !w-32" inputMode="decimal" value={move} onChange={(e) => setMove(e.target.value)} /></label>}
       <button type="submit" className="btn-primary" disabled={!ready}>Look it up</button>
     </form>
   );
@@ -80,7 +80,7 @@ function Matched({ data, custom, use }: { data: Similar; custom: boolean; use: (
   const [move, setMove] = useState(text(data.used.move));
   const pair = (v: string[]): [number, number] | undefined => (v.every((x) => x.trim() !== "" && Number.isFinite(Number(x))) ? [Number(v[0]), Number(v[1])] : undefined);
   const row = (label: string, v: string[], set: (v: string[]) => void) => (
-    <div className="flex flex-wrap items-center gap-2 text-[14.5px]">
+    <div className="flex flex-wrap items-center gap-2 text-label">
       <span className="w-40 text-dim">{label}</span>
       {[0, 1].map((i) => <input key={i} className="input num !h-9 !w-24" inputMode="decimal" aria-label={`${label}, ${i ? "highest" : "lowest"}`} value={v[i]} onChange={(e) => set(v.map((x, j) => (j === i ? e.target.value : x)))} />)}
       <span className="text-mute">{unitName(data.unit)}</span>
@@ -89,7 +89,7 @@ function Matched({ data, custom, use }: { data: Similar; custom: boolean; use: (
   const moved = data.match === "since_open" ? "Move since open" : data.match === "from_prev" ? "Move since yesterday" : "Last 15 minutes";
   return (
     <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); use({ gap: data.used.gap ? pair(gap) : undefined, move: data.used.move ? pair(move) : undefined }); }}>
-      <p className="text-[14px] text-mute">A past day counts if, at {data.time}, it was in these ranges.</p>
+      <p className="text-label text-mute">A past day counts if, at {data.time}, it was in these ranges.</p>
       {data.used.gap && row("Gap", gap, setGap)}
       {data.used.move && row(moved, move, setMove)}
       <div className="flex gap-2">
@@ -120,11 +120,11 @@ function Answer({ data: d }: { data: Similar }) {
           const [verdict, tone] = VERDICT[close.verdict];
           return (
             <section key={s.unit} aria-label={BY[s.unit]} className="rounded-[var(--r-pane)] border border-line bg-panel px-4 py-3">
-              <h3 className="text-[14.5px] text-mute">{BY[s.unit]}{s.used.gap && `: gap ${ranged(s.unit, s.used.gap)}`}{s.used.move && `, move ${ranged(s.unit, s.used.move)}`}</h3>
+              <h3 className="text-label text-mute">{BY[s.unit]}{s.used.gap && `: gap ${ranged(s.unit, s.used.gap)}`}{s.used.move && `, move ${ranged(s.unit, s.used.move)}`}</h3>
               {s.n ? <>
-                <p className="mt-1 text-[19px] font-semibold leading-snug">{s.n} past {s.n === 1 ? "day" : "days"} looked like this at {d.time}. Nifty then closed higher on {close.up} ({share(close.up, close.n)}). On all days it did {pct01(close.base_up, 0)}.</p>
-                <p className={`mt-1 text-[15.5px] font-semibold ${tone}`}>{verdict}</p>
-              </> : <p className="mt-1 text-[19px] font-semibold">No past day matched. Make a range wider.</p>}
+                <p className="mt-1 text-heading font-semibold leading-snug">{s.n} past {s.n === 1 ? "day" : "days"} looked like this at {d.time}. Nifty then closed higher on {close.up} ({share(close.up, close.n)}). On all days it did {pct01(close.base_up, 0)}.</p>
+                <p className={`mt-1 text-body font-semibold ${tone}`}>{verdict}</p>
+              </> : <p className="mt-1 text-heading font-semibold">No past day matched. Make a range wider.</p>}
             </section>
           );
         })}
@@ -252,33 +252,33 @@ function Finder({ paused }: { paused: boolean }) {
     <div className="space-y-6">
       <section className="space-y-3" aria-label="The case asked about">
         {typed ? (
-          <p className="flex flex-wrap items-center gap-3 text-[18px] font-semibold">
+          <p className="flex flex-wrap items-center gap-3 text-title font-semibold">
             Your own case: gap {signed(typed.gap)} points{typed.mark > 0 && `, then ${signed(typed.move)} points`} at {markTime(typed.mark)}
             <button type="button" className="btn btn-sm" onClick={() => setTyped(null)}>Back to today</button>
           </p>
         ) : live && today ? (
-          <p className="text-[18px] font-semibold">
+          <p className="text-title font-semibold">
             Today at {markTime(live.mark)}: gap <span className="num">{signed(live.gap)}</span> points{live.mark > 0 && <>, then <span className="num">{signed(live.move)}</span> {match === "since_open" ? "since the open" : match === "from_prev" ? "since yesterday" : "in the last 15 minutes"}</>}.
-            <span className="ml-2 text-[14.5px] font-normal text-mute">Updates every 15 minutes.</span>
+            <span className="ml-2 text-label font-normal text-mute">Updates every 15 minutes.</span>
           </p>
         ) : (
-          <p className="text-[16px] text-dim" role="status">
+          <p className="text-lead text-dim" role="status">
             {waiting ? "Reading today's prices." : paused ? "Paused." : minutes.error || past.error || "No full session for today on the feed yet, so nothing is shown as today. Type a case below."}
             {(minutes.login || past.login) && <> <a className="underline" href="/app/brokers">Open Brokers</a></>}
           </p>
         )}
         <Choice label="Details for" options={UNITS} value={unit} set={setUnit} />
         <Choice label="Match on" options={MATCHES} value={match} set={(m) => { setMatch(m); setTyped(null); }} />
-        <details className="rounded border border-line" open={!waiting && !live ? true : undefined}>
-          <summary className="cursor-pointer px-4 py-3 text-[15px] font-medium">What if: type a gap and a time</summary>
+        <details className="rounded-[var(--r-pane)] border border-line" open={!waiting && !live ? true : undefined}>
+          <summary className="cursor-pointer px-4 py-3 text-body font-medium">What if: type a gap and a time</summary>
           <div className="px-4 pb-4"><WhatIf key={`${match}:${live ? live.mark : ""}`} start={asked ?? { mark: 0, gap: 65, move: 0 }} match={match} ask={setTyped} /></div>
         </details>
       </section>
 
       {error ? <ErrorNote>{error}</ErrorNote>
         : data ? <>
-          <details className="rounded border border-line">
-            <summary className="cursor-pointer px-4 py-3 text-[15px] font-medium">Which days count as similar ({UNITS.find(([u]) => u === data.unit)![1].toLowerCase()})</summary>
+          <details className="rounded-[var(--r-pane)] border border-line">
+            <summary className="cursor-pointer px-4 py-3 text-body font-medium">Which days count as similar ({UNITS.find(([u]) => u === data.unit)![1].toLowerCase()})</summary>
             <div className="px-4 pb-4"><Matched key={key} data={data} custom={own.key === key} use={(r) => setOwn(r.gap || r.move ? { key, ranges: r } : { key: "", ranges: {} })} /></div>
           </details>
           <Answer data={data} />

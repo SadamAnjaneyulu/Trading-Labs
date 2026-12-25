@@ -144,6 +144,7 @@ class ApiProposer(Proposer):
     """harness2's editor as one model call, in place of an OpenCode session: the files are sent inline."""
 
     ask = None  # (system, user) -> str
+    limit = 0  # characters the new file may have
 
     def call(self, mission, context_dir, label, **kwargs) -> Reply:
         context = Path(context_dir)
@@ -153,8 +154,8 @@ class ApiProposer(Proposer):
         )
         system = (
             "You cannot open or edit files. Every file is below. The agent reads only harness/systemprompt.md. "
-            "Reply with the whole new file inside <systemprompt></systemprompt>, no longer than now, "
-            "then your reason inside <notes></notes>."
+            "Reply with the whole new file inside <systemprompt></systemprompt>, then your reason inside <notes></notes>. "
+            f"The file may have at most {self.limit} characters, which is its length now: to add words, cut others."
         )
         text = self.ask(system, f"{mission}\n\n{files}")
         start, end = text.find("<systemprompt>"), text.rfind("</systemprompt>")
@@ -195,6 +196,7 @@ def tune(info: dict, run_cases, ask, provider: str, root: Path, case: int | None
     adapter = AgentAdapter(root, info, counted, provider)
     proposer = ApiProposer(adapter.spec.channels["proposer"])
     proposer.ask = asked
+    proposer.limit = len(base)
     task = str(case)
     work = root / "work"
     base_dir = tree.write_tree(adapter.substrate.surface(), adapter.base, work / "harnesses" / "base", stubs=False)
@@ -207,6 +209,8 @@ def tune(info: dict, run_cases, ask, provider: str, root: Path, case: int | None
     )
     report["question"] = info["cases"][case]["name"]
     report["editor_errors"] = [s.error[:200] for s in result.stages if s.execution_failed]
+    # Why a rewrite was thrown away before any question saw it.
+    report["refused"] = [s.error[:300] for s in result.stages if s.fell_back and not s.execution_failed]
     if len(report["editor_errors"]) == len(result.stages):
         return {**report, "why": "the model that rewrites the prompt could not be reached"}
 
@@ -238,7 +242,8 @@ def tune(info: dict, run_cases, ask, provider: str, root: Path, case: int | None
             "system": new,
             "diff": "\n".join(difflib.unified_diff(base.splitlines(), new.splitlines(), "now", "proposed", lineterm="")),
         }
-    return {**report, "why": "no new prompt fixed the question without breaking another", "errors": result.errors}
+    why = "no new prompt fixed the question without breaking another" if len(seen) > 1 else "no rewrite could be used, so none was tried on the questions"
+    return {**report, "why": why, "errors": result.errors}
 
 
 def main() -> None:

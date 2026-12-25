@@ -91,7 +91,7 @@ export function AttachRun({ runId, combinations, strategies, instrument, timefra
       </div>
       <p className="hint">This replaces the strategy&apos;s backtest numbers and checks. Forward results stay.</p>
       {done && (
-        <p className="text-[14.5px] text-dim" role="status">
+        <p className="text-label text-dim" role="status">
           Attached to <Link href={`/app/strategies/${done.id}`} className="underline">{done.name}</Link>.
         </p>
       )}

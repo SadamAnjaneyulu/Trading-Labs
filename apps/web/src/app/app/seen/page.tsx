@@ -22,13 +22,13 @@ export default async function SeenDays() {
       </PageHeader>
       {exams.length > 0 && (
         <section className="mb-8">
-          <h2 className="mb-2 text-[19px] font-semibold">Final exams</h2>
+          <h2 className="mb-2 text-heading font-semibold">Final exams</h2>
           <ul className="divide-y divide-line-soft rounded-[var(--r-pane)] border border-line bg-panel">
             {exams.map((e) => (
               <li key={e.id} className="flex items-baseline justify-between gap-4 px-4 py-3">
                 <div className="min-w-0">
                   <Link href={`/app/runs/${e.resultId ?? e.runId}`} className="font-medium hover:underline">{runTitle(`: ${e.label}`).slice(2)}</Link>
-                  <p className="text-[14.5px] text-dim">{e.lastDay ? `${e.source === "stocks" ? "50 stocks, " : ""}${e.days} trading days, ${niceDay(e.firstDay)} to ${niceDay(e.lastDay)}` : `The first ${e.days} trading days from ${niceDay(e.firstDay)}`}</p>
+                  <p className="text-label text-dim">{e.lastDay ? `${e.source === "stocks" ? "50 stocks, " : ""}${e.days} trading days, ${niceDay(e.firstDay)} to ${niceDay(e.lastDay)}` : `The first ${e.days} trading days from ${niceDay(e.firstDay)}`}</p>
                 </div>
                 <span className={`font-medium ${RESULT[e.status]?.[1] ?? ""}`}>{RESULT[e.status]?.[0] ?? e.status}</span>
               </li>
@@ -49,14 +49,14 @@ function Instrument({ userId, x }: { userId: string; x: SeenInstrument }) {
   const next = (d: string) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
   return (
     <section>
-      <h2 className="text-[19px] font-semibold">{instrumentName(x.key)}</h2>
+      <h2 className="text-heading font-semibold">{instrumentName(x.key)}</h2>
       <p className="hint">Held back from {niceDay(x.from)}.{x.shared && " Nifty, Bank Nifty and Sensex move together, so they share this date."}</p>
       <div className="relative my-3 h-5 overflow-hidden rounded-[4px] bg-raise" role="img" aria-label={x.left.length ? `Unseen: ${x.left.map((s) => `${niceDay(s.first)} to ${niceDay(s.last)}`).join("; ")}` : "Every held back day has been seen"}>
         {x.left.map((s) => <span key={s.first} className="absolute inset-y-0 bg-accent" style={{ left: `${at(s.first)}%`, width: `${Math.max(0.4, at(next(s.last)) - at(s.first))}%` }} />)}
       </div>
-      <div className="num flex justify-between text-[14px] text-mute"><span>{niceDay(x.from)}</span><span>{niceDay(x.to)}</span></div>
-      {x.left.length === 0 ? <p className="mt-2 text-[15px]">Every held back day has been seen.</p> : (
-        <ul className="mt-2 space-y-0.5 text-[15px]">
+      <div className="num flex justify-between text-label text-mute"><span>{niceDay(x.from)}</span><span>{niceDay(x.to)}</span></div>
+      {x.left.length === 0 ? <p className="mt-2 text-body">Every held back day has been seen.</p> : (
+        <ul className="mt-2 space-y-0.5 text-body">
           {x.left.map((s, i) => (
             <li key={s.first}>
               <span aria-hidden className="mr-2 inline-block size-2.5 rounded-[2px] bg-accent" />
@@ -67,7 +67,7 @@ function Instrument({ userId, x }: { userId: string; x: SeenInstrument }) {
         </ul>
       )}
       {x.seen.length > 0 && <details className="mt-2" open={x.seen.length <= 6}>
-        <summary className="cursor-pointer text-[15px]">Seen by {x.seen.length} {x.seen.length === 1 ? "run or study" : "runs and studies"}</summary>
+        <summary className="cursor-pointer text-body">Seen by {x.seen.length} {x.seen.length === 1 ? "run or study" : "runs and studies"}</summary>
         <SeenRows rows={x.seen} />
       </details>}
       {x.earlier > 0 && <p className="hint mt-1">{x.earlier} more {x.earlier === 1 ? "run" : "runs"} read only the days before the split.</p>}

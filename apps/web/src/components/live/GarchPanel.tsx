@@ -18,7 +18,7 @@ export function Choice<T extends string | number>({ label, options, value, onCha
   return (
     <div role="group" aria-label={label} className="flex w-fit flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
       {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}
-        className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
+        className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
     </div>
   );
 }
@@ -79,7 +79,7 @@ function Drawn({ v }: { v: GarchView }) {
 
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[22px] font-semibold">Calm and high volatility days</h2>
+        <h2 className="text-figure font-semibold">Calm and high volatility days</h2>
         <Choice label="Days shown" options={PERIODS} value={months} onChange={setMonths} />
       </div>
       <Key items={[{ color: "text-calm", name: "Calm days" }, { color: "text-storm", name: "High volatility days" }, { color: "text-text", line: true, name: "GARCH forecast" }]} />
@@ -92,14 +92,14 @@ function Drawn({ v }: { v: GarchView }) {
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">Is one volatility enough?</h2>
+      <h2 className="text-figure font-semibold">Is one volatility enough?</h2>
       <Bands dates={cut.dates} returns={cut.returns} sigma={cut.sigma} flat={v.flat} mean={v.mean} band={v.band} />
       <Note>On a bell curve about 1 day in 22 falls outside a two sigma band. {misses.length > 0 && `${bunched} of the ${misses.length} misses of the constant band came on high volatility days, which were ${high} of the ${cut.dates.length}. `} The GARCH band widens after a large move and narrows when the market is quiet. The model&apos;s settings were fitted on all these days, so this picture flatters it. The fair test is at the bottom of the page.</Note>
     </div>
 
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-[22px] font-semibold">The next session against your risk limit</h2>
+        <h2 className="text-figure font-semibold">The next session against your risk limit</h2>
         <label className="field">Risk limit, % a day
           <input className="input num !w-28" type="number" min="0.01" max="50" step="0.05" defaultValue={limit} onChange={(e) => { const n = Number(e.target.value); if (n > 0 && n <= 50) setLimit(n); }} />
         </label>
@@ -110,10 +110,10 @@ function Drawn({ v }: { v: GarchView }) {
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">The whole model in one line</h2>
+      <h2 className="text-figure font-semibold">The whole model in one line</h2>
       <Equation v={v} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-3">
-        <label className="flex min-w-64 grow items-center gap-3 text-[15px]">If the next session moves
+        <label className="flex min-w-64 grow items-center gap-3 text-body">If the next session moves
           <input type="range" className="min-w-0 max-w-md grow accent-accent" min={-Math.ceil(6 * v.flat)} max={Math.ceil(6 * v.flat)} step="0.5" value={move} onChange={(e) => setMove(Number(e.target.value))} />
           <span className="num w-14 text-right font-semibold">{move > 0 ? "+" : ""}{move.toFixed(1)}%</span>
         </label>
@@ -124,7 +124,7 @@ function Drawn({ v }: { v: GarchView }) {
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">Did it work on days it had not seen?</h2>
+      <h2 className="text-figure font-semibold">Did it work on days it had not seen?</h2>
       {c ? <>
         <div className="table-wrap">
           <table className="table">
@@ -154,15 +154,15 @@ function Equation({ v }: { v: GarchView }) {
   return (
     <div className="grid gap-px overflow-hidden rounded-[var(--r-pane)] border border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
       <div className="bg-accent-soft px-4 py-3">
-        <div className="text-[19px] font-semibold text-accent">Next σ²</div>
-        <div className="num mt-1 text-[21px] font-semibold">{v.next.toFixed(2)}² = {(v.next ** 2).toFixed(3)}</div>
-        <p className="mt-1 text-[14.5px] text-dim">The next session&apos;s variance, which is volatility squared.</p>
+        <div className="text-heading font-semibold text-accent">Next σ²</div>
+        <div className="num mt-1 text-figure font-semibold">{v.next.toFixed(2)}² = {(v.next ** 2).toFixed(3)}</div>
+        <p className="mt-1 text-label text-dim">The next session&apos;s variance, which is volatility squared.</p>
       </div>
       {parts.map((p) => (
         <div key={p.sym} className="bg-panel px-4 py-3">
-          <div className="text-[19px] font-semibold"><span className="mr-2 text-mute">{p.sign}</span>{p.sym}</div>
-          <div className="num mt-1 text-[21px] font-semibold">{p.value.toFixed(3)} <span className="text-[16px] font-normal text-dim">{p.times}</span></div>
-          <p className="mt-1 text-[14.5px] text-dim">{p.name}, {Math.round((100 * p.of) / total)}% of the forecast. {p.why}</p>
+          <div className="text-heading font-semibold"><span className="mr-2 text-mute">{p.sign}</span>{p.sym}</div>
+          <div className="num mt-1 text-figure font-semibold">{p.value.toFixed(3)} <span className="text-lead font-normal text-dim">{p.times}</span></div>
+          <p className="mt-1 text-label text-dim">{p.name}, {Math.round((100 * p.of) / total)}% of the forecast. {p.why}</p>
         </div>
       ))}
     </div>

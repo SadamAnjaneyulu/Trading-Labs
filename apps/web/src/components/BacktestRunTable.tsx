@@ -113,7 +113,7 @@ export function BacktestRunTable({ r }: { r: BacktestResult }) {
       )}
       {r.trades && r.trades.length > 0 && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Trades ({r.trades.length})</summary>
+          <summary className="cursor-pointer text-label text-dim">Trades ({r.trades.length})</summary>
           <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>

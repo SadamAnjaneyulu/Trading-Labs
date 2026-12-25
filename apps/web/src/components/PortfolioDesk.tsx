@@ -67,8 +67,8 @@ function Nothing({ what, unread, waiting }: { what: string; unread: string[]; wa
 
 const Stat = ({ label, children, note }: { label: string; children: React.ReactNode; note?: string }) => (
   <div className="min-w-0">
-    <dt className="text-[13.5px] text-mute">{label}</dt>
-    <dd className="figure text-[17px] font-semibold">{children}</dd>
+    <dt className="text-caption text-mute">{label}</dt>
+    <dd className="figure text-title font-semibold">{children}</dd>
     {note && <dd className="hint">{note}</dd>}
   </div>
 );
@@ -83,14 +83,14 @@ function Funds({ account }: { account: Account }) {
     ? Math.round((used / (used + main.value)) * 100) : null;
   return (
     <div role="group" aria-label={`${account.name} balance`} className="space-y-2 border-b border-line-soft pb-4 last:border-b-0 last:pb-0">
-      <p className="flex items-baseline justify-between gap-3 text-[14.5px]">
+      <p className="flex items-baseline justify-between gap-3 text-label">
         <span className="font-semibold">{account.name} <span className="font-normal text-mute">{account.status.account}</span></span>
-        <span className="figure text-[13px] text-mute">{account.data?.at ?? (account.data?.error ? "Not read" : "Reading…")}</span>
+        <span className="figure text-caption text-mute">{account.data?.at ?? (account.data?.error ? "Not read" : "Reading…")}</span>
       </p>
       {main && (
         <p>
-          <span className="figure text-[26px] font-bold leading-tight">₹{money.format(main.value)}</span>
-          <span className="block text-[13.5px] text-mute">{main.label}</span>
+          <span className="figure text-page font-bold leading-tight">₹{money.format(main.value)}</span>
+          <span className="block text-caption text-mute">{main.label}</span>
         </p>
       )}
       {used !== undefined && (
@@ -100,11 +100,11 @@ function Funds({ account }: { account: Account }) {
               <span className="block h-full rounded-full bg-accent" style={{ width: `${share}%` }} />
             </div>
           )}
-          <p className="mt-1 text-[13.5px] text-dim">Margin in use <span className="figure">₹{money.format(used)}</span>{share !== null && ` (${share}%)`}</p>
+          <p className="mt-1 text-caption text-dim">Margin in use <span className="figure">₹{money.format(used)}</span>{share !== null && ` (${share}%)`}</p>
         </div>
       )}
       {funds?.filter((f) => f !== main && f.label !== "Margin in use").map((f) => (
-        <p key={f.label} className="flex justify-between gap-3 text-[13.5px] text-dim"><span>{f.label}</span><span className="figure">₹{money.format(f.value)}</span></p>
+        <p key={f.label} className="flex justify-between gap-3 text-caption text-dim"><span>{f.label}</span><span className="figure">₹{money.format(f.value)}</span></p>
       ))}
       {account.data?.portfolio && funds === null && <p className="hint">Balance could not be read.</p>}
       {account.data?.error && <ErrorNote>{account.data.error} {account.data.portfolio && `Showing figures from ${account.data.at}.`}</ErrorNote>}
@@ -241,7 +241,7 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
       {loginError && <ErrorNote>{loginError}</ErrorNote>}
       {accounts.length > 0 && waitingLogin.length > 0 && (
         <section className="panel flex flex-wrap items-center gap-2" aria-label="Logins needed">
-          <p className="mr-auto text-[14.5px]">Not included until you log in: {waitingLogin.map((s) => BROKER_NAMES[s.id]).join(", ")}.</p>
+          <p className="mr-auto text-label">Not included until you log in: {waitingLogin.map((s) => BROKER_NAMES[s.id]).join(", ")}.</p>
           {waitingLogin.map((s) => GUIDES[s.id].login
             ? <button key={s.id} type="button" className="btn btn-sm btn-primary" disabled={opening} onClick={() => void login(s.id)}>Log in to {BROKER_NAMES[s.id]}</button>
             : <Link key={s.id} className="btn btn-sm" href={`/app/brokers#${s.id}`}>Reconnect {BROKER_NAMES[s.id]}</Link>)}
@@ -254,7 +254,7 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
       ) : (
         <>
           <div className="flex items-center gap-2 sm:gap-3">
-            <p className="mr-auto flex min-w-0 items-center gap-2 text-[14px] text-dim">
+            <p className="mr-auto flex min-w-0 items-center gap-2 text-label text-dim">
               <span aria-hidden className={`size-2 shrink-0 rounded-full ${auto && !old.length ? "animate-pulse bg-accent" : "bg-mute"}`} />
               <span className="figure">
                 <span className="max-sm:hidden">{auto ? `Updating every ${accounts.every((a) => a.id === "icici") ? "60" : "15"} s${accounts.length > 1 && accounts.some((a) => a.id === "icici") ? " (ICICI 60 s)" : ""}${read_at ? ". " : ""}` : "Updates paused. "}</span>
@@ -265,14 +265,14 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
             <button type="button" className="btn btn-sm" onClick={() => setAuto(!auto)}>{auto ? "Pause" : "Resume"}</button>
             <button type="button" className="btn btn-sm" disabled={busy} onClick={() => accounts.forEach((a) => void read(a.id))}>{busy ? "Reading…" : "Refresh"}</button>
           </div>
-          {old.length > 0 && <p role="status" className="text-[14.5px] text-caution">Not up to date: {old.join(", ")}.</p>}
-          {notes.map((note) => <p key={note} className="text-[14.5px] text-caution">{note}</p>)}
+          {old.length > 0 && <p role="status" className="text-label text-caution">Not up to date: {old.join(", ")}.</p>}
+          {notes.map((note) => <p key={note} className="text-label text-caution">{note}</p>)}
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_1fr]">
             <section className="panel min-w-0 space-y-4 lg:col-start-1 lg:row-start-1" aria-label="Profit and loss">
               <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
                 <div>
-                  <h2 className="text-[14.5px] font-medium text-dim">Positions P&amp;L</h2>
+                  <h2 className="text-label font-medium text-dim">Positions P&amp;L</h2>
                   <p className={`figure text-[44px] font-bold leading-[1.05] md:text-[56px] ${tone(total)}`}>{total === null ? "–" : signed(total)}</p>
                 </div>
                 <dl className="flex flex-wrap gap-x-7 gap-y-2">
@@ -299,7 +299,7 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
             <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
             {failed.length > 0 && (
               <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--r-pane)] border border-loss/35 bg-loss-soft px-4 py-3">
-                <p className="mr-auto min-w-0 text-[14.5px]">
+                <p className="mr-auto min-w-0 text-label">
                   <b className="font-semibold text-loss">{failed.length === 1 ? "1 order rejected" : `${failed.length} orders rejected`}.</b>{" "}
                   {failed[0].side} {failed[0].symbol}{failed[0].note && `: ${failed[0].note}`}
                 </p>
@@ -311,8 +311,8 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
               <div role="tablist" aria-label="Account activity" className="mb-3 flex gap-6 border-b border-line">
                 {tabs.map(([id, title, n]) => (
                   <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="activity" onClick={() => setTab(id)}
-                    className={`-mb-px cursor-pointer border-b-2 py-3 text-[15.5px] font-semibold ${tab === id ? "border-accent text-text" : "border-transparent text-mute hover:text-text"}`}>
-                    {title} <span className="figure ml-1 rounded-full bg-raise px-2 py-0.5 text-[13px] text-dim">{n}</span>
+                    className={`-mb-px cursor-pointer border-b-2 py-3 text-body font-semibold ${tab === id ? "border-accent text-text" : "border-transparent text-mute hover:text-text"}`}>
+                    {title} <span className="figure ml-1 rounded-full bg-raise px-2 py-0.5 text-caption text-dim">{n}</span>
                   </button>
                 ))}
               </div>

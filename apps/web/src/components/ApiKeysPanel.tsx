@@ -14,7 +14,7 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
     <div className="relative">
-      <pre className="overflow-x-auto rounded-lg border border-line bg-raise p-3 pr-20 text-[14px] leading-relaxed">{text}</pre>
+      <pre className="overflow-x-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 pr-20 text-label leading-relaxed">{text}</pre>
       <button
         type="button"
         className="btn btn-sm absolute right-1.5 top-1.5"
@@ -89,7 +89,7 @@ export function ApiKeysPanel() {
 
       {fresh && (
         <div className="mb-4 rounded-[var(--r-ctl)] border border-accent/50 bg-accent-soft p-3">
-          <p className="mb-2 text-[14.5px] font-medium">Copy this key now. It is shown once and only its fingerprint is stored.</p>
+          <p className="mb-2 text-label font-medium">Copy this key now. It is shown once and only its fingerprint is stored.</p>
           <CopyBlock text={fresh} label="the API key" />
           <button type="button" className="btn btn-sm mt-2" onClick={() => setFresh(null)}>I saved it</button>
         </div>
@@ -146,23 +146,23 @@ export function ApiKeysPanel() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
-          <h3 className="mb-1.5 text-[15px] font-semibold">Claude app (Connectors, Add custom connector)</h3>
+          <h3 className="mb-1.5 text-body font-semibold">Claude app (Connectors, Add custom connector)</h3>
           <CopyBlock label="the connector settings" text={`URL: ${mcp}\nSign in: API key, sent as Authorization: Bearer\nKey: ${keyRef}`} />
         </div>
         <div>
-          <h3 className="mb-1.5 text-[15px] font-semibold">Claude Code</h3>
+          <h3 className="mb-1.5 text-body font-semibold">Claude Code</h3>
           <CopyBlock label="the Claude Code command" text={`claude mcp add --transport http trading-labs ${mcp} \\\n  --header "Authorization: Bearer ${keyRef}"`} />
         </div>
         <div>
-          <h3 className="mb-1.5 text-[15px] font-semibold">Codex (~/.codex/config.toml)</h3>
+          <h3 className="mb-1.5 text-body font-semibold">Codex (~/.codex/config.toml)</h3>
           <CopyBlock label="the Codex settings" text={`[mcp_servers.trading-labs]\nurl = "${mcp}"\nbearer_token_env_var = "TRADING_LABS_KEY"\n\n# then in your shell: export TRADING_LABS_KEY=${keyRef}`} />
         </div>
         <div>
-          <h3 className="mb-1.5 text-[15px] font-semibold">Gemini CLI (~/.gemini/settings.json)</h3>
+          <h3 className="mb-1.5 text-body font-semibold">Gemini CLI (~/.gemini/settings.json)</h3>
           <CopyBlock label="the Gemini settings" text={`{\n  "mcpServers": {\n    "trading-labs": {\n      "httpUrl": "${mcp}",\n      "headers": { "Authorization": "Bearer ${keyRef}" }\n    }\n  }\n}`} />
         </div>
         <div>
-          <h3 className="mb-1.5 text-[15px] font-semibold">Any program (REST)</h3>
+          <h3 className="mb-1.5 text-body font-semibold">Any program (REST)</h3>
           <CopyBlock label="the curl example" text={`curl ${origin}/api/v1 -H "Authorization: Bearer ${keyRef}"\n\ncurl -X POST ${origin}/api/v1/tools/list_market_data \\\n  -H "Authorization: Bearer ${keyRef}" -H "content-type: application/json" -d '{}'`} />
         </div>
       </div>

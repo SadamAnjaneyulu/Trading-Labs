@@ -12,7 +12,7 @@ export function Mark({ size = 26 }: { size?: number }) {
 
 export function Wordmark({ href = "/", className = "" }: { href?: string; className?: string }) {
   return (
-    <Link href={href} className={`inline-flex items-center gap-2.5 text-[18px] font-bold text-text ${className}`}>
+    <Link href={href} className={`inline-flex items-center gap-2.5 text-title font-bold text-text ${className}`}>
       <Mark />
       <span>Trading Labs</span>
     </Link>

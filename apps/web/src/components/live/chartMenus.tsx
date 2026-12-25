@@ -44,7 +44,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
   return (
     <div ref={root} className="relative">
       <button type="button" aria-expanded={open} className="btn btn-sm" onClick={() => setOpen(!open)}>{label} ▾</button>
-      {open && <div className="absolute left-0 z-30 mt-1 w-[280px] max-w-[80vw] rounded-[var(--r-pane)] border border-line-strong bg-panel p-2 shadow-lg">{children(() => setOpen(false))}</div>}
+      {open && <div className="absolute left-0 z-30 mt-1 w-[280px] max-w-[80vw] rounded-[var(--r-pane)] border border-line-strong bg-panel p-2 shadow-pop">{children(() => setOpen(false))}</div>}
     </div>
   );
 }
@@ -53,7 +53,7 @@ export function IndicatorMenu({ on, flip }: { on: Indicators; flip: (name: Indic
   return (
     <Menu label="Indicators">
       {() => INDICATORS.map(([name, label]) => (
-        <label key={name} className="flex cursor-pointer items-center gap-2.5 rounded-[var(--r-ctl)] px-2 py-2 text-[14.5px] hover:bg-raise">
+        <label key={name} className="flex cursor-pointer items-center gap-2.5 rounded-[var(--r-ctl)] px-2 py-2 text-label hover:bg-raise">
           <input type="checkbox" checked={on[name]} onChange={() => flip(name)} />{label}
         </label>
       ))}
@@ -99,10 +99,10 @@ export function LayoutMenu({ current, apply }: { current: () => LayoutData; appl
           </form>
           <ul className="max-h-[260px] overflow-y-auto">
             {list?.map((l) => <li key={l.name} className="flex items-center gap-1">
-              <button type="button" className="min-w-0 flex-1 cursor-pointer truncate rounded-[var(--r-ctl)] px-2 py-1.5 text-left text-[14.5px] hover:bg-raise"
+              <button type="button" className="min-w-0 flex-1 cursor-pointer truncate rounded-[var(--r-ctl)] px-2 py-1.5 text-left text-label hover:bg-raise"
                 onClick={() => { apply(l.data); setNote(`Opened “${l.name}”.`); close(); }}>{l.name}</button>
-              <button type="button" className="cursor-pointer rounded-[4px] px-1.5 text-[13px] text-dim hover:text-text" aria-label={`Save over ${l.name}`} onClick={() => void save(l.name)}>Update</button>
-              <button type="button" className="cursor-pointer rounded-[4px] px-1.5 text-[13px] text-loss" aria-label={`Delete ${l.name}`} onClick={() => void drop(l.name)}>Delete</button>
+              <button type="button" className="cursor-pointer rounded-[4px] px-1.5 text-caption text-dim hover:text-text" aria-label={`Save over ${l.name}`} onClick={() => void save(l.name)}>Update</button>
+              <button type="button" className="cursor-pointer rounded-[4px] px-1.5 text-caption text-loss" aria-label={`Delete ${l.name}`} onClick={() => void drop(l.name)}>Delete</button>
             </li>)}
           </ul>
           {list && !list.length && <p className="hint">No saved layouts yet. A layout keeps the timeframe, what is switched on and this chart’s drawings.</p>}

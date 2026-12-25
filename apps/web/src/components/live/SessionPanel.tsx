@@ -76,15 +76,15 @@ function Book({quote, error}: {quote?: ShareQuote; error?: string}) {
   const depth = quote?.depth ?? [];
   const bid = depth.reduce((sum, level) => sum + level[1], 0), ask = depth.reduce((sum, level) => sum + level[3], 0);
   return <section className="space-y-2 border-t border-line pt-5" aria-label="Order book">
-    <h3 className="text-[18px] font-semibold">Order book, five best prices each side</h3>
+    <h3 className="text-title font-semibold">Order book, five best prices each side</h3>
     {!depth.length ? <p className="hint">{error || "Waiting for ICICI to send the book. It arrives while the market is open."}</p> : <>
-      <div className="max-w-[560px] overflow-x-auto"><table className="num w-full text-right text-[15px]">
+      <div className="max-w-[560px] overflow-x-auto"><table className="num w-full text-right text-body">
         <thead><tr className="text-mute"><th className="py-1 font-medium">Buyers want</th><th className="font-medium">Bid</th><th className="font-medium">Ask</th><th className="font-medium">Sellers offer</th></tr></thead>
         <tbody>{depth.map((level, i) => <tr key={i} className="border-t border-line-soft">
           <td className="py-1.5">{count(level[1])}</td><td className="text-gain">{price(level[0])}</td><td className="text-loss">{price(level[2])}</td><td>{count(level[3])}</td>
         </tr>)}</tbody>
       </table></div>
-      <p className="num text-[15px]">{depth[0][0] > 0 && depth[0][2] > 0 && <>Spread {price(depth[0][2] - depth[0][0])} · </>}
+      <p className="num text-body">{depth[0][0] > 0 && depth[0][2] > 0 && <>Spread {price(depth[0][2] - depth[0][0])} · </>}
         {bid + ask > 0 && <>{pct01(bid / (bid + ask), 0)} of the five-level quantity is on the buy side · </>}
         All waiting: buy {count(quote?.total_buy)}, sell {count(quote?.total_sell)} · traded today {count(quote?.volume)}</p>
     </>}
@@ -99,8 +99,8 @@ const DAY: Record<string, string> = {
 };
 
 function Facts({title, rows, children}: {title: string; rows: [string, React.ReactNode][]; children?: React.ReactNode}) {
-  return <section className="min-w-0"><h3 className="mb-1 text-[18px] font-semibold">{title}</h3>
-    <dl>{rows.map(([k,v]) => <div key={k} className="flex items-baseline justify-between gap-4 border-b border-line-soft py-2.5 text-[15px]"><dt className="text-dim">{k}</dt><dd className="num text-right font-semibold">{v}</dd></div>)}</dl>
+  return <section className="min-w-0"><h3 className="mb-1 text-title font-semibold">{title}</h3>
+    <dl>{rows.map(([k,v]) => <div key={k} className="flex items-baseline justify-between gap-4 border-b border-line-soft py-2.5 text-body"><dt className="text-dim">{k}</dt><dd className="num text-right font-semibold">{v}</dd></div>)}</dl>
     {children}
   </section>;
 }
@@ -115,7 +115,7 @@ function Forecasts({ views, view, show, children }: { views: [View, string][]; v
   if (!views.length) return null;
   return <section className="space-y-4 border-t border-line pt-5" aria-label="Forecasts">
     <div className="flex flex-wrap items-center gap-2">
-      <h3 className="mr-2 text-[18px] font-semibold">Full forecast</h3>
+      <h3 className="mr-2 text-title font-semibold">Full forecast</h3>
       {views.map(([v, label]) => <button key={v} type="button" aria-expanded={view === v} className={view === v ? "btn-primary" : "btn"} onClick={() => show(view === v ? "" : v)}>{label}</button>)}
     </div>
     {children}
@@ -217,8 +217,8 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
 
   if (!read) return <div className="space-y-6">
     <section className="space-y-2" aria-label={name}>
-      <h2 className="text-[22px] font-semibold">{login ? "Connect ICICI Direct to see today" : data ? "No trading to show yet" : error ? "Today’s prices did not load" : "Reading today’s prices"}</h2>
-      <p className="max-w-[70ch] text-[16px] text-dim">{error || (paused ? "Paused." : data ? "No completed one-minute bars in this session." : "This page shows one-minute prices, what the price is doing, and today’s levels.")}</p>
+      <h2 className="text-figure font-semibold">{login ? "Connect ICICI Direct to see today" : data ? "No trading to show yet" : error ? "Today’s prices did not load" : "Reading today’s prices"}</h2>
+      <p className="max-w-[70ch] text-lead text-dim">{error || (paused ? "Paused." : data ? "No completed one-minute bars in this session." : "This page shows one-minute prices, what the price is doing, and today’s levels.")}</p>
       {login && <div className="mt-2"><Link className="btn-primary" href="/app/brokers">Open Brokers</Link></div>}
     </section>
     {full}
@@ -299,11 +299,11 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
 
   return <section className="space-y-5" aria-label={name}>
     <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <strong className="text-[26px] font-semibold leading-none">{price(newest)}</strong>
-      {!gap && <span className={`text-[16px] ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
-      <span className="ml-auto text-[14px] text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+      <strong className="text-page font-semibold leading-none">{price(newest)}</strong>
+      {!gap && <span className={`text-lead ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
+      <span className="ml-auto text-label text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
     </div>
-    <h2 className="max-w-[60ch] text-[20px] font-semibold leading-snug sm:text-[22px]">
+    <h2 className="max-w-[60ch] text-heading font-semibold leading-snug sm:text-figure">
       {delayed ? "The prices are late, so the day is not read."
         : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
     </h2>
@@ -319,9 +319,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         }}
         controls={<ChartControls choice={choice}/>}
         extras={<div role="group" aria-label="Show on the chart" className="flex flex-wrap items-center gap-2">
-          <span className="text-[13.5px] font-medium text-dim">Forecasts and levels</span>
+          <span className="text-caption font-medium text-dim">Forecasts and levels</span>
           {toggles.map(([k, label]) => <button key={k} type="button" aria-pressed={on[k]} onClick={() => flip(k)}
-            className={`h-8 cursor-pointer rounded-[var(--r-ctl)] border px-2.5 text-[13.5px] ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong bg-panel text-dim hover:text-text"}`}>{label}</button>)}
+            className={`h-8 cursor-pointer rounded-[var(--r-ctl)] border px-2.5 text-caption ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong bg-panel text-dim hover:text-text"}`}>{label}</button>)}
         </div>}/>}
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
       {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}
@@ -330,7 +330,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     {full}
     {share && <Book {...live}/>}
     <details className="border-t border-line pt-4">
-      <summary className="cursor-pointer text-[16px] font-semibold">More about today</summary>
+      <summary className="cursor-pointer text-lead font-semibold">More about today</summary>
     <div className="grid gap-x-10 gap-y-6 pt-4 md:grid-cols-2 xl:grid-cols-3">
       <Facts title="What the day looks like" rows={[
         ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
@@ -339,11 +339,11 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         ["Most it usually rises from here", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "—"],
         ["Most it usually falls from here", sample ? pct01(sample.low,2) : "—"],
       ]}>{!sample && profile && <p className="hint mt-2">{shut ? "The session has ended." : paused || delayed || gap ? "The past-days comparison is off for now." : profiled.error || "Reading past sessions."}</p>}</Facts>
-      <section className="space-y-3 text-[15.5px] leading-relaxed xl:col-start-3"><h3 className="text-[18px] font-semibold">Before you pick a strategy</h3>
+      <section className="space-y-3 text-body leading-relaxed xl:col-start-3"><h3 className="text-title font-semibold">Before you pick a strategy</h3>
         <p>This describes the last 30 minutes. It has not been tested as a signal, and a quiet morning can still end in a big move.</p>
         <Link href="/app/strategies/new" className="btn-primary">Test an idea on past days</Link>
       </section>
-      <section className="space-y-2 text-[15px] text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-[18px] font-semibold text-text">How this is worked out</h3>
+      <section className="space-y-2 text-body text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-title font-semibold text-text">How this is worked out</h3>
         <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
         {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual rise and fall:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute.</p>}
       </section>

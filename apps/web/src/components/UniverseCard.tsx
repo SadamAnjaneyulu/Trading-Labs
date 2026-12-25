@@ -14,8 +14,8 @@ const SHOWN = 50;
 
 function Table({ head, rows }: { head: string; rows: { key: string; name: string; period: string; m: UniverseMetrics | null }[] }) {
   return (
-    <div className="mt-2 max-h-[30rem] overflow-auto rounded-lg border border-line">
-      <table className="w-full whitespace-nowrap text-[14px]">
+    <div className="mt-2 max-h-[30rem] overflow-auto rounded-[var(--r-pane)] border border-line">
+      <table className="w-full whitespace-nowrap text-label">
         <thead className="sticky top-0 bg-raise text-left">
           <tr>{[head, "Period", ...COLS].map((c) => <th key={c} className="px-3 py-2 font-semibold">{c}</th>)}</tr>
         </thead>
@@ -49,7 +49,7 @@ function OpenHeldBack({ id }: { id: string }) {
     if (!r.ok) { setError(r.error); setSure(false); }
   });
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-[14.5px]">
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-label">
       {sure ? (
         <>
           <span className="text-caution" role="status">Open them? These days then stop being fresh evidence, for good. No stock is left unopened after that, so no idea can sit the stock exam.</span>
@@ -72,11 +72,11 @@ function Stocks({ rows, closed }: { rows: UniverseRow[]; closed?: boolean }) {
   }, [q, rows]);
   return (
     <details className="mt-3">
-      <summary className="cursor-pointer text-[14.5px] text-dim">Every stock ({rows.length})</summary>
-      <p className="mt-2 text-[14px] text-dim">With this many stocks some look good by luck. A stock picked from this table is not proof of an edge.</p>
+      <summary className="cursor-pointer text-label text-dim">Every stock ({rows.length})</summary>
+      <p className="mt-2 text-label text-dim">With this many stocks some look good by luck. A stock picked from this table is not proof of an edge.</p>
       <input className="input mt-2 w-full max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a stock or sector" aria-label="Search a stock or sector" />
       <Table head="Stock" rows={found.slice(0, SHOWN).flatMap((r) => both(r.symbol, r, closed))} />
-      {found.length > SHOWN && <p className="mt-1 text-[14px] text-dim">Showing {SHOWN} of {found.length}, in name order. Search to see others.</p>}
+      {found.length > SHOWN && <p className="mt-1 text-label text-dim">Showing {SHOWN} of {found.length}, in name order. Search to see others.</p>}
     </details>
   );
 }
@@ -86,7 +86,7 @@ export function UniverseCard({ r, canOpen = false }: { r: UniverseView; canOpen?
   const h = r.head;
   if (!h)
     return (
-      <div className="mt-3 rounded-lg border border-line p-3 text-[14.5px]">
+      <div className="mt-3 rounded-[var(--r-pane)] border border-line p-3 text-label">
         <p className="font-semibold">All stocks test</p>
         <p className="mt-1 text-dim">{r.state ?? "Started."}</p>
         <Link href={`/app/runs/${r.id}`} className="mt-1 inline-block underline">Open progress and result</Link>
@@ -96,17 +96,17 @@ export function UniverseCard({ r, canOpen = false }: { r: UniverseView; canOpen?
   const before = (m: UniverseMetrics | null) => (m ? `${n(m.before_costs_return_pct)}% before costs, ${m.stocks_up ?? 0} of ${m.stocks} stocks made money` : "no data");
   return (
     <div className="mt-3">
-      <p className="text-[14.5px] text-dim">
+      <p className="text-label text-dim">
         {h.stored_stocks} stored stocks. In sample from {h.first} up to {h.cut}. Held back from {h.cut} to {h.end}. {h.rule.range_minutes} minute range, {h.rule.bar_minutes} minute close, target {h.rule.target_r} times the stop, {h.rule.fee_pct}% charges and {h.rule.slippage_pct}% slippage on each fill.
       </p>
-      {r.rereads && <p className="mt-2 text-[14.5px] font-semibold text-caution">The held back days were already shown by an earlier test, so they are not independent evidence.</p>}
+      {r.rereads && <p className="mt-2 text-label font-semibold text-caution">The held back days were already shown by an earlier test, so they are not independent evidence.</p>}
       <Table head="Group" rows={all} />
-      <p className="mt-1 text-[14px] text-dim">In sample: {before(h.pooled.in_sample)}.{!h.closed && ` Held back: ${before(h.pooled.out_of_sample)}.`} Deflated Sharpe in sample {n(h.pooled.in_sample?.dsr, 3)} with {h.n_trials} {h.n_trials === 1 ? "try" : "tries"}.</p>
-      {h.closed && (canOpen ? <OpenHeldBack id={r.id} /> : <p className="mt-2 text-[14.5px] text-dim">Held back results are closed. <Link href={`/app/runs/${r.id}`} className="underline">Open them on the run page</Link>.</p>)}
-      <h3 className="mt-4 text-[15px] font-semibold">By sector</h3>
+      <p className="mt-1 text-label text-dim">In sample: {before(h.pooled.in_sample)}.{!h.closed && ` Held back: ${before(h.pooled.out_of_sample)}.`} Deflated Sharpe in sample {n(h.pooled.in_sample?.dsr, 3)} with {h.n_trials} {h.n_trials === 1 ? "try" : "tries"}.</p>
+      {h.closed && (canOpen ? <OpenHeldBack id={r.id} /> : <p className="mt-2 text-label text-dim">Held back results are closed. <Link href={`/app/runs/${r.id}`} className="underline">Open them on the run page</Link>.</p>)}
+      <h3 className="mt-4 text-body font-semibold">By sector</h3>
       <Table head="Sector" rows={h.sectors.flatMap((s) => both(s.sector, s, h.closed))} />
       {r.rows && <Stocks rows={r.rows} closed={h.closed} />}
-      <p className="mt-3 text-[14px] text-dim">
+      <p className="mt-3 text-label text-dim">
         {SURVIVORS_NOTE} Return is the average stock&apos;s total with the same amount on every trade, without compounding. Drawdown is measured at each day&apos;s close. Sectors: {h.sector_source}. {h.skipped_days.toLocaleString("en-US")} stock days had no trade in the first {h.rule.bar_minutes} minutes and were left out.
         {h.failed.length > 0 && ` ${h.failed.length} stocks could not be read: ${h.failed.slice(0, 5).map((f) => f.symbol).join(", ")}.`}
       </p>

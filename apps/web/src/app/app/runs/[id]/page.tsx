@@ -85,7 +85,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       </PageHeader>
       <RunNote runId={run.id} note={run.note} />
       {before && (
-        <p className="mb-4 text-[14.5px] text-dim">
+        <p className="mb-4 text-label text-dim">
           Edited from <Link href={`/app/runs/${before.id}`} className="underline">{runTitle(before.label)}</Link>.{changed.length > 0 && ` Changed ${changed.join("; ")}.`}
         </p>
       )}
@@ -101,7 +101,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
         </div>
       )}
       {summary.kind === "checks" && dataset.of && (
-        <p className="mb-4 text-[14.5px] text-dim">{dataset.exam_of ? "Final exam of" : "Tests of"} <Link href={`/app/runs/${dataset.exam_of ?? dataset.of}`} className="underline">this run</Link>.</p>
+        <p className="mb-4 text-label text-dim">{dataset.exam_of ? "Final exam of" : "Tests of"} <Link href={`/app/runs/${dataset.exam_of ?? dataset.of}`} className="underline">this run</Link>.</p>
       )}
       {combinations.length > 0 && (
         <div className="mb-4">
@@ -132,8 +132,8 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <section className="panel my-6">
         <h2 className="panel-title">Proof this really ran</h2>
-        <p className="mb-3 max-w-[72ch] text-[15px] text-dim">The server saved this when the test ran. The agent cannot write or change it. The fingerprint is worked out from the exact prices used, so the same prices give the same one.</p>
-        <dl className="grid gap-x-6 gap-y-1 text-[14.5px] sm:grid-cols-[max-content_1fr]">
+        <p className="mb-3 max-w-[72ch] text-body text-dim">The server saved this when the test ran. The agent cannot write or change it. The fingerprint is worked out from the exact prices used, so the same prices give the same one.</p>
+        <dl className="grid gap-x-6 gap-y-1 text-label sm:grid-cols-[max-content_1fr]">
           {facts.map(([k, v]) => (
             <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
           ))}
@@ -143,11 +143,11 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
             {settings.map((t) => <li key={t} className="chip">{t}</li>)}
           </ul>
         )}
-        {lot && <p className="mt-3 text-[14.5px] text-loss">{lot}</p>}
+        {lot && <p className="mt-3 text-label text-loss">{lot}</p>}
       </section>
       <details className="mt-4">
-        <summary className="cursor-pointer text-[14.5px] text-dim">Everything stored for this run</summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel p-3 text-[14px]">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
+        <summary className="cursor-pointer text-label text-dim">Everything stored for this run</summary>
+        <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel p-3 text-label">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
       </details>
     </>
   );
@@ -162,7 +162,7 @@ function StockExam({ run }: { run: { id: string; label: string; summary: unknown
         Saved by the server when the test ran. The model cannot write or change it.
       </PageHeader>
       <RunNote runId={run.id} note={run.note} />
-      {of && <p className="mb-4 text-[14.5px] text-dim">Stock exam of <Link href={`/app/runs/${of}`} className="underline">this run</Link>.</p>}
+      {of && <p className="mb-4 text-label text-dim">Stock exam of <Link href={`/app/runs/${of}`} className="underline">this run</Link>.</p>}
       <StockExamCard r={run.summary as StockExamResult & { different?: string[] }} />
     </>
   );

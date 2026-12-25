@@ -41,8 +41,8 @@ export function ForecastRecord() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {data && (
         <>
-          <p className="text-[15.5px]"><b className="num">{data.saved}</b> saved, <b className="num">{data.settled}</b> with what happened.{data.saved > data.rows.length && ` The newest ${data.rows.length} are below.`}</p>
-          {data.waiting && <p className="text-[15px] font-medium text-caution">{data.waiting}</p>}
+          <p className="text-body"><b className="num">{data.saved}</b> saved, <b className="num">{data.settled}</b> with what happened.{data.saved > data.rows.length && ` The newest ${data.rows.length} are below.`}</p>
+          {data.waiting && <p className="text-body font-medium text-caution">{data.waiting}</p>}
           {!!data.rows.length && (
             <div className="overflow-x-auto">
               <table className="table">

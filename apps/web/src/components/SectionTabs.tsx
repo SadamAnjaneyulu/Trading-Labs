@@ -15,7 +15,7 @@ export function TabRow({ label, tabs, current }: { label: string; tabs: { href: 
             key={t.href}
             href={t.href}
             aria-current={on ? "page" : undefined}
-            className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2.5 text-[14.5px] transition-colors ${on ? "border-accent font-semibold text-text" : "border-transparent font-medium text-dim hover:text-text"}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 pb-2.5 pt-2.5 text-body transition-colors ${on ? "border-accent font-semibold text-text" : "border-transparent font-medium text-dim hover:border-line-strong hover:text-text"}`}
           >
             {t.label}
           </Link>

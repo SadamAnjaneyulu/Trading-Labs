@@ -8,8 +8,8 @@ import { indices } from "@/lib/live/session";
 export function More({ label, children }: { label: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
-    <details className="rounded border border-line" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer px-4 py-3 text-[15px] font-medium text-dim">More: {label}</summary>
+    <details className="rounded-[var(--r-pane)] border border-line" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer px-4 py-3 text-body font-medium text-dim">More: {label}</summary>
       {open && <div className="space-y-6 px-4 pb-4">{children}</div>}
     </details>
   );

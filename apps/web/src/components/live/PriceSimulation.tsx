@@ -39,8 +39,8 @@ function StoredSimulation({ market, symbol }: { market: string; symbol: string }
   return (
     <section className="space-y-8" aria-label="Monte Carlo from past days">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex items-center gap-2 text-[14.5px] text-dim">Days ahead<Choice label="Days ahead" options={[[1, "1"], [5, "5"], [10, "10"], [20, "20"]] as const} value={horizon} onChange={setHorizon} /></div>
-        {data && shown && <div className="flex flex-wrap items-center gap-2 text-[14.5px] text-dim">Each day is drawn from<Choice label="How each day is drawn" options={data.methods.map((m) => [m.key, m.name] as const)} value={shown.key} onChange={setMethod} /></div>}
+        <div className="flex items-center gap-2 text-label text-dim">Days ahead<Choice label="Days ahead" options={[[1, "1"], [5, "5"], [10, "10"], [20, "20"]] as const} value={horizon} onChange={setHorizon} /></div>
+        {data && shown && <div className="flex flex-wrap items-center gap-2 text-label text-dim">Each day is drawn from<Choice label="How each day is drawn" options={data.methods.map((m) => [m.key, m.name] as const)} value={shown.key} onChange={setMethod} /></div>}
       </div>
       {error ? <ErrorNote>{error}</ErrorNote> : data && shown ? <Drawn data={data} m={shown} /> : <p className="hint" role="status">Simulating 10,000 paths from past days.</p>}
     </section>
@@ -69,14 +69,14 @@ function Drawn({ data, m }: { data: PriceMonteCarlo; m: Method }) {
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">Simulated price paths</h2>
+      <h2 className="text-figure font-semibold">Simulated price paths</h2>
       <Key items={[{ color: "text-text", line: true, name: "Real closes" }, { color: "text-gain", line: true, name: "Paths that end higher" }, { color: "text-loss", line: true, name: "Paths that end lower" }]} />
       <Paths data={data} m={m} />
       <Note>{m.sample.length} of the {data.paths.toLocaleString("en-US")} paths are drawn after the real closes. The bars on the right count where all of them end. {WHAT[m.key]} Past drift is taken out, so the middle stays near the last close on purpose: this shows how far, not which way.</Note>
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">How the outcomes spread out, day by day</h2>
+      <h2 className="text-figure font-semibold">How the outcomes spread out, day by day</h2>
       <Key items={[{ color: "text-gain", name: "Above the last close" }, { color: "text-loss", name: "Below it" }]} />
       <Bars3D title="Share of simulated paths at each price on each day ahead" bars={bars} size={BOX} start={START} names={["Days ahead", "Price", "Share of paths"]} unit="%"
         xTicks={m.density.flatMap((_, k) => (k === 0 || (k + 1) % Math.max(1, Math.round(H / 4)) === 0 ? [{ k, text: String(k + 1) }] : []))}
@@ -87,18 +87,18 @@ function Drawn({ data, m }: { data: PriceMonteCarlo; m: Method }) {
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">What is the chance of a price?</h2>
+      <h2 className="text-figure font-semibold">What is the chance of a price?</h2>
       <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
         <label className="field">Price to check
           <input className="input num !w-40" type="number" min="0" step="any" placeholder={q(75).toPrecision(6)} value={ask} onChange={(e) => setAsk(e.target.value)} />
         </label>
-        <p className="num text-[18px]" role="status"><b>{pct(up ? above : 1 - above)}</b> end {up ? "above" : "below"} {price(wanted)}, and <b>{pct(touch)}</b> close {up ? "above" : "below"} it at least once on the way.</p>
+        <p className="text-title [&_b]:font-mono [&_b]:tabular-nums" role="status"><b>{pct(up ? above : 1 - above)}</b> end {up ? "above" : "below"} {price(wanted)}, and <b>{pct(touch)}</b> close {up ? "above" : "below"} it at least once on the way.</p>
       </div>
       <Note>These are shares of simulated paths, not promises. Closes only: a price can also be touched inside a day. News ahead is not in it.</Note>
     </div>
 
     <div className="space-y-3">
-      <h2 className="text-[22px] font-semibold">The {data.methods.length} methods side by side</h2>
+      <h2 className="text-figure font-semibold">The {data.methods.length} methods side by side</h2>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Method</th><th className="text-right">9 in 10 close between</th><th className="text-right">Highest close on the way, 1 in 20</th><th className="text-right">Lowest close on the way, 1 in 20</th><th className="text-right">Past check of the 8 in 10 band</th></tr></thead>
@@ -141,13 +141,13 @@ function Paths({ data, m }: { data: PriceMonteCarlo; m: Method }) {
   return (
     <div ref={ref} className="min-w-0">
       <svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} role="img" aria-label="Real closes followed by simulated price paths">
-        {levels.map((v) => <g key={v}><line x2={W - SIDE} y1={y(v)} y2={y(v)} className="stroke-line" /><text x={W - SIDE + 8} y={y(v) + 4} className="num fill-dim text-[13px]">{v.toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })}</text></g>)}
+        {levels.map((v) => <g key={v}><line x2={W - SIDE} y1={y(v)} y2={y(v)} className="stroke-line [stroke-dasharray:2_3]" /><text x={W - SIDE + 8} y={y(v) + 4} className="num fill-dim text-caption">{v.toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })}</text></g>)}
         {drawn.map((set, side) => <path key={side} d={set.map((s) => path([close, ...s], 0)).join("")} fill="none" className={side ? "stroke-gain" : "stroke-loss"} strokeOpacity={narrow ? 0.3 : 0.38} strokeWidth="1" />)}
         <path d={path(history, -back)} fill="none" className="stroke-text" strokeWidth="2.5" strokeLinejoin="round" />
         <line x1={split} x2={split} y1={TOP} y2={height - FOOT} className="stroke-line-strong" strokeDasharray="4 4" />
         <line x1={split} x2={wide + 14 + pile} y1={y(close)} y2={y(close)} className="stroke-text" strokeDasharray="2 4" />
         {last.map((n, k) => { const a = clamp(edges[k + 1]), b = clamp(edges[k]); return n > 0 && b - a > 0.5 && <rect key={k} x={wide + 14} width={(pile * n) / most} y={a + 0.5} height={Math.max(0.5, b - a - 1)} className={(edges[k] + edges[k + 1]) / 2 >= close ? "fill-gain" : "fill-loss"} opacity="0.85" />; })}
-        <g className="fill-dim text-[13px]">
+        <g className="fill-dim text-caption">
           <text x="0" y={height - 7}>{narrow ? `${back} back` : `${back} sessions back`}</text>
           <text x={split} y={height - 7} textAnchor="middle">Last close</text>
           <text x={wide} y={height - 7} textAnchor="end">{H === 1 ? "Next" : `${H} ahead`}</text>

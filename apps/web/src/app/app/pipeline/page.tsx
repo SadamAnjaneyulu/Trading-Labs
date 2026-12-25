@@ -29,20 +29,20 @@ export default async function Pipeline() {
           const items = rows.filter((r) => r.stage === st.id);
           return (
             <section key={st.id} aria-label={st.name} className="min-h-48 rounded-[var(--r-ctl)] border border-line bg-panel p-3">
-              <h2 className="flex items-baseline justify-between text-[15px] font-semibold">
-                {st.name} <span className={`num text-[14.5px] ${items.length ? "text-accent" : "text-mute"}`}>{items.length}</span>
+              <h2 className="flex items-baseline justify-between text-body font-semibold">
+                {st.name} <span className={`num text-label ${items.length ? "text-accent" : "text-mute"}`}>{items.length}</span>
               </h2>
               <p className="hint mb-3">{st.desc}</p>
               <ul className="space-y-2">
                 {items.map((s) => (
                   <li key={s.id}>
                     <Link href={`/app/strategies/${s.id}`} className="block rounded-[var(--r-ctl)] border border-line bg-desk p-3 transition-colors hover:border-line-strong">
-                      <span className="block text-[15px] font-medium">{s.name}</span>
+                      <span className="block text-body font-medium">{s.name}</span>
                       <span className="mt-1.5 flex flex-wrap gap-1">
                         <span className="chip">{s.market}</span>
                         {s.instrument && <span className="chip">{s.instrument}</span>}
                       </span>
-                      <span className="num mt-2 block text-[14px] text-mute">
+                      <span className="num mt-2 block text-label text-mute">
                         Sharpe {num(s.backtest.sharpe)}, PF {pf(s.backtest.pf, s.backtest.pfInfinite)}, DD {pct(s.backtest.dd)}
                       </span>
                       <span className="mt-2 block">

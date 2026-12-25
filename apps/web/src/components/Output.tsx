@@ -33,7 +33,7 @@ export function ActivityLog() {
   if (!lines.length) return <p className="hint px-2 pb-2">Nothing yet in this session. Saves, runs and errors are listed here as they happen.</p>;
   return (
     <div className="px-2 pb-2">
-      <ol className="max-h-64 space-y-1.5 overflow-auto text-[14px] leading-snug">
+      <ol className="max-h-64 space-y-1.5 overflow-auto text-label leading-snug">
         {[...lines].reverse().map((l, i) => (
           <li key={lines.length - i} className="break-words"><span className="num text-mute">{l.at}</span> {l.text}</li>
         ))}

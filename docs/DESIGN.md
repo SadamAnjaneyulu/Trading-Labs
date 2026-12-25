@@ -45,8 +45,6 @@ printed on them.
 
 `calm` and `storm` (grey and amber) mark calm and high volatility days. They are data colours too, and are used nowhere else.
 
-Figures use IBM Plex Mono with tabular digits and a slashed zero (`.num`, `td.num`, `.figure`). Words use Anek Latin.
-
 3D plots share `Box3D`: the axes, the turning and the sliders. `Surface3D` puts a sheet in it and `Bars3D` puts bars.
 
 Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
@@ -71,9 +69,38 @@ Settings and Gates are in the account menu. On a phone the first four sections s
 
 ## Type
 
-**Anek Latin** for everything, loaded with `next/font` so it is served from this site. Figures use the same face with
-tabular numbers, so columns line up. A fixed width face is for code only. Body text is 15 to 16 px and nothing is below
-13 px. Sentence case everywhere.
+Two faces, each with one job. **Anek Latin** sets every word. **IBM Plex Mono** sets every figure: prices, P&L,
+Sharpe, counts, dates in tables and axis labels. Every digit has one width and the zero is slashed, so columns line up
+and a 0 never reads as an O. Both load with `next/font`, so they are served from this site. Any element with the
+`num` or `figure` class, and every `td.num`, takes the figure face; nothing else needs to ask for it.
+
+One scale of eight steps. Use the token, never a pixel value, so a page cannot drift between two sizes.
+
+| Token | Size | Use |
+| --- | --- | --- |
+| `text-caption` | 13 px | Axis notes, table footers, phone tab labels. The smallest text in the app. |
+| `text-label` | 14.5 px | Field labels, metric names, table heads, hints, small buttons |
+| `text-body` | 15 px | Table cells, buttons, controls, body text |
+| `text-lead` | 16 px | The line under a page title, the top bar, longer prose |
+| `text-title` | 18 px | Pane and plot titles, verdicts |
+| `text-heading` | 20 px | Section headings inside a page |
+| `text-figure` | 22 px | The value in a metric tile (`Kpi`, `Metrics`) |
+| `text-page` | 26 px | The page title |
+
+The landing page and the large balance figures on Portfolio and Funded keep their own display sizes. Weights: 400 for
+text, 500 for figures in tiles and table heads, 600 for titles and the open tab. Sentence case everywhere, no capital
+letter labels.
+
+## Shape and depth
+
+Corners are 2 px on plot marks, 4 px on chips, badges and meters, 6 px on controls and 8 px on panes. Panes have a
+thin line and no shadow. Only what floats over the page (menus, search, popovers) carries the one shadow, `shadow-pop`.
+
+## Plots
+
+Gridlines are dashed and quiet; the zero line is solid and stronger, so gains and losses split at a glance. The main
+series uses `accent`, a second series `second`. The price chart sets its axis prices and times in the figure face,
+and its crosshair labels in the text colour, so they read in both themes.
 
 ## Components
 

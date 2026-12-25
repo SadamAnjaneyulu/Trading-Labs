@@ -116,7 +116,7 @@ function Tape({kind,frames,source,live=false}: {kind: Kind; frames: Frame[]; sou
       <input type="range" min={0} max={frames.length-1} className="min-w-24 flex-1 accent-accent" value={index}
         aria-label="Observation" onChange={e => {setPlaying(false);setCursor(Number(e.target.value));}} />
       <span className="num text-xs">{index+1} / {frames.length}</span>
-      <select aria-label="Playback speed" className="rounded border border-line bg-desk p-1 text-xs" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
+      <select aria-label="Playback speed" className="h-8 rounded-[var(--r-ctl)] border border-line-strong bg-panel px-2 text-label" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
         {[1,2,5,10].map(n => <option key={n} value={n}>{n} samples/s</option>)}
       </select>
     </div>}
@@ -265,7 +265,7 @@ export function MarketTape({kind,admin=false,history=false}: {kind: Kind;admin?:
   const [live,setLive] = useState(!history);
   return <>
     <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-2 text-[14.5px] text-dim">Source</span>
+      <span className="mr-2 text-label text-dim">Source</span>
       {["Live feed","Historical replay"].map((label,i) => <button key={label} className={live === !i ? "btn" : "btn-ghost"}
         aria-pressed={live === !i} onClick={() => setLive(!i)}>{label}</button>)}
     </div>

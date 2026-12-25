@@ -33,7 +33,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
 function Part({ title, how, children }: { title: string; how: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="min-w-0 space-y-2">
-      <h3 className="text-[18px] font-semibold">{title}</h3>
+      <h3 className="text-title font-semibold">{title}</h3>
       {children}
       <p className="hint max-w-[90ch]">{how}</p>
     </section>
@@ -59,7 +59,7 @@ function LotSize({ move }: { move: number }) {
           <input className="input num" inputMode="numeric" value={lot} onChange={(e) => setLot(e.target.value)} />
         </label>
       </div>
-      <p className="text-[16px]" role="status">
+      <p className="text-lead" role="status">
         {!out ? "Type both to see the number of lots."
           : out.lots ? <><b className="num">{out.lots}</b> {out.lots === 1 ? "lot" : "lots"}. A move of {price(move)} points against you loses {rupees(out.perLot)} a lot, {rupees(out.lots * out.perLot)} in all.</>
           : <>None. One lot already loses {rupees(out.perLot)} on a move of {price(move)} points, more than you allowed.</>}
@@ -93,7 +93,7 @@ function Levels({ rows }: { rows: LevelRow[] }) {
           <td>{r.name}</td>
           <td className="num text-right font-semibold">{price(r.price)}</td>
           <td className="num text-right">{signed(r.away)}</td>
-          <td className="num text-right">{share(r.rate)}<span className="block text-[13px] text-mute">{r.held} of {r.resolved}</span></td>
+          <td className="num text-right">{share(r.rate)}<span className="block text-caption text-mute">{r.held} of {r.resolved}</span></td>
           <td className="num text-right">{share(r.random)}</td>
           <td className={`wrap ${r.verdict === "better" ? "font-semibold" : "text-mute"}`}>{VERDICT[r.verdict]}</td>
         </tr>
@@ -112,10 +112,10 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
   const { data, error } = useSeries<Outlook & { locked_from: string | null }>("/api/markets/outlook?" + new URLSearchParams({ market, symbol, days: String(days) }));
   const picker = (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[14.5px] text-dim">Look back</span>
+      <span className="text-label text-dim">Look back</span>
       <div role="group" aria-label="Look back" className="flex w-fit flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {LOOKBACKS.map(([label, n]) => <button key={n} type="button" aria-pressed={n === days} onClick={() => setDays(n)}
-          className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${n === days ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
+          className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${n === days ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
       </div>
     </div>
   );
@@ -135,13 +135,13 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
         <h2 className="max-w-[40ch] text-[24px] font-semibold leading-snug sm:text-[28px]">
           Expect a move of about {pct01(f.move, 2)}, or {price(data.close * f.move)} points, in the next session.
         </h2>
-        <p className="max-w-[75ch] text-[15.5px] text-dim">
+        <p className="max-w-[75ch] text-body text-dim">
           {name} last closed at {price(data.close)} on {data.last}. That is {size < 0.85 ? "calmer than usual" : size > 1.15 ? "wilder than usual" : "about usual"}:
           {" "}the forecast is above {pct01(f.rank, 0)} of the last {f.rank_of} days&apos; forecasts. It says how far price may travel, not which way.
           {top && bottom && ` 1 day in 10 reaches ${price(top.price)} above, and 1 in 10 reaches ${price(bottom.price)} below.`}
         </p>
-        {stale && <p className="text-[15px] font-medium text-caution">The stored prices end on {data.last}, {daysOld(data.last)} days ago, so this is not about the next trading day.{data.locked_from ? "" : " Download newer data first."}</p>}
-        {data.locked_from && <p className="text-[15px] font-medium text-caution">You hold back prices from {data.locked_from} for an out of sample test, so nothing from that date on is read below.</p>}
+        {stale && <p className="text-body font-medium text-caution">The stored prices end on {data.last}, {daysOld(data.last)} days ago, so this is not about the next trading day.{data.locked_from ? "" : " Download newer data first."}</p>}
+        {data.locked_from && <p className="text-body font-medium text-caution">You hold back prices from {data.locked_from} for an out of sample test, so nothing from that date on is read below.</p>}
       </div>
 
       <div className="space-y-3">
@@ -153,7 +153,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
             ...levels.map((l) => ({ price: l.price, label: l.name })),
           ]} />
         <Note>Solid lines are prices the next session reaches with the odds written on them. Dashed lines are where most trade happened over the last {w.name}, which is the stretch the chart shows.</Note>
-        <dl className="num grid gap-x-10 text-[15px] sm:grid-cols-2 xl:grid-cols-3">
+        <dl className="num grid gap-x-10 text-body sm:grid-cols-2 xl:grid-cols-3">
           {([
             [`Change over ${w.name}`, `${signed(w.change)}, above ${pct01(w.change_rank, 0)} of past ones`],
             ["High and low", `${price(w.high)} and ${price(w.low)}`],
@@ -197,8 +197,8 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
       {india && symbol === "NIFTY" && (
         <Part title="What option prices expect" how="India VIX is the market's price for Nifty volatility over 30 days. Dividing by the square root of 252 gives a one day move. Option sellers charge extra for risk, so the close stays inside it more often than the 68% a fair estimate would give.">
           {implied
-            ? <p className="text-[16px]">India VIX closed at <b className="num">{implied.vix.toFixed(2)}</b>, a one day move of <b className="num">{pct01(implied.move, 2)}</b> against the forecast&apos;s <b className="num">{pct01(f.move, 2)}</b>. The close stayed inside the VIX move on <b className="num">{implied.inside} of {implied.of}</b> days.</p>
-            : <p className="text-[15.5px] text-dim">India VIX is not in the stored data yet. It comes with the other indices in the download.</p>}
+            ? <p className="text-lead">India VIX closed at <b className="num">{implied.vix.toFixed(2)}</b>, a one day move of <b className="num">{pct01(implied.move, 2)}</b> against the forecast&apos;s <b className="num">{pct01(f.move, 2)}</b>. The close stayed inside the VIX move on <b className="num">{implied.inside} of {implied.of}</b> days.</p>
+            : <p className="text-body text-dim">India VIX is not in the stored data yet. It comes with the other indices in the download.</p>}
         </Part>
       )}
 

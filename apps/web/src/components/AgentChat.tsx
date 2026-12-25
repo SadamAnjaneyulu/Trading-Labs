@@ -360,13 +360,13 @@ export function useAgentChat(): Chat {
 function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
   const e = evidence(steps);
   if (text.includes(CARD_TEXT))
-    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-[14px] text-mute">Waiting for you. Nothing has run.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">Waiting for you. Nothing has run.</p>;
   if (text.includes(FROM_RUNS))
-    return <p className="mb-2 rounded-[var(--r-ctl)] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-gain px-3 py-2 text-label text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
   if (e.kind === "tested")
-    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-[14px] text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
   return (
-    <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-[14.5px] text-mute">
+    <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
     </p>
   );
@@ -375,7 +375,7 @@ function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
 function LotWarning({ args }: { args: unknown }) {
   const a = args as { symbol?: unknown; execution?: unknown } | null;
   const text = lotWarning(a?.symbol, a?.execution);
-  return text ? <p className="mt-2 text-[14.5px] text-loss">{text}</p> : null;
+  return text ? <p className="mt-2 text-label text-loss">{text}</p> : null;
 }
 
 const STEP_NAMES: Record<string, string> = {
@@ -526,7 +526,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
       <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
         {msgs.length === 0 && !opening && !err && !ideaExample && (
           <div className="mb-6">
-            <p className="mb-2.5 text-[14.5px] text-mute">Describe an idea in plain words, or try one of these</p>
+            <p className="mb-2.5 text-label text-mute">Describe an idea in plain words, or try one of these</p>
             <div className="flex flex-col gap-2">
               {STARTERS.map((s) => (
                 <button
@@ -534,7 +534,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   type="button"
                   onClick={() => submit(s)}
                   disabled={busy}
-                  className="cursor-pointer rounded-[var(--r-ctl)] border border-line bg-panel px-4 py-3 text-left text-[15px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+                  className="cursor-pointer rounded-[var(--r-ctl)] border border-line bg-panel px-4 py-3 text-left text-body leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
                 >
                   {s}
                 </button>
@@ -550,7 +550,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           )}
           {msgs.map((m, i) => (
             <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[var(--r-ctl)] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
-              <div className="mb-1.5 text-[14px] font-medium text-mute">
+              <div className="mb-1.5 text-label font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${providerName(m.provider)}` : ""}`}
               </div>
               {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} text={m.content} />}
@@ -577,12 +577,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               ) : m.role === "assistant" ? (
                 <Markdown text={m.content} />
               ) : (
-                <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
+                <div className="whitespace-pre-wrap break-words text-body leading-relaxed">{m.content}</div>
               )}
               {m.error && <ErrorNote>{m.error}</ErrorNote>}
               {m.steps?.map((st, k) => !st.ok && st.say && m.steps!.slice(k + 1).some((x) => x.ok && x.tool === st.tool) ? null : (
                 <div key={k} className="mt-3 min-w-0">
-                  <p className={`text-[14px] ${st.ok || st.say ? "text-mute" : "text-loss"}`}>
+                  <p className={`text-label ${st.ok || st.say ? "text-mute" : "text-loss"}`}>
                     {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : isCard(st.result) ? "Test card" : (STEP_NAMES[st.tool] ?? st.tool)}
                     {st.ok ? "" : `: ${st.say ?? st.error}`}
                   </p>
@@ -639,9 +639,9 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </div>
           ))}
           {!busy && !opening && !err && msgs.at(-1)?.role === "user" && <ErrorNote>No answer arrived for this question. Send it again.</ErrorNote>}
-          {opening && <p role="status" className="text-[14.5px] text-mute">Opening this chat</p>}
+          {opening && <p role="status" className="text-label text-mute">Opening this chat</p>}
           {busy && (
-            <p role="status" className="flex items-center gap-2 text-[14.5px] text-mute">
+            <p role="status" className="flex items-center gap-2 text-label text-mute">
               <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
               Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.
             </p>
@@ -680,7 +680,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           )}
           <input ref={file} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} />
           {paper ? (
-            <span className="flex min-w-0 items-center gap-2 text-[14px] text-dim">
+            <span className="flex min-w-0 items-center gap-2 text-label text-dim">
               <span className="truncate">{paper.name}</span>
               <button type="button" onClick={() => setPaper(null)} className="btn-ghost btn-sm">Remove</button>
             </span>

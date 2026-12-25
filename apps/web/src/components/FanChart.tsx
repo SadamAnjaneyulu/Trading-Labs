@@ -15,18 +15,18 @@ export function FanChart({ title, low, mid, high, inner, actual, start, end }: {
   const marks = ticks(bottom, top);
   return (
     <figure className="min-w-0 space-y-2">
-      <figcaption className="text-[17px] font-semibold">{title}</figcaption>
+      <figcaption className="text-title font-semibold">{title}</figcaption>
       <div className="flex gap-3">
         <svg className="h-64 min-w-0 grow" viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label={title}>
-          {marks.map((v) => <line key={v} x2="1000" y1={y(v)} y2={y(v)} className="stroke-line" vectorEffect="non-scaling-stroke" />)}
+          {marks.map((v) => <line key={v} x2="1000" y1={y(v)} y2={y(v)} className="stroke-line [stroke-dasharray:2_3]" vectorEffect="non-scaling-stroke" />)}
           <path d={band(high, low)} className="fill-accent-soft" />
           {inner && <path d={band(inner[1], inner[0])} className="fill-accent" fillOpacity="0.18" />}
           <path d={line(mid)} className="stroke-accent" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />
           {actual && <path d={line(actual)} className="stroke-text" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
         </svg>
-        <div className="num relative w-[5.5rem] flex-none text-[13px] text-mute">{marks.map((v) => <span key={v} className="absolute left-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{fmt(v)}</span>)}</div>
+        <div className="num relative w-[5.5rem] flex-none text-caption text-mute">{marks.map((v) => <span key={v} className="absolute left-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{fmt(v)}</span>)}</div>
       </div>
-      <div className="num flex justify-between pr-[6.25rem] text-[13px] text-mute"><span>{start}</span><span>{end}</span></div>
+      <div className="num flex justify-between pr-[6.25rem] text-caption text-mute"><span>{start}</span><span>{end}</span></div>
     </figure>
   );
 }

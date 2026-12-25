@@ -94,7 +94,7 @@ function AutoRules({ account, values }: { account: Account; values: (RuleValue &
   return (
     <>
       {changed.length > 0 && (
-        <ul className="mb-2 list-disc rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 pl-9 text-[15px] text-caution">
+        <ul className="mb-2 list-disc rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 pl-9 text-body text-caution">
           {changed.map((v) => (
             <li key={v.field}>
               Changed by itself on {v.changedAt}: {FIELD_NAMES[v.field]} was {fieldValue(v.field, v.base)}, now {fieldValue(v.field, v.value!)}.{" "}
@@ -119,8 +119,8 @@ function Compare({ accounts, account, onPick }: { accounts: Account[]; account: 
   const BOTS = { conditions: "Allowed", ask: "Ask first", banned: "Banned" };
   return (
     <details className="mt-3">
-      <summary className="cursor-pointer text-[15px] font-semibold">Compare every firm at {account.size}</summary>
-      <label className="mt-2 flex items-center gap-2 text-[14.5px]">
+      <summary className="cursor-pointer text-body font-semibold">Compare every firm at {account.size}</summary>
+      <label className="mt-2 flex items-center gap-2 text-label">
         <input type="checkbox" checked={botsOnly} onChange={(e) => setBotsOnly(e.target.checked)} />
         Only firms that allow bots
       </label>
@@ -159,7 +159,7 @@ function WatchNote({ watch }: { watch: RuleWatch | undefined }) {
     return <p className="hint">The daily check has not read this firm&apos;s rule pages yet, so a rule change would not show here.</p>;
   if (watch.changed.length)
     return (
-      <div className="rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 text-[15px] text-caution">
+      <div className="rounded-[var(--r-ctl)] border border-caution/35 px-4 py-2.5 text-body text-caution">
         <p>Numbers changed on {firmById(watch.firm)?.name}&apos;s rule pages after the rules here were checked. Read the page before relying on these results.</p>
         <ul className="mt-1 list-disc pl-5">
           {watch.changed.map((c) => (
@@ -285,7 +285,7 @@ export function FirmAccounts({ sources, exams, watch, values }: {
             </label>
           </div>
 
-          <dl className="mt-4 grid gap-x-8 gap-y-2 text-[15px] md:grid-cols-2">
+          <dl className="mt-4 grid gap-x-8 gap-y-2 text-body md:grid-cols-2">
             {facts(account).map(([k, v]) => (
               <div key={k} className="flex gap-3 border-t border-line pt-2">
                 <dt className="w-40 shrink-0 text-dim">{k}</dt>
@@ -293,9 +293,9 @@ export function FirmAccounts({ sources, exams, watch, values }: {
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-[15px] leading-relaxed">{payoutLine(account)}</p>
-          <p className={`mt-2 text-[15px] leading-relaxed ${firm.bots.status === "banned" ? "text-loss" : ""}`}><strong>Algos:</strong> {firm.bots.note}</p>
-          <p className="mt-1 text-[15px] leading-relaxed"><strong>From India:</strong> {firm.india}</p>
+          <p className="mt-3 text-body leading-relaxed">{payoutLine(account)}</p>
+          <p className={`mt-2 text-body leading-relaxed ${firm.bots.status === "banned" ? "text-loss" : ""}`}><strong>Algos:</strong> {firm.bots.note}</p>
+          <p className="mt-1 text-body leading-relaxed"><strong>From India:</strong> {firm.india}</p>
           {account.notes.length > 0 && (
             <ul className="hint mt-2 list-disc pl-5">{account.notes.map((n) => <li key={n}>{n}</li>)}</ul>
           )}
@@ -304,7 +304,7 @@ export function FirmAccounts({ sources, exams, watch, values }: {
             <AutoRules account={account} values={values} />
             <WatchNote watch={watch.find((w) => w.firm === firm.id)} />
           </div>
-          <details className="mt-2 text-[14.5px]">
+          <details className="mt-2 text-label">
             <summary className="cursor-pointer text-dim">Rules read from the firm&apos;s pages on {CHECKED}</summary>
             <ul className="mt-1 list-disc break-all pl-5">
               {firm.sources.map((u) => <li key={u}><a className="underline" href={u} target="_blank" rel="noreferrer">{u.replace("https://", "")}</a></li>)}
@@ -366,22 +366,22 @@ export function FirmAccounts({ sources, exams, watch, values }: {
                 {r.examId
                   ? <ExamNote exam={exams.find((e) => e.id === r.examId)} firm={firm} />
                   : r.strategyId
-                  ? <p className="py-2 text-[14.5px] text-dim">Uses the trades stored on this strategy.</p>
-                  : <textarea className="input num h-20 text-[14px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => edit(i, { csv: e.target.value })} />}
+                  ? <p className="py-2 text-label text-dim">Uses the trades stored on this strategy.</p>
+                  : <textarea className="input num h-20 text-label" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => edit(i, { csv: e.target.value })} />}
                 <button className="btn-ghost btn-sm md:mt-1" type="button" onClick={() => { clear(); setRows((rs) => rs.filter((_, j) => j !== i)); }}>Remove</button>
               </div>
             ))}
           </div>
           {days && <p className="hint mt-2">Only {niceDay(days.first)} to {niceDay(days.last)} is counted, the days every chosen exam covers.</p>}
-          {examRows.length > 1 && !days && <p className="mt-2 text-[14.5px] text-caution">These exams share no days, so they cannot be simulated together.</p>}
+          {examRows.length > 1 && !days && <p className="mt-2 text-label text-caution">These exams share no days, so they cannot be simulated together.</p>}
         </section>
 
         <section className="panel">
           <h2 className="panel-title">{instant ? "Payouts" : "Where the account stands"}</h2>
           {instant ? (
-            <p className="text-[15px]">This account has no evaluation, so there is no pass chance or today&apos;s pick. The figure to look at is what it pays.</p>
+            <p className="text-body">This account has no evaluation, so there is no pass chance or today&apos;s pick. The figure to look at is what it pays.</p>
           ) : (
-            <label className="flex items-center gap-2 text-[15px]">
+            <label className="flex items-center gap-2 text-body">
               <input type="checkbox" checked={running} onChange={(e) => { clear(); setRunning(e.target.checked); }} />
               I am part way through this evaluation
             </label>
@@ -420,12 +420,12 @@ export function FirmAccounts({ sources, exams, watch, values }: {
       {pending && <p className="text-dim" role="status">Simulating…</p>}
       {err && <ErrorNote>{err}</ErrorNote>}
       {(today || runs) && otherRows && (
-        <p className="text-[15px] text-caution">
+        <p className="text-body text-caution">
           These lists were saved or pasted, so the site cannot tell whether the rule was tuned on these days. Only a passed final exam is known to be unseen. Treat this chance as possibly too high.
         </p>
       )}
       {(today || runs) && examRows.length > 0 && (
-        <p className="text-[15px] text-dim">Only passed exams can be chosen, so these days went well by selection. Read the chance as the high side.</p>
+        <p className="text-body text-dim">Only passed exams can be chosen, so these days went well by selection. Read the chance as the high side.</p>
       )}
       {today && <Today r={today} />}
       {runs && (instant ? <Payouts runs={runs} feeKnown={feeKnown} /> : <Pass runs={runs} feeKnown={feeKnown} />)}
@@ -435,10 +435,10 @@ export function FirmAccounts({ sources, exams, watch, values }: {
 
 /** What an exam list is made of, and what the chosen firm would not have allowed in it. */
 function ExamNote({ exam, firm }: { exam?: ExamSource; firm: { id: string; name: string; flatBy: string } }) {
-  if (!exam) return <p className="py-2 text-[14.5px] text-dim">This exam is no longer listed. Remove it.</p>;
+  if (!exam) return <p className="py-2 text-label text-dim">This exam is no longer listed. Remove it.</p>;
   const late = exam.late[firm.id] ?? 0;
   return (
-    <div className="py-2 text-[14.5px] text-dim">
+    <div className="py-2 text-label text-dim">
       <p>Unseen days, {niceDay(exam.first)} to {niceDay(exam.last)}, <span className="num">{exam.trades}</span> trades.</p>
       {late > 0 && (
         <p className="text-caution">
@@ -461,15 +461,15 @@ function Today({ r }: { r: TodayResult }) {
     <section className="panel space-y-3">
       <h2 className="panel-title">Today&apos;s pick</h2>
       {nothing ? (
-        <p className="text-[18px] font-semibold text-loss">No mix of these lists passed in any simulated attempt.</p>
+        <p className="text-title font-semibold text-loss">No mix of these lists passed in any simulated attempt.</p>
       ) : (
-        <p className="text-[18px] font-semibold">
+        <p className="text-title font-semibold">
           Trade {best.lists.join(" + ")}: passed {pct01(shown.pass_rate)} of simulated attempts{held ? " on newer days it was not picked on" : ""}.
         </p>
       )}
-      {!nothing && luck && <p className="text-[15px] text-caution">That is no better than the same ups and downs with no edge ({pct01(shown.no_edge_pass_rate)}). The pick is luck as far as this data can tell.</p>}
-      {!held && <p className="text-[15px] text-caution">Fewer than 60 shared days, so nothing was held back to test the pick. Treat the figure as optimistic.</p>}
-      <p className="text-[15px] leading-relaxed text-dim">
+      {!nothing && luck && <p className="text-body text-caution">That is no better than the same ups and downs with no edge ({pct01(shown.no_edge_pass_rate)}). The pick is luck as far as this data can tell.</p>}
+      {!held && <p className="text-body text-caution">Fewer than 60 shared days, so nothing was held back to test the pick. Treat the figure as optimistic.</p>}
+      <p className="text-body leading-relaxed text-dim">
         This ranks your lists by how the account stands and how they behaved in the past. It does not read today&apos;s market.
       </p>
       <div className="table-wrap">
@@ -499,7 +499,7 @@ function Today({ r }: { r: TodayResult }) {
       <p className="hint">
         {r.shared_days} shared days, {r.from} to {r.to}{r.cut ? `, picked on days up to ${r.cut}` : ""}. {r.n_sims.toLocaleString("en-US")} simulated attempts per figure. {PAST}
       </p>
-      {r.notes.map((n) => <p key={n} className="text-[14.5px] text-caution">{n}</p>)}
+      {r.notes.map((n) => <p key={n} className="text-label text-caution">{n}</p>)}
     </section>
   );
 }
@@ -538,7 +538,7 @@ function Pass({ runs, feeKnown }: { runs: FundedRun[]; feeKnown: boolean }) {
       </div>
       {sizes && (
         <>
-          <h3 className="text-[16px] font-semibold">{sizedName}: trade size</h3>
+          <h3 className="text-lead font-semibold">{sizedName}: trade size</h3>
           <div className="table-wrap">
             <table className="table">
               <thead><tr><th>Size</th><th>Pass</th><th>Pass with no edge</th><th>Lose the account</th></tr></thead>
@@ -557,7 +557,7 @@ function Pass({ runs, feeKnown }: { runs: FundedRun[]; feeKnown: boolean }) {
         </>
       )}
       <p className="hint">{PAST}</p>
-      {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-[14.5px] text-caution">{n}</p>)}
+      {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-label text-caution">{n}</p>)}
     </section>
   );
 }
@@ -588,7 +588,7 @@ function Payouts({ runs, feeKnown }: { runs: FundedRun[]; feeKnown: boolean }) {
         </table>
       </div>
       <p className="hint">{PAST}</p>
-      {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-[14.5px] text-caution">{n}</p>)}
+      {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-label text-caution">{n}</p>)}
     </section>
   );
 }

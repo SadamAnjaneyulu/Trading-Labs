@@ -61,7 +61,7 @@ function RegimeView({ data }: { data: RegimeChart }) {
       <Kpi label="Realized volatility" value={pct01(latest.volatility)} note="Annualized close to close" />
     </div>
     <LinePlot title="Session close" labels={labels} values={points.map(p => p.price)} />
-    <div className="flex h-6 overflow-hidden rounded">{points.map(p => <div key={p.label} className={`flex-1 ${p.regime === "Range" ? "bg-text" : p.regime === "Mixed" ? "bg-line-strong" : p.regime === "Uptrend" ? "bg-gain" : "bg-loss"}`} title={p.label+" · "+p.regime} />)}</div>
+    <div className="flex h-6 overflow-hidden rounded-[4px]">{points.map(p => <div key={p.label} className={`flex-1 ${p.regime === "Range" ? "bg-text" : p.regime === "Mixed" ? "bg-line-strong" : p.regime === "Uptrend" ? "bg-gain" : "bg-loss"}`} title={p.label+" · "+p.regime} />)}</div>
     <p className="hint">Green is an uptrend, red a downtrend, grey mixed conditions, and the strongest shade (black on light, white on dark) a range. The last session may be incomplete.</p>
     <div className="grid gap-5 md:grid-cols-2">
       <LinePlot title="Directional efficiency" percent labels={labels} values={points.map(p => p.efficiency)} />

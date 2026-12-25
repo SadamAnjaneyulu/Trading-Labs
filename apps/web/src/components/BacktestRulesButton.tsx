@@ -48,7 +48,7 @@ export function BacktestRulesButton({ s, before, disabled = false }: { s: RulesI
         <Icon name="assistant" size={14} />
         {busy ? "Agent working" : has(s.rules) || !ready ? "Backtest these rules" : "Backtest this idea"}
       </button>
-      {!ready && <span id="backtest-needs" className="text-[14.5px] text-mute">Write rules, a hypothesis or notes first</span>}
+      {!ready && <span id="backtest-needs" className="text-label text-mute">Write rules, a hypothesis or notes first</span>}
     </span>
   );
 }

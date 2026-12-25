@@ -68,8 +68,8 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
               <h2>
                 <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : g.title)} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-5 py-2 text-left hover:bg-raise">
                   <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className={`flex-none text-mute transition-transform ${shown ? "rotate-90" : ""}`}><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
-                  <span className="min-w-0 grow"><span className="block text-[16px] font-semibold">{g.title}</span>{here && !shown && <span className="block truncate text-[14px] text-accent">{at.label}</span>}</span>
-                  <span className="flex-none text-[13.5px] text-mute">{g.source}</span>
+                  <span className="min-w-0 grow"><span className="block text-lead font-semibold">{g.title}</span>{here && !shown && <span className="block truncate text-label text-accent">{at.label}</span>}</span>
+                  <span className="flex-none text-caption text-mute">{g.source}</span>
                 </button>
               </h2>
               {shown && (
@@ -78,11 +78,11 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
                     const on = id(i) === id(at);
                     return (
                       <li key={i.symbol}>
-                        <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[40px] items-center pl-[42px] pr-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>{i.label}</Link>
+                        <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[40px] items-center pl-[42px] pr-5 text-body ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>{i.label}</Link>
                       </li>
                     );
                   })}
-                  {g.venue === "us" && <li className="px-5 pl-[42px] pt-1 text-[14px] leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
+                  {g.venue === "us" && <li className="px-5 pl-[42px] pt-1 text-label leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
                 </ul>
               )}
             </section>
@@ -146,7 +146,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
       {list && (
         <aside aria-label="Instruments" className="hidden border-r border-line lg:block">
           <div className="sticky top-[53px] max-h-[calc(100vh-53px)] overflow-y-auto pb-6">
-            <div className="flex items-center justify-between pl-4 pr-1.5 pt-2 text-[13px] text-mute">Watchlist
+            <div className="flex items-center justify-between pl-4 pr-1.5 pt-2 text-caption text-mute">Watchlist
               <button type="button" className="btn-ghost btn-sm !px-2" aria-label="Hide the watchlist" title="Hide the watchlist" onClick={() => showList(false)}>‹</button>
             </div>
             <List at={{ ...at, label }} go={go} />
@@ -156,21 +156,21 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
       <div className="min-w-0">
         <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
           {!list && <button type="button" className="btn btn-sm hidden lg:inline-flex" onClick={() => showList(true)}>› Watchlist</button>}
-          <h1 className="text-[26px] font-semibold leading-tight tracking-[-.01em]">{past ? "Past days" : label}</h1>
+          <h1 className="text-page font-semibold leading-tight tracking-[-.01em]">{past ? "Past days" : label}</h1>
           {!past && path === HOME && choices.length > 1 && (
             <div role="group" aria-label="Price shown" className="flex rounded-[var(--r-ctl)] border border-line-strong p-0.5">
-              {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
+              {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
             </div>
           )}
           {!past && dated && path === HOME && listed.dates.length > 0 && (
-            <label className="flex items-center gap-2 text-[14.5px] text-dim">Contract
+            <label className="flex items-center gap-2 text-label text-dim">Contract
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
           {!past && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
-          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-body font-medium">Change instrument</summary>
           <div className="max-h-[60vh] overflow-y-auto pb-4"><List at={{ ...at, label }} go={go} /></div>
         </details>
         <div className="md:px-4"><TabRow label="Views of this instrument" tabs={TABS.map((t) => ({ ...t, href: `${t.href}?at=${encodeURIComponent(key)}` }))} current={`${path}?at=${encodeURIComponent(key)}`} /></div>
@@ -184,11 +184,11 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
                 <div role="group" aria-label="Which order book" className="flex w-fit rounded-[var(--r-ctl)] border border-line-strong p-0.5">
-                  {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
+                  {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
                 </div>
               )}
               {book && coin && <><OrderBook key={at.symbol} coin={at.symbol} /><BookStudy /></>}
-              {none ? path !== HOME && !study && <p className="text-[16px] text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
+              {none ? path !== HOME && !study && <p className="text-lead text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
                 : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
             </>
           )}

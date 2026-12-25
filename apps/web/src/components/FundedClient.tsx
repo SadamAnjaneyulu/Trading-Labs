@@ -268,7 +268,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
           </p>
         ) : (
           <div className="space-y-3">
-            <div className="hidden gap-2 text-[14px] font-medium text-mute md:grid md:grid-cols-[14rem_7rem_1fr_auto]" aria-hidden>
+            <div className="hidden gap-2 text-label font-medium text-mute md:grid md:grid-cols-[14rem_7rem_1fr_auto]" aria-hidden>
               <span>Name</span>
               <span>Contracts</span>
               <span>Trade list</span>
@@ -279,9 +279,9 @@ export function FundedClient({ sources, ruleSets, initial }: {
                 <input className="input" aria-label="List name" value={r.name} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                 <input className="input num" aria-label="Contracts" inputMode="decimal" value={r.contracts} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, contracts: e.target.value } : x)))} />
                 {r.strategyId ? (
-                  <p className="py-2 text-[14.5px] text-dim">Uses the trade list stored on this strategy.</p>
+                  <p className="py-2 text-label text-dim">Uses the trade list stored on this strategy.</p>
                 ) : (
-                  <textarea className="input num h-20 text-[14px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, csv: e.target.value } : x)))} />
+                  <textarea className="input num h-20 text-label" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => editRows((rs) => rs.map((x, j) => (j === i ? { ...x, csv: e.target.value } : x)))} />
                 )}
                 <button className="btn-ghost btn-sm md:mt-1" type="button" aria-label={`Remove ${r.name || "this list"}`} onClick={() => editRows((rs) => rs.filter((_, j) => j !== i))}>
                   Remove
@@ -437,8 +437,8 @@ export function FundedClient({ sources, ruleSets, initial }: {
           P&amp;L (zero or below) and MFE is the best (zero or above). Trades are replayed in time order; overlap between trades is not known
           from a trade list, so open losses of trades held at the same time are not added together.
         </p>
-        <h3 className="mb-2 mt-6 text-[15px] font-semibold">Part 2: the funded account</h3>
-        <label className="flex items-center gap-2 text-[15px] text-dim">
+        <h3 className="mb-2 mt-6 text-body font-semibold">Part 2: the funded account</h3>
+        <label className="flex items-center gap-2 text-body text-dim">
           <input type="checkbox" checked={payOn} onChange={(e) => setPayOn(e.target.checked)} /> Also simulate payouts from the funded account
         </label>
         {payOn && (
@@ -466,7 +466,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
               {pfield("profit_split", "Your profit split (%, default 100)")}
               {pfield("max_payouts", "Maximum number of payouts (optional)")}
               {pfield("consistency_pct", "Payout consistency: best day at most (%)")}
-              <label className="flex items-center gap-2 pt-6 text-[14.5px] text-dim">
+              <label className="flex items-center gap-2 pt-6 text-label text-dim">
                 <input type="checkbox" checked={pf.close_after_max_payouts} onChange={(e) => setP("close_after_max_payouts", e.target.checked)} />
                 Firm closes the account after the last payout
               </label>
@@ -478,7 +478,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
             </p>
           </>
         )}
-        <h3 className="mb-3 mt-6 text-[15px] font-semibold">Simulation</h3>
+        <h3 className="mb-3 mt-6 text-body font-semibold">Simulation</h3>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
           <label className="field">
             Simulated evaluations
@@ -526,7 +526,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
       {runs && meta && (
         <section aria-label="Results" className="space-y-5">
           <div>
-            <h2 className="text-[17px] font-semibold">Part 1: the evaluation</h2>
+            <h2 className="text-title font-semibold">Part 1: the evaluation</h2>
             <p className="hint">
               {meta.n.toLocaleString("en-US")} simulated evaluations per setup{meta.maxDays ? `, each to be passed within ${meta.maxDays} days` : ", no day limit (capped at 1000)"}.
             </p>
@@ -534,19 +534,19 @@ export function FundedClient({ sources, ruleSets, initial }: {
           {main && !main.error && (
             <div className="panel grid gap-6 md:grid-cols-3">
               <div>
-                <div className="text-[14.5px] text-mute">Pass rate</div>
+                <div className="text-label text-mute">Pass rate</div>
                 <div className="figure text-[44px] font-medium leading-none text-accent">{pct01(main.pass_rate)}</div>
                 <div className="hint mt-1">
                   {main.name}, {main.contracts?.join(" + ")} {main.contracts?.length === 1 && main.contracts[0] === 1 ? "contract" : "contracts"}. Simulation range {pct01(main.pass_ci_low)} to {pct01(main.pass_ci_high)}.
                 </div>
               </div>
               <div>
-                <div className="text-[14.5px] text-mute">Cost per funded account</div>
+                <div className="text-label text-mute">Cost per funded account</div>
                 <div className="figure text-3xl font-semibold">{money(main.cost_per_funded)}</div>
                 <div className="hint mt-1">{num(main.evals_per_funded, 1)} evaluations on average, plus activation</div>
               </div>
               <div>
-                <div className="text-[14.5px] text-mute">Days to the next funded account</div>
+                <div className="text-label text-mute">Days to the next funded account</div>
                 <div className="figure text-3xl font-semibold">{num(main.days_to_funded, 1)}</div>
                 <div className="hint mt-1">median {num(main.median_days_to_funded, 0)}</div>
               </div>
@@ -644,7 +644,7 @@ export function FundedClient({ sources, ruleSets, initial }: {
 
           {runs.some((r) => r.funded) && (
             <>
-              <h2 className="pt-2 text-[17px] font-semibold">Part 2: the funded account</h2>
+              <h2 className="pt-2 text-title font-semibold">Part 2: the funded account</h2>
               {main?.funded?.payout_reach && (
                 <div className="panel space-y-3">
                   <h3 className="font-semibold">Payout milestones · {main.name}</h3>

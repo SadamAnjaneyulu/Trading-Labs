@@ -171,7 +171,7 @@ export function DaySize({ where, symbol, paused }: { where: Venue; symbol: strin
   const size = Math.sqrt(day);
   return (
     <section className="panel space-y-2" aria-label="Usual move by GARCH">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         GARCH sizes {live ? "today" : "the next session"} at a usual move of ±{pct01(size, 2)}, about ±{price(spot * size)} points{where === "india" ? " from the open" : ""}.
       </h3>
       <p className="hint">From daily closes up to {date(state.closes[state.closes.length - 1][0])}. About 2 days in 3 should end inside it. It says how big, not which way, and has not been checked in this form.</p>
@@ -238,12 +238,12 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
 
   return (
     <section className="panel space-y-3" aria-label="Simulation to the close">
-      <h3 className="text-[20px] font-semibold leading-snug">
+      <h3 className="text-heading font-semibold leading-snug">
         {live
           ? <>From {price(spot)}, 9 in 10 paths close between {price(at(end[0]))} and {price(at(end[4]))} today.</>
           : <>Next session: 9 in 10 paths close between {price(at(end[0]))} and {price(at(end[4]))}.</>}
       </h3>
-      <p className="text-[16px]">
+      <p className="text-lead">
         {live
           ? <>Set at the open and not moved since: {price(from(set[0]))} to {price(from(set[1]))} at {close}. The price is {inside ? "inside" : "outside"} the cone drawn for this time. {done > 0 && <>Today is running at {heat.toFixed(1)} times its usual size.</>}</>
           : <>{where === "india" ? "The market is shut. These start at the last close and leave out the overnight gap, and will restart from the real open." : "No bars for today yet, so these start at the last price."}</>}
@@ -277,7 +277,7 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
             <input className="input num !w-32" type="number" min="0" step="any" placeholder={String(half)} value={stop} onChange={(e) => setStop(e.target.value)} />
           </label>
         </div>
-        {odds && <p className="text-[18px] font-semibold leading-snug" role="status">
+        {odds && <p className="text-title font-semibold leading-snug" role="status">
           {buy ? "Buy" : "Sell"} at {price(spot)}, {live ? "now" : "at the open"}: target first {percent(buy ? odds.up : odds.down)}, stop first {percent(buy ? odds.down : odds.up)}, neither by {close} {percent(odds.neither)}.
         </p>}
         <Note>These paths have no direction in them, so no target and stop makes money from them alone. They show whether a target can be reached in the time left and how often the stop goes first. A step that reaches both counts as the stop. To make money you need a reason to think price goes your way more often than this.</Note>

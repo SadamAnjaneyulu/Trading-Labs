@@ -42,7 +42,7 @@ export function useChartChoice(key: string, timeframe: number, allowed: readonly
   };
 }
 
-const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2 text-[14px] sm:px-2.5 ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
+const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2 text-label sm:px-2.5 ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
 
 export function ChartControls({ choice, allowed = TIMEFRAMES }: { choice: ReturnType<typeof useChartChoice>; allowed?: readonly number[] }) {
   return (
@@ -292,11 +292,19 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
   useEffect(() => {
     const made = createChart(box.current!, {
       autoSize: true,
-      layout: { background: { color: token("panel", "#ffffff") }, textColor: token("dim", "#555555"), fontSize: 12 },
+      layout: {
+        background: { color: token("panel", "#ffffff") }, textColor: token("dim", "#555555"), fontSize: 12,
+        // axis prices and times in the figure face, as in the tables
+        fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-figure").trim() || "ui-monospace, monospace",
+      },
       grid: { vertLines: { color: token("line-soft", "#eeeeee") }, horzLines: { color: token("line-soft", "#eeeeee") } },
       rightPriceScale: { borderColor: token("line", "#dddddd") },
       timeScale: { borderColor: token("line", "#dddddd"), rightOffset: 6, secondsVisible: false },
-      crosshair: { mode: CrosshairMode.Normal },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: token("mute", "#777777"), labelBackgroundColor: token("text", "#222222") },
+        horzLine: { color: token("mute", "#777777"), labelBackgroundColor: token("text", "#222222") },
+      },
     });
     const up = token("gain", "#0a7446"), down = token("loss", "#be2e27");
     const options = {
@@ -466,7 +474,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
         {indicators && flip && <IndicatorMenu on={indicators} flip={flip} />}
         {layout && <LayoutMenu current={read} apply={apply} />}
         <span className="ml-auto flex flex-wrap items-center gap-2">
-          {live && now > 0 && <span className="num text-[13.5px] text-dim max-sm:hidden">{clockText(now, venue, true)} {ZONES[venue]}</span>}
+          {live && now > 0 && <span className="num text-caption text-dim max-sm:hidden">{clockText(now, venue, true)} {ZONES[venue]}</span>}
           <button type="button" className="btn btn-sm" onClick={reset}>Reset view</button>
           <button type="button" className="btn btn-sm max-sm:hidden" onClick={full}>Full screen</button>
         </span>
@@ -480,7 +488,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
         )}
         <div className="relative min-w-0 flex-1" onPointerDownCapture={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}>
           <div ref={box} role="img" aria-label={label} className="h-full w-full" />
-          <div className="num pointer-events-none absolute left-2 top-1.5 z-[5] max-w-[calc(100%-90px)] space-y-0.5 text-[12.5px] text-dim">
+          <div className="num pointer-events-none absolute left-2 top-1.5 z-[5] max-w-[calc(100%-90px)] space-y-0.5 text-caption text-dim">
             <p>
               <span className="mr-2 hidden font-semibold text-text sm:inline">{stamp(reading.at, venue, tf)}</span>
               O {price(reading.open)} · H {price(reading.high)} · L {price(reading.low)} · C <span className={change < 0 ? "text-loss" : "text-gain"}>{price(reading.close)}</span>
@@ -496,7 +504,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
           {tool !== "cursor" && (
             <div data-testid="draw-surface" className="absolute inset-0 z-10 cursor-crosshair touch-none" onPointerDown={place} />
           )}
-          {hint && <p role="status" className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-[var(--r-ctl)] bg-accent px-3 py-1 text-[13px] font-medium text-on-accent">{hint}</p>}
+          {hint && <p role="status" className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-[var(--r-ctl)] bg-accent px-3 py-1 text-caption font-medium text-on-accent">{hint}</p>}
           {writing && (
             <form className="absolute z-20" style={{ left: writing.x, top: writing.y - 16 }} onSubmit={(e) => { e.preventDefault(); written(); }}>
               <input autoFocus aria-label="Note text" className="input w-[220px]" maxLength={80} value={writing.text}
@@ -515,7 +523,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       </div>
       <div className="space-y-1 border-t border-line px-3 py-2">
         {levels.length > 0 && (
-          <ul className="num flex flex-wrap gap-x-5 gap-y-1 text-[14px] text-dim">
+          <ul className="num flex flex-wrap gap-x-5 gap-y-1 text-label text-dim">
             {[...levels].sort((a, b) => b.price - a.price).map((l) => <li key={l.label}>{l.label} <b className="font-semibold text-text">{price(l.price)}</b></li>)}
           </ul>
         )}

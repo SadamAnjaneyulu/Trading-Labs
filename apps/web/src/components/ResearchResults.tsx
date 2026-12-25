@@ -59,11 +59,11 @@ function ExecutionLine({ ex }: { ex: BacktestExecution }) {
 function OosBadge({ looks }: { looks: number | null | undefined }) {
   if (looks === null || looks === undefined) return null;
   return looks > 0 ? (
-    <p className="mb-2 rounded-[var(--r-ctl)] border border-loss/40 bg-loss/10 px-3 py-2 text-[14.5px] text-loss">
+    <p className="mb-2 rounded-[var(--r-ctl)] border border-loss/40 bg-loss/10 px-3 py-2 text-label text-loss">
       Contaminated out of sample: this window on this series was looked at {looks} time{looks === 1 ? "" : "s"} before, so it is no longer independent evidence.
     </p>
   ) : (
-    <p className="mb-2 text-[14.5px] text-dim">First look at this out of sample window. It stays independent only if nothing is chosen or changed because of it.</p>
+    <p className="mb-2 text-label text-dim">First look at this out of sample window. It stays independent only if nothing is chosen or changed because of it.</p>
   );
 }
 
@@ -103,20 +103,20 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       <OosBadge looks={r.oos_looks_before} />
       <ParameterPlot rows={r.rows.map(x => ({ params: x.params, score: x.in_sample.sharpe }))} />
       {wf?.folds?.length ? <LinePlot title="Walk-forward test return (%)" labels={wf.folds.map(f => f.test[1])} values={wf.folds.map(f => f.test_metrics?.return_pct ?? null)} hint="Each point is a held-out fold. Check whether one period explains most of the gains." /> : null}
-      <div className="mb-3 grid gap-2 text-[14.5px] sm:grid-cols-3">
+      <div className="mb-3 grid gap-2 text-label sm:grid-cols-3">
         <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Probability of overfitting (PBO)</div>
-          <div className="num text-[15px]">{pbo ? pct(pbo.pbo * 100) : "Skipped"}</div>
+          <div className="num text-body">{pbo ? pct(pbo.pbo * 100) : "Skipped"}</div>
           <div className="hint">{pbo ? `${pbo.n_splits} splits of the in sample returns` : "skipped" in r.pbo ? r.pbo.skipped : ""}</div>
         </div>
         <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Best annual Sharpe from noise alone</div>
-          <div className="num text-[15px]">{num(r.deflated_sharpe.null_best_sharpe_annual)}</div>
+          <div className="num text-body">{num(r.deflated_sharpe.null_best_sharpe_annual)}</div>
           <div className="hint">Expected top of {r.deflated_sharpe.n_trials} random tries; DSR per row below</div>
         </div>
         <div className="rounded-[var(--r-ctl)] border border-line bg-panel px-3 py-2">
           <div className="text-mute">Walk forward efficiency</div>
-          <div className="num text-[15px]">{wf ? num(wf.efficiency?.wfe) : "Not run"}</div>
+          <div className="num text-body">{wf ? num(wf.efficiency?.wfe) : "Not run"}</div>
           <div className="hint">{wf ? `${wf.mode}, ${wf.n_folds} folds inside in sample, ${wf.efficiency?.oos_positive_folds ?? 0} positive` : "Add walk forward settings to run it"}</div>
         </div>
       </div>
@@ -155,7 +155,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       </div>
       {wf && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Walk forward folds ({wf.n_folds}), picked by {wf.select_by.replace("_", " ")}</summary>
+          <summary className="cursor-pointer text-label text-dim">Walk forward folds ({wf.n_folds}), picked by {wf.select_by.replace("_", " ")}</summary>
           <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
@@ -182,7 +182,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       )}
       {costs.length > 0 && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Cost stress: profit factor and Sharpe after extra cost per trade</summary>
+          <summary className="cursor-pointer text-label text-dim">Cost stress: profit factor and Sharpe after extra cost per trade</summary>
           <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
@@ -207,7 +207,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       )}
       {r.rows.some((x) => x.monte_carlo?.runs) && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Monte Carlo on in sample trades ({r.rows[0].monte_carlo?.runs} runs)</summary>
+          <summary className="cursor-pointer text-label text-dim">Monte Carlo on in sample trades ({r.rows[0].monte_carlo?.runs} runs)</summary>
           <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
@@ -246,7 +246,7 @@ export function ValidationCard({ r }: { r: ValidateResult & { oos_looks_before?:
       )}
       {r.regimes && "rule" in r.regimes && (
         <details className="mt-2">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Regimes: {r.regimes.lookback_sessions} session lookback, volatility terciles and trend</summary>
+          <summary className="cursor-pointer text-label text-dim">Regimes: {r.regimes.lookback_sessions} session lookback, volatility terciles and trend</summary>
           <div className="table-scroll mt-2 max-h-72 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
             <table className="table">
               <thead>
@@ -310,7 +310,7 @@ export function TimeProfileCard({ r }: { r: TimeProfileResult & { oos_looks_befo
           hint={`With ${r.tests} buckets, a few will pass 2 by chance alone.`} />
       </div>
       <details className="mt-2">
-        <summary className="cursor-pointer text-[14.5px] text-dim">Every bucket ({r.buckets.length})</summary>
+        <summary className="cursor-pointer text-label text-dim">Every bucket ({r.buckets.length})</summary>
         <div className="table-scroll mt-2 max-h-80 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel">
           <table className="table">
             <thead>
@@ -377,15 +377,15 @@ export type CodeRunData = {
 export function CodeRunCard({ r }: { r: CodeRunData }) {
   return (
     <div className="mt-3">
-      <p className="text-[14px] font-semibold text-caution">AI written code. It passed the code check, which catches common look ahead, not every bug. Read the code before you trust the numbers.</p>
+      <p className="text-label font-semibold text-caution">AI written code. It passed the code check, which catches common look ahead, not every bug. Read the code before you trust the numbers.</p>
       <p className="hint mb-2">
         {r.market}/{r.symbol} {r.timeframe}, {r.bars.toLocaleString("en-US")} bars, {r.first.slice(0, 10)} to {r.last.slice(0, 10)}. <ExecutionLine ex={r.execution} />
       </p>
       <OosBadge looks={r.oos_looks_before} />
       {r.score ? <ScoreTable r={r.score} /> : <p className="hint">The code produced no trades.</p>}
       <details className="mt-2">
-        <summary className="cursor-pointer text-[14.5px] text-dim">Show the code</summary>
-        <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[14px]">{r.code}</pre>
+        <summary className="cursor-pointer text-label text-dim">Show the code</summary>
+        <pre className="mt-2 max-h-80 overflow-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 text-label">{r.code}</pre>
       </details>
     </div>
   );
@@ -406,7 +406,7 @@ export type CodeCheckData = {
 export function CodeCheckCard({ r }: { r: CodeCheckData }) {
   const line = (i: Issue) => `${i.line ? `Line ${i.line}: ` : ""}${i.message}`;
   return (
-    <div className="mt-3 space-y-1 text-[14.5px]">
+    <div className="mt-3 space-y-1 text-label">
       <p className={`font-semibold ${r.passed ? "text-gain" : "text-loss"}`}>
         {r.passed ? "Code check passed. This exact code may now be run." : "Code check failed. The run is refused until the code passes."}
       </p>
@@ -475,7 +475,7 @@ type RunTradesData = {
 
 function StatGrid({ items }: { items: [string, string, string?][] }) {
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[14.5px] sm:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-label sm:grid-cols-3">
       {items.map(([k, v, hint]) => (
         <div key={k}>
           <dt className="text-dim">{k}</dt>
@@ -505,7 +505,7 @@ export function DeepStatsCard({ r }: { r: RunTradesData }) {
       <EquityCharts trades={r.curve} total={r.all} capital={r.capital ?? 0} />
       {d.trades ? (
         <details open className="rounded-[var(--r-ctl)] border border-line bg-panel p-3">
-          <summary className="mb-2 cursor-pointer text-[14.5px] font-semibold">Deeper stats</summary>
+          <summary className="mb-2 cursor-pointer text-label font-semibold">Deeper stats</summary>
           <StatGrid
             items={[
               ["Sortino", num(d.sortino), "downside only Sharpe, same days"],
@@ -544,7 +544,7 @@ function RelationshipCard({ r }: { r: RelationshipResult }) {
       />
       {r.max_lag > 0 && <LinePlot title="Correlation at each lag" labels={r.lags.map((l) => `${l.lag}`)} values={r.lags.map((l) => l.corr)} hint={`A positive lag means ${b} moved first.`} />}
       {r.years.length > 1 && <LinePlot title="Correlation by year" labels={r.years.map((y) => `${y.year}`)} values={r.years.map((y) => y.corr)} />}
-      <p className="text-[14.5px] text-dim">{leadText(r, a, b)}</p>
+      <p className="text-label text-dim">{leadText(r, a, b)}</p>
       <p className="hint">{r.first_session} to {r.last_session}. The newest days were not read. P values are adjusted for the {r.tests} lags checked.</p>
     </div>
   );
@@ -616,12 +616,12 @@ export function StoredRows({ rows }: { rows?: object[] }) {
   const columns = [...new Set(flat.flatMap(Object.keys))];
   const cell = (v: unknown) => (v == null ? "n/a" : typeof v === "number" ? String(Number(v.toFixed(4))) : String(v));
   return (
-    <div className="mt-3 max-h-96 overflow-auto rounded-lg border border-line">
-      <table className="w-full text-[14px]">
+    <div className="mt-3 max-h-96 overflow-auto rounded-[var(--r-pane)] border border-line">
+      <table className="w-full text-label">
         <thead><tr>{columns.map((c) => <th key={c} className="whitespace-nowrap px-2 py-1 text-left font-semibold">{columnName(c)}</th>)}</tr></thead>
         <tbody>{flat.map((r, i) => <tr key={i} className="border-t border-line">{columns.map((c) => <td key={c} className="num whitespace-nowrap px-2 py-1">{cell(r[c])}</td>)}</tr>)}</tbody>
       </table>
-      {rows.length > flat.length && <p className="px-2 py-1 text-[14px] text-dim">First {flat.length} of {rows.length} rows.</p>}
+      {rows.length > flat.length && <p className="px-2 py-1 text-label text-dim">First {flat.length} of {rows.length} rows.</p>}
     </div>
   );
 }
@@ -643,12 +643,12 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
     const g = result as (BacktestResult | ValidateResult) & { code?: string };
     return (
       <div>
-        <p className="mt-3 text-[14px] font-semibold text-caution">AI written code over a parameter grid. It passed the code check, which catches common look ahead, not every bug.</p>
+        <p className="mt-3 text-label font-semibold text-caution">AI written code over a parameter grid. It passed the code check, which catches common look ahead, not every bug.</p>
         {"in_sample" in g && typeof g.in_sample === "object" ? <ValidationCard r={g as ValidateResult} /> : <BacktestRunTable r={g as BacktestResult} />}
         {g.code && (
           <details className="mt-2">
-            <summary className="cursor-pointer text-[14.5px] text-dim">Show the code</summary>
-            <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[14px]">{g.code}</pre>
+            <summary className="cursor-pointer text-label text-dim">Show the code</summary>
+            <pre className="mt-2 max-h-80 overflow-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 text-label">{g.code}</pre>
           </details>
         )}
       </div>

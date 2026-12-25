@@ -15,10 +15,10 @@ export function ConditionCard({ r }: { r: ConditionResult }) {
   const years = [...new Set(r.rows.flatMap((x) => x.years.map((y) => y.year)))].sort();
   return (
     <div className="mt-3 space-y-3">
-      <p className="text-[15px]">
+      <p className="text-body">
         <span className="font-semibold">{r.condition}</span> on {r.instrument}, {r.bar} bars. It held {r.events_flagged.toLocaleString("en-US")} times from {r.first_session} to {r.last_session} ({r.sessions} sessions).
       </p>
-      <p className={`text-[15px] font-medium ${v.bad ? "text-caution" : "text-gain"}`}>{v.text}</p>
+      <p className={`text-body font-medium ${v.bad ? "text-caution" : "text-gain"}`}>{v.text}</p>
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -53,7 +53,7 @@ export function ConditionCard({ r }: { r: ConditionResult }) {
       </p>
       {years.length > 1 && (
         <details>
-          <summary className="cursor-pointer text-[14.5px] text-dim">Difference by year</summary>
+          <summary className="cursor-pointer text-label text-dim">Difference by year</summary>
           <div className="table-wrap mt-2">
             <table className="table">
               <thead><tr><th>Price move</th>{years.map((y) => <th key={y} className="text-right">{y}</th>)}</tr></thead>
