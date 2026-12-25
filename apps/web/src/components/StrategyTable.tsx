@@ -1,11 +1,23 @@
 import Link from "next/link";
-import { stageName } from "@/lib/constants";
+import { STAGES, stageName } from "@/lib/constants";
 import type { StrategyRow } from "@/lib/data";
 import { evaluateGates } from "@/lib/gates";
 import { num, pct, pf } from "@/lib/format";
 import type { GateThresholds } from "@/lib/constants";
 import { RowActions } from "./RowActions";
 import { GateBadge } from "./ui";
+
+const PATH = STAGES.filter((s) => s.id !== "killed");
+
+/** Where a strategy stands on the research path, idea to live, as one bar per stage. */
+function StageTrack({ stage }: { stage: string }) {
+  const at = PATH.findIndex((s) => s.id === stage), killed = stage === "killed";
+  return (
+    <span aria-hidden className="mt-1 flex gap-[3px]">
+      {PATH.map((s, i) => <span key={s.id} className={`h-[3px] w-3 rounded-[1px] ${killed ? "bg-loss/50" : i <= at ? "bg-accent" : "bg-line"}`} />)}
+    </span>
+  );
+}
 
 /** The registry table: identity, stage, the seven desk metrics, gate verdict. */
 export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: GateThresholds }) {
@@ -43,12 +55,15 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
                   <RowActions kind="strategy" id={s.id} name={s.name} />
                 </td>
                 <td className="text-dim">{s.market}</td>
-                <td className="text-dim">{stageName(s.stage)}</td>
+                <td className="text-dim">
+                  <span className="block">{stageName(s.stage)}</span>
+                  <StageTrack stage={s.stage} />
+                </td>
                 <td className="num">{num(b.trades, 0)}</td>
                 <td className="num">{pct(b.win)}</td>
                 <td className="num">{pf(b.pf, b.pfInfinite)}</td>
                 <td className="num">{num(b.sharpe)}</td>
-                <td className="num">{pct(b.ret)}</td>
+                <td className={`num ${typeof b.ret === "number" ? (b.ret < 0 ? "text-loss" : b.ret > 0 ? "text-gain" : "") : ""}`}>{pct(b.ret)}</td>
                 <td className="num">{pct(b.dd)}</td>
                 <td className="num">{num(b.tpd)}</td>
                 <td>

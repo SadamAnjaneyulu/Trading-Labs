@@ -17,9 +17,7 @@ export default async function GrowwPage() {
   const savedKeys = !!(await readConnection(session.user.id, "groww").catch(() => null))?.keys.secret;
   return (
     <>
-      <PageHeader title="Groww live">
-        Connect Groww to collect the order book and options implied volatility (IV). The server records to Hugging Face storage while your browser is closed.
-      </PageHeader>
+      <PageHeader title="Groww live" />
       <GrowwDesk savedKeys={savedKeys} initialStatus={result.ok ? result.data : null} initialError={result.ok ? null : result.error} />
     </>
   );

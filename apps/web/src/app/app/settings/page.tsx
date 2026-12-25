@@ -30,9 +30,7 @@ export default async function Settings() {
   }
   return (
     <>
-      <PageHeader title="Settings and backup">
-        Your lab is stored under your account and only you can read it.
-      </PageHeader>
+      <PageHeader title="Settings and backup" />
       <SettingsClient signOutAction={doSignOut} user={{ name: session?.user?.name ?? "", email: session?.user?.email ?? "" }} />
       {isAdminEmail(session?.user?.email) && (
         <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-2">

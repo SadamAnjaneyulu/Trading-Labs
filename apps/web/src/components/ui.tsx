@@ -98,7 +98,12 @@ export function LiveLine({ children, at }: { children: React.ReactNode; at?: str
 
 /** The one sentence a result page opens with. */
 export function Verdict({ bad, children }: { bad: boolean; children: React.ReactNode }) {
-  return <p className={`rounded-[var(--r-pane)] border border-l-[3px] px-4 py-3 text-title font-semibold leading-snug ${bad ? "border-loss/35 border-l-loss bg-loss-soft text-loss" : "border-line border-l-accent bg-panel"}`}>{children}</p>;
+  return (
+    <p className={`flex items-baseline gap-2.5 rounded-[var(--r-pane)] border px-3.5 py-2.5 text-lead font-medium leading-snug ${bad ? "border-loss/35 bg-loss-soft text-loss" : "border-line bg-panel"}`}>
+      <span aria-hidden className={`size-[7px] flex-none self-center rounded-full ${bad ? "bg-loss" : "bg-gain shadow-[0_0_0_3px_var(--color-gain-soft)]"}`} />
+      <span className="flex-1">{children}</span>
+    </p>
+  );
 }
 
 /** Figures in a ruled grid, five to a row on a wide screen. */

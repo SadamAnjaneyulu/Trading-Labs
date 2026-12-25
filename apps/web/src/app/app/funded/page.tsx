@@ -15,9 +15,7 @@ export default async function Funded() {
   ]);
   return (
     <>
-      <PageHeader title="Prop sim">
-        Pick a prop firm account and your strategies to see the chance of passing, and which of them to trade from where the account stands.
-      </PageHeader>
+      <PageHeader title="Prop sim" />
       <PropSimTabs
         firm={<FirmAccounts sources={sources} exams={exams} watch={watch} values={values} />}
         own={<FundedClient sources={sources} ruleSets={ruleSets.map((r) => ({ id: r.id, name: r.name, rules: r.rules }))} />}

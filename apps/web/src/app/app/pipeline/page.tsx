@@ -19,11 +19,7 @@ export default async function Pipeline() {
             <Icon name="plus" size={16} />
             Test an idea
           </Link>
-        }
-      >
-        Every strategy by stage. A wide search creates candidates. Frozen validation and one look at untouched data decide which
-        ones move on.
-      </PageHeader>
+        } />
       <div className="grid auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-3">
         {STAGES.map((st) => {
           const items = rows.filter((r) => r.stage === st.id);

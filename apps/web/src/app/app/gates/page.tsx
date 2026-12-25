@@ -27,10 +27,7 @@ export default async function Gates() {
   const gates = await getGates();
   return (
     <>
-      <PageHeader title="Gates">
-        The pass marks every strategy is held to. A strategy reads as passing only when each gate you set has evidence that clears
-        it. Leave a threshold empty to switch that gate off. Missing evidence counts as untested, never as a pass.
-      </PageHeader>
+      <PageHeader title="Gates" />
       <GatesClient init={gates} />
       <h2 className="mb-1 mt-10 text-body font-semibold">How evidence is gathered</h2>
       <p className="hint mb-5">The order that keeps each test independent of the last.</p>

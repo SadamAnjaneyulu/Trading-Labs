@@ -10,9 +10,7 @@ export default async function PropPage() {
   const [sources, rules, gates] = await Promise.all([listDeskSources(), listRuleSets(), getGates()]);
   return (
     <>
-      <PageHeader title="Prop desk" actions={<Link className="btn" href="/app/lab">Import trades</Link>}>
-        Check drawdowns against your backtest, size a portfolio and test it under your firm’s rules. This desk reads saved trades and never sends orders.
-      </PageHeader>
+      <PageHeader title="Prop desk" actions={<Link className="btn" href="/app/lab">Import trades</Link>} />
       {sources.length ? (
         <PropDesk gates={Object.fromEntries(sources.map(s => [s.id, evaluateGates((s.validation ?? {}) as import("@/lib/constants").Validation, gates)]))} sources={sources.map(({ validation, ...s }) => s)} ruleSets={rules.map(({ id, name, rules }) => ({ id, name, rules }))} />
       ) : (

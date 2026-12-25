@@ -93,7 +93,7 @@ describe("today's levels on the day view", () => {
     expect(drawn().drawKey).toBe("india:cash:NIFTY");
     await act(async () => { publishTick("NIFTY", { price: 25111, at: Date.now() }); });
     expect(drawn().bars.at(-1)!.close).toBe(25111);
-    expect(screen.getByText(/^Live ·/)).toBeTruthy();
+    expect(screen.getByText(/^Live, /)).toBeTruthy();
     await act(async () => { await vi.advanceTimersByTimeAsync(75_000); });         // the stream has gone quiet
     expect(drawn().bars.at(-1)!.close).toBe(25000);
     expect(screen.getByText(/^Live, once a minute/)).toBeTruthy();

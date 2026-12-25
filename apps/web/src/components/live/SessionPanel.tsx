@@ -98,13 +98,6 @@ const DAY: Record<string, string> = {
   "Missing bars": "Some minutes are missing, so the day cannot be read.",
 };
 
-function Facts({title, rows, children}: {title: string; rows: [string, React.ReactNode][]; children?: React.ReactNode}) {
-  return <section className="min-w-0"><h3 className="mb-1 text-title font-semibold">{title}</h3>
-    <dl>{rows.map(([k,v]) => <div key={k} className="flex items-baseline justify-between gap-4 border-b border-line-soft py-2.5 text-body"><dt className="text-dim">{k}</dt><dd className="num text-right font-semibold">{v}</dd></div>)}</dl>
-    {children}
-  </section>;
-}
-
 const dayOf = (at: number, venue: Venue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
 type View = "morning" | "blocks" | "during" | "next" | "record";
@@ -123,6 +116,13 @@ function Forecasts({ views, view, show, children }: { views: [View, string][]; v
 }
 
 /** `share` is the ICICI code of a stock, which has a live price and book of its own. */
+/** Time left to the 15:30 close on an Indian session, as hours and minutes. */
+function closeIn(now: number, venue: Venue): string {
+  const [h, m] = clock(now, venue).split(":").map(Number);
+  const left = Math.max(0, 15 * 60 + 30 - (h * 60 + m));
+  return left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min` : `${left} min`;
+}
+
 export function SessionPanel({venue, query, profile, name, paused, share = ""}: {
   venue: Venue; query: string; profile: string; name: string; paused: boolean; share?: string;
 }) {
@@ -135,6 +135,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const [on, flip, setOverlays] = useOverlays();
   const [indicators, flipIndicator, setIndicators] = useIndicators();
   const [view, show] = useState<View | "">("");
+  const [monitor, setMonitor] = useState(false);
+  useEffect(() => { try { setMonitor(localStorage.getItem("tl-monitor") === "1"); } catch { /* keep it closed */ } }, []);
+  const showMonitor = (open: boolean) => { setMonitor(open); try { localStorage.setItem("tl-monitor", open ? "1" : "0"); } catch { /* nothing to remember it in */ } };
   const [now, setNow] = useState(0);
   useEffect(() => {
     setNow(Date.now());
@@ -298,16 +301,39 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   ];
 
   return <section className="space-y-5" aria-label={name}>
-    <div className="num flex flex-wrap items-baseline gap-x-4 gap-y-1">
-      <strong className="text-page font-semibold leading-none">{price(newest)}</strong>
-      {!gap && <span className={`text-lead ${change < 0 ? "text-loss" : "text-gain"}`}>{change > 0 ? "+" : ""}{pct01(change,2)} since the open</span>}
-      <span className="ml-auto text-label text-mute">{state} · {data?.source}, {sessionDay(last.at, venue === "india")}, complete to {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+    <div className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-line pb-4">
+      <div className="num">
+        <strong className="block text-[34px] font-medium leading-none tracking-[-.02em]">{price(newest)}</strong>
+        <span className="mt-1.5 block text-label">
+          {!gap && <span className={change < 0 ? "text-loss" : "text-gain"}>{change > 0 ? "+" : ""}{pct01(change,2)} </span>}
+          <span className="text-mute">{state}, {data?.source}, {clock(last.at + minute,venue)} {ZONES[venue]}</span>
+        </span>
+      </div>
+      <dl className="flex flex-wrap gap-y-2 sm:ml-auto">
+        {([
+          ["Regime", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime, false],
+          ["Efficiency", gap || bars.length < 15 ? "n/a" : pct01(efficiency,0), true],
+          ["Swings vs usual", sample && sample.rv50 > 0 ? `${(rv/sample.rv50).toFixed(2)}x` : "n/a", true],
+          ["Usual rise left", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "n/a", true],
+          ["Usual fall left", sample ? pct01(sample.low,2) : "n/a", true],
+          ["First 15 min", !gap && bars.length >= 15 ? `${price(lo)} to ${price(hi)}` : "n/a", true],
+        ] as [string, string, boolean][]).map(([k, v, n]) => (
+          <div key={k} className="border-l border-line px-4 first:border-l-0 sm:first:border-l">
+            <dt className="text-caption text-mute">{k}</dt>
+            <dd className={`text-body font-medium ${n ? "num" : ""}`}>{v}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
-    <h2 className="max-w-[60ch] text-heading font-semibold leading-snug sm:text-figure">
-      {delayed ? "The prices are late, so the day is not read."
-        : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
+    <h2 className="flex items-baseline gap-2.5 rounded-[var(--r-pane)] border border-line bg-panel px-3.5 py-2.5 text-lead font-medium leading-snug">
+      <span aria-hidden className={`size-[7px] flex-none self-center rounded-full ${delayed || shut || stored ? "bg-mute" : "bg-gain shadow-[0_0_0_3px_var(--color-gain-soft)]"}`} />
+      <span className="flex-1">{delayed ? "The prices are late, so the day is not read."
+        : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}</span>
+      <span className="num flex-none text-caption font-normal text-mute">{clock(last.at + minute, venue)}</span>
     </h2>
-    <div className="space-y-3">
+    <div className={monitor ? "grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]" : ""}>
+    <div className="min-w-0 space-y-3">
+      <div className="flex justify-end"><button type="button" className="btn btn-sm" aria-expanded={monitor} onClick={() => showMonitor(!monitor)}>{monitor ? "Hide live monitor" : "Live monitor"}</button></div>
       {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels} boxes={boxes}
         drawKey={`${venue}:${asked.get("product")}:${asked.get("symbol")}`}
         fit={`${query}:${choice.tf}:${history.data ? "all" : "day"}`}
@@ -326,28 +352,30 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
       {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}
     </div>
+    {monitor && (
+      <aside aria-label="Live monitor" className="h-fit rounded-[var(--r-pane)] border border-line bg-panel">
+        <div className="flex items-center justify-between border-b border-line px-3.5 py-2">
+          <h3 className="text-label font-semibold">Live monitor</h3>
+          <button type="button" className="btn-ghost btn-sm !px-2" aria-label="Close the live monitor" onClick={() => showMonitor(false)}>×</button>
+        </div>
+        <dl className="num divide-y divide-line-soft text-body">
+          {([
+            ["Session", shut ? "closed" : venue === "india" ? `${closeIn(now, venue)} to the close` : state],
+            ["Price", price(newest)],
+            ["From the open", gap ? "n/a" : `${change > 0 ? "+" : ""}${pct01(change, 2)}`],
+            ["To upper level", upper ? `${pct01(upper / newest - 1, 2)} (${price(upper)})` : "off"],
+            ["To lower level", lower ? `${pct01(lower / newest - 1, 2)} (${price(lower)})` : "off"],
+            ["Previous close", previous ? `${price(previous.close)} (${pct01(newest / previous.close - 1, 2)})` : "n/a"],
+            ["First 15 min", !gap && bars.length >= 15 ? `${price(lo)} to ${price(hi)}` : "n/a"],
+          ] as [string, string][]).map(([k, v]) => (
+            <div key={k} className="flex items-baseline justify-between gap-3 px-3.5 py-2"><dt className="font-sans text-label text-mute">{k}</dt><dd className="text-right">{v}</dd></div>
+          ))}
+        </dl>
+      </aside>
+    )}
+    </div>
     <Note>{basis.length ? basis.join(" ") : shut ? "The session is over." : "Turn on a line above to see it on the chart, with what it rests on."} {!delayed && !shut && explanation}</Note>
     {full}
     {share && <Book {...live}/>}
-    <details className="border-t border-line pt-4">
-      <summary className="cursor-pointer text-lead font-semibold">More about today</summary>
-    <div className="grid gap-x-10 gap-y-6 pt-4 md:grid-cols-2 xl:grid-cols-3">
-      <Facts title="What the day looks like" rows={[
-        ["Type of day", delayed ? "Not read" : regime === "Range-like" ? "Range bound" : regime],
-        ["Moves that went somewhere", gap || bars.length < 15 ? "—" : pct01(efficiency,0)],
-        ["Swings against a usual day", sample && sample.rv50 > 0 ? `${(rv/sample.rv50).toFixed(2)} times` : "—"],
-        ["Most it usually rises from here", sample ? `${sample.high > 0 ? "+" : ""}${pct01(sample.high,2)}` : "—"],
-        ["Most it usually falls from here", sample ? pct01(sample.low,2) : "—"],
-      ]}>{!sample && profile && <p className="hint mt-2">{shut ? "The session has ended." : paused || delayed || gap ? "The past-days comparison is off for now." : profiled.error || "Reading past sessions."}</p>}</Facts>
-      <section className="space-y-3 text-body leading-relaxed xl:col-start-3"><h3 className="text-title font-semibold">Before you pick a strategy</h3>
-        <p>This describes the last 30 minutes. It has not been tested as a signal, and a quiet morning can still end in a big move.</p>
-        <Link href="/app/strategies/new" className="btn-primary">Test an idea on past days</Link>
-      </section>
-      <section className="space-y-2 text-body text-dim xl:col-start-2 xl:row-start-1"><h3 className="text-title font-semibold text-text">How this is worked out</h3>
-        <p><b className="font-semibold text-text">Type of day:</b> net movement divided by total movement over the last 15 to 30 minutes. 20% or less is range bound, 50% or more is trending.</p>
-        {counted && counted.sessions > 0 && <p><b className="font-semibold text-text">Usual rise and fall:</b> {counted.sessions} full days, {counted.first} to {counted.last}. They are the 10th percentile of the remaining lows and the 90th of the remaining highs at this minute.</p>}
-      </section>
-    </div>
-    </details>
   </section>;
 }

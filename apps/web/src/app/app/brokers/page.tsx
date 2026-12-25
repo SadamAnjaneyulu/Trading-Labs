@@ -27,9 +27,7 @@ export default async function BrokersPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="Brokers" actions={<Link className="btn btn-sm" href="/app/portfolio">Open Portfolio</Link>}>
-        Connect and manage your brokers here. Indian broker connections are read-only; futures platforms are below. Balance, P&amp;L and orders are under Portfolio. ICICI Direct also supplies the Indian prices under Markets.
-      </PageHeader>
+      <PageHeader title="Brokers" actions={<Link className="btn btn-sm" href="/app/portfolio">Open Portfolio</Link>} />
       <BrokerDesk initial={initial} redirects={redirects} justConnected={isBroker(connected) ? connected : null} loginError={reason} />
       <FuturesPlatforms />
     </>

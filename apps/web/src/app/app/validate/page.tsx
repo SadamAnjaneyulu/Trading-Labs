@@ -8,10 +8,7 @@ export default async function Validate() {
   const [sources, all] = await Promise.all([listTradeSources(), listStrategies()]);
   return (
     <>
-      <PageHeader title="Robustness">
-        Tests that account for the search itself. Run them on frozen rules and the full set of combinations you tried. PBO and the noise
-        percentile can be saved to a strategy so its gates can be checked.
-      </PageHeader>
+      <PageHeader title="Robustness" />
       <ValidateClient strategies={sources} all={all.map((s) => ({ id: s.id, name: s.name }))} />
     </>
   );

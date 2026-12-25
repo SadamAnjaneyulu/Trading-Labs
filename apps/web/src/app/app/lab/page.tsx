@@ -8,10 +8,7 @@ export default async function Lab() {
   const [rows, gates] = await Promise.all([listStrategies(), getGates()]);
   return (
     <>
-      <PageHeader title="Import trades">
-        Paste a trade list to get the seven desk metrics, the selection bias checks and the fragility checks, then save them to a
-        strategy. Backtest and forward histories are stored separately for the Prop desk.
-      </PageHeader>
+      <PageHeader title="Import trades" />
       <LabClient strategies={rows.map((r) => ({ id: r.id, name: r.name, market: r.market }))} dsrGate={gates.dsr ?? null} top5Gate={gates.top5 ?? null} />
     </>
   );
