@@ -30,10 +30,7 @@ export default async function MarketData() {
   const instruments = await db.instrument.findMany({ where: { userId }, orderBy: [{ market: "asc" }, { symbol: "asc" }] });
   return (
     <>
-      <PageHeader title="Data">
-        The bar history that backtests and the research agent run on. Bars are stored as compressed Parquet files and read with DuckDB,
-        so years of minute data stay fast to query.
-      </PageHeader>
+      <PageHeader title="Data" />
       <MarketDataClient holdings={holdings} instruments={instruments} isAdmin={isAdmin} directUpload={directUploads()} />
       {isAdmin && (
         <section className="panel mt-5">

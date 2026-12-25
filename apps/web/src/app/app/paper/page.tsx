@@ -9,9 +9,7 @@ export const metadata = { title: "Paper trading" };
 export default async function Paper() {
   const [initial, all, gates] = await Promise.all([books(await requireUserId()), listStrategies(), getGates()]);
   return <>
-    <PageHeader title="Paper trading">
-      Simulate one position per book against incoming bid and ask quotes. Signals and fills stay in Trading Labs. No orders go to a broker.
-    </PageHeader>
+    <PageHeader title="Paper trading" />
     <PaperDesk initial={initial} strategies={all.map(s => ({ id: s.id, name: s.name, market: s.market, stage: s.stage, gates: evaluateGates(s.validation, gates) }))} />
   </>;
 }

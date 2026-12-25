@@ -39,10 +39,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             <Icon name="plus" size={16} />
             Test an idea
           </Link>
-        }
-      >
-        Backtest metrics and gate status for every strategy you store.
-      </PageHeader>
+        } />
       <form className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filter strategies">
         <label className="field">
           Market

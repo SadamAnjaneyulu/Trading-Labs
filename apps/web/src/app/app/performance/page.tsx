@@ -7,7 +7,7 @@ export const metadata = { title: "Performance" };
 export default async function Performance() {
   return (
     <>
-      <PageHeader title="Performance">Profit, drawdown and daily risk of a saved trade list, after the costs you add.</PageHeader>
+      <PageHeader title="Performance" />
       <PerformanceCharts sources={await listDeskSources()} />
     </>
   );

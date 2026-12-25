@@ -17,9 +17,7 @@ export default async function SeenDays() {
   const [list, exams] = await Promise.all([seenPage(userId), examList(userId)]);
   return (
     <>
-      <PageHeader title="Seen days">
-        Every idea is built on the older days. The newer ones are kept for a final exam, and an exam is only fair on days nobody has seen. This page shows who has seen what.
-      </PageHeader>
+      <PageHeader title="Seen days" />
       {exams.length > 0 && (
         <section className="mb-8">
           <h2 className="mb-2 text-heading font-semibold">Final exams</h2>

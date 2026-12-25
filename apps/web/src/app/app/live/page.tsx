@@ -13,10 +13,7 @@ export default async function Live() {
   const platforms = await listPlatforms();
   return (
     <>
-      <PageHeader title="Live" actions={<Link className="btn" href="/app/prop">Check strategy health</Link>}>
-        Forward results beside the backtest they came from. Retention is forward Sharpe divided by backtest Sharpe. A large
-        drop is usually the first sign that the backtest edge was selection noise or curve fitting.
-      </PageHeader>
+      <PageHeader title="Live" actions={<Link className="btn" href="/app/prop">Check strategy health</Link>} />
       <h2 className="mb-2 text-heading font-bold">Futures platforms</h2>
       {platforms.runners.length === 0 ? (
         <div className="panel mb-6">

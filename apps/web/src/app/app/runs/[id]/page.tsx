@@ -158,9 +158,7 @@ function StockExam({ run }: { run: { id: string; label: string; summary: unknown
   return (
     <>
       <PageHeader title={runTitle(run.label)}
-        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} editable={false} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
-        Saved by the server when the test ran. The model cannot write or change it.
-      </PageHeader>
+        actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} editable={false} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>} />
       <RunNote runId={run.id} note={run.note} />
       {of && <p className="mb-4 text-label text-dim">Stock exam of <Link href={`/app/runs/${of}`} className="underline">this run</Link>.</p>}
       <StockExamCard r={run.summary as StockExamResult & { different?: string[] }} />
