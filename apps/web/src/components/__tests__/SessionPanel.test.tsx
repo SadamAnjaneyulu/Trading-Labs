@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPanel } from "../live/SessionPanel";
 import { publishTick } from "@/lib/live/indexTick";
 
-type Drawn = { levels?: { label: string; price: number }[]; drawKey?: string; bars: { close: number }[] };
+type Drawn = { levels?: { label: string; price: number }[]; drawKey?: string; volumeNote?: string; bars: { close: number; volume?: number }[] };
 const chart = vi.hoisted(() => ({ props: null as unknown }));
 vi.mock("../live/PriceChart", async (original) => ({
   ...(await original<typeof import("../live/PriceChart")>()),
-  PriceChart: (props: unknown) => { chart.props = props; return null; },
+  PriceChart: (props: { extras?: import("react").ReactNode }) => { chart.props = props; return <>{props.extras}</>; },   // the chart holds the on/off chips
 }));
 const drawn = () => chart.props as Drawn;
 const level = (label: string) => drawn().levels?.find((l) => l.label === label)?.price;
@@ -28,7 +28,8 @@ beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-24T09:35:10+05:30") });
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     asked.push(url);
-    if (url.startsWith("/api/live/bars")) return Response.json({ bars: bars(), source: "ICICI" });
+    if (url.startsWith("/api/live/futures")) return Response.json({ dates: ["2026-12-29", "2027-01-26"] });
+    if (url.startsWith("/api/live/bars")) return Response.json({ bars: url.includes("product=future") ? bars().map((b) => ({ ...b, close: 1, volume: 40 })) : bars(), source: "ICICI" });
     if (url.startsWith("/api/live/history")) return Response.json({ bars: [], source: "ICICI" });
     if (url.startsWith("/api/live/profile")) return Response.json(profile);
     if (url.startsWith("/api/markets/morning?")) return Response.json(morning);
@@ -56,6 +57,13 @@ describe("today's levels on the day view", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update from now" }));
     expect(level("Usual high from now")).toBe(25200 * 1.01);                       // shown apart, and only when asked
     expect(level("Day upper level")).toBe(25250);
+  });
+  it("takes an index's volume from its nearest future, keeps the index prices and says which contract", async () => {
+    await show("NIFTY", "NIFTY");
+    expect(asked).toContain("/api/live/bars?venue=india&product=future&symbol=NIFTY&expiry=2026-12-29");
+    expect(asked).toContain("/api/live/history?venue=india&product=future&symbol=NIFTY&expiry=2026-12-29&tf=5");
+    expect(drawn().bars[0]).toMatchObject({ close: 25000, volume: 200 });                  // five one minute bars of 40
+    expect(drawn().volumeNote).toContain("the 2026-12-29 NIFTY future");
   });
   it("uses the 9:15 forecast for Nifty, with the open filled in, and moves with a live index tick", async () => {
     await show("NIFTY", "NIFTY");

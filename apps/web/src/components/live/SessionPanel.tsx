@@ -17,6 +17,9 @@ import { MorningCard } from "./MorningCard";
 import { Next15 } from "./Next15";
 import { NextSession } from "./NextSession";
 import { useOverlays, type Overlay } from "./overlays";
+import { useIndicators } from "./chartMenus";
+import { withVolume } from "@/lib/live/indicators";
+import { indices } from "@/lib/live/session";
 import { useReading } from "./useReading";
 import { useSeries } from "./useSeries";
 import { Note } from "../ui";
@@ -125,7 +128,8 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const series = Object.fromEntries(new URLSearchParams(profile)) as {market?: string; symbol?: string};
   const nifty = venue === "india" && asked.get("product") === "cash" && profile === "market=nse&symbol=NIFTY";
   const choice = useChartChoice("tl-chart-day", 5);
-  const [on, flip] = useOverlays();
+  const [on, flip, setOverlays] = useOverlays();
+  const [indicators, flipIndicator, setIndicators] = useIndicators();
   const [view, show] = useState<View | "">("");
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -143,6 +147,15 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const tick = useIndexTick(venue === "india" && asked.get("product") === "cash" && !share ? asked.get("symbol") ?? "" : "");
   const profiled = useMarketData<Profile>(profile && day ? `/api/live/profile?${profile}&day=${day}` : "", 0, paused, day ?? undefined);
 
+  // An index has no traded volume of its own, so its volume comes from the future that expires next.
+  const indexCode = venue === "india" && !share && asked.get("product") === "cash" && indices.some(([code]) => code === asked.get("symbol")) ? asked.get("symbol")! : "";
+  const wantsVolume = indicators.volume || indicators.vwap || indicators.bands || indicators.profile || indicators.previous;
+  const listed = useMarketData<{dates: string[]}>(indexCode && wantsVolume ? `/api/live/futures?venue=india&symbol=${indexCode}` : "", 0, paused);
+  const near = indexCode ? listed.data?.dates[0] : undefined;
+  const contract = near && choice.tf < 1440 ? `venue=india&product=future&symbol=${indexCode}&expiry=${near}` : "";
+  const futureToday = useMarketData<Result>(contract ? "/api/live/bars?" + contract : "", minute, paused);
+  const futureBefore = useMarketData<Result>(contract ? `/api/live/history?${contract}&tf=${choice.tf}` : "", 0, paused);
+
   // The forecasts that need today's first price or today's bars are asked only while today's session is on screen.
   const isToday = !!day && now > 0 && day === dayOf(now, venue);
   // The day's opening price, only when the first bar really is the open. Levels are not set from a later price.
@@ -155,16 +168,26 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const outlook = useSeries<Outlook>(profile && on.tomorrow ? `/api/markets/outlook?${profile}&days=5` : "");
 
   // Older bars come from `history`, the session being read from the one minute bars, the newest price from the stream.
-  const older = history.data?.bars ?? [];
+  const older = contract ? withVolume(history.data?.bars ?? [], futureBefore.data?.bars ?? []) : history.data?.bars ?? [];
+  const current = contract ? withVolume(bars, futureToday.data?.bars ?? []) : bars;
   let drawn: SessionBar[];
+  let fine: SessionBar[];
   if (venue === "crypto" && older.length) {
     const merged = new Map(older.map((b) => [b.at, b]));
     for (const b of tail.data?.bars ?? []) merged.set(b.at, b);
     drawn = [...merged.values()].sort((a, b) => a.at - b.at);
+    fine = drawn;
   } else {
     const first = bars.length ? dayOf(bars[0].at, venue) : "";
-    drawn = group([...older.filter((b) => !first || dayOf(b.at, venue) < first), ...bars], choice.tf, venue);
+    fine = [...older.filter((b) => !first || dayOf(b.at, venue) < first), ...current];
+    drawn = group(fine, choice.tf, venue);
   }
+  const traded = fine.some((b) => (b.volume ?? 0) > 0);
+  const volumeNote = indexCode
+    ? choice.tf >= 1440 ? "Daily and weekly index charts have no volume: an index does not trade, and its future has not traded that long."
+      : near && traded ? `Volume, VWAP and the volume profile use the ${near} ${name} future, because an index does not trade. They are the index’s own prices weighted by that volume. Before the contract became the nearest one it traded little, so older volume is small.`
+      : wantsVolume ? futureToday.error || futureBefore.error || listed.error || "Reading the future’s volume." : ""
+    : stored && !traded ? "No volume is stored for this series." : "";
   const streamed = share ? live.quote?.ltp ? {price: live.quote.ltp, at: live.quote.at} : undefined : paused ? undefined : tick;
   let ticking = false;
   // A price that stopped arriving is not live: after a minute the one minute bars are trusted instead.
@@ -275,18 +298,21 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}
     </h2>
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <ChartControls choice={choice}/>
-        <div role="group" aria-label="Show on the chart" className="flex flex-wrap items-center gap-2">
-          <span className="text-[14.5px] text-dim">Show</span>
-          {toggles.map(([k, label]) => <button key={k} type="button" aria-pressed={on[k]} onClick={() => flip(k)}
-            className={`h-8 cursor-pointer rounded-[6px] border px-2.5 text-[14px] ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong text-dim hover:text-text"}`}>{label}</button>)}
-        </div>
-      </div>
-      {drawn.length > 0 && <PriceChart bars={drawn} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels}
+      {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels}
         drawKey={`${venue}:${asked.get("product")}:${asked.get("symbol")}`}
         fit={`${query}:${choice.tf}:${history.data ? "all" : "day"}`}
-        label={`${name}, ${choice.style === "line" ? "closing prices" : "candles"} of ${tfName(choice.tf)}`}/>}
+        label={`${name}, ${choice.style === "line" ? "closing prices" : "candles"} of ${tfName(choice.tf)}`}
+        indicators={indicators} flip={flipIndicator} volumeNote={volumeNote}
+        layout={{
+          read: () => ({tf: choice.tf, style: choice.style, indicators, overlays: on}),
+          apply: (saved) => { choice.set({tf: saved.tf, style: saved.style}); setIndicators(saved.indicators); setOverlays(saved.overlays); },
+        }}
+        controls={<ChartControls choice={choice}/>}
+        extras={<div role="group" aria-label="Show on the chart" className="flex flex-wrap items-center gap-2">
+          <span className="text-[13.5px] font-medium text-dim">Forecasts and levels</span>
+          {toggles.map(([k, label]) => <button key={k} type="button" aria-pressed={on[k]} onClick={() => flip(k)}
+            className={`h-8 cursor-pointer rounded-[6px] border px-2.5 text-[13.5px] ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong bg-panel text-dim hover:text-text"}`}>{label}</button>)}
+        </div>}/>}
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
       {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}
     </div>

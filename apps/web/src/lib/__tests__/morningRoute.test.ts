@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.fn(), lock = vi.fn(), morning = vi.fn(async (b: object) => ({ ...b }));
 const kept = vi.fn();
+const latest = vi.fn();
+vi.mock("@/lib/live/recent", () => ({ niftyRecent: (u: string) => latest(u) }));
 vi.mock("@/lib/live/record", () => ({ keep: (...a: unknown[]) => kept(...a) }));
 vi.mock("@/auth", () => ({ auth: () => session() }));
 vi.mock("@/lib/engine", () => ({ EngineError: class extends Error {}, engine: { morning: (b: object) => morning(b) } }));
@@ -27,6 +29,12 @@ describe("the 9:15 card's read", () => {
     const data = await (await ask("open=24000")).json();
     expect(data.frozen_before).toBe(data.today);
     expect(data.locked_from).toBeNull();
+  });
+  it("sends ICICI's latest finished sessions for the engine to read", async () => {
+    latest.mockResolvedValueOnce({ nifty: [{ at: 1 }], vix: [{ at: 2 }] });
+    await ask("open=24000");
+    expect(latest).toHaveBeenCalledWith("u1");
+    expect(morning).toHaveBeenCalledWith(expect.objectContaining({ recent: { nifty: [{ at: 1 }], vix: [{ at: 2 }] } }));
   });
   it("needs a signed in user and a sound open", async () => {
     for (const q of ["", "open=0", "open=abc", "open=24000&today=2020-01-01"]) expect((await ask(q)).status).toBe(400);
