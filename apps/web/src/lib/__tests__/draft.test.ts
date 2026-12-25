@@ -113,6 +113,7 @@ describe("whatever a model sends becomes a card", () => {
   it("marks a size the model made up", async () => {
     const c = await draft(chat("15 minute opening range breakout on nifty 5 min bars, stop at the other side of the range"), { ...BAND, template: "opening_range_breakout", params: { range_bars: 3, stop_type: "range", target_type: "r", target_value: 3 } });
     expect(from(c, "Exit")).toBe("chosen by the AI: 3");
+    expect(c.problems).toMatchObject([{ field: "params.target_value", confirm: true, fix: { label: "Use 3" } }]);
   });
 });
 

@@ -10,7 +10,9 @@ export type CardRow = { label: string; value: string; from: string };
 /** One setting the user can change on the card. Its value is always text, as typed. */
 export type CardField = { key: string; label: string; kind: "number" | "text" | "choice"; value: string; options?: [string, string][] };
 /** Why the card cannot run yet, at the setting to change. `fix` is a likely answer, one press away. */
-export type CardProblem = { field: string; text: string; fix?: { label: string; edits: Record<string, string> } };
+export type CardProblem = { field: string; text: string; fix?: { label: string; edits: Record<string, string> };
+  /** Nothing is wrong with the value: the user has only to take it or change it. */
+  confirm?: true };
 export type Card = {
   /** Cards that can be changed by hand have these. While a problem is left the card does not run. */
   fields?: CardField[]; problems?: CardProblem[];
@@ -71,10 +73,10 @@ export function notTested(words: string, template: Template): string[] {
   return [...new Set(found.map((f) => f.toLowerCase()))].slice(0, 8);
 }
 
-const numbers = (text: string) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
+export const numbers = (text: string) => [...text.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0]));
 
 /** Settings a textbook gives, so a value nobody typed is a known default and not a guess. */
-const TEXTBOOK: Partial<Record<Template, number[]>> = { band_fade: [20, 2], rsi_reversion: [14, 30, 70] };
+export const TEXTBOOK: Partial<Record<Template, number[]>> = { band_fade: [20, 2], rsi_reversion: [14, 30, 70] };
 /** Who else may have given a value: an old answer the user pasted, or a hand edit on the card. */
 export type Given = { pasted?: string; typed?: number[]; textbook?: number[] };
 export const FROM_PASTE = "from your paste, check it", YOU_SET = "you set this", BY_AI = "chosen by the AI";

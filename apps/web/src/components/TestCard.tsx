@@ -126,7 +126,7 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
       )}
       {err && <p role="alert" className="mt-3 text-[14.5px] text-loss">{err}</p>}
       <button type="button" onClick={() => void run()} disabled={busy || problems.length > 0} className="btn-primary btn-sm mt-3">
-        {saving ? "Saving your change" : card.notTested.length ? "Run anyway" : "Run this test"}
+        {saving ? "Saving your change" : card.notTested.length ? "Run without these" : "Run this test"}
       </button>
     </div>
   );

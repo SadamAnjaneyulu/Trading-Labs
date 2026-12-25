@@ -24,7 +24,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
   const m = r.report.metrics;
   const own = checksVerdict(r);
   // The exam is a run of its own, so the run it came from says how it went.
-  const line = sat && ready ? { bad: own.bad || sat === "fail", text: `${own.text.replace(" Ready for the final exam.", "")} It ${sat === "pass" ? "passed" : "failed"} its final exam.` } : own;
+  const line = sat && ready ? { bad: own.bad || sat === "fail", text: `${own.text.replace(" The final exam has not been taken.", "")} It ${sat === "pass" ? "passed" : "failed"} its final exam.` } : own;
   const held = r.steps.at(-1)?.metrics, after = r.exam ? "Exam days" : "Held back days";
   const pair = (label: string, show: (x: typeof m) => string) => ({ label, value: show(m), note: held ? `${after}: ${show(held)}` : undefined });
   const metrics = [

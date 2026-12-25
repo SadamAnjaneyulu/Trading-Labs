@@ -1,13 +1,14 @@
 import "server-only";
 import type { AgentReply, AgentStep } from "@/lib/ai";
 import { codeAnswer } from "@/lib/answer";
-import { isCard, type Card } from "@/lib/card";
+import { notTested, isCard, type Card } from "@/lib/card";
 import { stepsNote } from "@/lib/agentHistory";
 import { applyEdits } from "@/lib/draft";
 import { plainError } from "@/lib/plainError";
 import { STOPPED } from "@/lib/chatView";
 import { db } from "@/lib/db";
 import { runTool } from "@/lib/research/tools";
+import type { Template } from "@/lib/research/setups";
 
 /** The card as the desk saved it. What the page sends is only its id, so the settings cannot be changed on the way. */
 async function savedCard(userId: string, chatId: string, id: string): Promise<Card | null> {
@@ -15,6 +16,9 @@ async function savedCard(userId: string, chatId: string, id: string): Promise<Ca
   for (const r of rows) for (const s of (r.steps as unknown as AgentStep[] | null) ?? []) if (s.ok && isCard(s.result) && s.result.id === id) return s.result;
   return null;
 }
+
+/** Said before the numbers, so a result is not read as a test of what was left out. */
+const leftOut = (left: string[]) => (left.length ? `**Your whole idea was not tested.** Left out: ${[...new Set(left)].join("; ")}.\n\n` : "");
 
 /** Runs a card the user pressed Run on. No model is involved. */
 export async function runCard(userId: string, chatId: string, id: string, live?: (s: AgentStep) => void): Promise<AgentReply> {
@@ -32,9 +36,7 @@ export async function runCard(userId: string, chatId: string, id: string, live?:
   }
   live?.(step);
   const answer = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
-  // What the card could not hold is said again beside the result, so it is not read as tested.
-  const left = step.ok && card.notTested.length ? `\n\n**Not tested:** ${card.notTested.join("; ")}.` : "";
-  const text = answer + left;
+  const text = step.ok ? leftOut(card.notTested) + answer : answer;
   return { ok: true, text, providers: [], steps: [step] };
 }
 
@@ -44,6 +46,9 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
   if (!cards.length) return null;
   const blank = cards.flatMap((c) => c.problems!.map((p) => (cards.length > 1 ? `${String(c.args.symbol)}: ${p.text}` : p.text)));
   if (blank.length) return { ok: true, text: `**Nothing ran.** The card above is not complete. ${blank.join(" ")}`, providers: [], steps: [] };
+  // Typing "run it" is not agreeing to a smaller idea than the one asked for. Only the button on the card says that.
+  const asked = [...new Set(cards.flatMap((c) => (c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template) : [])))];
+  if (asked.length) return { ok: true, text: `**Nothing ran.** This test cannot hold part of your idea: ${asked.join("; ")}. Running without it would test a different idea. Press "Run without these" on the card if you want that, or change the rule.`, providers: [], steps: [] };
   const steps: AgentStep[] = [], failed: string[] = [];
   for (const c of cards) {
     if (await stopped()) return { ok: false, error: STOPPED, steps };
@@ -51,9 +56,8 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
     steps.push(...r.steps);
     if (r.ok && !r.steps.some((s) => s.ok)) failed.push(`${String(c.args.symbol)}: ${r.text}`);
   }
-  const left = [...new Set(cards.flatMap((c) => c.notTested))];
   const results = codeAnswer(steps);
-  return { ok: true, text: results ? `${results}${left.length ? `\n\n**Not tested:** ${left.join("; ")}.` : ""}` : failed.join("\n\n"), providers: [], steps };
+  return { ok: true, text: results ? leftOut(cards.flatMap((c) => c.notTested)) + results : failed.join("\n\n"), providers: [], steps };
 }
 
 /**

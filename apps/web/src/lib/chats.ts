@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { AgentReply, AgentStep, ChatMessage, Provider } from "@/lib/ai";
-import { freshHistory, stepsNote, testedNew } from "@/lib/agentHistory";
+import { freshHistory, modelView, stepsNote, testedNew } from "@/lib/agentHistory";
 import { chatAccess, type ChatAccess } from "@/lib/runAccess";
 import { fitSteps, pickPage, STOPPED, UNFINISHED, type ChatListItem, type OpenChat } from "@/lib/chatView";
 
@@ -44,7 +44,7 @@ export async function startAnswer(userId: string, id: string, question: string, 
   const asked = await db.chatMessage.create({ data: { chatId: id, role: "user", content: question }, select: { id: true } });
   const rows = await db.chatMessage.findMany({ where: { chatId: id }, orderBy: { id: "desc" }, take: 40, select: { role: true, content: true, note: true, tested: true } });
   const seen = freshHistory(rows.reverse());
-  return { ok: true, turn: { until, questionId: asked.id }, access: chatAccess(seen), history: seen.map((r) => ({ role: r.role as "user" | "assistant", content: r.content + r.note })) };
+  return { ok: true, turn: { until, questionId: asked.id }, access: chatAccess(seen), history: seen.map((r) => ({ role: r.role as "user" | "assistant", content: modelView(r) })) };
 }
 
 /** True once this turn no longer holds its chat. A database that cannot be read does not stop an answer. */

@@ -4,7 +4,8 @@
  * produced are removed. Pure.
  */
 import type { AgentStep } from "./ai";
-import { checksVerdict } from "./checks";
+import { carriesResult } from "./blind";
+import { checksVerdict, whyFailed } from "./checks";
 import { evidence } from "./evidence";
 import { plainError } from "./plainError";
 
@@ -64,6 +65,7 @@ function written(s: AgentStep): string {
     return [
       `## ${name}`,
       `${checksVerdict(r as Parameters<typeof checksVerdict>[0]).text}${run}`,
+      ...whyFailed(r as Parameters<typeof whyFailed>[0]),
       `Rule run: ${args.template?.replaceAll("_", " ") ?? "own rule"}, ${settings(r.params)}.`,
       `Built-on days ${r.in_sample.first} to ${r.in_sample.last}:`,
       table([], [cells(r.report.metrics)]),
@@ -129,12 +131,24 @@ function unmatched(text: string, sources: string[]): string[] {
   });
 }
 
+const NO_OPINION = "The agent is never given result numbers, so it does not judge them or suggest changes.";
+
+/** The whole answer once a tool has returned a result, or null when none has. The model's own words are dropped. */
+export function deskAnswer(steps: AgentStep[]): string | null {
+  const seen = steps.filter((s) => s.ok && carriesResult(s.tool, s.result, s.runId));
+  if (!seen.length) return null;
+  const tests = codeAnswer(steps);
+  const own = seen.flatMap((s) => (s.read ? [`\`\`\`text\n${s.read}\n\`\`\``] : []));
+  if (tests) return [tests, ...own, NO_OPINION].join("\n\n");
+  return [FROM_RUNS, ...(own.length ? own : ["The tables are below, straight from the tool."]), NO_OPINION].join("\n\n");
+}
+
 /**
  * The words that may be shown for a turn. `outputs` is what the tools sent back to the model in it, `said` what the
  * user wrote.
  */
 export function guard(text: string, steps: AgentStep[], outputs: string[], said: string[]): string {
-  const code = codeAnswer(steps);
+  const code = deskAnswer(steps);
   if (code) return code;
   const no = refused(steps);
   if (no) return no;

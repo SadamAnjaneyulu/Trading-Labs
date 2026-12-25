@@ -621,7 +621,7 @@ describe("test_idea", () => {
     expect(h.engine.codeChecks.mock.calls[0][0]).toMatchObject({ lookahead_changed: 0, is_end: w.is_end, hold: true });
     expect(h.jobs.mock.calls[0][4].at(-1)).toEqual({ name: "futures", futures: 10 });
     expect(h.db.oosLook.create).not.toHaveBeenCalled();
-    expect(r.summary).toContain("Ready for the final exam");
+    expect(r.summary).toContain("The final exam has not been taken");
   });
 
   it("sends back code that leaves out costs, without a result or a count", async () => {

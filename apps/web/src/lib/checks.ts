@@ -65,8 +65,36 @@ export function checksVerdict(r: Pick<ChecksResult, "steps">): { bad: boolean; t
     return { bad: true, text: `${unmeasured.map((s) => STEP_NAMES[s.key]).join(", ")} could not be measured${closed}.${seen}` };
   }
   if (seen) return { bad: true, text: `Steps 1 to 5 passed.${seen}` };
-  if (examReady(r)) return { bad: false, text: "Passed steps 1 to 5. Ready for the final exam." };
+  if (examReady(r)) return { bad: false, text: "Passed steps 1 to 5. The final exam has not been taken." };
   return { bad: false, text: "Passed all six steps. Passing is not proof of an edge; paper trade it next." };
+}
+
+const WHY: Record<CheckStep["key"], string> = {
+  backtest: "It did not make money after costs on the built-on days.",
+  lookahead: "Trades changed when later prices were hidden, so the rule used what it could not have known.",
+  overfitting: "The result is not clearly better than luck once every try is counted.",
+  walk_forward: "It did not keep working on the later slices of the built-on days.",
+  stress: "The profit did not survive doubled costs and slippage.",
+  held_back: "It did not hold up on the held back days.",
+};
+
+/** Why each failed step failed, from the run's own numbers. Written here because no model is given them. */
+export function whyFailed(r: Pick<ChecksResult, "steps" | "report" | "execution">): string[] {
+  return r.steps.filter((s) => s.status === "fail").map((s) => {
+    const missed = (s.checks ?? []).filter((c) => c.status === "fail").map(checkText).join("; ");
+    return `**Why it failed (${STEP_NAMES[s.key]}):** ${WHY[s.key]}${missed ? ` ${missed}.` : ""}${s.key === "backtest" ? costReason(r) : ""}${s.note ? ` ${s.note}` : ""}`;
+  });
+}
+
+/** Whether commissions turned a gain into a loss, where the run has what it takes to say. */
+function costReason(r: Pick<ChecksResult, "report" | "execution">): string {
+  const m = r.report?.metrics, x = (r.execution ?? {}) as { contracts?: number; cost_per_contract?: number; fee_pct?: number };
+  const costs = (m?.total_trades ?? 0) * (x.cost_per_contract ?? 0) * (x.contracts ?? 1);
+  if (!m || typeof m.net_pnl !== "number" || m.net_pnl > 0 || x.fee_pct || !costs) return "";
+  const gross = m.net_pnl + costs, n = (v: number) => Math.round(v).toLocaleString("en-US");
+  return gross > 0
+    ? ` Before commissions it made ${n(gross)}; commissions of ${n(costs)} turned that into a loss.`
+    : " It loses money even before commissions, so costs are not the reason.";
 }
 
 /** Steps 1 to 5 have all run, passed or gone past, and the final exam has not been taken. */
