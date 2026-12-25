@@ -31,7 +31,10 @@ export async function runCard(userId: string, chatId: string, id: string, live?:
     step = { tool: card.tool, args: card.args, ok: false, error, ...(say ? { say } : {}) };
   }
   live?.(step);
-  const text = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
+  const answer = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
+  // What the card could not hold is said again beside the result, so it is not read as tested.
+  const left = step.ok && card.notTested.length ? `\n\n**Not tested:** ${card.notTested.join("; ")}.` : "";
+  const text = answer + left;
   return { ok: true, text, providers: [], steps: [step] };
 }
 
@@ -48,7 +51,9 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
     steps.push(...r.steps);
     if (r.ok && !r.steps.some((s) => s.ok)) failed.push(`${String(c.args.symbol)}: ${r.text}`);
   }
-  return { ok: true, text: codeAnswer(steps) ?? failed.join("\n\n"), providers: [], steps };
+  const left = [...new Set(cards.flatMap((c) => c.notTested))];
+  const results = codeAnswer(steps);
+  return { ok: true, text: results ? `${results}${left.length ? `\n\n**Not tested:** ${left.join("; ")}.` : ""}` : failed.join("\n\n"), providers: [], steps };
 }
 
 /**

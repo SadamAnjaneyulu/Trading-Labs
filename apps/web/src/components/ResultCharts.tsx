@@ -15,11 +15,13 @@ export function EquityCharts({ trades, capital, total }: { trades?: Trade[] | nu
     drawdown.push(equity / peak - 1);
   }
   const labels = trades.map((t) => t.exit_ts.slice(0, 10));
+  // Never ahead of the start: the best point stays the starting capital, so drawdown repeats the profit line.
+  const mirrored = Math.max(...curve) <= capital * 0.01 ? " This test never got more than 1% ahead of where it started, so this line has almost the same shape as the one above." : "";
   const partial = total != null && total > trades.length ? ` Only ${trades.length} of ${total} trades were returned, so the curves stop early.` : "";
   return (
     <div className="grid grid-cols-1 gap-7">
       <LinePlot title="Profit and loss, after costs" area labels={labels} values={curve} hint={`The running total, trade by trade, on ${capital.toLocaleString("en-US")} of capital. Look for long flat stretches, or profit that comes from a few trades.${partial}`} />
-      <LinePlot title="Drawdown" labels={labels} values={drawdown} percent area tone="second" hint="How far the account was below its best point so far. Deep means a big loss, wide means a slow recovery." />
+      <LinePlot title="Drawdown" labels={labels} values={drawdown} percent area tone="second" hint={`How far the account was below its best point so far. Deep means a big loss, wide means a slow recovery.${mirrored}`} />
       <EdgeOverTime trades={trades} />
     </div>
   );

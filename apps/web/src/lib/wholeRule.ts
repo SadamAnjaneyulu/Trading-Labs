@@ -32,7 +32,7 @@ export function wholeRule(text: string, symbol = ""): Template | null {
   if (named.length !== 1) return null;
   const [t] = named, on = namedIndices(words);
   const base = symbol.replace(/USD[TC]$/i, "").toLowerCase();
-  const allowed = new Set([...ANY, ...OWN[t].split(" "), "nifty", "banknifty", "bank", "sensex", ...(base ? [base, symbol.toLowerCase(), "bitcoin", "ethereum"] : [])]);
+  const allowed = new Set([...ANY, ...OWN[t].split(" "), "nifty", "banknifty", "bank", "sensex", ...(on.some((o) => o.market === "cme") ? ["nq", "nasdaq", "es"] : []), ...(base ? [base, symbol.toLowerCase(), "bitcoin", "ethereum"] : [])]);
   if (!on.length && !(base && words.toLowerCase().includes(base))) return null;
   if (!(words.toLowerCase().match(/[a-z]+/g) ?? []).every((w) => allowed.has(w))) return null;
   const size = statedBars(words), minutes = size ? barMinutes(size) : null;

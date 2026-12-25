@@ -12,7 +12,7 @@ import { OVERLOADED, TOO_LATE, type Meter } from "./meter";
 import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, ruleSoFar, saysRun, setupsNamed, wantsAllStocks, type AllStocksCall, type BandPlan, type Template } from "./research/setups";
 import { testedNew } from "./agentHistory";
 import { checksVerdict } from "./checks";
-import { codeAnswer, guard, looksLikeResult } from "./answer";
+import { codeAnswer, guard, looksLikeResult, refused } from "./answer";
 import { plainError } from "./plainError";
 import { ownMessages, ownWords, pastedRule } from "./pasted";
 import { evidence } from "./evidence";
@@ -65,7 +65,12 @@ export const NOTHING_RAN = "No test ran. The model said it was running one and d
 
 /** Said once to a model that called a market question out of scope. */
 export const NUDGE_SCOPE = "[App note, not from the user. This message is about markets, so it is in scope. Answer it with your tools. If no tool can measure what is asked, say so plainly and offer the closest study you can run.]";
-const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|stocks?|btc|bitcoin|backtest)\b/i;
+const MARKET_WORDS = /\b(nifty|sensex|bank ?nifty|nq|nasdaq|stocks?|btc|bitcoin|backtest)\b/i;
+/** Asks to leave days out, or keep only some, by how much the market is moving. No built in test can do that yet. */
+const VOLATILITY_FILTER = /^(?=.*\b(?:volati\w*|volatize))(?=.*\b(?:only|filter|eliminat\w*|skip\w*|exclud\w*|remov\w*|avoid\w*|optimi[sz]\w*)\b)/is;
+export const NO_VOLATILITY_FILTER = "**Nothing ran.** The built in tests cannot yet leave days out by volatility, so no result would include that filter. A tested run does show its calm and volatile days separately, in the market state table. I can run your rule again without the filter, or the filter can be built first. It has to use only days before each trade, never the middle value of the whole sample, which would peek at the future.";
+/** The answer is a letter or number picked from the options the last reply offered. */
+const picked = (history: ChatMessage[]) => PICKS.test(history.at(-1)?.content ?? "") && /(?:^|\s)\(?[A1][).]\s/.test(history.at(-2)?.content ?? "");
 
 /** Shown when the card was filled without a model. */
 export const FROM_WORDS = "I filled this card from your words alone, without an AI model.";
@@ -757,6 +762,11 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const bandDone = !namedSetup("band_fade", said.at(-1) ?? "") && history.some((m) => m.role === "assistant" && /test_idea [^\n]*"template":"band_fade"[^\n]*\(run id/.test(m.content));
   if (band && !bandDone) return await stopped() ? { ok: false, error: STOPPED, steps } : runBand(band, runTool, record, steps, stopped);
 
+  // A change that asks for a filter the tests do not have. A whole new rule still gets its card, which names what is left out.
+  const asksFilter = history.at(-1)!.content;
+  if (VOLATILITY_FILTER.test(asksFilter) && !setupsNamed(plainWords(asksFilter)).length && history.some((m) => m.role === "assistant" && /\(run id|card drafted, not run/.test(m.content)))
+    return { ok: true, text: NO_VOLATILITY_FILTER, providers: [], steps };
+
   const alone = draftsAlone(history);
   if (alone) {
     if (await stopped()) return { ok: false, error: STOPPED, steps };
@@ -824,12 +834,13 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     const { content, toolCalls } = got.reply;
     if (content.trim() === "OUT_OF_SCOPE" && !(mayNudge && !toolCalls.length)) {
       // A small model sometimes refuses a market question. One that plainly names the market is asked again.
-      if (!rescoped && !last && MARKET_WORDS.test(asked)) {
+      if (!rescoped && !last && (MARKET_WORDS.test(asked) || picked(history))) {
         rescoped = true;
         messages.push({ role: "assistant", content }, { role: "user", content: NUDGE_SCOPE });
         continue;
       }
-      return { ok: true, text: SCOPE_REPLY, providers, steps };
+      // A pick from the desk's own question is never off topic.
+      return { ok: true, text: picked(history) ? "I could not act on that choice. Say in a few words what you want changed, for example \"make the target 3 times the risk\"." : SCOPE_REPLY, providers, steps };
     }
     if (!toolCalls.length && mayNudge && (everyStock || holdsBack(content))) {
       nudged = true;
@@ -890,6 +901,10 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
       outputs.push(forModel);
       messages.push({ role: "tool", tool_call_id: call.id, content: forModel.slice(0, AI_SETTINGS.maxToolChars) });
     }
+    // The same refusal twice: asking again only uses up the free allowance. Code written by the model may still be fixed.
+    const [before, after] = steps.filter((s) => !s.ok).slice(-2);
+    if (after && before.error === after.error && !steps.some((s) => s.ok))
+      return { ok: true, text: refused(steps) ?? `**Nothing ran.** ${after.say ?? plainError(after.error ?? "")}`, providers, steps };
     // A card waits for the user, so the model has nothing to add to it.
     if (steps.some((s) => s.ok && isCard(s.result))) return { ok: true, text: CARD_TEXT, providers, steps };
   }

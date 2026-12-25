@@ -30,7 +30,7 @@ from .validation import null_best_sharpes, pbo_cscv
 STEPS = ("backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back")
 
 
-MAX_CURVE = 5000      # trades listed for the charts
+MAX_CURVE = 20_000    # trades listed for the charts
 BEST_DAYS = 10        # days taken away to see whether the result rests on a few of them
 SHUFFLES = 2000       # times the trading days are dealt again at random
 DAY_US = 86_400_000_000
@@ -477,7 +477,7 @@ def _gates(combos: list[dict], per_combo: list[list[Trade]], b: Bars, dev: Bars,
         "steps": steps,
         "go_past": [k for k in STEPS if k in go_past],
         "opened_held_back": steps[-1]["status"] != "not_run", "held_back_due": held_back_due,
-        "curve": [{"exit_ts": t.ts, "pnl": t.pnl} for t in trades[:MAX_CURVE]],
+        "curve": [{"exit_ts": t.ts, "pnl": round(t.pnl, 2)} for t in trades[:MAX_CURVE]],
     }
 
 

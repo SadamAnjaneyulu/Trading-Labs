@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
 import { theirCosts } from "@/lib/theirCosts";
 import { AI_WRITTEN, aiRows, instrumentFrom, notTested, ruleRows, sourceOf, YOU_SET, type Card, type CardRow, type CardTool } from "@/lib/card";
-import { cardFields, DATES_SAID, draftRule, draftSent, instrumentOf } from "@/lib/draft";
+import { cardFields, sessionFrom, SESSIONS, DATES_SAID, draftRule, draftSent, instrumentOf } from "@/lib/draft";
 import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
@@ -668,6 +668,12 @@ function missingFacts(found: Facts, saved: { pointValue?: number | null } | null
 
 const money = (n: number) => `${Math.round(n * 100) / 100}`;
 
+/** A search over several values, with every setting the engine needs: the model's, then the user's words, then none. */
+function gridParams(a: { template: Template; params: Record<string, unknown>; timeframe: string; resample_minutes?: number }, words: string) {
+  const said = statedParams(a.template, plainWords(words), barMinutes(barSize(a)) ?? 0).params;
+  return fillTemplate(a.template, { ...said, ...a.params }).params as typeof a.params & Record<string, never>;
+}
+
 /** The card for one drafted test. Nothing is run or counted here. */
 function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, params: Record<string, unknown>, on: { name: string; bars: string },
   execution: { point_value: number; cost_per_contract: number; slippage_points: number; fee_pct?: number }, sources: Record<string, string | undefined>, warnings: string[] = []): ToolResult {
@@ -762,6 +768,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
       : code ? aiRows({ entry: a.entry, exit: a.exit, ...a.params }).rows : [{ label: "Rule", value: "blank", from: "blank" }]),
     ...SHOWN_SETTINGS.filter(([k]) => costs[k] !== undefined && (k !== "fee_pct" || costs[k])).map(([k, label]) => ({
       label, value: k === "slippage_points" && !costs[k] && sources[k] === "default" ? "0.01% of price" : `${money(costs[k]!)}${k === "fee_pct" ? "%" : ""}`, from: sources[k] ?? "worked out by the desk" })),
+    ...(cardFields(a).some((f) => f.key === "hours") ? [{ label: "Session", value: SESSIONS.find(([v]) => v === String(a.hours ?? ""))?.[1] ?? String(a.hours), from: edited.includes("hours") ? YOU_SET : sessionFrom(String(a.hours ?? ""), said) }] : []),
     { label: "Days", value: a.start || a.end ? `${a.start ?? "the first stored day"} to ${a.end ?? "the newest"}` : "all stored days", from: a.start || a.end ? "worked out from your words" : "desk rule" },
     { label: "Held back", value: "the newest 30% of days", from: "desk rule" },
   ];
@@ -826,7 +833,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "run_backtest": {
       const a = parse(name, args);
-      if (ctx.draft) return card(ctx, name, a, a.template, a.params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {});
+      if (ctx.draft) { const params = gridParams(a, ctx.words ?? ""); return card(ctx, name, { ...a, params }, a.template, params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {}); }
       const hopeless = ctx.via === "agent" && a.execution && !isCryptoMarket(a.market) ? refuseHopeless(a.params as Record<string, unknown>, a.execution, ctx.words ?? "") : null;
       await enforceLock(ctx.userId, a);
       const before = await searchSize(ctx.userId, a);
@@ -842,7 +849,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "validate_strategy": {
       const { count_prior_trials, ...a } = parse(name, args);
-      if (ctx.draft) return card(ctx, name, { ...a, count_prior_trials }, a.template, a.params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {});
+      if (ctx.draft) { const params = gridParams(a, ctx.words ?? ""); return card(ctx, name, { ...a, count_prior_trials, params }, a.template, params, { name: `${a.market}/${a.symbol}`, bars: barSize(a) }, a.execution, ctx.sources ?? {}); }
       await openDaysOnly(ctx, a);
       const before = await searchSize(ctx.userId, a);
       const counted = countsEarlier(ctx, count_prior_trials);

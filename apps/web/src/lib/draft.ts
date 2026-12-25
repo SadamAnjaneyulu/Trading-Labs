@@ -66,6 +66,14 @@ export const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)
 const HOLDS_ON = /over[\s-]?night|\bnext\b|\bdays?\b|\bhold\w*|\bcarry|\bswing|\bweek|\bsessions\b/i;
 const INTRABAR = /stop[\s_-]first|target[\s_-]first|intrabar/i;
 
+const US_INDEX = /^m?(nq|es|ym)$|^(rty|m2k)$/i;
+export const NY_HOURS = "09:30-16:00 America/New_York";
+const WHOLE_DAY = /\b(?:globex|over[\s-]?night (?:session|open|range)|full (?:day|session)|24[\s-]?hours?|asian? (?:session|open)|london (?:session|open))\b/i;
+const HOURS_SAID = /\b(?:new york|ny|chicago|cash (?:session|open|hours)|regular (?:trading )?hours|rth)\b|\d{1,2}:\d{2}/i;
+/** Who chose the session on a card. */
+export const sessionFrom = (hours: string, words: string) => (hours ? (HOURS_SAID.test(words) ? "your words" : "filled in") : WHOLE_DAY.test(words) ? "your words" : "filled in");
+export const SESSIONS: [string, string][] = [[NY_HOURS, "New York cash hours, 9:30 to 16:00"], ["", "Full overnight session, from 17:00 Chicago"]];
+
 /** The instrument as the desk names it: "Nifty 50" is stored as nse/NIFTY. */
 export function instrumentOf(value: string): { market: string; symbol: string } | null {
   const s = value.trim();
@@ -76,6 +84,7 @@ export function instrumentOf(value: string): { market: string; symbol: string } 
   if (/^(nifty[\s_-]*bank|bank[\s_-]*nifty)$/i.test(name)) return { market: "nse", symbol: "BANKNIFTY" };
   if (/^(bse[\s_-]*)?sensex$/i.test(name)) return { market: "bse", symbol: "SENSEX" };
   if (rest.length) return { market: m.toLowerCase(), symbol: name };
+  if (US_INDEX.test(s)) return { market: "cme", symbol: s.toUpperCase() };
   if (/^(btc|eth|sol|bnb|xrp)$/i.test(s)) return { market: "binance", symbol: `${s.toUpperCase()}USDT` };
   return { market: /usd[tc]$/i.test(s) ? "binance" : "nse", symbol: s.toUpperCase() };
 }
@@ -187,6 +196,14 @@ export function draftRule(sent: unknown, d: Drafting): Drafted {
       problems.push({ field: "params.stop_type", text: "You did not say how a trade closes. Set a stop or a target, or close at the end of the day.", fix: CLOSE_THE_DAY });
   } else if (!text(a.code)) problems.push({ field: "template", text: "Which rule? Pick one, or describe when a trade opens and closes." });
 
+  // A US index trades almost all day, so where its day starts decides what "the opening" is.
+  if (US_INDEX.test(text(a.symbol))) {
+    if (edited.has("hours")) a.hours = same ? same.args.hours : a.hours;
+    else if (WHOLE_DAY.test(all)) delete a.hours;
+    else if (!same && !(HOURS_SAID.test(all) && a.hours)) a.hours = NY_HOURS;
+    if (!a.hours) delete a.hours;
+  }
+
   a.params = params;
   if (!Object.keys(params).length && !template && !text(a.code)) delete a.params;
   return { args: { ...a, params }, problems, edited: [...edited], changes: same ? changesFrom(same, a, params, template) : [] };
@@ -252,6 +269,7 @@ export function cardFields(args: Bag, costs: Bag = {}): CardField[] {
   return [
     { key: "instrument", label: "Instrument", kind: "text", value: args.symbol ? `${args.market}/${args.symbol}` : "" },
     { key: "timeframe", label: "Bar size", kind: "text", value: value(args.timeframe) },
+    ...(US_INDEX.test(text(args.symbol)) ? [{ key: "hours", label: "Session", kind: "choice", value: value(args.hours), options: SESSIONS } as CardField] : []),
     ...(args.code ? Object.entries(p).filter(([, v]) => ["number", "string"].includes(typeof v)).map(([k, v]): CardField => ({ key: `params.${k}`, label: k.replaceAll("_", " "), kind: typeof v === "number" ? "number" : "text", value: value(v) }))
       : [{ key: "template", label: "Rule", kind: "choice", value: t ?? "", options: TEMPLATES.map((x) => [x, RULES[x].name]) } as CardField]),
     ...(t ? Object.entries(settingsOf(t)).filter(([k]) => sized(k, p)).map(([k, s]): CardField => ({
@@ -278,6 +296,7 @@ export function applyEdits(card: Card, edits: Record<string, string>): { args: B
       // The hours and costs of one market are not those of another.
       delete args.hours;
     } else if (key === "timeframe") args.timeframe = value;
+    else if (key === "hours") { if (value) args.hours = value; else delete args.hours; }
     else if (key === "template") { args.template = value; delete args.entry; delete args.exit; }
     else if (key.startsWith("params.")) {
       const k = key.slice(7);

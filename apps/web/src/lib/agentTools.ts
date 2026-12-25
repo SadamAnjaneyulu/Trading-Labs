@@ -24,12 +24,30 @@ export function makeToolRunner(userId: string, access: ChatAccess, chatId?: stri
     const queued = args as { tool?: unknown; args?: unknown } | null;
     if (name === "submit_job" && DRAFTED.has(String(queued?.tool))) [name, args] = [String(queued?.tool), queued?.args];
     const ctx = { userId, via: "agent" as const, words: access.asked, pasted: access.pasted, latest: access.latest, draft: true };
+    // One version of a built in rule is one idea, however the model asked: the same card, checks and report.
+    const one = name === "run_backtest" || name === "validate_strategy" ? oneIdea(args, access.asked) : null;
+    if (one) [name, args] = ["test_idea", one];
     if (name === "test_idea") return ideaCards({ ...ctx, priors: chatId ? await openCards(userId, chatId) : [] }, args);
     const r = await runTool(ctx, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
     if (name === "get_strategy") return withoutResults(r, access);
     return { forModel: r.summary, forUser: r.data, runId: r.runId };
+  };
+}
+
+/** The idea in a backtest call that has one value for each setting, or null for a search over several. */
+function oneIdea(args: unknown, words: string): Record<string, unknown> | null {
+  const a = (args ?? {}) as Record<string, unknown> & { params?: Record<string, unknown> };
+  if (typeof a.template !== "string") return null;
+  const params = Object.entries(a.params ?? {}).map(([k, v]) => [k, Array.isArray(v) && v.length === 1 ? v[0] : v] as const);
+  if (params.some(([, v]) => Array.isArray(v))) return null;
+  return {
+    market: a.market, symbol: a.symbol, template: a.template, params: Object.fromEntries(params),
+    timeframe: typeof a.resample_minutes === "number" ? `${a.resample_minutes}m` : a.timeframe,
+    ...(typeof a.hours === "string" && /new york|chicago|\d:\d\d|cash|rth/i.test(words) ? { hours: a.hours } : {}),
+    ...(a.execution ? { execution: a.execution } : {}),
+    ...(typeof a.is_end === "string" ? { is_end: a.is_end } : {}),
   };
 }
 
