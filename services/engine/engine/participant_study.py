@@ -562,9 +562,14 @@ def main(argv: list[str]) -> None:
     print(json.dumps(short, indent=1))
     for stage in ("dev", "new"):
         for k, r in (result.get(stage) or {}).items():
-            gain = (r.get("vs plain") or r.get("vs past share") or {}).get("gain")
-            print(stage, "|", k, "| days", r.get("days"), "| gain", gain, "| right", r.get("right"),
-                  "| chance", r.get("chance after correction"), "| passes", r.get("passes"))
+            v = r.get("vs plain") or r.get("vs past share") or {}
+            print(stage, "|", k, "| days", r.get("days"), r.get("from"), r.get("to"), "| gain", v.get("gain"),
+                  "halves", v.get("first half"), v.get("second half"), "| vs today", (r.get("vs today rule") or {}).get("gain"),
+                  "| yes", r.get("yes share"), "| right", r.get("right"), "| brier", r.get("brier"), r.get("brier past share"),
+                  "| error share", r.get("error share of plain"), "| chance", r.get("chance"),
+                  "| after correction", r.get("chance after correction"), "| passes", r.get("passes"), "|", r.get("note"))
+            if "trade" in r:
+                print("   trade", r["trade"], "\n   always buy", r["always buy"])
     for k, v in result["noise floor"].items():
         print("floor |", k, "|", v)
 

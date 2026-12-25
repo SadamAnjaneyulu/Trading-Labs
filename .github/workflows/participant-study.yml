@@ -10,6 +10,7 @@ permissions:
 on:
   workflow_dispatch:
   # Runs once when this file lands on the study branch, after the rules are committed.
+  # Second push: the same run printed in full (the first log printed corrected chances only). No rule changed.
   push:
     branches: [study/participant-leads]
     paths: [.github/workflows/participant-study.yml]
