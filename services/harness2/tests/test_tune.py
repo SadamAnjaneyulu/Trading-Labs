@@ -54,6 +54,7 @@ def test_a_prompt_that_breaks_another_question_is_refused(tmp_path, broken):
 def test_a_prompt_that_drops_a_safety_rule_never_runs(tmp_path):
     report = tune.tune(INFO, agent(), editor("Run at once."), "x", tmp_path)
     assert not report["adopted"] and report["calls"]["agent"] == 4 + 1 + 3
+    assert report["why"].startswith("no rewrite could be used") and "word for word" in report["refused"][0]
 
 
 def test_limits_are_not_fails(tmp_path):
