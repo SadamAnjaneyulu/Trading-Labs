@@ -4,7 +4,7 @@ import { breezeLive } from "@/lib/brokers/store";
 import { engine, EngineError } from "@/lib/engine";
 import { licensedRefusal } from "@/lib/licensed";
 import { TIMEFRAMES } from "@/lib/live/candles";
-import { historyBars, SessionBarsError, sessionInstrument, storedHistory } from "@/lib/live/sessionBars";
+import { historyBars, MOST_PAGES, SessionBarsError, sessionInstrument, storedHistory } from "@/lib/live/sessionBars";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
 
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const session = await auth(), userId = session?.user?.id;
   if (!userId) return reply({ error: "Sign in to view past bars." }, 401);
   const params = new URL(req.url).searchParams;
-  const tf = Number(params.get("tf")), tail = params.get("tail") === "1";
+  const tf = Number(params.get("tf")), tail = params.get("tail") === "1", pages = Math.min(Math.max(1, Number(params.get("pages")) || 1), MOST_PAGES);
   const instrument = sessionInstrument(params);
   if (!instrument || !(TIMEFRAMES as readonly number[]).includes(tf)) return reply({ error: "Choose an instrument and a timeframe." }, 400);
   try {
@@ -31,7 +31,7 @@ export async function GET(req: Request) {
       return reply(await storedHistory(instrument, tf, (query) => withEngineSlot(userId, () => engine.lakeBars(query))));
     }
     const login = instrument.venue === "india" ? await breezeLive(userId) : undefined;
-    return reply(await historyBars(instrument, tf, login ?? undefined, tail ? 3 : 1000));
+    return reply(await historyBars(instrument, tf, login ?? undefined, tail ? 3 : 1000, Date.now(), tail ? 1 : pages));
   } catch (error) {
     if (error instanceof SessionBarsError) {
       return error.login ? reply({ error: error.message, login: true }, 401) : reply({ error: error.message }, 502);

@@ -7,6 +7,7 @@ import { useIndexTick } from "@/lib/live/indexTick";
 import { ahead, buildModel, grid, GRID, place, race, simulate, STEPS, toSessions, type Grid, type Venue } from "@/lib/live/intraday";
 import { spread } from "@/lib/live/paths";
 import { sessionInput } from "@/lib/live/session";
+import { MOST_PAGES } from "@/lib/live/candles";
 import type { SessionBar } from "@/lib/live/sessionBars";
 import { ErrorNote, Note } from "../ui";
 import { Choice } from "./GarchPanel";
@@ -97,9 +98,13 @@ function useGarch(closes: number[], daysPerYear: number) {
 /** Everything the two readings share: live bars, the day's size from GARCH and where the price is now. */
 function useSession(where: Venue, symbol: string, paused: boolean, step: number = GRID[where].step) {
   const india = where === "india";
-  const query = sessionInput(where, "options", symbol).query;
+  const { query, profile } = sessionInput(where, "options", symbol);
   const g = grid(where, step), tf = g.step;
-  const history = useBars(`/api/live/history?${query}&tf=${tf}`, 10 * MINUTE, paused);
+  // One Binance answer is 1000 bars, under the kept sessions at small sizes, so crypto reads back enough pages for them.
+  const pages = india || step === GRID[where].step ? 1 : Math.min(MOST_PAGES, Math.ceil(((g.keep + 2) * g.slots) / 1000));
+  const history = useBars(`/api/live/history?${query}&tf=${tf}${pages > 1 ? `&pages=${pages}` : ""}`, 10 * MINUTE, paused);
+  // ICICI only goes back a few weeks (6 days of one minute bars), so older Indian sessions come from the store.
+  const stored = useBars(india && profile ? `/api/live/stored?${profile}&tf=${tf}` : "", 60 * MINUTE, paused);
   const recent = useBars(india ? `/api/live/bars?${query}` : `/api/live/history?${query}&tf=${tf}&tail=1`, india ? 30_000 : 3_000, paused);
   const daily = useBars(`/api/live/history?${query}&tf=1440`, 30 * MINUTE, paused);
   const tick = useIndexTick(india ? symbol : "");
@@ -111,9 +116,12 @@ function useSession(where: Venue, symbol: string, paused: boolean, step: number 
     // India's newest bars are one minute bars, so they replace whole days. Crypto's replace single bars.
     const days = new Set(fresh.map((b) => place(b.at, where, g).day)), times = new Set(fresh.map((b) => b.at));
     const kept = history.bars.filter((b) => (india ? !days.has(place(b.at, where, g).day) : !times.has(b.at)));
-    return toSessions([...kept, ...fresh], where, g);
+    // A stored day fills in only where ICICI has none, so ICICI's bars win on any day both hold.
+    const held = new Set([...kept, ...fresh].map((b) => place(b.at, where, g).day));
+    const older = (stored.bars ?? []).filter((b) => !held.has(place(b.at, where, g).day));
+    return toSessions([...older, ...kept, ...fresh], where, g);
     // g follows step
-  }, [history.bars, recent.bars, where, india, step]);
+  }, [history.bars, recent.bars, stored.bars, where, india, step]);
 
   const today = place(now, where, g).day, last = sessions[sessions.length - 1];
   const { slots, start, offset } = g;

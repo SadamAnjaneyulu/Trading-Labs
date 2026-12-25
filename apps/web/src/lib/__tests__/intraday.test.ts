@@ -56,6 +56,14 @@ describe("the model", () => {
     expect(model.days).toBe(34);
   });
 
+  it("leaves a hole in the data out of the overnight jump", () => {
+    const sessions = toSessions(bars(34), "india");
+    // The last ten days moved two months on, with one wild open after the hole.
+    const later = sessions.map((s, i) => (i < 24 ? s : { ...s, day: new Date(Date.parse(s.day) + 60 * 86_400_000).toISOString().slice(0, 10) }));
+    later[24] = { ...later[24], open: later[23].close * 1.2 };
+    expect(buildModel(later, "india")!.inside).toBeCloseTo(buildModel(sessions.map((s, i) => (i === 24 ? { ...s, open: later[23].close } : s)), "india")!.inside, 1);
+  });
+
   it("needs ten full sessions", () => {
     expect(buildModel(toSessions(bars(9), "india"), "india")).toBeNull();
   });

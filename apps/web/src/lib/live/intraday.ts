@@ -93,7 +93,9 @@ export function buildModel(past: Session[], venue: Venue, g: Grid = GRID[venue])
   });
   let inside = 1;
   if (venue === "india") {
-    const gaps = past.slice(1).map((s, i) => Math.log(s.open / past[i].close) ** 2);
+    // An overnight jump only between neighbouring sessions: a hole in the data (stored days that stop short of ICICI's) would
+    // count weeks of movement as one night. India never shuts for more than 5 calendar days in a row.
+    const gaps = past.slice(1).flatMap((s, i) => (Date.parse(s.day) - Date.parse(past[i].day) <= 5 * 86_400_000 ? [Math.log(s.open / past[i].close) ** 2] : []));
     const gap = gaps.length ? sum(gaps) / gaps.length : 0;
     inside = usual / (usual + gap);
   }

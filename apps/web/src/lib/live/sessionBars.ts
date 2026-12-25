@@ -1,6 +1,7 @@
 import { indices, usEquities, usFutures } from "./session";
 import { market } from "./breeze";
 import type { BarsResult } from "../engine";
+import { MOST_PAGES as PAGES } from "./candles";
 
 /** `volume` is left out where nothing is traded, as on an index. */
 export type SessionBar = { at: number; open: number; high: number; low: number; close: number; volume?: number };
@@ -237,19 +238,33 @@ function breezePlan(tf: number, now: number): { interval: string; ranges: [strin
  * Past bars for drawing. Crypto comes back in the timeframe asked for, newest bar still forming; `limit`
  * asks for only the newest few. India comes back in the finest bars Breeze holds that suit the timeframe.
  */
-export async function historyBars(instrument: ProviderInstrument, tf: number, login?: BreezeLogin, limit = 1000, now = Date.now()): Promise<Bars> {
+/** Most pages of past Binance bars one request may read. Kept in ./candles so the browser can use it. */
+export { MOST_PAGES } from "./candles";
+
+/**
+ * Past bars for the chart and the live models. Crypto reads `pages` runs of `limit` bars back from now, each ending where
+ * the next newer one starts, so more history than one Binance answer holds can come back.
+ */
+export async function historyBars(instrument: ProviderInstrument, tf: number, login?: BreezeLogin, limit = 1000, now = Date.now(), pages = 1): Promise<Bars> {
   if (instrument.venue === "crypto") {
     const { pair, endpoint, source } = binanceContract(instrument);
     const error = "Binance could not load past bars for this instrument.";
-    const { status, body } = await json(`${endpoint}?${new URLSearchParams({ symbol: pair, interval: BINANCE_INTERVAL[tf], limit: String(limit) })}`, error);
-    if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
-    if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
-    if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
+    const span = limit * tf * MINUTE, count = Math.min(Math.max(1, Math.floor(pages)), PAGES);
+    const answers = await Promise.all(Array.from({ length: count }, (_, i) => {
+      const query = new URLSearchParams({ symbol: pair, interval: BINANCE_INTERVAL[tf], limit: String(limit) });
+      if (i > 0) query.set("endTime", String(now - i * span - 1));
+      return json(`${endpoint}?${query}`, error);
+    }));
     const rows: SessionBar[] = [];
-    for (const row of body) {
-      if (!Array.isArray(row)) continue;
-      const parsed = priced(number(row[0]), row.slice(1, 5), row[5]);
-      if (parsed) rows.push(parsed);
+    for (const { status, body } of answers) {
+      if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
+      if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
+      if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
+      for (const row of body) {
+        if (!Array.isArray(row)) continue;
+        const parsed = priced(number(row[0]), row.slice(1, 5), row[5]);
+        if (parsed) rows.push(parsed);
+      }
     }
     return { bars: sortedBars(rows), source };
   }
@@ -309,4 +324,29 @@ export async function storedSessionBars(instrument: StoredInstrument, read: (que
     if (parsed) rows.push(parsed);
   }
   return { bars: sortedBars(rows), source };
+}
+
+/** The Indian cash session as the store reads it. */
+export const INDIA_HOURS = "09:15-15:30 Asia/Kolkata";
+
+/**
+ * Stored past sessions of an Indian index on `tf` minute bars, read from its one minute bars, for the days before
+ * `before`. Each bar is stamped at its start, as ICICI's are, so the two can be joined day by day.
+ */
+export async function storedDays(market: string, symbol: string, tf: number, before: string, days: number,
+  read: (query: LakeQuery) => Promise<BarsResult>): Promise<Bars> {
+  const end = Date.parse(`${before}T00:00:00+05:30`);
+  const { columns } = await read({
+    market, symbol, timeframe: "1m", start: new Date(end - days * DAY_MS).toISOString(), end: new Date(end).toISOString(),
+    hours: INDIA_HOURS, limit: 60_000, ...(tf > 1 ? { resample_minutes: tf } : {}),
+  });
+  const { ts = [], open, high, low, close, volume } = columns;
+  const rows: SessionBar[] = [];
+  for (const [i, stamp] of ts.entries()) {
+    const at = typeof stamp === "string" ? Date.parse(stamp) : NaN;
+    if (!(at < end)) continue;
+    const parsed = priced(at, [open?.[i], high?.[i], low?.[i], close?.[i]], volume?.[i]);
+    if (parsed) rows.push(parsed);
+  }
+  return { bars: sortedBars(rows), source: "Stored market data" };
 }

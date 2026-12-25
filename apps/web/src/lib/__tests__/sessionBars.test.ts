@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { historyBars, sessionBars, sessionInstrument, storedSessionBars } from "../live/sessionBars";
+import { historyBars, sessionBars, sessionInstrument, storedDays, storedSessionBars } from "../live/sessionBars";
 
 const day = "2026-06-26";
 const login = { appKey: "test-key", sessionToken: "test-session" };
@@ -210,5 +210,40 @@ describe("past bars for the chart", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(new URL(fetch.mock.calls[0][0]).searchParams.get("interval")).toBe("1day");
     expect(daily.bars.map((b) => b.at)).toEqual([Date.parse(`${day}T00:00:00+05:30`)]);
+  });
+});
+
+describe("stored Indian sessions", () => {
+  it("reads one minute bars in cash hours before the day, resampled to the bar size", async () => {
+    const read = vi.fn(async () => ({
+      rows: 3, truncated: false, columns: {
+        ts: ["2026-12-23T03:45:00+00:00", "2026-12-23T03:50:00+00:00", "2026-12-24T18:30:00+00:00"],
+        open: [100, 101, 102], high: [102, 103, 104], low: [99, 100, 101], close: [101, 102, 103], volume: [0, 0, 0],
+      },
+    }));
+    const result = await storedDays("nse", "NIFTY", 5, "2026-12-25", 75, read);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({
+      market: "nse", symbol: "NIFTY", timeframe: "1m", resample_minutes: 5, hours: "09:15-15:30 Asia/Kolkata",
+      end: "2026-12-24T18:30:00.000Z",
+    }));
+    expect(result.bars.map((b) => b.at)).toEqual([Date.parse("2026-12-23T03:45:00Z"), Date.parse("2026-12-23T03:50:00Z")]);
+    await storedDays("nse", "NIFTY", 1, "2026-12-25", 75, read);
+    expect(read).toHaveBeenLastCalledWith(expect.not.objectContaining({ resample_minutes: expect.anything() }));
+  });
+});
+
+describe("paged crypto history", () => {
+  it("reads older runs of bars back from now and joins them", async () => {
+    const now = Date.parse("2026-12-25T12:00:00Z"), urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      const end = Number(new URL(url).searchParams.get("endTime") ?? now);
+      return new Response(JSON.stringify([[end - 300_000 - (end % 300_000), "100", "102", "99", "101", "5"]]));
+    }));
+    const result = await historyBars(crypto("spot", "BTC"), 5, undefined, 1000, now, 3);
+    expect(urls).toHaveLength(3);
+    expect(urls.map((u) => new URL(u).searchParams.get("endTime"))).toEqual([null, String(now - 300_000_000 - 1), String(now - 600_000_000 - 1)]);
+    expect(result.bars).toHaveLength(3);
+    expect(result.bars[0].at).toBeLessThan(result.bars[2].at);
   });
 });

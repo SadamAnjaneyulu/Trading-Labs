@@ -3,6 +3,8 @@ import type { SessionBar } from "./sessionBars";
 
 /** The timeframes a chart offers, in minutes. 1440 is a day and 10080 a week. */
 export const TIMEFRAMES = [1, 3, 5, 15, 30, 60, 240, 1440, 10080] as const;
+/** Most pages of past Binance bars one history request may read. */
+export const MOST_PAGES = 8;
 export const tfName = (m: number) => (m < 60 ? `${m} min` : m < 1440 ? `${m / 60} hour` : m < 10080 ? "1 day" : "1 week");
 export const tfShort = (m: number) => (m < 60 ? `${m}m` : m < 1440 ? `${m / 60}H` : m < 10080 ? "1D" : "1W");
 
