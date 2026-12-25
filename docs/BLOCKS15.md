@@ -46,6 +46,10 @@ The 80% whole-block range in the busiest and quietest fifth of blocks:
 This is what the model adds: the range widens before a busy block and narrows before a quiet one. Its error in the
 size (QLIKE, lower is closer) was 0.19, 0.20 and 0.25, against 0.66, 0.72 and 0.69 for time of day alone.
 
+The live code was then run once on the stored bars as if today were 14 November 2024
+(https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51731026474). Its own record, over about 20 more days
+than the study's, agreed within 0.6 points on every figure. The first reading of a day took 2 to 6 seconds on the runner.
+
 ## Newer days: Nifty, 10 July 2025 to 22 December 2026 (355 days)
 
 Range sizes fitted only on days before 18 November 2024. Other studies had read these days; this model had not been
