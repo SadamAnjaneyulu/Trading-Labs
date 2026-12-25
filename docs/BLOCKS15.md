@@ -50,6 +50,20 @@ The live code was then run once on the stored bars as if today were 14 November 
 (https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51731026474). Its own record, over about 20 more days
 than the study's, agreed within 0.6 points on every figure. The first reading of a day took 2 to 6 seconds on the runner.
 
+## Year by year (whole block, 90%)
+
+Counted on the same days (https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/51734754175). Each day's range
+uses only days before it, so these are walk-forward numbers.
+
+| Year | Nifty | width | A range that only knows the time of day | Bank Nifty | Sensex |
+| --- | --- | --- | --- | --- | --- |
+| 2021 (from February) | 89.4% | ±39 | 90.5% | 90.0% | |
+| 2022 | 90.3% | ±43 | 88.3% | 90.4% | |
+| 2023 | 89.7% | ±31 | 93.4% | 89.3% | 89.7% (38 days) |
+| 2024 (to 14 November) | 89.4% | ±48 | 82.8% | 88.9% | 89.5% |
+
+Breaks bunch: in 0.8 to 5.6% of Nifty days (by year), 6 or more of the 25 blocks left the 90% range.
+
 ## Newer days: Nifty, 10 July 2025 to 22 December 2026 (355 days)
 
 Range sizes fitted only on days before 18 November 2024. Other studies had read these days; this model had not been
