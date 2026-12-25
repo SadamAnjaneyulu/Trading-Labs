@@ -239,3 +239,21 @@ def test_an_unseen_pass_needs_the_sign_found_before_the_pair_and_the_late_start(
     r = m.exam_verdicts(models, {}, events)
     failed = {k for k, v in r.items() if not v}
     assert failed == {"NQ size", "ES size", "BTC up", "BTC sharp_move:down up", "NQ first_30_break:up size"}
+
+
+def test_percent_right_is_a_coin_on_noise_and_not_on_a_carried_move():
+    pytest.importorskip("lightgbm")
+    from engine import next15_accuracy as acc
+
+    out = {}
+    for carry in (0.0, 0.3):
+        g = grid(360, carry=carry)
+        early = np.arange(g.n) < 300
+        out[carry] = acc.measure(NQ, g, None, None, {"earlier": early, "later": ~early})
+    flat, trend = out[0.0]["earlier"], out[0.3]["earlier"]
+    assert abs(flat["up"]["line"]["right"] - 0.5) < 0.02 and trend["up"]["line"]["right"] > 0.54
+    size = flat["size"]["line"]
+    assert 0.5 < size["within_one"] < 0.85 and size["within_one"] < size["within_two"] <= 1
+    naive = flat["size"]["naive"]
+    assert naive["quiet_within_one"] - naive["busy_within_one"] > size["quiet_within_one"] - size["busy_within_one"]
+    assert out[0.0]["later"]["size"]["line"]["calls"] == 60 * len(list(m.times(NQ)))
