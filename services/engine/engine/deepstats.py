@@ -30,7 +30,7 @@ from .market import market_fit, session_closes
 from .metrics import compute_metrics
 from .trades import Trade, daily_map, daily_series, date_range
 
-MAX_TRADES_RETURNED = 5000
+MAX_TRADES_RETURNED = 20_000
 
 
 def _f(x) -> float | None:

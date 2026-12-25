@@ -52,6 +52,7 @@ export const isCard = (result: unknown): result is Card => (result as { kind?: u
 
 /** Phrases that ask for something a built in rule has no setting for. */
 const UNHELD: { re: RegExp; unless?: Template[] }[] = [
+  { re: /\b(?:high|low)(?:er)?[\s-]*volati\w*(?:[\s-]+days?)?|\bvolatil\w*[\s-]+(?:days?|filter)/gi },
   { re: /\b(?:mon|tues|wednes|thurs|fri)days?\b|\bexpiry(?: day)?s?\b/gi },
   { re: /\b(?:between|after|before|from)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?(?:\s*(?:and|to|-|till|until)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)?(?![\d%]| ?(?:points?|bars?|years?|months?|days?))/gi, unless: ["time_slot"] },
   { re: /\b(?:max(?:imum)?|only|just|at most)\s+(?:\d+|one|two|three)\s+trades?\b[^.,;\n]{0,20}|\b(?:\d+|one|two|three)\s+trades?\s+(?:a|per)\s+day\b/gi },

@@ -5,7 +5,8 @@
  */
 export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot" | "band_fade";
 
-const ORB = /opening[- ]range|\bORB\b/i;
+// "Ranege", "rnage" and "rage" are how it gets typed.
+const ORB = /opening[\s-]+(?:range|ranege|rangee|rnage|ragne|rage)|\bORB\b/i;
 /** "2SD", "2 standard deviations", "Bollinger bands". */
 const BAND = /bollinger|\d(\.\d+)?\s*-?\s*(sd\b|std\b|sigma|standard[\s-]+dev)|standard[\s-]+deviation[\s-]+bands?/i;
 const FADE = /\bfad(e|ing)\b|revers|revert|opposite|mean[\s-]?revers/i;
@@ -229,10 +230,16 @@ function clockTrade(words: string, barMin: number): Record<string, unknown> {
   return { entry_time: `${m[2].padStart(2, "0")}:${m[3]}`, hold_bars: held / barMin, direction: /buy|long/i.test(m[1]) ? "long" : "short" };
 }
 
+/** US index futures, by the names they are typed with. "ES" only in capitals, since "es" is a word elsewhere. */
+const US_NAMES = [
+  { market: "cme", symbol: "NQ", re: /\b(?:[Nn][Qq]|[Nn]asdaq)\b/ },
+  { market: "cme", symbol: "ES", re: /\bES\b|\bS&P\b/ },
+] as const;
+
 /** The indices in the latest line that names any, in the order they are named. */
 export function namedIndices(words: string): { market: string; symbol: string }[] {
   for (const line of words.split("\n").reverse()) {
-    const found = INDEX_NAMES.map((i) => ({ market: i.market, symbol: i.symbol, at: line.search(i.re) })).filter((i) => i.at >= 0).sort((a, b) => a.at - b.at).map(({ market, symbol }) => ({ market, symbol }));
+    const found = [...INDEX_NAMES, ...US_NAMES].map((i) => ({ market: i.market, symbol: i.symbol, at: line.search(i.re) })).filter((i) => i.at >= 0).sort((a, b) => a.at - b.at).map(({ market, symbol }) => ({ market, symbol }));
     if (found.length) return found;
   }
   return [];
