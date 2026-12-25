@@ -89,6 +89,8 @@ export type FundedRun = {
   pool_trading_days: number;
   capped_at_hard_limit: boolean;
   used_trade_level?: boolean;
+  /** An instant funded account: only `funded` is filled, none of the pass figures. */
+  instant?: boolean;
   /** What the engine could not check for this run. */
   notes?: string[];
   funded?: PayoutResult;

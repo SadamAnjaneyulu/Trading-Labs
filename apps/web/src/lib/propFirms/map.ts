@@ -5,9 +5,10 @@ import type { Account, Fees } from "./catalog";
 export function engineRules(a: Account, fees: Fees): RulesInput {
   const r = a.rules;
   return {
-    size: r.size, target: r.target, max_drawdown: r.max_drawdown, drawdown_type: r.drawdown_type,
+    // an instant account has no target; the engine skips the evaluation and needs any number above zero
+    size: r.size, target: r.target || r.size, max_drawdown: r.max_drawdown, drawdown_type: r.drawdown_type,
     check_open_pnl: true, excursion_order: "worst", consistency_pct: r.consistency_pct ?? null,
-    trailing_lock: r.trailing_lock ?? null, daily_loss_limit: r.daily_loss_limit ?? null, daily_loss_mode: "cap",
+    trailing_lock: r.trailing_lock ?? null, daily_loss_limit: r.daily_loss_limit ?? null, daily_loss_mode: r.daily_loss_mode ?? "cap",
     min_days: r.min_days ?? 0, max_days: r.max_days ?? null, phase2_target: r.phase2_target ?? null,
     size_tiers: r.size_tiers, eval_fee: fees.eval_fee ?? 0, activation_fee: fees.activation_fee ?? 0, monthly_fee: fees.monthly_fee ?? 0,
   };
@@ -27,6 +28,7 @@ export function enginePayout(a: Account): PayoutInput | null {
     min_cycle_profit: p.min_cycle_profit ?? 0, payout_fraction: p.payout_fraction ?? null,
     cycle_multiple: p.cycle_multiple ?? null, max_payout_steps: p.max_payout_steps ?? null,
     after_payout_floor: p.after_payout_floor ?? null,
+    min_cycle_profit_steps: p.min_cycle_profit_steps ?? null, consistency_steps: p.consistency_steps ?? null,
   };
 }
 

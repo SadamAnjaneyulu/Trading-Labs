@@ -59,7 +59,6 @@ Groww, ICICI Direct, Zerodha, NinjaTrader, Tradovate, Rithmic and ProjectX are p
 ## Firm accounts (/app/funded)
 
 - Rules: `apps/web/src/lib/propFirms/catalog.ts`. Each firm lists the pages they were read from and each account lists what is not copied. Change a rule there and move `CHECKED` forward.
-- Rule page check: `/api/rules/check` (daily, `vercel.json`) reads every source page and stores the money amounts, percentages and limits on it (`RulePage` table). A change shows a warning on the firm until `CHECKED` passes it. It never edits a rule. Some firm sites may refuse a server; the page then says they were not read.
-- Pass chance: the existing Monte Carlo (`services/engine/engine/funded.py`) with two phases, contract limits and payout gates.
-- Pick today's strategies (`/funded/today`): every mix of up to 4 lists, from the account's profit and room left. With 60 or more shared days the mix is picked on the older two thirds and measured on the newest third. It does not read today's market.
-- Contract limits treat all lists as if they were in a trade at once. Micros are 0.1 of a mini.
+- Instant accounts (`instant: true`) have no evaluation. The engine runs only the funded account (`/funded/simulate` with `instant`), and there is no today's pick.
+- Rule page check: `/api/rules/check` (daily, `vercel.json`) reads every source page and stores the money amounts, percentages and limits on it (`RulePage` table). A change shows a warning on the firm until `CHECKED` passes it. Some firm sites refuse a server; the page then says they were not read.
+- Automatic rule changes: `specs.ts` names the table cell a rule sits in. The check changes a rule only after it has first read the catalog's own value from that cell, then sees one new value on two days, within bounds (`reader.ts`). Changes are stored in `RuleReading`, applied on top of the catalog (`overrides.ts`) and listed on the page. To undo one, delete its row; to stop following a rule, remove it from `specs.ts`.
