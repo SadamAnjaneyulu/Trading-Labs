@@ -430,13 +430,20 @@ export type Intraday = {
   sd: number; sd_points: number;
   levels: Morning["levels"]; closes: Morning["closes"];
 };
-export type Next15 = {
+export type Chance = "70" | "80" | "90";
+export type BlockRange = { low: number; high: number; points: number };
+/** "stays": price stayed inside for the whole block. "ends": it was inside when the block ended. */
+export type BlockRanges = Record<"ends" | "stays", Record<Chance, BlockRange>>;
+export type BlockRecord = Record<"ends" | "stays", Record<Chance, { blocks: number; ended_inside: number; stayed_inside: number; points: number }>>;
+export type Block = {
+  from: string; to: string; price: number; done: boolean; ranges: BlockRanges;
+  seen: { high: number; low: number; close: number } | null;
+};
+export type Blocks15 = {
   made?: Made;
-  date: string; as_at: string; until: string; final: boolean; price: number; data_to: string; stale: boolean;
-  fitted_to: string; counted_from: string; locked_from?: string | null;
-  up: { chance: number; usually: number; days: number; high: { said: number; happened: number }; low: { said: number; happened: number } };
-  sd: number; sd_points: number; against_usual: number;
-  ranges: { sd: number; low: number; high: number; inside: number; of: number }[];
+  symbol: string; date: string; as_at: string; final: boolean; price: number; data_to: string; stale: boolean;
+  fitted_to: string; counted_from: string | null; locked_from?: string | null;
+  blocks: Block[]; record: BlockRecord; opening: BlockRecord;
 };
 export type VixPart = {
   name: string; days: number; from_vix: number | null; to_vix: number | null; vix: number | null; realised: number | null;
@@ -542,8 +549,8 @@ export const engine = {
   morning: (b: { today: string; frozen_before: string; open: number; recent?: NiftyRecent }) => post<Morning>("/markets/morning", b),
   intraday: (b: { today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
     post<Intraday>("/markets/intraday", b),
-  next15: (b: { today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
-    post<Next15>("/markets/next15", b),
+  blocks15: (b: { symbol: string; today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
+    post<Blocks15>("/markets/blocks15", b),
   garch: (b: { market: string; symbol: string; before: string; ahead: number; recent?: Minute[] }) => post<import("./live/garch").GarchView>("/markets/garch", b),
   priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number; recent?: Minute[] }) => post<PriceMonteCarlo>("/markets/montecarlo", b),
   tradeMonteCarlo: (b: { pnl: number[]; capital: number }) => post<TradeMonteCarlo>("/research/trade-monte-carlo", b),

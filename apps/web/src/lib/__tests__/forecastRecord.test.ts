@@ -7,13 +7,12 @@ vi.mock("@/lib/live/sessionBars", () => ({ SessionBarsError: class extends Error
 
 import { istAt, outcomeOf, save, settle, type Shown } from "../live/record";
 
-const next: Shown = {
-  kind: "next15",
+const during: Shown = {
+  kind: "during",
   data: {
-    date: "2026-12-23", as_at: "10:00", until: "10:15", final: false, price: 24000, data_to: "2026-12-22", stale: false,
-    fitted_to: "2024-11-14", counted_from: "2020-01-01", sd: 0.001, sd_points: 24, against_usual: 1,
-    up: { chance: 0.54, usually: 0.5, days: 100, high: { share: 0.55, of: 10 }, low: { share: 0.45, of: 10 } },
-    ranges: [], made: { engine: "abc", inputs: "f00" },
+    date: "2026-12-23", as_at: "10:00", final: false, open: 23990, price: 24000, data_to: "2026-12-22", stale: false,
+    fitted_to: "2024-11-14", counted_from: "2020-01-01", label: "usual", reading: 1, sd: 0.001, sd_points: 24,
+    levels: [], closes: [], made: { engine: "abc", inputs: "f00" },
   } as never,
 };
 const minute = (clock: string, close: number, day = "2026-12-23") => ({ at: istAt(day, clock), open: close - 1, high: close + 2, low: close - 3, close });
@@ -24,15 +23,15 @@ beforeEach(() => { createMany.mockReset(); findMany.mockReset(); update.mockRese
 
 describe("saving a shown forecast", () => {
   it("keeps what was shown while its time is not up, and lets the first save stand", async () => {
-    await save("u1", next, "2024-11-18", istAt("2026-12-23", "10:01"));
+    await save("u1", during, "2024-11-18", istAt("2026-12-23", "10:01"));
     expect(createMany).toHaveBeenCalledWith({
       skipDuplicates: true,
-      data: [expect.objectContaining({ userId: "u1", kind: "next15", day: "2026-12-23", asAt: "10:00", horizonEnd: "10:15", price: 24000, sdPoints: 24, upChance: 0.54, engine: "abc", inputs: "f00", frozenBefore: "2024-11-18" })],
+      data: [expect.objectContaining({ userId: "u1", kind: "during", day: "2026-12-23", asAt: "10:00", horizonEnd: "15:30", price: 24000, sdPoints: 24, upChance: null, engine: "abc", inputs: "f00", frozenBefore: "2024-11-18" })],
     });
   });
   it("does not save once the time is up, or for another day", async () => {
-    await save("u1", next, "2024-11-18", istAt("2026-12-23", "10:15"));
-    await save("u1", next, "2024-11-18", istAt("2026-12-24", "09:00"));
+    await save("u1", during, "2024-11-18", istAt("2026-12-23", "15:30"));
+    await save("u1", during, "2024-11-18", istAt("2026-12-24", "09:00"));
     expect(createMany).not.toHaveBeenCalled();
   });
 });

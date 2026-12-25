@@ -1,6 +1,5 @@
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -111,25 +110,6 @@ def test_times_it_will_not_read(data):
     assert late["final"] and late["as_at"] == "15:00" and late["until"] == "15:15"
 
 
-def test_the_route(data, monkeypatch):
-    from fastapi.testclient import TestClient
-    from engine import morning
-    from engine.api import app
-    d, vix = data
-    day = d.n - 1
-    monkeypatch.setattr(morning, "_stored", lambda today: (first(d, day), vix))
-    midnight = datetime.combine(d.dates[day], datetime.min.time(), timezone.utc).timestamp()
-    opening = int(midnight + ds.OPEN_UTC) * 1000
-    body = {"today": d.dates[day].isoformat(), "frozen_before": d.dates[day].isoformat(),
-            "bars": [{"at": opening + 60_000 * m, "open": o, "high": h, "low": l, "close": c}
-                     for m, o, h, l, c in minutes(d, day, BARS)]}
-    r = TestClient(app).post("/markets/next15", json=body)
-    assert r.status_code == 200, r.text
-    assert r.json()["as_at"] == "11:45"
-    made = r.json()["made"]                  # what the forecast record keeps beside each forecast
-    assert made["engine"] and len(made["inputs"]) == 64
-
-
-@pytest.mark.parametrize("module", ["morning", "next15", "straddle_study", "api"])
+@pytest.mark.parametrize("module", ["morning", "next15", "blocks15_live", "straddle_study", "api"])
 def test_each_module_imports_on_its_own(module):
     subprocess.run([sys.executable, "-c", f"import engine.{module}"], check=True, cwd=Path(__file__).parents[1])

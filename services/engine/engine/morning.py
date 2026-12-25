@@ -15,7 +15,7 @@ import hashlib
 import math
 from datetime import date, datetime, timedelta, timezone
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -334,13 +334,18 @@ def markets_intraday(body: IntradayIn):
         raise HTTPException(422, str(err))
 
 
-@app.post("/markets/next15")
-def markets_next15(body: IntradayIn):
-    from . import next15                      # here, because next15 builds on this module
+class BlocksIn(IntradayIn):
+    symbol: Literal["NIFTY", "BANKNIFTY", "SENSEX"] = "NIFTY"
+
+
+@app.post("/markets/blocks15")
+def markets_blocks15(body: BlocksIn):
+    from . import blocks15_live               # here, because it builds on this module
     try:
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
-        days, vix, _ = _read(body.today, body.recent)
-        return next15.reading(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
+        days, vix = blocks15_live.read(body.today, body.symbol, body.recent)
+        out = blocks15_live.reading(days, vix, body.today, minutes, body.frozen_before, body.symbol)
+        return out | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))

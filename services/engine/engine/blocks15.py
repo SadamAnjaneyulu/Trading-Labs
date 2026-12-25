@@ -56,7 +56,7 @@ def inputs(spec: m.Spec, g: m.Grid, vix_by_day: dict | None = None) -> dict:
     gap = np.abs(np.log(g.o[:, 0] / g.prev_close)) / np.sqrt(np.exp(day_var))
     first = np.column_stack([np.ones(g.n), np.log(usual[:, 0]), day_var, np.nan_to_num(gap), *extra])
     first[~full] = np.nan
-    return {"Z": t["Z"], "first": first, "v": v, "ahead": ahead, "up": up, "down": down, "usual": usual,
+    return {"Z": t["Z"], "all_v": t["y"]["size"], "first": first, "v": v, "ahead": ahead, "up": up, "down": down, "usual": usual,
             "price": price[:, blocks], "park": park, "day_var": day_var, "recent": t["recent"],
             "column": [ks.index(k) if k else None for k in blocks], "blocks": blocks}
 
@@ -66,9 +66,9 @@ def _first(x: dict, v: np.ndarray) -> np.ndarray:
     return m.per_time(m.walk_log_line(x["first"][:, None, :], v[:, :1]), v[:, :1])[:, 0]
 
 
-def line_said(x: dict, known: np.ndarray, all_v: np.ndarray) -> np.ndarray:
-    """Days x blocks. all_v: the size at every time of m.table, for the one fit over all of them."""
-    fit_v = np.where(known[:, None], all_v, np.nan)
+def line_said(x: dict, known: np.ndarray) -> np.ndarray:
+    """Days x blocks, from the one fit over every time of m.table."""
+    fit_v = np.where(known[:, None], x["all_v"], np.nan)
     every = m.per_time(m.walk_log_line(x["Z"], fit_v), fit_v)
     out = np.column_stack([every[:, i] if i is not None else np.full(len(every), np.nan) for i in x["column"]])
     out[:, 0] = _first(x, np.where(known[:, None], x["v"], np.nan))

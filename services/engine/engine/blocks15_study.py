@@ -27,8 +27,7 @@ MODELS = ("usual", "line", "sv")
 
 def measure(spec: m.Spec, g: m.Grid, vix_by_day: dict | None, known: np.ndarray, periods: dict) -> dict:
     x = bk.inputs(spec, g, vix_by_day)
-    all_v = m.table(spec, g, None, vix_by_day)["y"]["size"]
-    said = {"usual": bk.usual_said(x), "line": bk.line_said(x, known, all_v), "sv": bk.sv_said(x, known)}
+    said = {"usual": bk.usual_said(x), "line": bk.line_said(x, known), "sv": bk.sv_said(x, known)}
     held = {name: bk.ranges(x, s, known) for name, s in said.items()}
     same = np.all([np.isfinite(held[name]["stays"][0.9]) & np.isfinite(said[name]) for name in MODELS], axis=0)
     same &= np.isfinite(x["ahead"])

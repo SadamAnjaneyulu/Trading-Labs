@@ -77,6 +77,43 @@ export class VolumeProfile extends Layer {
   }
 }
 
+/** A range fixed for one stretch of time: a shaded box, and a dashed outline for the wider one. */
+export type Box = { from: number; to: number; low: number; high: number; outerLow: number; outerHigh: number };
+export type BoxState = { boxes: Box[]; times: number[]; step: number; colour: string };
+
+/** Boxes over the price pane. A box runs from the left edge of its first bar to the left edge of the bar after it. */
+export class Boxes extends Layer {
+  protected zOrder = "bottom" as const;
+  private state: BoxState = { boxes: [], times: [], step: 60_000, colour: "#888888" };
+  set(next: BoxState) {
+    this.state = next;
+    this.redraw();
+  }
+  protected paint(c: CanvasRenderingContext2D) {
+    const held = this.held, x = held && scaleX(held.chart as IChartApi);
+    if (!held || !x) return;
+    const series = held.series as Series, { boxes, times, step, colour } = this.state;
+    const edge = (at: number) => x.zero + x.step * (logicalOf(times, at, step) - 0.5);
+    c.save();
+    c.strokeStyle = c.fillStyle = colour;
+    c.lineWidth = 1;
+    for (const b of boxes) {
+      const [top, bottom, above, below] = [b.high, b.low, b.outerHigh, b.outerLow].map((p) => series.priceToCoordinate(p));
+      if (top == null || bottom == null || above == null || below == null) continue;
+      const left = edge(b.from) + 1, width = Math.max(1, edge(b.to) - edge(b.from) - 2);
+      c.globalAlpha = 0.1;
+      c.fillRect(left, top, width, bottom - top);
+      c.globalAlpha = 0.8;
+      c.setLineDash([]);
+      c.strokeRect(left, top, width, bottom - top);
+      c.globalAlpha = 0.6;
+      c.setLineDash([4, 3]);
+      c.strokeRect(left, above, width, below - above);
+    }
+    c.restore();
+  }
+}
+
 export type Screen = {
   drawings: Drawing[]; selected: string | null; times: number[]; step: number; ink: string; gain: string; loss: string;
 };

@@ -54,11 +54,13 @@ export async function recentSessions(userId: string, code: string | undefined, n
   }
 }
 
-/** What the Nifty forecasts need: the index and India VIX, both or neither. */
-export async function niftyRecent(userId: string): Promise<{ nifty: SessionBar[]; vix: SessionBar[] } | undefined> {
-  const [nifty, vix] = await Promise.all([recentSessions(userId, "NIFTY"), recentSessions(userId, "INDVIX")]);
+/** What an index forecast needs: the index and India VIX, both or neither. The engine reads the index as `nifty`. */
+export async function indexRecent(userId: string, code: string): Promise<{ nifty: SessionBar[]; vix: SessionBar[] } | undefined> {
+  const [nifty, vix] = await Promise.all([recentSessions(userId, code), recentSessions(userId, "INDVIX")]);
   return nifty && vix ? { nifty, vix } : undefined;
 }
+
+export const niftyRecent = (userId: string) => indexRecent(userId, "NIFTY");
 
 /** The same for a tab that reads one series: India only, and nothing for other markets. */
 export async function withRecent(userId: string, { market, symbol }: { market: string; symbol: string }): Promise<{ recent?: SessionBar[] }> {
