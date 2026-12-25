@@ -1,4 +1,5 @@
-"""US index futures minute bars (ES, NQ, YM, RTY) into the lake. See docs/US_FUTURES.md.
+"""US index futures bars (ES, NQ, YM, RTY) into the lake: 1 minute, and 1 second where a batch holds it.
+See docs/US_FUTURES.md.
 
 The exchange lists a new contract every quarter, so a long history has to be stitched. The rules, which use
 nothing from the future:
@@ -22,15 +23,18 @@ import http.client
 import json
 import os
 import re
+import tempfile
 import time
 import traceback
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 
+from . import us_batch
 from .groww_history import _send, check_storage
 from .lake import Lake, LakeError, _duck
 from .store import StoreError
@@ -46,6 +50,9 @@ MASSIVE_DAYS = 729                  # the free plan holds two years
 MASSIVE_GAP = 12.5                  # five calls a minute
 FRONT_DAYS = 130                    # a contract is only ever the front in its last quarter
 MAX_COST = 100.0                    # US dollars of Databento credit this downloader may use in all
+TICKS = {"ES": 0.25, "NQ": 0.25, "YM": 1.0, "RTY": 0.1}
+# The CME Globex day in Chicago time: bars from 17:00 belong to the next date.
+SESSION = "CAST(timezone('America/Chicago', ts) + INTERVAL 7 HOUR AS DATE)"
 RAW = "raw/us_futures"
 _WINDOW = re.compile(r"_(\d{8})_(\d{8})\.(?:csv|json)\.gz$")
 
@@ -313,13 +320,17 @@ def continuous(bars: pa.Table, start: date, end: date) -> tuple[pa.Table, pa.Tab
     `bars` has contract, ts (ISO UTC text), open, high, low, close, volume and priority. Only sessions strictly
     between `start` and `end` are used: the first and last calendar day of a download hold part sessions.
     """
+    return _continuous(bars, start, end)[:3]
+
+
+def _continuous(bars: pa.Table, start: date, end: date) -> tuple[pa.Table, pa.Table, dict, pa.Table]:
+    """continuous(), plus the (session_date, contract, shift) table it used."""
     con = _duck()
     con.execute("SET TimeZone = 'UTC'")
     con.register("vendor", bars)
     con.execute("""
         CREATE OR REPLACE TEMP TABLE m AS
-        SELECT contract, ts, CAST(timezone('America/Chicago', ts) + INTERVAL 7 HOUR AS DATE) AS session_date,
-               open, high, low, close, volume
+        SELECT contract, ts, """ + SESSION + """ AS session_date, open, high, low, close, volume
         FROM (SELECT * EXCLUDE (ts), CAST(ts AS TIMESTAMPTZ) AS ts FROM vendor)
         QUALIFY row_number() OVER (PARTITION BY contract, ts ORDER BY priority) = 1""")
     con.execute("DELETE FROM m WHERE session_date <= ? OR session_date >= ?", [start, end])
@@ -349,10 +360,11 @@ def continuous(bars: pa.Table, start: date, end: date) -> tuple[pa.Table, pa.Tab
             total += rolls[i]["gap"]
             i -= 1
         shift.append((day, contract, round(total, 6)))
-    con.register("front", pa.table({
+    front = pa.table({
         "session_date": pa.array([s[0] for s in shift], pa.date32()),
         "contract": pa.array([s[1] for s in shift], pa.string()),
-        "shift": pa.array([s[2] for s in shift], pa.float64())}))
+        "shift": pa.array([s[2] for s in shift], pa.float64())})
+    con.register("front", front)
 
     def series(plus: str) -> pa.Table:
         prices = ", ".join(f"round(m.{c}{plus}, 6) AS {c}" for c in ("open", "high", "low", "close"))
@@ -374,32 +386,119 @@ def continuous(bars: pa.Table, start: date, end: date) -> tuple[pa.Table, pa.Tab
         "missing_weekdays": [str(d) for d in weekdays if d.weekday() < 5 and d not in stored],
     }
     con.close()
-    return adjusted, traded, report
+    return adjusted, traded, report, front
+
+
+def _minutes(files: list[str]) -> pa.Table:
+    """One minute bars per contract from a batch's one second parts, in the shape continuous() takes."""
+    con = _duck()
+    con.execute("SET TimeZone = 'UTC'")
+    out = con.execute("""
+        SELECT contract, strftime(minute, '%Y-%m-%dT%H:%M:%SZ') AS ts, open, high, low, close, volume
+        FROM (SELECT contract, date_trunc('minute', ts) AS minute, arg_min(open, ts) AS open, max(high) AS high,
+                     min(low) AS low, arg_max(close, ts) AS close, sum(volume) AS volume
+              FROM read_parquet(?) GROUP BY contract, minute)""", [files]).to_arrow_table()
+    con.close()
+    return out
+
+
+def _seconds(files: list[str], front: pa.Table, shifted: bool, tick: float, seen: dict):
+    """One table per session year of the front contract's one second bars. `seen` gets totals for the checks."""
+    con = _duck()
+    con.execute("SET TimeZone = 'UTC'")
+    con.register("front", front)
+    prices = ", ".join(f"round(s.{c} + f.shift, 6) AS {c}" if shifted else f"s.{c}" for c in us_batch.PRICES)
+    seen.update(rows=0, minutes=0, volume=0.0, off_tick=0, sessions=set())
+    for year in sorted({d.year for d in front["session_date"].to_pylist()}):
+        t = con.execute(f"""
+            SELECT s.ts, s.session_date, {prices}, s.volume, CAST(NULL AS DOUBLE) AS open_interest
+            FROM (SELECT *, {SESSION} AS session_date FROM read_parquet(?)
+                  WHERE ts >= CAST(? AS TIMESTAMPTZ) AND ts < CAST(? AS TIMESTAMPTZ)) s
+            JOIN front f ON s.session_date = f.session_date AND s.contract = f.contract
+            WHERE year(s.session_date) = ? ORDER BY s.ts""",
+            [files, f"{year - 1}-12-30", f"{year + 1}-01-02", year]).to_arrow_table()
+        if not t.num_rows:
+            continue
+        con.register("part", t)
+        off = " OR ".join(f"abs({c} / {tick} - round({c} / {tick})) > 1e-6" for c in us_batch.PRICES)
+        rows, distinct, minutes, volume, off_tick = con.execute(f"""
+            SELECT count(*), count(DISTINCT ts), count(DISTINCT date_trunc('minute', ts)), sum(volume),
+                   count(*) FILTER (WHERE {off}) FROM part""").fetchall()[0]
+        if rows != distinct:
+            raise FuturesError(f"{year}: {rows - distinct} one second bars repeat a time")
+        seen["rows"] += rows
+        seen["minutes"] += minutes
+        seen["volume"] += volume
+        seen["off_tick"] += 0 if shifted else off_tick
+        seen["sessions"].update(con.execute("SELECT DISTINCT session_date FROM part").to_arrow_table()["session_date"].to_pylist())
+        con.unregister("part")
+        yield t
+    con.close()
 
 
 def build(lake: Lake, roots, log=print) -> dict:
-    """Rebuild each root's two series from every saved vendor file. History shifts at each roll, so both are replaced."""
-    out = {}
-    for root in roots:
-        tables, edges = [], []
-        for priority, load in enumerate((_databento_tables, _massive_tables)):
-            for a, b, t in load(lake, root):
-                tables.append(t.append_column("priority", pa.array([priority] * t.num_rows, pa.int8())))
-                edges.append((a, b))
-        if not tables:
-            raise FuturesError(f"nothing is saved for {root}; download it first")
-        start, end = min(a for a, _ in edges), max(b for _, b in edges)
-        adjusted, traded, report = continuous(pa.concat_tables(tables, promote_options="permissive"), start, end)
-        market = ROOTS[root]
-        lake.replace_bars(adjusted, market, root, "1m")
-        lake.replace_bars(traded, market, f"{root}_RAW", "1m")
-        lake.store.put(f"{RAW}/{root}_build.json", json.dumps(report, indent=1).encode())
-        out[root] = {"market": market, "first": report["first"], "last": report["last"],
-                     "sessions": report["sessions"], "rows": report["rows"], "rolls": len(report["rolls"]),
-                     "forced_rolls": sum(r["forced"] for r in report["rolls"]),
-                     "short_sessions": len(report["short_sessions"]),
-                     "missing_weekdays": len(report["missing_weekdays"])}
-        log(f"{root}: {json.dumps(out[root])}")
+    """Rebuild each root's series from every saved vendor file. History shifts at each roll, so all are replaced.
+
+    Sources, the earlier winning where two have the same minute: hand uploaded one second batches, Databento
+    downloads, Massive downloads. One second series come from the batches only, on the same roll calendar.
+    """
+    with tempfile.TemporaryDirectory() as work:
+        batches = us_batch.read(lake.store, roots, RAW, DATASET, Path(work), contract_label, log)
+        return {root: _build_root(lake, root, batches.get(root), log) for root in roots}
+
+
+def _build_root(lake: Lake, root: str, batch: dict | None, log) -> dict:
+    tables, edges = [], []
+
+    def add(priority: int, a: date, b: date, t: pa.Table) -> None:
+        tables.append(t.append_column("priority", pa.array([priority] * t.num_rows, pa.int8())))
+        edges.append((a, b))
+
+    if batch:
+        minutes = _minutes(batch["files"])
+        for n, (a, b) in enumerate(batch["edges"]):
+            add(0, a, b, minutes if n == 0 else minutes.slice(0, 0))
+    saved = 0
+    for priority, load in enumerate((_databento_tables, _massive_tables), 1):
+        for a, b, t in load(lake, root):
+            add(priority, a, b, t)
+            saved += 1
+    if not tables:
+        raise FuturesError(f"nothing is saved for {root}; download it or upload a batch first")
+    start, end = min(a for a, _ in edges), max(b for _, b in edges)
+    adjusted, traded, report, front = _continuous(pa.concat_tables(tables, promote_options="permissive"), start, end)
+    del tables
+    market = ROOTS[root]
+    lake.replace_bars(adjusted, market, root, "1m")
+    lake.replace_bars(traded, market, f"{root}_RAW", "1m")
+    out = {"market": market, "first": report["first"], "last": report["last"],
+           "sessions": report["sessions"], "rows": report["rows"], "rolls": len(report["rolls"]),
+           "forced_rolls": sum(r["forced"] for r in report["rolls"]),
+           "short_sessions": len(report["short_sessions"]), "missing_weekdays": len(report["missing_weekdays"])}
+    if batch:
+        seen: dict = {}
+        for name, shifted in ((f"{root}_RAW", False), (root, True)):
+            totals: dict = {}
+            lake.replace_bars_in_parts(_seconds(batch["files"], front, shifted, TICKS[root], totals), market, name, "1s")
+            seen = seen or totals
+        if not saved:                                   # with one source, 1s and 1m must be the same trades
+            con = _duck()
+            con.register("m", traded)
+            con.register("s", pa.table({"session_date": pa.array(sorted(seen["sessions"]), pa.date32())}))
+            bars, volume = con.execute("SELECT count(*), sum(volume) FROM m WHERE session_date IN (SELECT * FROM s)").fetchall()[0]
+            con.close()
+            if (bars, volume) != (seen["minutes"], seen["volume"]) or bars != traded.num_rows:
+                raise FuturesError(f"{root}: the 1 second and 1 minute series disagree "
+                                   f"({seen['minutes']} and {bars} minutes of {traded.num_rows})")
+        flagged = {d: c for d, c in batch["flagged_days"].items() if report["first"] <= d <= report["last"]}
+        report.update(batches=batch["zips"], vendor_flagged_days=flagged,
+                      one_second={"rows": seen["rows"], "sessions": len(seen["sessions"]), "off_tick_bars": seen["off_tick"]})
+        out.update(rows_1s=seen["rows"], off_tick_bars=seen["off_tick"], vendor_flagged_days=flagged)
+    lake.store.put(f"{RAW}/{root}_build.json", json.dumps(report, indent=1).encode())
+    log(f"{root}: {json.dumps(out)}")
+    log(f"{root} rolls: " + (", ".join(f"{r['session']} {r['to']}" for r in report["rolls"]) or "none"))
+    for name in ("short_sessions", "missing_weekdays"):           # dates only, to check against the holiday calendar
+        log(f"{root} {name}: {' '.join(report[name]) or 'none'}")
     return out
 
 
