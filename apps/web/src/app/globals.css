@@ -3,54 +3,54 @@
 /*
   Trading Labs design system. See docs/DESIGN.md for the reasoning and how to use each token.
 
-  Direction: a broker terminal you can read. Light is white panes on a cool grey page with petrol blue for actions
-  and the main series. Dark is neutral black with amber, as on a trading terminal, and no blue. Green and red mean
-  money, pass or fail, and buyers against sellers in a book.
+  Two themes with one set of parts. Dark is the evidence terminal: graphite panes, amber for the action and the
+  series you trade, soft corners. Light is the research report: white paper, ink for the action, square corners and
+  hairline rules. No blue or violet anywhere. Green and red mean money, pass or fail, and buyers against sellers.
   Every colour is a token with a light and a dark value; components never name a hex colour.
 */
 @theme {
   /* surfaces */
-  --color-ink: #f3f6f7; /* the page */
-  --color-desk: #f3f6f7; /* tinted areas inside a pane: notes, table heads */
+  --color-ink: #ffffff; /* the page */
+  --color-desk: #f7f7f5; /* tinted areas inside a pane: table heads, wells */
   --color-panel: #ffffff; /* panes */
-  --color-raise: #ebf0f2; /* hover and selected */
-  --color-line: #dce3e6;
-  --color-line-soft: #ebf0f2;
-  --color-line-strong: #b4c1c7;
+  --color-raise: #f3f3f1; /* hover and selected */
+  --color-line: #e4e3df;
+  --color-line-soft: #efeeea;
+  --color-line-strong: #a9aaae;
 
   /* text */
-  --color-text: #12232c;
-  --color-dim: #435660;
-  --color-mute: #5a6c76;
+  --color-text: #141518;
+  --color-dim: #4a4c52;
+  --color-mute: #6c6e74;
 
   /* actions, links and the first series */
-  --color-accent: #0b5f7a;
-  --color-accent-deep: #084a60;
-  --color-accent-soft: #e2f0f4;
+  --color-accent: #141518;
+  --color-accent-deep: #000000;
+  --color-accent-soft: #efefec;
   --color-on-accent: #ffffff;
 
   /* the second series */
-  --color-second: #9e5406;
-  --color-second-soft: #fbefdf;
+  --color-second: #8a5d00;
+  --color-second-soft: #fbf3df;
 
   /* buyers and sellers in an order book */
-  --color-bid: #0a7446;
-  --color-ask: #be2e27;
+  --color-bid: #0f7a4f;
+  --color-ask: #b8322a;
 
-  /* calm and high volatility days. Data colours, the same in both themes */
-  --color-calm: #2b8fd9;
-  --color-storm: #e07f0a;
+  /* calm and high volatility days. Data colours, no blue */
+  --color-calm: #8b8e94;
+  --color-storm: #c77a12;
 
   /* outcomes only */
-  --color-gain: #0a7446;
-  --color-gain-soft: #e3f3ea;
-  --color-loss: #be2e27;
-  --color-loss-soft: #fbe9e7;
-  --color-caution: #8a5a00;
+  --color-gain: #0f7a4f;
+  --color-gain-soft: #e6f3ec;
+  --color-loss: #b8322a;
+  --color-loss-soft: #fbeceb;
+  --color-caution: #8a5d00;
 
   --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
-  /* code only; figures use the sans with tabular numbers */
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* figures and code: one width per digit, a slashed zero */
+  --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --text-xs: 0.875rem;
   --text-xs--line-height: 1.45;
@@ -60,35 +60,42 @@
 
 :root {
   color-scheme: light;
+  /* corners: square paper in light, soft panes in dark */
+  --r-pane: 2px;
+  --r-ctl: 0px;
 }
 
 /* set on <html> before the first paint by the script in lib/theme.ts */
 [data-theme="dark"] {
   color-scheme: dark;
-  /* neutral greys, equal red, green and blue, so no surface leans to a colour */
-  --color-ink: #050505;
-  --color-desk: #171717;
-  --color-panel: #0f0f0f;
-  --color-raise: #222222;
-  --color-line: #2e2e2e;
-  --color-line-soft: #1f1f1f;
-  --color-line-strong: #525252;
-  --color-text: #ededed;
-  --color-dim: #b9b9b9;
-  --color-mute: #999999;
+  --r-pane: 10px;
+  --r-ctl: 7px;
+  /* graphite: near neutral, a hair warm, so long sessions do not glare */
+  --color-ink: #08090a;
+  --color-desk: #0c0d0f;
+  --color-panel: #101113;
+  --color-raise: #16181b;
+  --color-line: #22252a;
+  --color-line-soft: #1a1c20;
+  --color-line-strong: #3a3e44;
+  --color-text: #ecebe8;
+  --color-dim: #b4b1ab;
+  --color-mute: #85827c;
   --color-accent: #ffa028;
   --color-accent-deep: #ffb75c;
-  --color-accent-soft: #2e1f08;
-  --color-on-accent: #0a0a0a;
-  --color-second: #cfcfcf;
-  --color-second-soft: #2a2a2a;
-  --color-bid: #26b089;
-  --color-ask: #f6605c;
-  --color-gain: #26b089;
-  --color-gain-soft: #0b2a21;
-  --color-loss: #f6605c;
-  --color-loss-soft: #341615;
-  --color-caution: #ffe066;
+  --color-accent-soft: rgba(255, 160, 40, 0.12);
+  --color-on-accent: #0b0b0b;
+  --color-second: #cfcdc8;
+  --color-second-soft: #22252a;
+  --color-bid: #34c493;
+  --color-ask: #f2695a;
+  --color-calm: #85827c;
+  --color-storm: #e8a03c;
+  --color-gain: #34c493;
+  --color-gain-soft: rgba(52, 196, 147, 0.13);
+  --color-loss: #f2695a;
+  --color-loss-soft: rgba(242, 105, 90, 0.13);
+  --color-caution: #e8c547;
 }
 
 html,
@@ -111,7 +118,9 @@ body {
 .figure,
 td.num,
 .num {
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
@@ -134,7 +143,7 @@ td.num,
 }
 
 @utility panel {
-  @apply rounded-[8px] border border-line bg-panel p-5 md:p-6;
+  @apply rounded-[var(--r-pane)] border border-line bg-panel p-5 md:p-6;
 }
 @utility panel-title {
   @apply mb-4 text-[18px] font-semibold text-text;
@@ -143,7 +152,7 @@ td.num,
   @apply flex flex-col gap-1.5 text-[14.5px] font-medium text-dim;
 }
 @utility input {
-  @apply w-full min-w-0 rounded-[6px] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
+  @apply w-full min-w-0 rounded-[var(--r-ctl)] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
 }
 /* single line controls share one height; multi line text areas size to their rows or their own height class */
 .input:not(textarea) {
@@ -168,16 +177,16 @@ input[type="file"].input::file-selector-button {
   cursor: pointer;
 }
 @utility btn {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-primary {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-danger {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-ghost {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
 }
 @utility btn-sm {
   @apply h-8 px-3 text-[14px];
@@ -207,7 +216,7 @@ input[type="file"].input::file-selector-button {
   }
 }
 @utility table-wrap {
-  @apply relative overflow-x-auto rounded-[8px] border border-line bg-panel;
+  @apply relative overflow-x-auto rounded-[var(--r-pane)] border border-line bg-panel;
 }
 @utility chip {
   @apply inline-flex items-center rounded-[4px] bg-raise px-2 py-0.5 text-[13px] font-medium text-dim;
@@ -218,7 +227,7 @@ input[type="file"].input::file-selector-button {
 
 /* the plain words under a plot: what it shows and what it cannot tell you */
 @utility note {
-  @apply rounded-[6px] bg-raise px-4 py-3 text-[15px] leading-normal text-text;
+  @apply rounded-[var(--r-ctl)] bg-raise px-4 py-3 text-[15px] leading-normal text-text;
 }
 
 /* multi line inputs keep the input look but size to their rows */

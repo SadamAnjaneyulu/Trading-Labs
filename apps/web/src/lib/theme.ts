@@ -10,7 +10,7 @@ var d=document.documentElement,m=matchMedia("(prefers-color-scheme: dark)");
 function set(){var t;try{t=localStorage.getItem("${KEY}")}catch(e){}
 var dark=t==="dark"||(t==="system"&&m.matches);
 d.dataset.theme=dark?"dark":"light";
-var c=document.querySelector('meta[name="theme-color"]');if(c)c.content=dark?"#0f0f0f":"#ffffff"}
+var c=document.querySelector('meta[name="theme-color"]');if(c)c.content=dark?"#08090a":"#ffffff"}
 set();m.addEventListener("change",set);addEventListener("storage",set);addEventListener("tl:theme",set)})()`;
 
 export function readTheme(): Theme {

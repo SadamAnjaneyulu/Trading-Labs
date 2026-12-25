@@ -1,7 +1,7 @@
-/** Colour scales for heatmaps and surfaces, low to high. They are data, not theme colours, so they are the same in light and dark. */
+/** Colour scales for heatmaps and surfaces, low to high. They are data, not theme colours, so they are the same in light and dark. No blue or violet. */
 export const HEAT = {
-  rainbow: { name: "Rainbow", stops: ["#4662d7", "#36aaf9", "#1ae4b6", "#72fe5e", "#c7ef34", "#faba39", "#f66b19", "#cb2a04"] },
-  viridis: { name: "Viridis", stops: ["#440154", "#443a83", "#31688e", "#21908c", "#35b779", "#8fd744", "#fde725"] },
+  rainbow: { name: "Amber", stops: ["#1b1d21", "#3a3326", "#6b4c1c", "#a8650f", "#e08a1c", "#ffb04d", "#ffe2a8"] },
+  viridis: { name: "Red to green", stops: ["#b8322a", "#d9705f", "#e9b7a9", "#ecebe8", "#a9d8c0", "#4fae84", "#0f7a4f"] },
 } as const;
 export type Heat = keyof typeof HEAT;
 

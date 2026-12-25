@@ -308,7 +308,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       },
     };
     const series = style === "line"
-      ? made.addSeries(LineSeries, { ...options, color: token("accent", "#0b5f7a"), lineWidth: 2 })
+      ? made.addSeries(LineSeries, { ...options, color: token("accent", "#141518"), lineWidth: 2 })
       : made.addSeries(CandlestickSeries, { ...options, upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
     const volume = made.addSeries(HistogramSeries, { priceScaleId: "volume", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
     made.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -316,7 +316,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       color, lineWidth: width, lineStyle: dashed ? LineStyle.Dashed : LineStyle.Solid, title,
       priceLineVisible: false, lastValueVisible: !!title, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
     });
-    const gold = token("second", "#9e5406"), band = token("line-strong", "#b4c1c7"), calm = token("calm", "#2b8fd9"), storm = token("storm", "#e07f0a");
+    const gold = token("second", "#9e5406"), band = token("line-strong", "#b4c1c7"), calm = token("calm", "#8b8e94"), storm = token("storm", "#c77a12");
     const lines = {
       vwap: line(gold, 2, false, "VWAP"), up1: line(band, 1), down1: line(band, 1), up2: line(band, 1, true), down2: line(band, 1, true),
       fast: line(calm, 1), slow: line(storm, 1),
@@ -382,7 +382,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       held.lines[name].setData(indicators?.ema ? ema(closes, length).map((value, i) => ({ time: times[i], value })) : []);
     }
     marks.current?.profile.set(indicators?.profile && studied?.profile ? {
-      profile: studied.profile, inArea: token("accent", "#0b5f7a"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
+      profile: studied.profile, inArea: token("accent", "#141518"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
     } : null);
 
     if (shown.current !== fit) {
@@ -407,7 +407,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     });
   });
   useEffect(() => {
-    marks.current?.boxes.set({ boxes: boxes ?? [], times: at, step, colour: token("accent", "#0b5f7a") });
+    marks.current?.boxes.set({ boxes: boxes ?? [], times: at, step, colour: token("accent", "#141518") });
   });
   const left = live ? barLeft(now, last.at, tf, venue) : null;
   useEffect(() => {
