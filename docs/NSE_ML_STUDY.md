@@ -76,3 +76,24 @@ Percent of price per trade. Cost is 0.053.
   FII put change (-0.04, -0.05) kept their sign. All are small.
 - **Overnight gap.** The calls lost 0.035% a day in the gap in the first half and gained 0.030% in the second, so
   more of the move may now happen before the open. Weak evidence: it includes the market's usual overnight drift.
+
+## Two changes to the ridge line: all fail
+
+The owner approved them on a card after reading the diagnosis. Rules and code were committed before the run
+(`services/engine/engine/nse_ml_retry.py`, run 51714000313). Same days, rows, cost and pass marks. Every column is
+1,645 trades, one a session.
+
+| | First model | Last 750 sessions only | Target: move over the day's range | Both |
+|---|---:|---:|---:|---:|
+| Return | +24.5% | +13.8% | -82.7% | -50.2% |
+| Sharpe | 0.26 | 0.15 | -0.87 | -0.53 |
+| Profit factor | 1.05 | 1.03 | 0.85 | 0.90 |
+| Win rate | 50.6% | 49.4% | 46.6% | 48.8% |
+| Max drawdown | 34.5% | 57.4% | 93.2% | 54.1% |
+| Points after cost | +601 | -5,228 | -14,482 | -9,538 |
+| Return, first half | +34.4% | +61.9% | -38.7% | -22.8% |
+| Return, second half | -9.8% | -48.1% | -44.0% | -27.5% |
+| Passes | no | no | no | no |
+
+"The day's range" is the range of the day the call is made, which is known that evening. That makes 7 tries on these
+days. The 160 unseen sessions are still unopened.
