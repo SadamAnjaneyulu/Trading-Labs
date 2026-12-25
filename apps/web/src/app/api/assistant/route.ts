@@ -6,13 +6,13 @@ import { agentEnv } from "@/lib/agentEnv";
 import { dbMeter } from "@/lib/meterDb";
 import { lessonsFor } from "@/lib/lessonsDb";
 import { runCard, runOpenCards } from "@/lib/runCard";
-import { readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
+import { readImage, readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
 import { saysRun } from "@/lib/research/setups";
 import { STOPPED } from "@/lib/chatView";
-import { MAX_PAPER_CHARS } from "@/lib/researchPaper";
+import { MAX_IMAGE_CHARS, MAX_PAPER_CHARS } from "@/lib/researchPaper";
 
 // Model and research tool calls share the function runtime.
 export const maxDuration = 300;
@@ -21,7 +21,9 @@ const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max
   /** An earlier question the user edited. It and what followed are replaced. */
   replace: z.number().int().positive().optional(),
   /** The text of an attached paper, read in the browser. It is used once and not stored. */
-  paper: z.object({ name: z.string().trim().min(1).max(200), text: z.string().max(MAX_PAPER_CHARS), note: z.string().max(2_000) }).optional(),
+  paper: z.object({ name: z.string().trim().min(1).max(200), text: z.string().max(MAX_PAPER_CHARS), note: z.string().max(2_000),
+    /** An attached picture instead of text: a small JPEG, PNG or WebP made in the browser. Used once and not stored. */
+    image: z.string().max(MAX_IMAGE_CHARS).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/).optional() }).optional(),
   /** The id of a test card the user pressed Run on. */
   card: z.uuid().optional(),
   /** The page reads the answer while it is written, one JSON object per line. */
@@ -45,6 +47,8 @@ export async function POST(req: Request) {
     const lessons = paper ? [] : await lessonsFor(userId, parsed.data.question);
     const work = parsed.data.card
       ? runCard(userId, chatId, parsed.data.card, live?.step)
+      : paper?.image
+      ? readImage({ name: paper.name, image: paper.image }, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : paper
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readPaper } from "@/lib/ai";
+import { readImage, readPaper } from "@/lib/ai";
 import { excerpt, parseReading, testRequest } from "@/lib/researchPaper";
 
 const version = { name: "Last half hour", paper_says: "The first half hour predicts the last.", market: "NIFTY", bar: "30m", entry: "buy at 15:00 if the first half hour rose", exit: "session close", my_choices: "", testable: true, why_not: "" };
@@ -42,5 +42,23 @@ describe("attached paper", () => {
   it("says so when a file has no text to read", async () => {
     const r = await readPaper({ name: "scan.pdf", text: "  " }, "", { GROQ_API_KEY: "k" }, async () => reply(json));
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("scanned") });
+  });
+
+  it("sends a picture only to Gemini, beside the text, and reads it like a paper", async () => {
+    const sent: { url: string; body: { model: string; messages: { content: unknown }[] } }[] = [];
+    const f: typeof fetch = async (u, init) => { sent.push({ url: String(u), body: JSON.parse(String(init?.body)) }); return reply(json); };
+    const image = "data:image/jpeg;base64,AAAA";
+    const r = await readImage({ name: "chart.png", image }, "what rule is drawn", { GROQ_API_KEY: "k", GEMINI_API_KEY: "g" }, f);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toContain("generativelanguage.googleapis.com");
+    const user = sent[0].body.messages.at(-1)!.content as { type: string; image_url?: { url: string } }[];
+    expect(user.map((p) => p.type)).toEqual(["text", "image_url"]);
+    expect(user[1].image_url?.url).toBe(image);
+    expect(r.ok && r.text).toContain("Check the rules against the picture.");
+  });
+
+  it("says so when there is no model that sees pictures", async () => {
+    const r = await readImage({ name: "chart.png", image: "data:image/png;base64,AAAA" }, "", { GROQ_API_KEY: "k" }, async () => reply(json));
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("Gemini") });
   });
 });

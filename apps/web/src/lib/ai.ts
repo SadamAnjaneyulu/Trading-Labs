@@ -21,7 +21,7 @@ import { studyNote } from "./studyAsk";
 import { wholeRule } from "./wholeRule";
 import { CARD_TEXT, isCard } from "./card";
 import { STOPPED } from "./chatView";
-import { excerpt, parseReading, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
+import { excerpt, parseReading, READ_IMAGE_PROMPT, READ_PROMPT, readingText, type PaperReading } from "./researchPaper";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type { Provider } from "./agentProviders";
@@ -342,8 +342,10 @@ const isGemini = (p: Provider) => p === "gemini" || p === "gemini_lite";
  * Gemini refuses a tool call it did not sign, such as one another model made earlier in this question, unless it
  * carries Google's documented stand in. The other providers do not know the field at all.
  */
-function forProvider(messages: WireMessage[], provider: Provider): WireMessage[] {
+function forProvider(messages: WireMessage[], provider: Provider): unknown[] {
   return messages.map((m) => {
+    // A picture goes as a second part of the message, in the shape the OpenAI style endpoints read.
+    if (m.role === "user" && m.image) return { role: "user", content: [{ type: "text", text: m.content }, { type: "image_url", image_url: { url: m.image } }] };
     if (m.role !== "assistant" || !("tool_calls" in m) || !m.tool_calls) return m;
     const calls = (m.tool_calls as ToolCall[]).map(({ extra_content, ...c }, i) => {
       if (!isGemini(provider)) return c;
@@ -738,6 +740,30 @@ export async function readPaper(paper: { name: string; text: string }, note: str
   }
   const status = [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ");
   return fail(status ? `${status}. Wait a minute and attach it again.` : "The paper could not be turned into rules. Attach it again, or paste the method section as your message.");
+}
+
+/** An attached picture, read like a paper. Only Gemini sees pictures here, so only Gemini is asked. */
+export async function readImage(picture: { name: string; image: string }, note: string, env: Env, fetcher: typeof fetch = fetch, wait: typeof pause = pause, meter?: Meter): Promise<AgentReply> {
+  const fail = (error: string): AgentReply => ({ ok: false, error, steps: [] });
+  const ts = targets(env).filter((t) => isGemini(t.provider));
+  if (!ts.length) return fail("Reading a picture needs the Gemini key, and it is not set on the server.");
+  const messages: WireMessage[] = [
+    { role: "system", content: READ_IMAGE_PROMPT },
+    { role: "user", content: `${note ? `What I want from it: ${note.slice(0, 1_000)}\n\n` : ""}Picture "${picture.name}".`, image: picture.image },
+  ];
+  const health: Health = { dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() };
+  const deadline = Date.now() + AI_SETTINGS.questionBudgetMs;
+  for (let tries = 0; tries < 2; tries++) {
+    const got = await callAny(ts, health, messages, null, fetcher, deadline, wait, undefined, meter);
+    if (!got) break;
+    const reading = parseReading(got.reply.content);
+    if (!reading) continue;
+    const result: PaperReading = { ...reading, name: picture.name, read: 1, total: 1 };
+    return { ok: true, text: readingText(result).replace("I read the whole text. Check the rules against the paper.", "Check the rules against the picture."),
+      providers: [got.provider], steps: [{ tool: "read_paper", args: { name: picture.name }, ok: true, result }] };
+  }
+  const status = [...health.problems].map(([p, m]) => `${PROVIDER_NAMES[p]} ${m}`).join(". ");
+  return fail(status ? `${status}. Wait a minute and attach it again.` : "The picture could not be turned into rules. Attach it again, or type what it shows.");
 }
 
 /** Ask the agent. It may call tools for up to maxSteps model calls, then must answer in words. */

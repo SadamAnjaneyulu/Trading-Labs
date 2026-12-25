@@ -10,12 +10,15 @@ export function estimateTokens(text: string): number {
 
 type Call = { id: string; type: "function"; function: { name: string; arguments: string } };
 export type WireMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system" | "user"; content: string; /** A picture as a data URL, sent beside the text where the model can see. */ image?: string }
   | { role: "assistant"; content: string; tool_calls?: Call[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
+/** About what one picture costs in Gemini's count. */
+export const IMAGE_TOKENS = 300;
+
 const size = (m: WireMessage) =>
-  6 + estimateTokens(m.content) + ("tool_calls" in m && m.tool_calls ? m.tool_calls.reduce((n, c) => n + 6 + estimateTokens(c.function.name + c.function.arguments), 0) : 0);
+  6 + estimateTokens(m.content) + ("image" in m && m.image ? IMAGE_TOKENS : 0) + ("tool_calls" in m && m.tool_calls ? m.tool_calls.reduce((n, c) => n + 6 + estimateTokens(c.function.name + c.function.arguments), 0) : 0);
 export const messagesTokens = (ms: WireMessage[]) => ms.reduce((n, m) => n + size(m), 0);
 
 const CUT = "\n[Cut to fit the model's limit. The page shows the full result.]";

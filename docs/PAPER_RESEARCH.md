@@ -6,6 +6,10 @@ Choose **Strategies → Test an idea**. Describe the instrument, rules, bar size
 
 Use **Save as strategy** on your message, choose a name and market, and review the notes. This creates an Idea record without attaching unverified results. The research ledger holds the runs. Use **Enter strategy manually** for direct entry and **Performance** for saved trade histories.
 
+## Attach a paper or a picture
+
+The **+** beside Send in the agent chat takes a PDF, a text file or a picture (PNG, JPEG or WebP). A PDF's text is taken out in the browser, so the file is never uploaded. A picture is shrunk in the browser to a JPEG of at most 1600 pixels a side and sent once with the question. It is not stored. Only Gemini reads pictures here, so a picture needs the Gemini key, and Google's free plan may use what it is sent to improve its products. Either way the agent lists up to four ways to test what it read, and nothing is tested until you press one.
+
 ## Follow or replay the market
 
 In **Markets → Past days** choose **Recorded volatility** or **Recorded order book**. **Live feed** polls for your latest snapshot every five seconds. For Groww, connect through [Data → Groww live](GROWW_LIVE.md) to collect in the cloud and save to the storage bucket. The [optional runner](../services/quotes/MARKET.md) supports Groww and Zerodha. The latest snapshot per owner, provider, instrument and chart is stored in Postgres. Quotes older than 30 seconds for depth or 90 seconds for IV are marked stale. A receipt time tells you when the collector saw the response. Individual quotes can be older.
