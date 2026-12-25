@@ -59,3 +59,8 @@ export async function niftyRecent(userId: string): Promise<{ nifty: SessionBar[]
   const [nifty, vix] = await Promise.all([recentSessions(userId, "NIFTY"), recentSessions(userId, "INDVIX")]);
   return nifty && vix ? { nifty, vix } : undefined;
 }
+
+/** The same for a tab that reads one series: India only, and nothing for other markets. */
+export async function withRecent(userId: string, { market, symbol }: { market: string; symbol: string }): Promise<{ recent?: SessionBar[] }> {
+  return market === "nse" || market === "bse" ? { recent: await recentSessions(userId, breezeCode(symbol)) } : {};
+}

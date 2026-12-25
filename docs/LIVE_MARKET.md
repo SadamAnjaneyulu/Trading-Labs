@@ -21,7 +21,7 @@ The engine needs matching one-minute history for the selected index, stock short
 
 ## Live and stored data
 
-Live pages show data up to now. Stored history holds what was last downloaded, and nothing downloads it daily. So the live forecasts (the 9:15 card, during the day, next 15 minutes, past day levels and Next session) read the latest finished sessions, up to 12 weekdays, from the signed in person's ICICI login and add them to the stored days for that request only. Nothing is written to storage. They are added only when they join on to the last stored day, so a gap is never skipped over. Without a login, or if ICICI fails, only stored days are used and the date they end on is shown. The GARCH, Monte Carlo and VIX tabs do not get this top-up yet.
+Live pages show data up to now. Stored history holds what was last downloaded, and nothing downloads it daily. So the live forecasts (the 9:15 card, during the day, next 15 minutes, past day levels and Next session) read the latest finished sessions, up to 12 weekdays, from the signed in person's ICICI login and add them to the stored days for that request only. Nothing is written to storage. They are added only when they join on to the last stored day, so a gap is never skipped over. Without a login, or if ICICI fails, only stored days are used and the date they end on is shown. The stored-days GARCH and Monte Carlo pages get the same top-up for India; the VIX tab does not. A held back window still stops them.
 
 ## Charts
 
@@ -60,7 +60,7 @@ Opened under the chart on the Day view. It reads finished sessions only (stored,
 
 ## GARCH
 
-It reads stored past sessions, never today and never a held back out of sample window, so it works with the market closed. The maths is in `services/engine/engine/garch.py`, on the GARCH(1,1) fit in `options.py`. It forecasts the size of the next move, not its direction.
+It reads finished past sessions (stored ones, plus for India the latest from ICICI), never today and never a held back out of sample window, so it works with the market closed. The maths is in `services/engine/engine/garch.py`, on the GARCH(1,1) fit in `options.py`. It forecasts the size of the next move, not its direction.
 
 - **3D bars.** One bar is the size of the real move in one equal part of one session (25 minutes for India, 30 for US shares, 60 for crypto and US futures). A day is a high volatility day when its forecast is above the volatility of the whole period, so no threshold was picked by hand. The line is the daily forecast scaled to one bar: `σ × √(mean squared bar move ÷ mean squared daily move)`. Overnight gaps count in the forecast and have no bar.
 - **Bands.** Each day's move inside ±2σ, once with one constant volatility and once with that day's GARCH forecast. The fit has seen these days.
