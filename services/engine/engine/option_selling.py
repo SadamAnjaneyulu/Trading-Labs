@@ -98,7 +98,7 @@ WF_FROM, WF_MIN = 2019, 20
 FAR_DAYS = 45                     # option expiries further than this from a session are not read
 ROOT = math.sqrt(2 / math.pi)
 COLS = ["session_date", "instrument", "symbol", "expiry", "option_type", "strike", "open", "high", "low", "close",
-        "settle", "volume"]
+        "settle", "volume", "open_interest", "change_in_oi"]
 
 
 def combos() -> list[tuple]:
@@ -116,11 +116,14 @@ class Book:
     """One index's F&O rows, sorted by (day, expiry, strike), with slices for each (day, expiry) of options."""
 
     def __init__(self, fut: dict, day: np.ndarray, exp: np.ndarray, strike: np.ndarray, call: np.ndarray,
-                 close: np.ndarray, settle: np.ndarray, volume: np.ndarray):
+                 close: np.ndarray, settle: np.ndarray, volume: np.ndarray, oi: np.ndarray | None = None,
+                 doi: np.ndarray | None = None):
         self.fut = fut                                  # {day: {expiry: (open, high, low, close)}}
         order = np.lexsort((call, strike, exp, day))
         self.day, self.exp, self.strike, self.call = day[order], exp[order], strike[order], call[order]
         self.close, self.settle, self.volume = close[order], settle[order], volume[order]
+        self.oi = (oi if oi is not None else np.full(len(day), np.nan))[order]
+        self.doi = (doi if doi is not None else np.full(len(day), np.nan))[order]
         self.slices: dict[tuple[int, int], slice] = {}
         if len(order):
             cut = np.flatnonzero((np.diff(self.day) != 0) | (np.diff(self.exp) != 0)) + 1
@@ -130,13 +133,14 @@ class Book:
         self.expiries = sorted({e for (_, e) in self.slices})
 
     def chain(self, day: int, expiry: int) -> dict | None:
-        """{strike: {"C": (close, settle, volume), "P": (...)}} for one day and expiry."""
+        """{strike: {"C": (close, settle, volume, open interest, change in it), "P": (...)}} for one day and expiry."""
         sl = self.slices.get((day, expiry))
         if sl is None:
             return None
         out: dict[float, dict] = {}
-        for k, c, cl, se, v in zip(self.strike[sl], self.call[sl], self.close[sl], self.settle[sl], self.volume[sl]):
-            out.setdefault(float(k), {})["C" if c else "P"] = (float(cl), float(se), float(v))
+        for k, c, cl, se, v, oi, doi in zip(self.strike[sl], self.call[sl], self.close[sl], self.settle[sl],
+                                             self.volume[sl], self.oi[sl], self.doi[sl]):
+            out.setdefault(float(k), {})["C" if c else "P"] = (float(cl), float(se), float(v), float(oi), float(doi))
         return out
 
 
@@ -170,8 +174,9 @@ def load(lake: Lake, symbol: str) -> Book:
         keep = (~is_fut) & np.array([x in ("CE", "PE") for x in kind], dtype=bool) & (e - d <= FAR_DAYS) & (e >= d)
         idx = np.flatnonzero(keep)
         parts.append((d[idx], e[idx], _num(t, "strike")[idx], np.array([kind[i] == "CE" for i in idx], dtype=bool),
-                      c[idx], _num(t, "settle")[idx], _num(t, "volume")[idx]))
-    joined = [np.concatenate([p[i] for p in parts]) for i in range(7)]
+                      c[idx], _num(t, "settle")[idx], _num(t, "volume")[idx], _num(t, "open_interest")[idx],
+                      _num(t, "change_in_oi")[idx]))
+    joined = [np.concatenate([p[i] for p in parts]) for i in range(9)]
     return Book(fut, *joined)
 
 

@@ -40,7 +40,7 @@ def made_up(seed=1):
         for e in sorted(x for x in monthly if x >= day)[:2]:
             rows.append({"session_date": day, "instrument": "future", "symbol": "NIFTY", "expiry": e,
                          "option_type": "", "strike": None, "open": o, "high": h, "low": l, "close": c,
-                         "settle": c, "volume": 100.0})
+                         "settle": c, "volume": 100.0, "open_interest": 1000.0, "change_in_oi": 0.0})
         for e in sorted(set([x for x in thursdays if x >= day][:2]) | set(sorted(x for x in monthly if x >= day)[:2])):
             left = days.index(e) - i
             for k in range(-20, 21):
@@ -49,7 +49,8 @@ def made_up(seed=1):
                     p = bs(price, K, 1.2 * vol ** 2 * left, right == "CE")
                     rows.append({"session_date": day, "instrument": "option", "symbol": "NIFTY", "expiry": e,
                                  "option_type": right, "strike": K, "open": p, "high": p, "low": p, "close": p,
-                                 "settle": p, "volume": 10.0})
+                                 "settle": p, "volume": 10.0,
+                                 "open_interest": float(rng.integers(100, 5000)), "change_in_oi": 0.0})
     return rows
 
 
