@@ -1,23 +1,25 @@
 """Temporary: rebuild one stored run's trades from the 1 minute files, with code that shares nothing with the engine.
 Prints counts and hashes only. No prices and no profit figures: these logs are public."""
-import hashlib, os
+import hashlib, io, os
 from collections import defaultdict
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
-import pyarrow.fs as fs
+import boto3
+from botocore.config import Config
 import pyarrow.parquet as pq
 
 NY = ZoneInfo("America/New_York")
 END = datetime(2025, 6, 25, 22, tzinfo=timezone.utc)  # built-on days only, so no held back day is read
-s3 = fs.S3FileSystem(access_key=os.environ["KEY"], secret_key=os.environ["SECRET"], region="us-east-1",
-                     endpoint_override=f"https://{os.environ['NS']}.s3.hf.co")
+# the Hugging Face S3 gateway refuses HEAD, so read whole objects, as the site does
+s3 = boto3.client("s3", region_name="us-east-1", endpoint_url=f"https://{os.environ['NS']}.s3.hf.co",
+                  aws_access_key_id=os.environ["KEY"], aws_secret_access_key=os.environ["SECRET"],
+                  config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                                request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 days = defaultdict(dict)
 for year in range(2021, 2026):
-    path = f"{os.environ['BUCKET']}/lake/bars/market=cme/symbol=NQ/timeframe=1m/year={year}/data.parquet"
-    if s3.get_file_info(path).type == fs.FileType.NotFound:
-        continue
-    with s3.open_input_file(path) as f:
-        t = pq.read_table(f, columns=["ts", "session_date", "open", "high", "low", "close"], filters=[("ts", "<", END)])
+    key = f"lake/bars/market=cme/symbol=NQ/timeframe=1m/year={year}/data.parquet"
+    body = io.BytesIO(s3.get_object(Bucket=os.environ["BUCKET"], Key=key)["Body"].read())
+    t = pq.read_table(body, columns=["ts", "session_date", "open", "high", "low", "close"], filters=[("ts", "<", END)])
     for ts, d, o, h, l, c in zip(*(t[n].to_pylist() for n in t.column_names)):
         ny = ts.astimezone(NY)
         m = ny.hour * 60 + ny.minute - 570
