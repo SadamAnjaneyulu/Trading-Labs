@@ -116,6 +116,13 @@ function Forecasts({ views, view, show, children }: { views: [View, string][]; v
 }
 
 /** `share` is the ICICI code of a stock, which has a live price and book of its own. */
+/** Time left to the 15:30 close on an Indian session, as hours and minutes. */
+function closeIn(now: number, venue: Venue): string {
+  const [h, m] = clock(now, venue).split(":").map(Number);
+  const left = Math.max(0, 15 * 60 + 30 - (h * 60 + m));
+  return left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min` : `${left} min`;
+}
+
 export function SessionPanel({venue, query, profile, name, paused, share = ""}: {
   venue: Venue; query: string; profile: string; name: string; paused: boolean; share?: string;
 }) {
@@ -128,6 +135,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const [on, flip, setOverlays] = useOverlays();
   const [indicators, flipIndicator, setIndicators] = useIndicators();
   const [view, show] = useState<View | "">("");
+  const [monitor, setMonitor] = useState(false);
+  useEffect(() => { try { setMonitor(localStorage.getItem("tl-monitor") === "1"); } catch { /* keep it closed */ } }, []);
+  const showMonitor = (open: boolean) => { setMonitor(open); try { localStorage.setItem("tl-monitor", open ? "1" : "0"); } catch { /* nothing to remember it in */ } };
   const [now, setNow] = useState(0);
   useEffect(() => {
     setNow(Date.now());
@@ -321,7 +331,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         : <>{past && `Last session, ${day}: `}{liveLine({price: newest, open: bars[0].open, regime: gap ? "Missing bars" : regime, high: upper, low: lower, past: shut || stored})}</>}</span>
       <span className="num flex-none text-caption font-normal text-mute">{clock(last.at + minute, venue)}</span>
     </h2>
-    <div className="space-y-3">
+    <div className={monitor ? "grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]" : ""}>
+    <div className="min-w-0 space-y-3">
+      <div className="flex justify-end"><button type="button" className="btn btn-sm" aria-expanded={monitor} onClick={() => showMonitor(!monitor)}>{monitor ? "Hide live monitor" : "Live monitor"}</button></div>
       {drawn.length > 0 && <PriceChart bars={drawn} fine={fine} style={choice.style} tf={choice.tf} venue={venue} live={!stored} levels={levels} boxes={boxes}
         drawKey={`${venue}:${asked.get("product")}:${asked.get("symbol")}`}
         fit={`${query}:${choice.tf}:${history.data ? "all" : "day"}`}
@@ -339,6 +351,28 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         </div>}/>}
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
       {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}
+    </div>
+    {monitor && (
+      <aside aria-label="Live monitor" className="h-fit rounded-[var(--r-pane)] border border-line bg-panel">
+        <div className="flex items-center justify-between border-b border-line px-3.5 py-2">
+          <h3 className="text-label font-semibold">Live monitor</h3>
+          <button type="button" className="btn-ghost btn-sm !px-2" aria-label="Close the live monitor" onClick={() => showMonitor(false)}>×</button>
+        </div>
+        <dl className="num divide-y divide-line-soft text-body">
+          {([
+            ["Session", shut ? "closed" : venue === "india" ? `${closeIn(now, venue)} to the close` : state],
+            ["Price", price(newest)],
+            ["From the open", gap ? "n/a" : `${change > 0 ? "+" : ""}${pct01(change, 2)}`],
+            ["To upper level", upper ? `${pct01(upper / newest - 1, 2)} (${price(upper)})` : "off"],
+            ["To lower level", lower ? `${pct01(lower / newest - 1, 2)} (${price(lower)})` : "off"],
+            ["Previous close", previous ? `${price(previous.close)} (${pct01(newest / previous.close - 1, 2)})` : "n/a"],
+            ["First 15 min", !gap && bars.length >= 15 ? `${price(lo)} to ${price(hi)}` : "n/a"],
+          ] as [string, string][]).map(([k, v]) => (
+            <div key={k} className="flex items-baseline justify-between gap-3 px-3.5 py-2"><dt className="font-sans text-label text-mute">{k}</dt><dd className="text-right">{v}</dd></div>
+          ))}
+        </dl>
+      </aside>
+    )}
     </div>
     <Note>{basis.length ? basis.join(" ") : shut ? "The session is over." : "Turn on a line above to see it on the chart, with what it rests on."} {!delayed && !shut && explanation}</Note>
     {full}
