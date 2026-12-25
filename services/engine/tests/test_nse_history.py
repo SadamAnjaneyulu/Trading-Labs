@@ -1,5 +1,6 @@
 """The NSE puller against made up files: no network and no real prices."""
 import gzip
+import http.client
 import io
 import json
 import zipfile
@@ -227,3 +228,56 @@ def test_the_site_reads_coverage_and_no_market_data(tmp_path, monkeypatch):
     got = TestClient(app).get("/lake/nse").json()
     assert got["datasets"]["fo"] == {"days": 2, "first": "2024-07-05", "last": "2024-07-08", "missing_weekdays_inside": 0, "bad": 0}
     assert got["as_of"] and "NIFTY" not in json.dumps(got)
+
+
+def test_a_download_cut_half_way_is_asked_again():
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise http.client.IncompleteRead(b"half", 10)
+        return 200, b"whole", None
+
+    assert nh.Client(get=get, sleep=lambda s: None).fetch("u") == (b"whole", None) and len(calls) == 2
+
+
+def test_title_dates_are_read_however_written():
+    for line in ('"... as on Dec 23, 2026",,,', "as on December 23,2026", 'as on Dec 23,"2026""""",,,', "as on 23-Dec-2026", "as on 23/12/2026"):
+        assert nh.title_date(line) == date(2026, 12, 23), line
+    assert nh.title_date("Participant wise open interest") is None
+
+
+def test_verify_finds_a_wrong_day_title_and_prints_no_positions(tmp_path):
+    lake = Lake(str(tmp_path))
+
+    nh.download(lake, client(FakeNse(SESSIONS)), nh.DATASETS, date(2024, 7, 20), since=date(2024, 7, 5), say=quiet)
+    # a file stored before the loader compared title dates
+    lake.store.put(nh.raw_key("participant_oi", date(2024, 7, 8)),
+                   gzip.compress(participant_file(date(2024, 7, 5), "participant_oi")))
+    nh.rebuild(lake, say=quiet)
+    said = []
+    nh.verify(lake, say=said.append)
+    text = "\n".join(said)
+    assert "participant_oi: 2 files, 1 with another day's title" in text and "2024-07-08 holds 2024-07-05" in text
+    assert "participant_vol: 2 files, 0 with another day's title" in text
+    assert "2024-07 udiff future oi" in text and "2024-07 legacy option volume" in text
+    assert "NIFTY" not in text
+
+
+def test_a_participant_file_of_another_day_is_not_stored():
+    old = participant_file(date(2024, 7, 5), "participant_oi").replace(b"Jul 05, 2024", b"Jul 05 2024")
+    assert nh.check("participant_oi", date(2024, 7, 5), old)[1] == 5
+    with pytest.raises(nh.OtherDay):
+        nh.check("participant_oi", date(2024, 7, 8), old)
+
+
+def test_web_pages_instead_of_files_end_the_run(tmp_path):
+    fake_calls = []
+
+    def get(url):
+        fake_calls.append(url)
+        return 200, b"<!DOCTYPE html><html></html>", None
+
+    r = nh.download(Lake(str(tmp_path)), nh.Client(get=get, sleep=lambda s: None), nh.DATASETS, TODAY, say=quiet)
+    assert "web pages" in r["stopped"] and len(fake_calls) == 3

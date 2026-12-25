@@ -42,4 +42,5 @@ The Data page shows admins (`ADMIN_EMAILS`) the days and date range stored for e
 
 From the Actions tab: `sample` first (stores nothing), then `download`. A run stops itself before GitHub's six hour
 limit; run `download` again to continue or to add new days. Each run ends by rebuilding the clean tables from every
-raw copy. A day NSE answers with another day's file (it does this for some holidays) is not stored.
+raw copy. `verify` then checks gaps, participant files' title dates and the units, and prints dates and ratios only.
+A day NSE answers with another day's file (it does this for some holidays) is not stored.
