@@ -16,7 +16,7 @@ import { lotWarning } from "@/lib/baseCosts";
 import { openRequest } from "@/lib/runAccess";
 import { followAnswer } from "@/lib/answerStream";
 import { ErrorNote } from "./ui";
-import { MAX_PAPER_CHARS, testRequest } from "@/lib/paperRequest";
+import { MAX_IMAGE_CHARS, MAX_PAPER_CHARS, testRequest } from "@/lib/paperRequest";
 import type { PaperReading } from "@/lib/researchPaper";
 import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
@@ -29,8 +29,8 @@ import { Icon } from "./Icon";
 
 export type { Msg };
 
-/** An attached paper: its text, read in the browser, and what the user typed with it. */
-export type Paper = { name: string; text: string; note: string };
+/** An attached paper or picture: its text read in the browser (or a shrunk copy of the picture), and what the user typed with it. */
+export type Paper = { name: string; text: string; note: string; image?: string };
 
 type Live = { msgs: Msg[]; busy: boolean; opening: boolean; err: string | null; more: boolean;
   /** Set when reading it from the server gave up, with the question whose reply was lost, if any. Opening the chat tries again. */
@@ -442,6 +442,30 @@ async function paperText(file: File): Promise<string> {
   return text.slice(0, MAX_PAPER_CHARS);
 }
 
+const PICTURE = /^image\/(png|jpeg|webp)$/;
+const LONGEST_SIDE = 1600;
+
+/** A picture shrunk in the browser to a JPEG of at most 1600 pixels a side, so the request stays small. */
+async function pictureData(file: File): Promise<string> {
+  if (file.size > 20_000_000) throw new Error("That picture is over 20 MB. Attach a smaller one.");
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser could not read that picture.");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  for (const quality of [0.85, 0.7, 0.55]) {
+    const url = canvas.toDataURL("image/jpeg", quality);
+    if (url.length <= MAX_IMAGE_CHARS) return url;
+  }
+  throw new Error("That picture is too detailed to send. Crop it and attach it again.");
+}
+
 /** One button for each version the desk can run. Pressing it sends the rule in full as the user's message. */
 function PaperTests({ result, busy, onTest }: { result: unknown; busy: boolean; onTest: (q: string) => void }) {
   const r = result as PaperReading | undefined;
@@ -462,8 +486,8 @@ function PaperTests({ result, busy, onTest }: { result: unknown; busy: boolean; 
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
   const { chatId, msgs, busy, opening, err, more, send, editCard, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
   const [copied, setCopied] = useState<number | null>(null);
-  /** A paper picked but not yet sent. */
-  const [paper, setPaper] = useState<{ name: string; text: string } | null>(null);
+  /** A paper or picture picked but not yet sent. */
+  const [paper, setPaper] = useState<{ name: string; text: string; image?: string } | null>(null);
   const [reading, setReading] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   /** The sent question being rewritten. */
@@ -495,14 +519,15 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
     const note = text.trim();
     setText("");
     setPaper(null);
-    send(`Attached paper: ${paper.name}${note ? `\n${note}` : ""}`, { paper: { ...paper, note } });
+    send(`${paper.image ? "Attached picture" : "Attached paper"}: ${paper.name}${note ? `\n${note}` : ""}`, { paper: { ...paper, note } });
   };
 
   const attach = async (picked: File | undefined) => {
     if (!picked) return;
     setReading(true);
     try {
-      setPaper({ name: picked.name.slice(0, 200), text: await paperText(picked) });
+      const name = picked.name.slice(0, 200) || "picture";
+      setPaper(PICTURE.test(picked.type) ? { name, text: "", image: await pictureData(picked) } : { name, text: await paperText(picked) });
     } catch (e) {
       setErr(e instanceof Error && e.message ? e.message : "That file could not be read.");
     } finally {
@@ -678,15 +703,18 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               {ideaExample ? "Ask the agent" : "Send"}
             </button>
           )}
-          <input ref={file} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} />
+          <input ref={file} type="file" accept=".pdf,.txt,.md,image/png,image/jpeg,image/webp" hidden onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} />
           {paper ? (
             <span className="flex min-w-0 items-center gap-2 text-label text-dim">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {paper.image && <img src={paper.image} alt="" className="size-8 shrink-0 rounded-[var(--r-ctl)] border border-line object-cover" />}
               <span className="truncate">{paper.name}</span>
               <button type="button" onClick={() => setPaper(null)} className="btn-ghost btn-sm">Remove</button>
             </span>
           ) : (
-            <button type="button" onClick={() => file.current?.click()} disabled={reading || busy} className="btn btn-sm">
-              {reading ? "Reading" : "Attach paper"}
+            <button type="button" onClick={() => file.current?.click()} disabled={reading || busy} className="btn btn-sm !px-2.5"
+              aria-label="Attach a PDF, text file or picture" title="Attach a PDF, text file or picture">
+              {reading ? "Reading" : <span aria-hidden className="text-lead leading-none">+</span>}
             </button>
           )}
           {ideaExample && !text && (
