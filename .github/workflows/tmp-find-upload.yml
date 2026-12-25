@@ -1,5 +1,5 @@
 name: "Temporary: find uploaded files"
-# Lists names and sizes in the data bucket. It reads no file contents. Removed after one run.
+# Shows the shape of the uploaded ES and NQ zips: file names, column names, row format with digits masked. Removed after use.
 permissions:
   contents: read
 on:
@@ -18,28 +18,53 @@ jobs:
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q boto3
+      - run: pip install -q boto3 zstandard pyarrow
       - run: |
-          python - <<'PY'
-          import os, re, boto3
+          cat > /tmp/look.py <<'PY'
+          import io, json, os, re, zipfile, gzip, boto3, zstandard
           from botocore.config import Config
           s3 = boto3.client("s3", endpoint_url=os.environ["S3_ENDPOINT"], region_name="us-east-1", config=Config(
               s3={"addressing_style": "path"}, request_checksum_calculation="when_required", response_checksum_validation="when_required"))
-          groups, shown = {}, []
-          for page in s3.get_paginator("list_objects_v2").paginate(Bucket=os.environ["BUCKET"]):
-              for o in page.get("Contents", []):
-                  key, parts = o["Key"], o["Key"].split("/")
-                  head = "/".join(parts[:3]) if len(parts) > 3 else "/".join(parts[:-1]) or "(top)"
-                  g = groups.setdefault(head, [0, 0, o["LastModified"]])
-                  g[0] += 1; g[1] += o["Size"]; g[2] = max(g[2], o["LastModified"])
-                  ours = re.match(r"(lake/)?(bars/market=(nse|bse|nse_breeze|bse_breeze)/|options/|raw/(groww|dhan|nse)|quality/|catalog/|inbox/)", key)
-                  if not ours and len(shown) < 200 and (re.search(r"(?i)(^|[^a-z])(m?es|m?nq)([^a-z]|$)|1s|sec|cme|ohlcv", key) or not key.startswith("lake/")):
-                      shown.append((key, o["Size"], o["LastModified"]))
-          print("folders (files, MB, newest):")
-          for head in sorted(groups):
-              n, size, newest = groups[head]
-              print(f"  {head}: {n}, {size / 1e6:.1f}, {newest:%Y-%m-%d %H:%M}")
-          print("possible uploads:")
-          for key, size, at in shown:
-              print(f"  {key} | {size / 1e6:.1f} MB | {at:%Y-%m-%d %H:%M}")
+          bucket = os.environ["BUCKET"]
+          keys = [o["Key"] for o in s3.list_objects_v2(Bucket=bucket, Prefix="lake/")["Contents"] if o["Key"].endswith(".zip")]
+          mask = lambda t: re.sub(r"\d", "9", t)[:200]
+          for key in keys:
+              print("=====", key)
+              s3.download_file(bucket, key, "/tmp/in.zip")
+              with zipfile.ZipFile("/tmp/in.zip") as z:
+                  infos = [i for i in z.infolist() if not i.is_dir()]
+                  print(f"{len(infos)} files, {sum(i.file_size for i in infos) / 1e9:.2f} GB unpacked")
+                  for i in infos[:15] + ([None] if len(infos) > 15 else []) + infos[15:][-5:]:
+                      print("  ..." if i is None else f"  {i.filename}  {i.file_size / 1e6:.1f} MB")
+                  data = [i for i in infos if not i.filename.endswith(".json")]
+                  for i in infos:
+                      if i.filename.endswith("metadata.json"):
+                          print("metadata query:", json.dumps(json.loads(z.read(i)).get("query"))[:600])
+                      if i.filename.endswith("symbology.json"):
+                          m = json.loads(z.read(i))
+                          print("symbology:", m.get("stype_in"), "->", m.get("stype_out"), "symbols:", str(m.get("symbols"))[:300])
+                  for i in data[:1] + data[-1:]:
+                      with z.open(i) as raw:
+                          name = i.filename.lower()
+                          if name.endswith(".zst"):
+                              f = io.TextIOWrapper(zstandard.ZstdDecompressor().stream_reader(raw), "utf-8", "replace")
+                          elif name.endswith(".gz"):
+                              f = io.TextIOWrapper(gzip.GzipFile(fileobj=raw), "utf-8", "replace")
+                          elif name.endswith(".parquet"):
+                              import pyarrow.parquet as pq
+                              print(i.filename, "parquet:", pq.read_schema(io.BytesIO(raw.read())))
+                              continue
+                          elif name.endswith((".dbn", ".zip")):
+                              print(i.filename, "starts with bytes", raw.read(4))
+                              continue
+                          else:
+                              f = io.TextIOWrapper(raw, "utf-8", "replace")
+                          lines = [f.readline().rstrip("\r\n") for _ in range(4)]
+                      fields = re.split(r"[,;\t|]", lines[0])
+                      words = sum(bool(re.search(r"[A-Za-z]{2,}", x)) and not re.search(r"\d{4}", x) for x in fields)
+                      print("sample", i.filename)
+                      print("  line 1:", lines[0][:300] if words > len(fields) // 2 else mask(lines[0]))
+                      for line in lines[1:]:
+                          print("  masked:", mask(line))
           PY
+          python /tmp/look.py
