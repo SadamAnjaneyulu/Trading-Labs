@@ -23,7 +23,7 @@ export default async function SeenDays() {
       {exams.length > 0 && (
         <section className="mb-8">
           <h2 className="mb-2 text-heading font-semibold">Final exams</h2>
-          <ul className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
+          <ul className="divide-y divide-line-soft rounded-[var(--r-pane)] border border-line bg-panel">
             {exams.map((e) => (
               <li key={e.id} className="flex items-baseline justify-between gap-4 px-4 py-3">
                 <div className="min-w-0">

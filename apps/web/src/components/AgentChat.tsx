@@ -360,13 +360,13 @@ export function useAgentChat(): Chat {
 function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
   const e = evidence(steps);
   if (text.includes(CARD_TEXT))
-    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-label text-mute">Waiting for you. Nothing has run.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">Waiting for you. Nothing has run.</p>;
   if (text.includes(FROM_RUNS))
-    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-label text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-gain px-3 py-2 text-label text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
   if (e.kind === "tested")
-    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-label text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
   return (
-    <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-label text-mute">
+    <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
     </p>
   );
@@ -534,7 +534,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   type="button"
                   onClick={() => submit(s)}
                   disabled={busy}
-                  className="cursor-pointer rounded-[6px] border border-line bg-panel px-4 py-3 text-left text-body leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+                  className="cursor-pointer rounded-[var(--r-ctl)] border border-line bg-panel px-4 py-3 text-left text-body leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
                 >
                   {s}
                 </button>
@@ -549,7 +549,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </button>
           )}
           {msgs.map((m, i) => (
-            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[6px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
+            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[var(--r-ctl)] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
               <div className="mb-1.5 text-label font-medium text-mute">
                 {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${providerName(m.provider)}` : ""}`}
               </div>

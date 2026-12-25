@@ -5,7 +5,7 @@ import { HeldBack } from "./HeldBackNote";
 import { hasLive, More } from "./More";
 import { afterMove, day, firstShown, garchHeadline, monthTicks, PERIODS, type GarchView } from "@/lib/live/garch";
 import { Bars3D, type Bars } from "../Bars3D";
-import { ErrorNote, Metrics, Note, Verdict } from "../ui";
+import { ErrorNote, LiveLine, Metrics, Note, Verdict } from "../ui";
 import { Bands, DecayPlot, Key, LimitPlot } from "./GarchPlots";
 import { price } from "./PriceChart";
 import { useSeries } from "./useSeries";
@@ -16,7 +16,7 @@ const RECENT = 10;
 
 export function Choice<T extends string | number>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit flex-wrap rounded-[6px] border border-line-strong p-0.5">
+    <div role="group" aria-label={label} className="flex w-fit flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
       {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}
         className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
     </div>
@@ -106,7 +106,7 @@ function Drawn({ v }: { v: GarchView }) {
       </div>
       <Key items={[{ color: "text-calm", name: "Forecast within the limit" }, { color: "text-storm", name: "Over the limit" }, { color: "text-text", line: true, dash: true, name: "Your limit" }]} />
       <LimitPlot days={recent} limit={limit} />
-      <Note>{over} of these {recent.length} days were over {limit.toFixed(2)}%. To keep the next session&apos;s risk at your limit, hold {size >= 1 ? "your full size" : `${Math.round(size * 100)}% of your full size`}. The limit starts at this instrument&apos;s own average, and it is yours to change. Smaller size cuts risk. It does not add an edge.</Note>
+      <LiveLine>{over} of these {recent.length} days were over {limit.toFixed(2)}%. To keep the next session&apos;s risk at your limit, hold {size >= 1 ? "your full size" : `${Math.round(size * 100)}% of your full size`}. The limit starts at this instrument&apos;s own average, and it is yours to change. Smaller size cuts risk. It does not add an edge.</LiveLine>
     </div>
 
     <div className="space-y-3">
@@ -152,7 +152,7 @@ function Equation({ v }: { v: GarchView }) {
   ];
   const total = parts.reduce((s, p) => s + p.of, 0);
   return (
-    <div className="grid gap-px overflow-hidden rounded-[8px] border border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-px overflow-hidden rounded-[var(--r-pane)] border border-line bg-line sm:grid-cols-2 xl:grid-cols-4">
       <div className="bg-accent-soft px-4 py-3">
         <div className="text-heading font-semibold text-accent">Next σ²</div>
         <div className="num mt-1 text-figure font-semibold">{v.next.toFixed(2)}² = {(v.next ** 2).toFixed(3)}</div>

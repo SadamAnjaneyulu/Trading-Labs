@@ -14,7 +14,7 @@ function CopyBlock({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
     <div className="relative">
-      <pre className="overflow-x-auto rounded-[8px] border border-line bg-raise p-3 pr-20 text-label leading-relaxed">{text}</pre>
+      <pre className="overflow-x-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 pr-20 text-label leading-relaxed">{text}</pre>
       <button
         type="button"
         className="btn btn-sm absolute right-1.5 top-1.5"
@@ -88,7 +88,7 @@ export function ApiKeysPanel() {
       </form>
 
       {fresh && (
-        <div className="mb-4 rounded-[6px] border border-accent/50 bg-accent-soft p-3">
+        <div className="mb-4 rounded-[var(--r-ctl)] border border-accent/50 bg-accent-soft p-3">
           <p className="mb-2 text-label font-medium">Copy this key now. It is shown once and only its fingerprint is stored.</p>
           <CopyBlock text={fresh} label="the API key" />
           <button type="button" className="btn btn-sm mt-2" onClick={() => setFresh(null)}>I saved it</button>

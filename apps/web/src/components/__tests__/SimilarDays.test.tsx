@@ -39,7 +39,7 @@ it("shows nothing as today without a feed, and answers a typed case with the cou
   expect(screen.getByRole("region", { name: "By points" }).textContent).toContain("gap +52 to +78 points");
   expect(screen.getAllByText("No real difference from any other day")).toHaveLength(2);
   expect(asked.at(-1)).toContain("gap=65");
-  expect(screen.getByText(/not a tested edge/)).toBeTruthy();
+  expect(screen.queryByText(/not a tested edge/)).toBeNull();
 });
 
 it("is for Nifty only", () => {

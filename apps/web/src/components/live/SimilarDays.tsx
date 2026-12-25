@@ -49,7 +49,7 @@ function Choice<T extends string>({ label, options, value, set }: { label: strin
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="w-24 flex-none text-label text-mute">{label}</span>
-      <div role="group" aria-label={label} className="flex flex-wrap rounded-[6px] border border-line-strong p-0.5">
+      <div role="group" aria-label={label} className="flex flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {options.map(([k, name]) => <button key={k} type="button" aria-pressed={k === value} onClick={() => set(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${k === value ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{name}</button>)}
       </div>
     </div>
@@ -119,7 +119,7 @@ function Answer({ data: d }: { data: Similar }) {
           const close = at(s, "close")!;
           const [verdict, tone] = VERDICT[close.verdict];
           return (
-            <section key={s.unit} aria-label={BY[s.unit]} className="rounded-[8px] border border-line bg-panel px-4 py-3">
+            <section key={s.unit} aria-label={BY[s.unit]} className="rounded-[var(--r-pane)] border border-line bg-panel px-4 py-3">
               <h3 className="text-label text-mute">{BY[s.unit]}{s.used.gap && `: gap ${ranged(s.unit, s.used.gap)}`}{s.used.move && `, move ${ranged(s.unit, s.used.move)}`}</h3>
               {s.n ? <>
                 <p className="mt-1 text-heading font-semibold leading-snug">{s.n} past {s.n === 1 ? "day" : "days"} looked like this at {d.time}. Nifty then closed higher on {close.up} ({share(close.up, close.n)}). On all days it did {pct01(close.base_up, 0)}.</p>
@@ -269,7 +269,7 @@ function Finder({ paused }: { paused: boolean }) {
         )}
         <Choice label="Details for" options={UNITS} value={unit} set={setUnit} />
         <Choice label="Match on" options={MATCHES} value={match} set={(m) => { setMatch(m); setTyped(null); }} />
-        <details className="rounded-[8px] border border-line" open={!waiting && !live ? true : undefined}>
+        <details className="rounded-[var(--r-pane)] border border-line" open={!waiting && !live ? true : undefined}>
           <summary className="cursor-pointer px-4 py-3 text-body font-medium">What if: type a gap and a time</summary>
           <div className="px-4 pb-4"><WhatIf key={`${match}:${live ? live.mark : ""}`} start={asked ?? { mark: 0, gap: 65, move: 0 }} match={match} ask={setTyped} /></div>
         </details>
@@ -277,7 +277,7 @@ function Finder({ paused }: { paused: boolean }) {
 
       {error ? <ErrorNote>{error}</ErrorNote>
         : data ? <>
-          <details className="rounded-[8px] border border-line">
+          <details className="rounded-[var(--r-pane)] border border-line">
             <summary className="cursor-pointer px-4 py-3 text-body font-medium">Which days count as similar ({UNITS.find(([u]) => u === data.unit)![1].toLowerCase()})</summary>
             <div className="px-4 pb-4"><Matched key={key} data={data} custom={own.key === key} use={(r) => setOwn(r.gap || r.move ? { key, ranges: r } : { key: "", ranges: {} })} /></div>
           </details>

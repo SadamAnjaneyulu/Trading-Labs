@@ -321,7 +321,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         extras={<div role="group" aria-label="Show on the chart" className="flex flex-wrap items-center gap-2">
           <span className="text-caption font-medium text-dim">Forecasts and levels</span>
           {toggles.map(([k, label]) => <button key={k} type="button" aria-pressed={on[k]} onClick={() => flip(k)}
-            className={`h-8 cursor-pointer rounded-[6px] border px-2.5 text-caption ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong bg-panel text-dim hover:text-text"}`}>{label}</button>)}
+            className={`h-8 cursor-pointer rounded-[var(--r-ctl)] border px-2.5 text-caption ${on[k] ? "border-accent bg-accent-soft font-semibold text-accent" : "border-line-strong bg-panel text-dim hover:text-text"}`}>{label}</button>)}
         </div>}/>}
       {history.error && <p className="hint">Earlier bars did not load: {history.error}</p>}
       {trouble.length > 0 && <p className="hint" role="status">{trouble.join(" ")}</p>}

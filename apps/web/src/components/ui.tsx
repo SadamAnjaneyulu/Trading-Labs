@@ -52,7 +52,7 @@ export function Empty({ title, children, action }: { title?: string; children: R
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   return (
-    <p role="alert" className="rounded-[6px] border border-loss/35 bg-loss-soft px-4 py-2.5 text-body leading-relaxed text-loss">
+    <p role="alert" className="rounded-[var(--r-ctl)] border border-loss/35 bg-loss-soft px-4 py-2.5 text-body leading-relaxed text-loss">
       {children}
     </p>
   );
@@ -80,20 +80,31 @@ export function SectionHead({ title, children }: { title: string; children?: Rea
   );
 }
 
-/** What a plot shows and what it cannot tell you, in plain words, right under the plot. */
-export function Note({ children }: { children: React.ReactNode }) {
-  return <p className="note max-w-none text-pretty">{children}</p>;
+/** Explanations of how to read a plot are kept out of the screens; they belong in the docs. Kept as a no op so callers stay simple. */
+export function Note(_: { children: React.ReactNode }) {
+  return null;
+}
+
+/** One live reading: what is happening now, in a sentence, with when it was read. */
+export function LiveLine({ children, at }: { children: React.ReactNode; at?: string }) {
+  return (
+    <p className="flex items-baseline gap-2.5 rounded-[var(--r-pane)] border border-line bg-panel px-3.5 py-2 text-body leading-snug">
+      <span aria-hidden className="size-[7px] flex-none self-center rounded-full bg-gain shadow-[0_0_0_3px_var(--color-gain-soft)]" />
+      <span className="flex-1 font-medium">{children}</span>
+      {at && <span className="num flex-none text-caption text-mute">{at}</span>}
+    </p>
+  );
 }
 
 /** The one sentence a result page opens with. */
 export function Verdict({ bad, children }: { bad: boolean; children: React.ReactNode }) {
-  return <p className={`rounded-[8px] border border-l-[3px] px-4 py-3 text-title font-semibold leading-snug ${bad ? "border-loss/35 border-l-loss bg-loss-soft text-loss" : "border-line border-l-accent bg-panel"}`}>{children}</p>;
+  return <p className={`rounded-[var(--r-pane)] border border-l-[3px] px-4 py-3 text-title font-semibold leading-snug ${bad ? "border-loss/35 border-l-loss bg-loss-soft text-loss" : "border-line border-l-accent bg-panel"}`}>{children}</p>;
 }
 
 /** Figures in a ruled grid, five to a row on a wide screen. */
 export function Metrics({ items }: { items: { label: string; value: React.ReactNode; note?: React.ReactNode }[] }) {
   return (
-    <dl className="@container overflow-hidden rounded-[8px] border border-line bg-panel">
+    <dl className="@container overflow-hidden rounded-[var(--r-pane)] border border-line bg-panel">
       <div className="-mb-px -mr-px grid grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-5">
         {items.map((m) => (
           <div key={m.label} className="border-b border-r border-line px-4 py-3">

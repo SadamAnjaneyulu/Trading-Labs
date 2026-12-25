@@ -116,7 +116,7 @@ function Tape({kind,frames,source,live=false}: {kind: Kind; frames: Frame[]; sou
       <input type="range" min={0} max={frames.length-1} className="min-w-24 flex-1 accent-accent" value={index}
         aria-label="Observation" onChange={e => {setPlaying(false);setCursor(Number(e.target.value));}} />
       <span className="num text-xs">{index+1} / {frames.length}</span>
-      <select aria-label="Playback speed" className="h-8 rounded-[6px] border border-line-strong bg-panel px-2 text-label" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
+      <select aria-label="Playback speed" className="h-8 rounded-[var(--r-ctl)] border border-line-strong bg-panel px-2 text-label" value={speed} onChange={e => setSpeed(Number(e.target.value))}>
         {[1,2,5,10].map(n => <option key={n} value={n}>{n} samples/s</option>)}
       </select>
     </div>}

@@ -14,7 +14,7 @@ const SHOWN = 50;
 
 function Table({ head, rows }: { head: string; rows: { key: string; name: string; period: string; m: UniverseMetrics | null }[] }) {
   return (
-    <div className="mt-2 max-h-[30rem] overflow-auto rounded-[8px] border border-line">
+    <div className="mt-2 max-h-[30rem] overflow-auto rounded-[var(--r-pane)] border border-line">
       <table className="w-full whitespace-nowrap text-label">
         <thead className="sticky top-0 bg-raise text-left">
           <tr>{[head, "Period", ...COLS].map((c) => <th key={c} className="px-3 py-2 font-semibold">{c}</th>)}</tr>
@@ -86,7 +86,7 @@ export function UniverseCard({ r, canOpen = false }: { r: UniverseView; canOpen?
   const h = r.head;
   if (!h)
     return (
-      <div className="mt-3 rounded-[8px] border border-line p-3 text-label">
+      <div className="mt-3 rounded-[var(--r-pane)] border border-line p-3 text-label">
         <p className="font-semibold">All stocks test</p>
         <p className="mt-1 text-dim">{r.state ?? "Started."}</p>
         <Link href={`/app/runs/${r.id}`} className="mt-1 inline-block underline">Open progress and result</Link>

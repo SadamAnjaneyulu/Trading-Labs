@@ -282,9 +282,9 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
         </p>}
         <Note>These paths have no direction in them, so no target and stop makes money from them alone. They show whether a target can be reached in the time left and how often the stop goes first. A step that reaches both counts as the stop. To make money you need a reason to think price goes your way more often than this.</Note>
       </div>
-      <Note>
+      <p className="num text-[13px] text-mute">
         Newest bar {stamp}{where === "crypto" ? " UTC" : " IST"} · {PATHS.toLocaleString("en-IN")} paths. Day size: GARCH on {state.closes.length} daily closes to {date(state.closes[state.closes.length - 1][0])}, ±{pct01(size, 2)} (±{price(spot * size)} points){where === "india" ? " inside the session" : ""}. Shape through the day: {model.days} past sessions. How often the close lands inside these bands has not been checked against history.
-      </Note>
+      </p>
     </section>
   );
 }

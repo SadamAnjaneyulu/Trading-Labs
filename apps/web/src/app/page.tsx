@@ -125,7 +125,7 @@ export default async function Landing() {
             <p className="hint mt-5">Your strategies, ledgers and results are private to your account.</p>
           </div>
 
-          <figure className="self-start rounded-[6px] border border-line bg-panel/90 p-5 md:p-6">
+          <figure className="self-start rounded-[var(--r-ctl)] border border-line bg-panel/90 p-5 md:p-6">
             <figcaption className="mb-5 flex items-baseline justify-between gap-4">
               <span className="text-body font-semibold">How a year of ideas narrows</span>
               <span className="text-label text-mute">Example figures</span>
@@ -170,7 +170,7 @@ export default async function Landing() {
               trade from one the search produced.
             </p>
           </div>
-          <div className="mt-12 grid gap-px overflow-hidden rounded-[6px] border border-line bg-line md:grid-cols-3">
+          <div className="mt-12 grid gap-px overflow-hidden rounded-[var(--r-ctl)] border border-line bg-line md:grid-cols-3">
             {CHECKS.map((c) => (
               <article key={c.title} className="flex flex-col bg-panel p-6">
                 <h3 className="text-title font-semibold">{c.title}</h3>
@@ -226,7 +226,7 @@ export default async function Landing() {
         </section>
 
         <section className="mx-auto max-w-[1180px] px-5 py-20 md:px-8 md:py-24">
-          <div className="flex flex-col items-start justify-between gap-8 rounded-[6px] border border-line bg-panel p-8 md:flex-row md:items-center md:p-10">
+          <div className="flex flex-col items-start justify-between gap-8 rounded-[var(--r-ctl)] border border-line bg-panel p-8 md:flex-row md:items-center md:p-10">
             <div className="max-w-[36rem]">
               <h2 className="text-page font-semibold leading-tight">Put your next idea through the desk.</h2>
               <p className="mt-3 text-body leading-relaxed text-dim">

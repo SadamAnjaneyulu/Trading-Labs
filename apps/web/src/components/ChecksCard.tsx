@@ -50,7 +50,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
   return (
     <div className="mt-3 space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
-      {lossNote(r) && <p className="rounded-[6px] border border-loss px-3 py-2 text-label text-loss">{lossNote(r)}</p>}
+      {lossNote(r) && <p className="rounded-[var(--r-ctl)] border border-loss px-3 py-2 text-label text-loss">{lossNote(r)}</p>}
 
       {r.idea && (
         <div className="text-label text-dim">
@@ -66,7 +66,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
 
       <section>
         <h3 className="mb-2 text-title font-semibold">The six tests, in order</h3>
-        <ol className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
+        <ol className="divide-y divide-line-soft rounded-[var(--r-pane)] border border-line bg-panel">
           {r.steps.map((s, i) => (
             <li key={s.key} className="flex gap-3.5 px-4 py-3">
               <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-caption font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>
@@ -170,7 +170,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
       {r.code && (
         <details>
           <summary className="cursor-pointer text-label text-dim">AI written code. The tests catch common look ahead and missing costs, not every bug.</summary>
-          <pre className="mt-2 max-h-80 overflow-auto rounded-[8px] border border-line bg-raise p-3 text-label">{r.code}</pre>
+          <pre className="mt-2 max-h-80 overflow-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 text-label">{r.code}</pre>
         </details>
       )}
     </div>

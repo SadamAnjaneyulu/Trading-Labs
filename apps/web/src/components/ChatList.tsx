@@ -35,7 +35,7 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
       <ul className="flex flex-col gap-0.5">
         {list?.map((c) => (
           <li key={c.id} hidden={c.id === gone}>
-            <div className={`group flex items-center rounded-[6px] transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}>
+            <div className={`group flex items-center rounded-[var(--r-ctl)] transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}>
               <button
                 type="button"
                 onClick={() => { open(c.id); onPick?.(); }}
@@ -54,13 +54,13 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
                 aria-label="Delete this chat"
                 aria-describedby={`chat-${c.id}`}
                 title="Delete chat"
-                className="mr-1 grid size-8 flex-none cursor-pointer place-items-center rounded-[6px] text-mute hover:text-loss"
+                className="mr-1 grid size-8 flex-none cursor-pointer place-items-center rounded-[var(--r-ctl)] text-mute hover:text-loss"
               >
                 <Icon name="close" size={13} />
               </button>
             </div>
             {asking === c.id && (
-              <div role="group" aria-label="Confirm delete" className="mb-1 rounded-[6px] border border-line bg-panel px-2.5 py-2">
+              <div role="group" aria-label="Confirm delete" className="mb-1 rounded-[var(--r-ctl)] border border-line bg-panel px-2.5 py-2">
                 <p className="text-label text-dim">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
                 {failed === c.id && <ErrorNote>It could not be deleted. Try again.</ErrorNote>}
                 <div className="mt-2 flex gap-2">

@@ -43,7 +43,7 @@ export function ConventionsPanel({ template }: { template: string }) {
           {done ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="max-h-96 overflow-auto rounded-[8px] border border-line bg-raise p-3 text-label leading-relaxed whitespace-pre-wrap">{text}</pre>
+      <pre className="max-h-96 overflow-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 text-label leading-relaxed whitespace-pre-wrap">{text}</pre>
     </section>
   );
 }

@@ -38,7 +38,7 @@ export function ThemeSwitch() {
       <legend className="mb-1.5 text-label text-mute">Theme</legend>
       <div className="grid gap-0.5">
         {THEMES.map(([value, label]) => (
-          <label key={value} className={`flex min-h-9 cursor-pointer items-center gap-2.5 rounded-[6px] px-2 text-body ${theme === value ? "bg-accent-soft font-medium" : "hover:bg-raise"}`}>
+          <label key={value} className={`flex min-h-9 cursor-pointer items-center gap-2.5 rounded-[var(--r-ctl)] px-2 text-body ${theme === value ? "bg-accent-soft font-medium" : "hover:bg-raise"}`}>
             <input type="radio" name="theme" value={value} checked={theme === value} className="accent-accent" onChange={() => { setTheme(value); saveTheme(value); }} />
             {label}
           </label>
@@ -74,11 +74,11 @@ function Search({ admin }: { admin: boolean }) {
   return (
     <div ref={box} className="relative">
       <button type="button" aria-label="Find a page or instrument" onClick={() => setOpen(true)} className="btn-ghost !px-2.5 lg:hidden"><Icon name="search" /></button>
-      <button type="button" onClick={() => setOpen(true)} className="hidden h-[38px] w-64 cursor-text items-center gap-2 rounded-[6px] border border-line bg-desk px-3 text-left text-body text-mute transition-colors hover:border-line-strong lg:flex">
+      <button type="button" onClick={() => setOpen(true)} className="hidden h-[38px] w-64 cursor-text items-center gap-2 rounded-[var(--r-ctl)] border border-line bg-desk px-3 text-left text-body text-mute transition-colors hover:border-line-strong lg:flex">
         <Icon name="search" size={16} /><span className="grow">Find a page or instrument</span><kbd className="num rounded-[4px] border border-line bg-panel px-1.5 text-caption text-mute">Ctrl K</kbd>
       </button>
       {open && (
-        <div role="dialog" aria-label="Find a page or instrument" className="fixed inset-x-3 top-2 z-50 rounded-[8px] border border-line bg-panel p-2 shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[26rem]">
+        <div role="dialog" aria-label="Find a page or instrument" className="fixed inset-x-3 top-2 z-50 rounded-[var(--r-pane)] border border-line bg-panel p-2 shadow-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-0 sm:w-[26rem]">
           <input
             ref={input} className="input" placeholder="Try: greeks, smile, Bank Nifty" aria-label="Find a page or instrument" value={text}
             onChange={(e) => { setText(e.target.value); setAt(0); }}
@@ -90,7 +90,7 @@ function Search({ admin }: { admin: boolean }) {
           <ul className="mt-2 max-h-[60vh] overflow-y-auto">
             {found.map((f, i) => (
               <li key={f.href}>
-                <Link href={f.href} onClick={() => { setOpen(false); setText(""); }} className={`flex min-h-10 items-center justify-between gap-4 rounded-[6px] px-3 text-body ${i === at ? "bg-raise" : "hover:bg-raise"}`}>
+                <Link href={f.href} onClick={() => { setOpen(false); setText(""); }} className={`flex min-h-10 items-center justify-between gap-4 rounded-[var(--r-ctl)] px-3 text-body ${i === at ? "bg-raise" : "hover:bg-raise"}`}>
                   {f.label}<span className="text-label text-mute">{f.section}</span>
                 </Link>
               </li>
@@ -105,7 +105,7 @@ function Search({ admin }: { admin: boolean }) {
 
 function AccountPanel({ user, signOutAction, close }: { user: User; signOutAction: () => Promise<void>; close: () => void }) {
   const [log, setLog] = useState(false);
-  const item = "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-[6px] px-2 text-left text-body hover:bg-raise";
+  const item = "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-[var(--r-ctl)] px-2 text-left text-body hover:bg-raise";
   return (
     <>
       <div className="border-b border-line px-2 pb-3">
@@ -139,16 +139,16 @@ export function TopBar({ user, signOutAction, admin, agent }: { user: User; sign
   const phone = SECTIONS.slice(0, 4);
   return (
     <>
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[6px] focus:bg-panel focus:px-4 focus:py-2">Skip to the page</a>
-      <header className="sticky top-0 z-30 border-b border-line bg-panel">
-        <div className="flex h-14 items-center gap-4 px-4 md:gap-6 md:px-6">
-          <Link href="/app" className="inline-flex flex-none items-center gap-2.5 text-title font-bold"><Mark size={26} />Trading Labs</Link>
-          <nav aria-label="Main" className="hidden md:flex">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--r-ctl)] focus:bg-panel focus:px-4 focus:py-2">Skip to the page</a>
+      <header className="sticky top-0 z-30 border-b border-line bg-panel/90 backdrop-blur-md">
+        <div className="flex h-[52px] items-center gap-4 px-4 md:gap-6 md:px-5">
+          <Link href="/app" className="inline-flex flex-none items-center gap-2.5 text-lead font-semibold tracking-[.01em]"><Mark size={22} />Trading Labs</Link>
+          <nav aria-label="Main" className="hidden gap-0.5 md:flex">
             {SECTIONS.map((s) => {
               const on = s.label === here;
               return (
                 <Link key={s.label} href={s.tabs[0].href} aria-current={on ? (path === s.tabs[0].href ? "page" : "true") : undefined}
-                  className={`flex h-14 items-center border-b-2 px-2.5 pt-0.5 text-lead transition-colors lg:px-3.5 ${on ? "border-accent font-semibold text-text" : "border-transparent font-medium text-dim hover:border-line-strong hover:text-text"}`}>
+                  className={`flex h-8 items-center rounded-[var(--r-ctl)] px-2.5 text-body transition-colors lg:px-3 ${on ? "bg-raise font-medium text-text shadow-[inset_0_0_0_1px_var(--color-line)]" : "font-medium text-dim hover:text-text"}`}>
                   {s.label}
                 </Link>
               );
@@ -164,7 +164,7 @@ export function TopBar({ user, signOutAction, admin, agent }: { user: User; sign
                 {unseen > 0 && <span aria-hidden className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel bg-second" />}
               </button>
               {menu === "account" && (
-                <div className="absolute right-0 top-12 z-50 max-h-[calc(100vh-5rem)] w-72 overflow-y-auto rounded-[8px] border border-line bg-panel p-3 shadow-pop">
+                <div className="absolute right-0 top-11 z-50 max-h-[calc(100vh-5rem)] w-72 overflow-y-auto rounded-[var(--r-pane)] border border-line bg-panel p-3 shadow-pop">
                   <AccountPanel user={user} signOutAction={signOutAction} close={close} />
                 </div>
               )}

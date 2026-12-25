@@ -23,7 +23,7 @@ export const Markdown = memo(function Markdown({ text }: { text: string }) {
       {parseMarkdown(text).map((b, i) => {
         if (b.kind === "heading") return <h4 key={i} className="pt-1 text-lead font-semibold">{inline(b.text)}</h4>;
         if (b.kind === "quote") return <blockquote key={i} className="whitespace-pre-line border-l-2 border-line pl-3 text-dim">{inline(b.text)}</blockquote>;
-        if (b.kind === "code") return <pre key={i} className="max-h-80 overflow-auto rounded-[8px] border border-line bg-raise p-3 text-label">{b.text}</pre>;
+        if (b.kind === "code") return <pre key={i} className="max-h-80 overflow-auto rounded-[var(--r-pane)] border border-line bg-raise p-3 text-label">{b.text}</pre>;
         if (b.kind === "list") {
           const Tag = b.ordered ? "ol" : "ul";
           return (

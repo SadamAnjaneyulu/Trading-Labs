@@ -80,7 +80,7 @@ export function BookStudy() {
           </ul>
           <details>
             <summary className="cursor-pointer text-label text-dim">All numbers</summary>
-            <div className="table-scroll mt-2 max-h-96 overflow-auto rounded-[8px] border border-line">
+            <div className="table-scroll mt-2 max-h-96 overflow-auto rounded-[var(--r-pane)] border border-line">
               <table className="table">
                 <thead>
                   <tr>{["Within", "Next", "Samples", "Separate", "Corr", "t", "First half", "Second half", "Most asks", "2", "3", "4", "Most bids"].map((h) => <th key={h} className="!text-right">{h}</th>)}</tr>

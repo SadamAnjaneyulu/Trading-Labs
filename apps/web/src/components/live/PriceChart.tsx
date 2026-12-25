@@ -47,10 +47,10 @@ const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-2 text-labe
 export function ChartControls({ choice, allowed = TIMEFRAMES }: { choice: ReturnType<typeof useChartChoice>; allowed?: readonly number[] }) {
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="Timeframe" className="num flex flex-wrap rounded-[6px] border border-line-strong p-0.5">
+      <div role="group" aria-label="Timeframe" className="num flex flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {allowed.map((m) => <button key={m} type="button" title={tfName(m)} aria-pressed={choice.tf === m} onClick={() => choice.setTf(m)} className={button(choice.tf === m)}>{tfShort(m)}</button>)}
       </div>
-      <div role="group" aria-label="Chart type" className="flex rounded-[6px] border border-line-strong p-0.5">
+      <div role="group" aria-label="Chart type" className="flex rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {(["candles", "line"] as const).map((s) => <button key={s} type="button" aria-pressed={choice.style === s} onClick={() => choice.setStyle(s)} className={button(choice.style === s)}>{s === "line" ? "Line" : "Candles"}</button>)}
       </div>
     </div>
@@ -316,7 +316,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       },
     };
     const series = style === "line"
-      ? made.addSeries(LineSeries, { ...options, color: token("accent", "#0b5f7a"), lineWidth: 2 })
+      ? made.addSeries(LineSeries, { ...options, color: token("accent", "#141518"), lineWidth: 2 })
       : made.addSeries(CandlestickSeries, { ...options, upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
     const volume = made.addSeries(HistogramSeries, { priceScaleId: "volume", priceFormat: { type: "volume" }, priceLineVisible: false, lastValueVisible: false });
     made.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
@@ -324,7 +324,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       color, lineWidth: width, lineStyle: dashed ? LineStyle.Dashed : LineStyle.Solid, title,
       priceLineVisible: false, lastValueVisible: !!title, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null,
     });
-    const gold = token("second", "#9e5406"), band = token("line-strong", "#b4c1c7"), calm = token("calm", "#2b8fd9"), storm = token("storm", "#e07f0a");
+    const gold = token("second", "#9e5406"), band = token("line-strong", "#b4c1c7"), calm = token("calm", "#8b8e94"), storm = token("storm", "#c77a12");
     const lines = {
       vwap: line(gold, 2, false, "VWAP"), up1: line(band, 1), down1: line(band, 1), up2: line(band, 1, true), down2: line(band, 1, true),
       fast: line(calm, 1), slow: line(storm, 1),
@@ -390,7 +390,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
       held.lines[name].setData(indicators?.ema ? ema(closes, length).map((value, i) => ({ time: times[i], value })) : []);
     }
     marks.current?.profile.set(indicators?.profile && studied?.profile ? {
-      profile: studied.profile, inArea: token("accent", "#0b5f7a"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
+      profile: studied.profile, inArea: token("accent", "#141518"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
     } : null);
 
     if (shown.current !== fit) {
@@ -415,7 +415,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     });
   });
   useEffect(() => {
-    marks.current?.boxes.set({ boxes: boxes ?? [], times: at, step, colour: token("accent", "#0b5f7a") });
+    marks.current?.boxes.set({ boxes: boxes ?? [], times: at, step, colour: token("accent", "#141518") });
   });
   const left = live ? barLeft(now, last.at, tf, venue) : null;
   useEffect(() => {
@@ -468,7 +468,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     : tool === "long" || tool === "short" ? (clicks.length ? "Now click the stop." : "Click the entry price.")
     : clicks.length ? `Click point ${clicks.length + 1}.` : "Click the first point.";
   return (
-    <figure ref={frame} className="group/chart min-w-0 overflow-hidden rounded-[8px] border border-line bg-panel [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen]:rounded-none">
+    <figure ref={frame} className="group/chart min-w-0 overflow-hidden rounded-[var(--r-pane)] border border-line bg-panel [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen]:rounded-none">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-desk px-2 py-1.5">
         {controls}
         {indicators && flip && <IndicatorMenu on={indicators} flip={flip} />}
@@ -504,7 +504,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
           {tool !== "cursor" && (
             <div data-testid="draw-surface" className="absolute inset-0 z-10 cursor-crosshair touch-none" onPointerDown={place} />
           )}
-          {hint && <p role="status" className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-[6px] bg-accent px-3 py-1 text-caption font-medium text-on-accent">{hint}</p>}
+          {hint && <p role="status" className="pointer-events-none absolute bottom-10 left-1/2 z-20 -translate-x-1/2 rounded-[var(--r-ctl)] bg-accent px-3 py-1 text-caption font-medium text-on-accent">{hint}</p>}
           {writing && (
             <form className="absolute z-20" style={{ left: writing.x, top: writing.y - 16 }} onSubmit={(e) => { e.preventDefault(); written(); }}>
               <input autoFocus aria-label="Note text" className="input w-[220px]" maxLength={80} value={writing.text}
@@ -513,7 +513,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
             </form>
           )}
           {chosen && !mode.hidden && !mode.locked && chosen.tool !== "long" && chosen.tool !== "short" && chosen.tool !== "ruler" && (
-            <div role="group" aria-label="Drawing colour" className="absolute right-20 top-1.5 z-20 flex items-center gap-1 rounded-[8px] border border-line-strong bg-panel p-1 shadow">
+            <div role="group" aria-label="Drawing colour" className="absolute right-20 top-1.5 z-20 flex items-center gap-1 rounded-[var(--r-pane)] border border-line-strong bg-panel p-1 shadow">
               {COLOURS.map((c) => <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={chosen.color === c} style={{ background: c }}
                 className={`h-5 w-5 cursor-pointer rounded-full ${chosen.color === c ? "ring-2 ring-text ring-offset-1 ring-offset-panel" : ""}`}
                 onClick={() => keep(drawings.map((d) => (d.id === chosen.id ? { ...d, color: c } : d)))} />)}

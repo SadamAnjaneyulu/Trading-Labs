@@ -102,7 +102,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
           </p>
         )}
         {bars && bars.rows > 0 && (
-          <div className="table-scroll max-h-96 overflow-auto rounded-[6px] border border-line">
+          <div className="table-scroll max-h-96 overflow-auto rounded-[var(--r-ctl)] border border-line">
             <table className="table">
               <thead>
                 <tr>
@@ -196,7 +196,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
           {iMsg && <Saved>{iMsg}</Saved>}
           {iErr && <ErrorNote>{iErr}</ErrorNote>}
           {!directUpload && (
-            <pre className="hint overflow-x-auto whitespace-pre rounded-[6px] border border-line bg-desk p-3 font-mono">{`cd services/engine
+            <pre className="hint overflow-x-auto whitespace-pre rounded-[var(--r-ctl)] border border-line bg-desk p-3 font-mono">{`cd services/engine
 LAKE_ROOT=/path/to/lake python -m engine.lake ingest-bars data.csv \\
   --market cme --symbol MNQ --timeframe 1m --tz America/Chicago --session-cutover 17:00`}</pre>
           )}

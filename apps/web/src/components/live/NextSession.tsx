@@ -113,7 +113,7 @@ export function NextSession({ market, symbol, name, india }: { market: string; s
   const picker = (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-label text-dim">Look back</span>
-      <div role="group" aria-label="Look back" className="flex w-fit flex-wrap rounded-[6px] border border-line-strong p-0.5">
+      <div role="group" aria-label="Look back" className="flex w-fit flex-wrap rounded-[var(--r-ctl)] border border-line-strong p-0.5">
         {LOOKBACKS.map(([label, n]) => <button key={n} type="button" aria-pressed={n === days} onClick={() => setDays(n)}
           className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${n === days ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
       </div>

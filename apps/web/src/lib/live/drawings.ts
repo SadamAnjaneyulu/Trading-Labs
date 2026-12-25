@@ -17,7 +17,7 @@ export const GROUPS: readonly { name: string; tools: readonly Tool[] }[] = [
   { name: "Shapes and notes", tools: ["box", "text"] },
   { name: "Positions and measure", tools: ["long", "short", "ruler"] },
 ];
-export const COLOURS = ["#2f7de1", "#e5484d", "#2ea36b", "#e08a00", "#8b5cf6"] as const;
+export const COLOURS = ["#ffa028", "#f2695a", "#34c493", "#e8c547", "#a9aaae"] as const;
 export const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;
 
 /** Clicks needed to place a shape. A position takes two: the entry and the stop. */

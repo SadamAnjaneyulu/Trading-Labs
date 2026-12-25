@@ -20,6 +20,7 @@ export function EquityCharts({ trades, capital, total }: { trades?: Trade[] | nu
   const partial = total != null && total > trades.length ? ` Only ${trades.length} of ${total} trades were returned, so the curves stop early.` : "";
   return (
     <div className="grid grid-cols-1 gap-7">
+      {partial && <p className="text-[14.5px] font-medium text-caution">{partial.trim()}</p>}
       <LinePlot title="Profit and loss, after costs" area labels={labels} values={curve} hint={`The running total, trade by trade, on ${capital.toLocaleString("en-US")} of capital. Look for long flat stretches, or profit that comes from a few trades.${partial}`} />
       <LinePlot title="Drawdown" labels={labels} values={drawdown} percent area tone="second" hint={`How far the account was below its best point so far. Deep means a big loss, wide means a slow recovery.${mirrored}`} />
       <EdgeOverTime trades={trades} />

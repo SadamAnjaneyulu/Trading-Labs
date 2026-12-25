@@ -147,7 +147,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       </section>
       <details className="mt-4">
         <summary className="cursor-pointer text-label text-dim">Everything stored for this run</summary>
-        <pre className="mt-2 max-h-96 overflow-auto rounded-[6px] border border-line bg-panel p-3 text-label">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
+        <pre className="mt-2 max-h-96 overflow-auto rounded-[var(--r-ctl)] border border-line bg-panel p-3 text-label">{JSON.stringify({ grid: run.grid, dataset: run.dataset, summary: run.summary }, null, 2)}</pre>
       </details>
     </>
   );

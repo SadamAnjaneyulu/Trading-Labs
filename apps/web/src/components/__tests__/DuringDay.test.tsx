@@ -23,7 +23,7 @@ describe("the reading during the day", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read today so far" }));
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(screen.getByText(/running hotter than expected/)).toBeTruthy();
-    expect(screen.getByText(/no signal to trade/)).toBeTruthy();
+    expect(screen.queryByText(/no signal to trade/)).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(4 * 60_000 + 20_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
   });

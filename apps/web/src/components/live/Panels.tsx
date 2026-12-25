@@ -61,7 +61,7 @@ export function ChainTable({ slice, strike, pick, actionable = false }: { slice:
     </tr>;
   };
   return (
-    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[8px] border border-line bg-panel">
+    <div ref={box} className="table-scroll relative max-h-[32rem] overflow-auto rounded-[var(--r-pane)] border border-line bg-panel">
       <div className="sticky top-0 left-0 z-20 flex items-center justify-between gap-2 border-b border-line bg-panel px-3 py-2"><span className="text-xs text-dim">{mode === "pricing" ? "OTM pricing view" : "Full option chain"}</span><div className="flex gap-1" role="group" aria-label="Chain view">{(["pricing", "full"] as const).map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={`rounded-[4px] px-2 py-1 text-label ${mode === m ? "bg-raise text-text" : "text-dim hover:text-text"}`}>{m === "pricing" ? "Pricing" : "Full chain"}</button>)}</div></div>
       <table className="table text-xs [&_td]:px-2 [&_th]:px-2 [&_th]:static! [&_thead]:sticky [&_thead]:top-[41px] [&_thead]:z-10 [&_thead]:bg-panel">
         {mode === "pricing" ? <><thead><tr>{["OTM side", "Strike", "Bid", "Ask", "Mid", "Fair price", "Gap at fit", "Assessment", "IV", "Curve IV"].map((h) => <th key={h} className={h === "OTM side" || h === "Assessment" ? "" : "text-right"}>{h}</th>)}</tr></thead><tbody>{slice.rows.map(pricingRow)}</tbody></> : <>
@@ -307,7 +307,7 @@ export function ForecastPanel({ forecast, slice, closesNote, yearDays }: { forec
           );
         })}
       </div>
-      <div className="table-scroll max-h-72 overflow-auto rounded-[8px] border border-line">
+      <div className="table-scroll max-h-72 overflow-auto rounded-[var(--r-pane)] border border-line">
         <table className="table">
           <thead>
             <tr>
