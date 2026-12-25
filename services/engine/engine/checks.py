@@ -218,6 +218,19 @@ def _exam_bars(b: Bars, first: date, last: date) -> tuple[Bars, int]:
     return b, before
 
 
+def _exam_trades(after: list[Trade], full: list[Trade], entry: list[str]) -> list[dict]:
+    """The trades made on the exam days, one row each, for the prop firm simulator. `entry` is one time per trade of `full`.
+    A position carried over the start keeps only what it made on the exam days, its open profit and loss measured from there."""
+    rows = []
+    for t in after:
+        earlier = full[t.idx].pnl - t.pnl
+        low = None if t.mae is None else min(t.mae - earlier, t.pnl, 0.0)
+        high = None if t.mfe is None else max(t.mfe - earlier, t.pnl, 0.0)
+        rows.append({"session": t.day.isoformat(), "entry": entry[t.idx], "exit": t.ts, "pnl": t.pnl, "mae": low, "mfe": high,
+                     "carried": earlier != 0})
+    return rows
+
+
 def _exam(trades: list[Trade], carried: bool, b: Bars, before: int, ex: Execution, rule: list[dict], rule_mode: str, n_boot: int, seed: int) -> dict:
     """Profit after costs, and how often luck alone does as well. Luck is judged on days, not trades: the daily results
     with their average taken out are dealt again in blocks of days, and their Sharpe is set against the real one."""
@@ -248,8 +261,10 @@ def run_exam(template: str, params: dict, b: Bars, ex: Execution, first: date, l
     combos = expand_grid(template, params, 1)
     b, before = _exam_bars(b, first, last)
     head = _trades(template, combos[0], _head(b, before), ex) if before else []
-    after, carried = _after(head, _trades(template, combos[0], b, ex), first - timedelta(days=1))
-    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed)
+    full = _trades(template, combos[0], b, ex)
+    after, carried = _after(head, full, first - timedelta(days=1))
+    rows = _exam_trades(after, [t for t, _ in full], [d["entry_ts"] for _, d in full])
+    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed) | {"trades": rows}
 
 
 def run_code_exam(before_csv: str, before_entries: list[str], full_csv: str, full_entries: list[str], b: Bars, ex: Execution, first: date, last: date, *,
@@ -261,7 +276,8 @@ def run_code_exam(before_csv: str, before_entries: list[str], full_csv: str, ful
     if len(head) != len(before_entries) or len(full) != len(full_entries):
         raise BacktestError("Give one entry time per trade.")
     after, carried = _code_after(head, before_entries, full, full_entries, first - timedelta(days=1))
-    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed)
+    rows = _exam_trades(after, full, full_entries)
+    return _exam(after, carried, b, before, ex, rule, rule_mode, n_boot, seed) | {"trades": rows}
 
 
 def run_checks(template: str, params: dict, b: Bars, ex: Execution, is_end: date, combination: int = 1, *,

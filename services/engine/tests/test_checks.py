@@ -369,3 +369,21 @@ def test_luck_passes_the_exam_about_one_time_in_twenty():
 def test_a_real_edge_passes_as_often_as_the_page_says():
     # Shown to the user before the exam: 48% for a true Sharpe of 2 and 77% for 3, on 160 days.
     assert abs(pass_rate(2) - 0.48) < 0.08 and abs(pass_rate(3) - 0.77) < 0.08
+
+
+@pytest.mark.parametrize("intraday", [True, False])
+def test_an_exam_hands_back_the_trades_of_its_own_days_alone(intraday):
+    b, p = bars(), PARAMS | {"intraday": intraday}
+    first, last = b.session_date[60], b.session_date[-1]
+    r = run_exam("ma_cross", p, b, EX, first, last, rule=ANYTHING)
+    rows = r["trades"]
+    assert len(rows) == r["metrics"]["total_trades"] > 0
+    assert all(first.isoformat() <= t["session"] <= r["last"] for t in rows)
+    assert all(t["entry"] <= t["exit"] for t in rows)
+    assert all(t["mae"] <= min(0, t["pnl"]) + 1e-9 and t["mfe"] >= max(0, t["pnl"]) - 1e-9 for t in rows if t["carried"] is False)
+    assert sum(t["pnl"] for t in rows) / EX.capital * 100 == pytest.approx(r["metrics"]["return_pct"])
+
+    whole = _trades("ma_cross", p, b, EX)
+    code = run_code_exam(as_csv(_trades("ma_cross", p, _head(b, 60), EX)), entries(_trades("ma_cross", p, _head(b, 60), EX)),
+                         as_csv(whole), entries(whole), b, EX, first, last, rule=ANYTHING)
+    assert [(t["entry"], t["exit"], round(t["pnl"], 6)) for t in code["trades"]] == [(t["entry"], t["exit"], round(t["pnl"], 6)) for t in rows]

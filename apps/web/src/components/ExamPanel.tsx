@@ -7,6 +7,7 @@ import { daysSoFar, freeze, loadExams, restart, startExam, startFrozen, startSto
 import { niceDay } from "@/lib/format";
 import { instrumentName } from "@/lib/holdings";
 import { runTitle } from "@/lib/runView";
+import { clockTime } from "@/lib/examLists";
 import type { ExamOption, ExamState, SeenBy } from "@/lib/research/exam";
 import { ErrorNote } from "./ui";
 
@@ -129,6 +130,13 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
 
       {!failed && c && (
         <div className="space-y-3">
+          {c.late && (
+            <p className="text-[14.5px] text-caution">
+              {c.late === "overnight" ? "This rule holds positions overnight, which prop firm accounts do not allow."
+                : `This rule can hold positions until ${clockTime(c.late)} Chicago, and some prop firms close them at 3:10 PM.`}
+              {" "}An exam uses its days up. If this rule is for a prop account, test it again with closing hours first.
+            </p>
+          )}
           {c.failed.length > 0 && <p className="text-[14.5px] text-caution">Step {c.failed.join(" and ")} did not pass. A pass here would not change that, and the days are used up all the same.</p>}
           {asked.length > 0 && (
             <div className="rounded-[6px] border border-line p-3">
