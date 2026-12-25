@@ -13,6 +13,16 @@ const PLATFORMS = [
     reaches: "Topstep. Needs Topstep's API subscription.",
     first: "Start on a practice account, and ask Topstep support whether a website Run button is allowed.",
   },
+  {
+    name: "Quantower",
+    reaches: "its own Trading Simulator only. Real and prop firm accounts are refused for now.",
+    first: "The simulator needs a paid Quantower licence (Multi-Asset or All-in-One); the free version does not include it.",
+  },
+  {
+    name: "MetaTrader 5",
+    reaches: "demo logins only. Firms offer CFDs here, not futures, so prices differ from the futures your test used.",
+    first: "Some prop firm accounts also show as demo, so check which login you use. India's central bank lists MetaTrader as unauthorised for forex.",
+  },
 ];
 
 /** Where the futures platforms are connected. A program on the user's computer places the orders, so there is no login form here. */
@@ -22,7 +32,7 @@ export function FuturesPlatforms() {
       <h2 className="text-[19px] font-bold">Futures platforms, for prop firm accounts</h2>
       <p className="mt-1 max-w-[72ch] leading-relaxed text-dim">
         Your platform login stays on your own computer. A small program there places the orders, and you press Run and Stop on this site.
-        Neither platform has been tried on a real account yet. Apex and some other firms ban bots, so check yours first.
+        None of these has been tried in the real platform yet, so start on a simulator or demo. Apex and some other firms ban bots, so check yours first.
       </p>
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         {PLATFORMS.map((p) => (

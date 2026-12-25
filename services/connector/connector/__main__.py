@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .app import App
 from .config import ConfigError, load
+from .mt5 import MT5, MT5Error
 from .ninjatrader import NinjaTrader
 from .site import Reporter, Supervisor, serve
 from .topstepx import TopstepError, TopstepX
@@ -18,7 +19,7 @@ log = logging.getLogger("connector")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="connector", description="Run a Trading Labs strategy on NinjaTrader or TopstepX.")
+    ap = argparse.ArgumentParser(prog="connector", description="Run a Trading Labs strategy on NinjaTrader, TopstepX, Quantower or MetaTrader 5.")
     ap.add_argument("settings", help="settings file, see settings.example.json")
     ap.add_argument("--folder", help="where state, fills and the log are kept (default: next to the settings)")
     args = ap.parse_args()
@@ -37,7 +38,11 @@ def main() -> None:
     def make_platform(c):
         if c.platform == "topstepx":
             return TopstepX(c.username, topstep_key, c.account, c.instrument, c.tick_size, c.history_days)
-        return NinjaTrader(c.host, c.port, c.token_file, c.account, c.instrument, c.history_days)
+        if c.platform == "mt5":
+            return MT5(c.account, c.instrument, c.tick_size, c.lots_per_contract, c.server_time, c.history_days,
+                       folder / "mt5-orders.json")
+        return NinjaTrader(c.host, c.port, c.token_file, c.account, c.instrument, c.history_days,
+                           label="Quantower" if c.platform == "quantower" else "NinjaTrader")
 
     if cfg.site_url:
         key = os.environ.get("TRADINGLABS_API_KEY", "")
@@ -47,7 +52,7 @@ def main() -> None:
             raise SystemExit(f"{folder / 'STOP'} exists. Delete it to run again.")
         try:
             sup = Supervisor(cfg, make_platform, folder)
-        except (RuntimeError, TopstepError, OSError) as e:
+        except (RuntimeError, OSError) as e:
             raise SystemExit(str(e))
         log.info("%s on %s %s, %d contract(s), daily loss limit %.2f. Reporting to %s. %s",
                  "Waiting for Run on the site" if cfg.run_from_site else cfg.template, cfg.account, cfg.instrument,
@@ -67,7 +72,7 @@ def main() -> None:
              cfg.template, cfg.account, cfg.instrument, cfg.limits.contracts, cfg.limits.daily_loss, app.stop_file)
     try:
         platform.start()
-    except (TopstepError, OSError) as e:
+    except (TopstepError, MT5Error, OSError) as e:
         raise SystemExit(str(e))
     try:
         while True:

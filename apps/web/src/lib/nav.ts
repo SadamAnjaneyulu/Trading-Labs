@@ -40,14 +40,14 @@ export const SECTIONS: Section[] = [
       { href: "/app/strategies", label: "All strategies", find: "registry" },
       { href: "/app/pipeline", label: "Pipeline", find: "stages" },
       { href: "/app/paper", label: "Paper trading", find: "forward" },
-      { href: "/app/live", label: "Live", find: "running run stop algo ninjatrader topstepx futures platform" },
+      { href: "/app/live", label: "Live", find: "running run stop algo ninjatrader topstepx quantower metatrader mt5 futures platform" },
     ],
   },
   {
     label: "Portfolio", icon: "brokers",
     tabs: [
       { href: "/app/portfolio", label: "Portfolio", find: "account balance funds profit loss p&l orders positions holdings" },
-      { href: "/app/brokers", label: "Brokers", find: "zerodha upstox dhan groww icici connect login api key futures platform integration ninjatrader topstepx" },
+      { href: "/app/brokers", label: "Brokers", find: "zerodha upstox dhan groww icici connect login api key futures platform integration ninjatrader topstepx quantower metatrader mt5" },
       { href: "/app/prop", label: "Prop desk", find: "allocation capital" },
       { href: "/app/funded", label: "Prop sim", find: "funded evaluation firm" },
     ],
