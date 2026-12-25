@@ -11,8 +11,26 @@ export const GRID = {
 
 const MINUTE = 60_000, MIN_SESSIONS = 10;
 
-export function place(at: number, venue: Venue) {
-  const { offset, start, step, slots } = GRID[venue];
+export type Grid = { step: number; slots: number; start: number; offset: number; full: number; block: number; keep: number };
+
+/** The bar sizes, in minutes, the simulation can be rebuilt on. The first tested size is GRID's own step. */
+export const STEPS = { india: [1, 5, 15, 30, 60], crypto: [5, 15, 30, 60, 240] } as const;
+
+/**
+ * The grid for a bar size. Other sizes keep the tested grid's settings in clock time, not in bars: a session may
+ * still miss the same minutes, the paths still draw past days in blocks of the same length, and the same number of
+ * past days is kept. Only GRID's own step has been studied; the others are untested.
+ */
+export function grid(venue: Venue, step: number = GRID[venue].step): Grid {
+  const base = GRID[venue];
+  if (step === base.step) return base;
+  const length = base.step * base.slots, missing = (base.slots - base.full) * base.step, together = base.block * base.step;
+  const slots = Math.ceil(length / step);
+  return { ...base, step, slots, full: Math.max(1, slots - Math.max(1, Math.floor(missing / step))), block: Math.max(1, Math.round(together / step)) };
+}
+
+export function place(at: number, venue: Venue, g: Grid = GRID[venue]) {
+  const { offset, start, step, slots } = g;
   const local = at / MINUTE + offset;
   const slot = Math.floor((local - Math.floor(local / 1440) * 1440 - start) / step);
   return { day: new Date(at + offset * MINUTE).toISOString().slice(0, 10), slot: slot >= 0 && slot < slots ? slot : null };
@@ -21,13 +39,13 @@ export function place(at: number, venue: Venue) {
 export type Session = { day: string; open: number; close: number; count: number; moves: number[]; closes: (number | null)[] };
 
 /** Bars of any size up to one step, gathered into sessions. A move is from the step before, the first from the open. */
-export function toSessions(bars: PriceBar[], venue: Venue): Session[] {
+export function toSessions(bars: PriceBar[], venue: Venue, g: Grid = GRID[venue]): Session[] {
   const days = new Map<string, { open: number; closes: (number | null)[] }>();
   for (const bar of [...bars].sort((a, b) => a.at - b.at)) {
-    const { day, slot } = place(bar.at, venue);
+    const { day, slot } = place(bar.at, venue, g);
     if (slot == null) continue;
     let held = days.get(day);
-    if (!held) days.set(day, held = { open: bar.open, closes: Array<number | null>(GRID[venue].slots).fill(null) });
+    if (!held) days.set(day, held = { open: bar.open, closes: Array<number | null>(g.slots).fill(null) });
     held.closes[slot] = bar.close;                            // the newest bar in a step closes it
   }
   return [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, { open, closes }]) => {
@@ -60,9 +78,9 @@ export type Model = {
 const sum = (v: number[]) => v.reduce((s, x) => s + x, 0);
 
 // India allows five missing steps, so a session that stops at 15:15 for the closing auction still counts.
-export function buildModel(past: Session[], venue: Venue): Model | null {
+export function buildModel(past: Session[], venue: Venue, g: Grid = GRID[venue]): Model | null {
   // The newest days only, so the set does not change while today's bars push old ones out of what was read.
-  const full = past.filter((s) => s.count >= GRID[venue].full && sum(s.moves.map((m) => m * m)) > 0).slice(-GRID[venue].keep);
+  const full = past.filter((s) => s.count >= g.full && sum(s.moves.map((m) => m * m)) > 0).slice(-g.keep);
   if (full.length < MIN_SESSIONS) return null;
   const moved = full.map((s) => sum(s.moves.map((m) => m * m))), usual = sum(moved) / full.length;
   const raw = full[0].moves.map((_, k) => sum(full.map((s, d) => s.moves[k] ** 2 / moved[d])) / full.length);
@@ -79,7 +97,7 @@ export function buildModel(past: Session[], venue: Venue): Model | null {
     const gap = gaps.length ? sum(gaps) / gaps.length : 0;
     inside = usual / (usual + gap);
   }
-  return { weights, shocks, scales: moved.map((m) => Math.sqrt(m / usual)), inside, days: full.length, block: GRID[venue].block };
+  return { weights, shocks, scales: moved.map((m) => Math.sqrt(m / usual)), inside, days: full.length, block: g.block };
 }
 
 /**

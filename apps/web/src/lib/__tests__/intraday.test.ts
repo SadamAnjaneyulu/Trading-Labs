@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ahead, buildModel, GRID, place, race, random, simulate, toSessions, type Model, type PriceBar } from "@/lib/live/intraday";
+import { ahead, buildModel, grid, GRID, place, race, random, simulate, toSessions, type Model, type PriceBar } from "@/lib/live/intraday";
 import { spread } from "@/lib/live/paths";
 
 const MINUTE = 60_000;
@@ -109,5 +109,23 @@ describe("target and stop", () => {
     const tight = race(paths, vars, 1e-6, -1e-6, "down", 5);
     expect(tight.down).toBeGreaterThan(0.9);
     expect(race(paths, vars, 1e-6, -1e-6, "up", 5).up).toBeGreaterThan(0.9);
+  });
+});
+
+describe("grid for other bar sizes", () => {
+  it("returns the tested grid for its own step", () => {
+    expect(grid("india")).toBe(GRID.india);
+    expect(grid("crypto", 30)).toBe(GRID.crypto);
+  });
+  it("keeps missing minutes, block length and kept days in clock time", () => {
+    expect(grid("india", 15)).toMatchObject({ step: 15, slots: 25, full: 24, block: 2, keep: 40 });
+    expect(grid("india", 30)).toMatchObject({ step: 30, slots: 13, full: 12, block: 1 });
+    expect(grid("india", 1)).toMatchObject({ step: 1, slots: 375, full: 350, block: 30 });
+    expect(grid("crypto", 240)).toMatchObject({ step: 240, slots: 6, full: 5, block: 1, keep: 19 });
+  });
+  it("places a bar in the slot of the chosen size", () => {
+    const at = Date.parse("2026-12-24T10:20:00+05:30");
+    expect(place(at, "india", grid("india", 15)).slot).toBe(4);
+    expect(place(at, "india").slot).toBe(13);
   });
 });

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { pct01 } from "@/lib/format";
 import { useIndexTick } from "@/lib/live/indexTick";
-import { ahead, buildModel, GRID, place, race, simulate, toSessions, type Venue } from "@/lib/live/intraday";
+import { ahead, buildModel, grid, GRID, place, race, simulate, STEPS, toSessions, type Grid, type Venue } from "@/lib/live/intraday";
 import { spread } from "@/lib/live/paths";
 import { sessionInput } from "@/lib/live/session";
 import type { SessionBar } from "@/lib/live/sessionBars";
@@ -20,8 +20,8 @@ const percent = (v: number) => `${Math.round(100 * v)}%`;
 const date = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /** The clock time at the end of step `k` of a session. India in IST, crypto in UTC. */
-function clock(venue: Venue, k: number) {
-  const { start, step } = GRID[venue], m = (start + step * k) % 1440;
+function clock(venue: Venue, g: Grid, k: number) {
+  const { start, step } = g, m = (start + Math.min(step * k, GRID[venue].step * GRID[venue].slots)) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
@@ -95,10 +95,10 @@ function useGarch(closes: number[], daysPerYear: number) {
 }
 
 /** Everything the two readings share: live bars, the day's size from GARCH and where the price is now. */
-function useSession(where: Venue, symbol: string, paused: boolean) {
+function useSession(where: Venue, symbol: string, paused: boolean, step: number = GRID[where].step) {
   const india = where === "india";
   const query = sessionInput(where, "options", symbol).query;
-  const tf = GRID[where].step;
+  const g = grid(where, step), tf = g.step;
   const history = useBars(`/api/live/history?${query}&tf=${tf}`, 10 * MINUTE, paused);
   const recent = useBars(india ? `/api/live/bars?${query}` : `/api/live/history?${query}&tf=${tf}&tail=1`, india ? 30_000 : 3_000, paused);
   const daily = useBars(`/api/live/history?${query}&tf=1440`, 30 * MINUTE, paused);
@@ -109,29 +109,30 @@ function useSession(where: Venue, symbol: string, paused: boolean) {
     if (!history.bars) return [];
     const fresh = recent.bars ?? [];
     // India's newest bars are one minute bars, so they replace whole days. Crypto's replace single bars.
-    const days = new Set(fresh.map((b) => place(b.at, where).day)), times = new Set(fresh.map((b) => b.at));
-    const kept = history.bars.filter((b) => (india ? !days.has(place(b.at, where).day) : !times.has(b.at)));
-    return toSessions([...kept, ...fresh], where);
-  }, [history.bars, recent.bars, where, india]);
+    const days = new Set(fresh.map((b) => place(b.at, where, g).day)), times = new Set(fresh.map((b) => b.at));
+    const kept = history.bars.filter((b) => (india ? !days.has(place(b.at, where, g).day) : !times.has(b.at)));
+    return toSessions([...kept, ...fresh], where, g);
+    // g follows step
+  }, [history.bars, recent.bars, where, india, step]);
 
-  const today = place(now, where).day, last = sessions[sessions.length - 1];
-  const { step, slots, start, offset } = GRID[where];
+  const today = place(now, where, g).day, last = sessions[sessions.length - 1];
+  const { slots, start, offset } = g;
   const minutes = (((now / MINUTE + offset) % 1440) + 1440) % 1440;
   const weekend = [0, 6].includes(new Date(`${today}T00:00:00Z`).getUTCDay());
-  const open = !india || (!weekend && minutes >= start && minutes < start + step * slots);
+  const open = !india || (!weekend && minutes >= start && minutes < start + GRID[where].step * GRID[where].slots);
   const live = !!last && open && last.day === today;
   const elapsed = live ? Math.min(Math.max((minutes - start) / step, 0), slots) : 0;
   const done = Math.floor(elapsed), part = elapsed - done;
 
   // Days the simulation may learn from, and the closes GARCH is fitted on: nothing from the day being simulated.
   const past = useMemo(() => (live ? sessions.filter((s) => s.day !== today) : sessions), [sessions, live, today]);
-  const model = useMemo(() => buildModel(past, where), [past, where]);
+  const model = useMemo(() => buildModel(past, where, grid(where, step)), [past, where, step]);
   const closes = useMemo(() => {
     if (!daily.bars || !last) return [];
     const by = new Map(daily.bars.map((b) => [place(b.at, where).day, b.close]));
     // ICICI's daily bar can lag, so a finished session it does not have yet is closed from its own bars.
     const newest = [...by.keys()].sort().at(-1) ?? "";
-    for (const s of sessions) if (s.day > newest && s.count >= GRID[where].full) by.set(s.day, s.close);
+    for (const s of sessions) if (s.day > newest && s.count >= g.full) by.set(s.day, s.close);
     return [...by].filter(([day]) => (live ? day < today : day <= last.day)).sort(([a], [b]) => a.localeCompare(b));
   }, [daily.bars, sessions, where, live, today, last]);
   const values = useMemo(() => closes.map(([, v]) => v), [closes]);
@@ -146,11 +147,11 @@ function useSession(where: Venue, symbol: string, paused: boolean) {
 
   const login = history.login || recent.login || daily.login;
   const failed = history.error ?? recent.error ?? daily.error ?? garch.error;
-  const waiting = !history.bars ? "Reading past bars…" : !model ? "Fewer than 10 full past sessions came back, which is too few to simulate from."
+  const waiting = !history.bars ? "Reading past bars…" : !model ? `Fewer than 10 full past sessions came back at ${g.step} minute bars, which is too few to simulate from.`
     : !daily.bars ? "Reading daily closes…" : values.length < 251 ? "GARCH needs at least 251 daily closes and fewer came back."
       : !day ? "Running GARCH…" : null;
   return {
-    login, failed, waiting, model, day, spot, live, done, part, last, behind, lastBar, closes, now,
+    login, failed, waiting, model, day, spot, live, done, part, last, behind, lastBar, closes, now, g,
     noBarsToday: india && open && !!last && last.day !== today,
   };
 }
@@ -180,17 +181,40 @@ export function DaySize({ where, symbol, paused }: { where: Venue; symbol: strin
 }
 
 const W = 1000, H = 300;
+const STEP_KEY = "tl-sim-step";
+
+/** The bar size the simulation is rebuilt on, kept in this browser for each venue. */
+function useStep(where: Venue): [number, (step: number) => void] {
+  const base = GRID[where].step;
+  const [step, setStep] = useState<number>(base);
+  useEffect(() => {
+    try { const saved = Number(localStorage.getItem(`${STEP_KEY}:${where}`)); if ((STEPS[where] as readonly number[]).includes(saved)) setStep(saved); } catch { /* keep the tested size */ }
+  }, [where]);
+  return [step, (next: number) => { setStep(next); try { localStorage.setItem(`${STEP_KEY}:${where}`, String(next)); } catch { /* nothing to remember it in */ } }];
+}
+
+function StepPicker({ where, step, pick }: { where: Venue; step: number; pick: (step: number) => void }) {
+  const base = GRID[where].step;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-label text-dim">
+      Bars
+      <Choice label="Bar size the paths are built on" options={STEPS[where].map((m) => [m, m < 60 ? `${m}m` : `${m / 60}h`] as const)} value={step} onChange={pick} />
+      {step !== base && <span className="chip text-caution">Untested: studied on {base} minute bars</span>}
+    </div>
+  );
+}
 
 /** Paths from the price now to the close, or for the whole next session when the market is shut. */
 export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: string; paused: boolean }) {
-  const state = useSession(where, symbol, paused);
-  const { model, day, spot, live, done, last } = state;
-  const { slots } = GRID[where];
+  const [step, pickStep] = useStep(where);
+  const state = useSession(where, symbol, paused, step);
+  const { model, day, spot, live, done, last, g } = state;
+  const { slots } = g;
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [target, setTarget] = useState("");
   const [stop, setStop] = useState("");
   // Time left changes a minute at a time, so the paths are not redrawn with every price.
-  const part = Math.round(state.part * GRID[where].step) / GRID[where].step;
+  const part = Math.round(state.part * g.step) / g.step;
   const moves = last?.moves;
 
   const rest = useMemo(() => (model && day && moves ? ahead(model, day, live ? moves : [], live ? done : 0, live ? part : 0) : null), [model, day, moves, live, done, part]);
@@ -213,7 +237,7 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
     ? race(paths, rest.vars, Math.log(upAt / spot), Math.log(downAt / spot), buy ? "down" : "up", SEED) : null), [paths, rest, spot, upAt, downAt, buy]);
 
   if (state.waiting || !model || day == null || spot == null || !last || !rest || !paths || !bands || !morning) {
-    return <Problem state={state} label="Simulation to the close" />;
+    return <div className="space-y-3"><StepPicker where={where} step={step} pick={pickStep} /><Problem state={state} label="Simulation to the close" /></div>;
   }
 
   const anchor = live ? last.open : spot;
@@ -238,6 +262,7 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
 
   return (
     <section className="panel space-y-3" aria-label="Simulation to the close">
+      <StepPicker where={where} step={step} pick={pickStep} />
       <h3 className="text-heading font-semibold leading-snug">
         {live
           ? <>From {price(spot)}, 9 in 10 paths close between {price(at(end[0]))} and {price(at(end[4]))} today.</>
@@ -263,7 +288,7 @@ export function IntradaySim({ where, symbol, paused }: { where: Venue; symbol: s
           {seen.length > 0 && <path d={line(seen)} fill="none" className="stroke-text" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
         </svg>
       </div>
-      <div className="num flex justify-between text-xs text-mute"><span>{clock(where, 0)}</span><span>{clock(where, Math.round(slots / 2))}</span><span>{clock(where, slots)}</span></div>
+      <div className="num flex justify-between text-xs text-mute"><span>{clock(where, g, 0)}</span><span>{clock(where, g, Math.round(slots / 2))}</span><span>{clock(where, g, slots)}</span></div>
       <p className="hint">{live && "Solid line: today’s price. Dashed: where 9 in 10 paths stayed as seen from the open. "}Shaded: from {live ? "the price now" : "the last close"}. Green line: your target. Red: your stop.</p>
 
       <div className="space-y-2 border-t border-line pt-3">
