@@ -12,7 +12,7 @@ export const STUDIES: Study[] = [
   { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Retest of the site's forecasts", source: "docs/FORECAST_CHECK.md" },
   { series: "nse/NIFTY", first: "2025-07-10", last: "2026-12-22", what: "Overnight gap test", source: "docs/GAP_STUDY.md" },
   { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Overnight gap test", source: "docs/GAP_STUDY.md" },
-  { series: "cme/ES", first: "2021-12-28", last: "2025-06-30", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
-  { series: "cme/NQ", first: "2021-12-28", last: "2025-06-30", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
-  { series: "binance-perp/BTCUSDT", first: "2022-01-01", last: "2025-06-30", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
+  { series: "cme/ES", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
+  { series: "cme/NQ", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
+  { series: "binance-perp/BTCUSDT", first: "2022-01-01", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
 ];
