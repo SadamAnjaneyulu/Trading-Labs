@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 from .store import Store, StoreError, store_for
 
@@ -164,19 +165,26 @@ class Lake:
 
     def replace_bars(self, table: pa.Table, market: str, symbol: str, timeframe: str) -> None:
         """Write a series whole, dropping what was stored before: for a series whose past prices change."""
+        self.replace_bars_in_parts([table], market, symbol, timeframe)
+
+    def replace_bars_in_parts(self, parts: Iterable[pa.Table], market: str, symbol: str, timeframe: str) -> None:
+        """replace_bars for a series too big to hold at once. Each part holds whole session years, each year once."""
         if market in ON_DEMAND:
             raise LakeError(f"{market} is read live from Binance and is never stored; use another market key")
-        t = _dedupe_sort(validate_bars(conform(table, BARS_SCHEMA)), ["ts"])
-        years = pc.year(t["session_date"])
-        kept = set()
-        for y in sorted(set(years.to_pylist())):
-            part = t.filter(pc.equal(years, y))
-            key = self.bars_partition(market, symbol, timeframe, y)
-            data = _parquet_bytes(part)
-            self.store.put(key, data)
-            _seen_stats.pop((self.root, key, len(data)), None)
-            self.store.put(key.replace("data.parquet", "stats.json"), _stats_json(part))
-            kept.add(int(y))
+        kept: set[int] = set()
+        for table in parts:
+            t = _dedupe_sort(validate_bars(conform(table, BARS_SCHEMA)), ["ts"])
+            years = pc.year(t["session_date"])
+            for y in sorted(set(years.to_pylist())):
+                if y in kept:
+                    raise LakeError(f"session year {y} came in two parts")
+                part = t.filter(pc.equal(years, y))
+                key = self.bars_partition(market, symbol, timeframe, y)
+                data = _parquet_bytes(part)
+                self.store.put(key, data)
+                _seen_stats.pop((self.root, key, len(data)), None)
+                self.store.put(key.replace("data.parquet", "stats.json"), _stats_json(part))
+                kept.add(int(y))
         for y, key in self._year_keys(market, symbol, timeframe):
             if y not in kept:
                 self.store.delete(key)
