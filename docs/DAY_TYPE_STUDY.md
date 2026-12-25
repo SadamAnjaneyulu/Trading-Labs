@@ -32,7 +32,7 @@ Newer days were not scored: the rules carry only tries that pass dev, and none d
 - BTC comes back on 41% of days and trends on 26%, in every year 2021 to 2024 (come back 36% to 45%).
 - NIFTY and SENSEX trend slightly more than chance from 09:45 (38 to 39% against 33%). BANKNIFTY does not.
 - 5 minute moves partly undo themselves within 30 minutes on all four (variance ratio below a random walk's,
-  about 4 to 10 standard errors). The random walk figure was simulated after the run, not by the study itself.
+  4 to 25 standard errors from 09:45). The random walk figure was simulated after the run, not by the study itself.
 - The label is not a size proxy: shape is less tied to size than in a random walk.
 - Shape does not persist: yesterday's shape says nothing about today's (rank links near 0).
 
