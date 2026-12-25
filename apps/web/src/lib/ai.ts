@@ -589,13 +589,13 @@ async function callAny(ts: Target[], h: Health, messages: WireMessage[], tools: 
 }
 
 /** What a model is sent first: the rules, the day and the chat. */
-function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = []): WireMessage[] {
+function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = [], system = SYSTEM_PROMPT): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
   const soFar = ruleSoFar(ownWords(chat));
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: system },
     { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}${soFar ? ` ${soFar}` : ""}${taught}` },
     ...chat,
   ];
@@ -617,12 +617,12 @@ const LOOK_UPS = new Set(["load_tools", "list_market_data", "list_instruments"])
  * the one wanted. `looks` counts the look ups before it.
  */
 export async function firstDecision(history: ChatMessage[], provider: Provider, env: Env, lookedUp: string, right: (s: Decision) => boolean,
-  fetcher: typeof fetch = fetch, meter?: Meter, lessons: string[] = []): Promise<(Decision & { looks: number; reminded: boolean; fromWords: boolean }) | { waitMs: number } | { error: string }> {
+  fetcher: typeof fetch = fetch, meter?: Meter, lessons: string[] = [], system?: string): Promise<(Decision & { looks: number; reminded: boolean; fromWords: boolean }) | { waitMs: number } | { error: string }> {
   const t = targets(env).find((x) => x.provider === provider);
   if (!t) return { error: "has no key set" };
   const chat = trimHistory(history);
   const loaded = startingGroups(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat.at(-1)?.content);
-  const messages = opening(chat, new Date(), undefined, lessons);
+  const messages = opening(chat, new Date(), undefined, lessons, system);
   const reminder = reminderFor(history);
   const reading = { words: plainWords(ownWords(history).join("\n")), pasted: pastedRule(history) || undefined, latest: history.at(-1)?.content };
   /** A test is judged by the card it becomes, since that is what the user sees and runs. */
