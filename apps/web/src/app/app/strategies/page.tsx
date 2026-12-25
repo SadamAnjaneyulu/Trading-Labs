@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getGates, listStrategies } from "@/lib/data";
 import { MARKETS, STAGES } from "@/lib/constants";
-import { Empty, PageHeader } from "@/components/ui";
+import { Empty, LiveLine, PageHeader } from "@/components/ui";
+import { evaluateGates } from "@/lib/gates";
 import { StrategyTable } from "@/components/StrategyTable";
 import { Icon } from "@/components/Icon";
 
@@ -40,6 +41,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             Test an idea
           </Link>
         } />
+      {all.length > 0 && <div className="mb-4"><LiveLine>{`${all.length} strateg${all.length === 1 ? "y" : "ies"}; ${all.filter((r) => evaluateGates(r.validation, gates).kind === "pass").length} pass every gate you set, ${all.filter((r) => r.stage === "live").length} live, ${all.filter((r) => r.stage === "paper").length} on paper.`}</LiveLine></div>}
       <form className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filter strategies">
         <label className="field">
           Market
