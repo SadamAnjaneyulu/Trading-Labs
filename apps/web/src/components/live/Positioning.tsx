@@ -74,12 +74,12 @@ export function Positioning({ slice, since }: { slice: AnalyzedSlice; since?: st
   return (
     <section className="space-y-6" aria-label="Positioning">
       <div className="space-y-2">
-        <h3 className="max-w-[60ch] text-[20px] font-semibold leading-snug">
+        <h3 className="max-w-[60ch] text-heading font-semibold leading-snug">
           {calls[0] && puts[0] ? `Most open calls sit at ${at(calls[0].strike)} and most open puts at ${at(puts[0].strike)}, with the price at ${at(Math.round(slice.forward))}.` : "Waiting for open interest."}
         </h3>
-        <p className="max-w-[75ch] text-[15.5px] text-dim">Everything below counts {read}. Positions outside them are not seen.</p>
-        {list[0] && <p className="max-w-[75ch] text-[15.5px]">{headline(list[0])}</p>}
-        {sums && <p className="text-[15.5px] text-dim">Since {since ? `the close of ${since}` : "the last close"}, across those strikes open calls changed by <b className="num">{signedWhole(sums.call)}</b> and open puts by <b className="num">{signedWhole(sums.put)}</b>, in the units ICICI reports.</p>}
+        <p className="max-w-[75ch] text-body text-dim">Everything below counts {read}. Positions outside them are not seen.</p>
+        {list[0] && <p className="max-w-[75ch] text-body">{headline(list[0])}</p>}
+        {sums && <p className="text-body text-dim">Since {since ? `the close of ${since}` : "the last close"}, across those strikes open calls changed by <b className="num">{signedWhole(sums.call)}</b> and open puts by <b className="num">{signedWhole(sums.put)}</b>, in the units ICICI reports.</p>}
         {!sums && <p className="hint">This feed does not send the change in open interest, so only where the positions sit is shown.</p>}
       </div>
 

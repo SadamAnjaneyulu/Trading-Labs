@@ -54,8 +54,8 @@ export function StockSearch({ go }: { go: (i: Instrument) => string }) {
         <ul aria-label="Matching stocks" className="mt-2 max-h-[320px] overflow-y-auto rounded-[6px] border border-line-strong">
           {hits.map((s) => (
             <li key={s.code} className="border-b border-line-soft last:border-b-0">
-              <Link href={to(s)} onClick={() => setText("")} className="block px-3 py-2 text-[15px] leading-snug hover:bg-raise">
-                <span className="block font-medium">{s.symbol}</span><span className="block text-[13.5px] text-dim">{s.name}</span>
+              <Link href={to(s)} onClick={() => setText("")} className="block px-3 py-2 text-body leading-snug hover:bg-raise">
+                <span className="block font-medium">{s.symbol}</span><span className="block text-caption text-dim">{s.name}</span>
               </Link>
             </li>
           ))}

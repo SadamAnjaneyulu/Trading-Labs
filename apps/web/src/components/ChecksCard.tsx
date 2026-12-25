@@ -50,10 +50,10 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
   return (
     <div className="mt-3 space-y-6">
       <Verdict bad={line.bad}>{line.text}</Verdict>
-      {lossNote(r) && <p className="rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">{lossNote(r)}</p>}
+      {lossNote(r) && <p className="rounded-[6px] border border-loss px-3 py-2 text-label text-loss">{lossNote(r)}</p>}
 
       {r.idea && (
-        <div className="text-[14.5px] text-dim">
+        <div className="text-label text-dim">
           <ul className="space-y-1">{ideaLines(r.idea).map((t) => <li key={t}>{t}</li>)}</ul>
           <details className="mt-1">
             <summary className="cursor-pointer">Costs and settings used</summary>
@@ -65,26 +65,26 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
       )}
 
       <section>
-        <h3 className="mb-2 text-[18px] font-semibold">The six tests, in order</h3>
+        <h3 className="mb-2 text-title font-semibold">The six tests, in order</h3>
         <ol className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
           {r.steps.map((s, i) => (
             <li key={s.key} className="flex gap-3.5 px-4 py-3">
-              <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-[13.5px] font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>
+              <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-caption font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>
                 {s.status === "pass" ? <Icon name="check" size={15} /> : s.status === "fail" ? <Icon name="close" size={13} /> : i + 1}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3 text-[16px]">
+                <div className="flex items-baseline justify-between gap-3 text-lead">
                   <span className={s.status === "not_run" ? "text-mute" : "font-medium"}><span className={s.status === "not_run" ? "sr-only" : ""}>{i + 1}. </span>{STEP_NAMES[s.key]}</span>
-                  <span className={`text-[15px] font-medium ${CHECK_STYLE[s.status]}`}>
+                  <span className={`text-body font-medium ${CHECK_STYLE[s.status]}`}>
                     {ready && s.key === "held_back" ? "Your choice" : STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
                   </span>
                 </div>
                 {s.checks.length > 0 && (
-                  <ul className="num mt-1 text-[14.5px] text-dim">
+                  <ul className="num mt-1 text-label text-dim">
                     {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "text-loss" : ""}>{checkText(c)}</li>)}
                   </ul>
                 )}
-                {r.exam && s.key === "held_back" && <p className="mt-1 text-[14.5px] text-dim">{examLine(r.exam)}</p>}
+                {r.exam && s.key === "held_back" && <p className="mt-1 text-label text-dim">{examLine(r.exam)}</p>}
                 {s.note && !(ready && s.key === "held_back") && <p className="hint">{s.note}</p>}
                 {i === stoppedAt && action}
               </div>
@@ -94,7 +94,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
       </section>
 
       <section>
-        <h3 className="mb-2 text-[18px] font-semibold">Every metric <span className="num text-[14.5px] font-normal text-mute">{r.in_sample.first} to {r.in_sample.last}{held && `, ${after.toLowerCase()} ${r.held_back.first} to ${r.held_back.last}`}</span></h3>
+        <h3 className="mb-2 text-title font-semibold">Every metric <span className="num text-label font-normal text-mute">{r.in_sample.first} to {r.in_sample.last}{held && `, ${after.toLowerCase()} ${r.held_back.first} to ${r.held_back.last}`}</span></h3>
         <Metrics items={metrics} />
       </section>
 
@@ -108,15 +108,15 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
 
       {(best || hours.length > 0 || shuffled) && (
         <section>
-        <h3 className="mb-2 text-[18px] font-semibold">Is it a few days, one hour, or the days picked?</h3>
+        <h3 className="mb-2 text-title font-semibold">Is it a few days, one hour, or the days picked?</h3>
         {best && (
-          <p className="text-[15px]">
+          <p className="text-body">
             Net {num(best.net_pnl)} over {best.trading_days} trading days. Without the {best.days_removed} best days it is{" "}
             <span className={`num font-medium ${best.net_pnl_without <= 0 ? "text-loss" : ""}`}>{num(best.net_pnl_without)}</span>.
           </p>
         )}
         {shuffled && (
-          <p className="text-[15px]">
+          <p className="text-body">
             Random days did as well <span className={`num font-medium ${shuffled.shuffles_as_good_pct > 5 ? "text-loss" : ""}`}>{pct(shuffled.shuffles_as_good_pct)}</span>{" "}
             of {shuffled.runs} times. A trade averaged {pct(shuffled.trades_average_pct, 3)} on its own days and {pct(shuffled.shuffled_average_pct, 3)} on random ones,
             both measured by time alone, without stops, targets or charges.
@@ -145,7 +145,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
 
       {regimes.length > 0 && (
         <section>
-        <h3 className="mb-2 text-[18px] font-semibold">Which market it worked in</h3>
+        <h3 className="mb-2 text-title font-semibold">Which market it worked in</h3>
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -169,8 +169,8 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
 
       {r.code && (
         <details>
-          <summary className="cursor-pointer text-[14.5px] text-dim">AI written code. The tests catch common look ahead and missing costs, not every bug.</summary>
-          <pre className="mt-2 max-h-80 overflow-auto rounded-lg border border-line bg-raise p-3 text-[14px]">{r.code}</pre>
+          <summary className="cursor-pointer text-label text-dim">AI written code. The tests catch common look ahead and missing costs, not every bug.</summary>
+          <pre className="mt-2 max-h-80 overflow-auto rounded-[8px] border border-line bg-raise p-3 text-label">{r.code}</pre>
         </details>
       )}
     </div>

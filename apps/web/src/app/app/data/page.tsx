@@ -38,7 +38,7 @@ export default async function MarketData() {
       {isAdmin && (
         <section className="panel mt-5">
           <h2 className="panel-title">NSE end of day files</h2>
-          <Suspense fallback={<p className="text-[15px] text-dim" role="status">Reading what is stored…</p>}>
+          <Suspense fallback={<p className="text-body text-dim" role="status">Reading what is stored…</p>}>
             <Nse />
           </Suspense>
         </section>

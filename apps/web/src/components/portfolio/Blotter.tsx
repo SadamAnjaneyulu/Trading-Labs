@@ -11,7 +11,7 @@ export type Row<T> = T & { broker: string };
  * line, the rest under it. From the md breakpoint it is one line per row, lined up in columns.
  */
 const LINE_COLUMNS = "md:grid-cols-[minmax(0,2.2fr)_repeat(3,minmax(0,1fr))_minmax(0,1.6fr)_minmax(0,1fr)]";
-const HEAD = "hidden border-b border-line pb-2 text-[14px] font-medium text-mute md:grid md:gap-x-4";
+const HEAD = "hidden border-b border-line pb-2 text-label font-medium text-mute md:grid md:gap-x-4";
 const ROW = "grid grid-cols-3 items-baseline gap-x-3 gap-y-1 border-b border-line-soft py-3 last:border-b-0 md:gap-x-4 md:py-2.5";
 
 /** A word shown before a figure on a phone, where there are no column heads. */
@@ -20,8 +20,8 @@ const Lead = ({ children }: { children: string }) => <span className="text-mute 
 function Name({ symbol, extra }: { symbol: string; extra: string[] }) {
   return (
     <div role="rowheader" className="order-1 col-span-2 min-w-0 md:order-none md:col-span-1">
-      <span className="break-all text-[15.5px] font-semibold">{symbol}</span>
-      <span className="block text-[13px] text-mute">{extra.filter(Boolean).join("  ")}</span>
+      <span className="break-all text-body font-semibold">{symbol}</span>
+      <span className="block text-caption text-mute">{extra.filter(Boolean).join("  ")}</span>
     </div>
   );
 }
@@ -51,14 +51,14 @@ export function Lines({ label, rows, direction }: { label: string; rows: Row<Hol
         return (
           <div role="row" key={`${r.broker}-${r.symbol}-${r.product}-${i}`} className={`${ROW} ${LINE_COLUMNS}`}>
             <Name symbol={r.symbol} extra={[r.exchange, r.product, r.broker]} />
-            <div role="cell" className="figure order-3 text-[14.5px] md:order-none md:text-right">
+            <div role="cell" className="figure order-3 text-label md:order-none md:text-right">
               {direction && <span className={`mr-1.5 ${closed ? "text-mute" : "text-dim"}`}>{closed ? "Closed" : r.quantity > 0 ? "Long" : "Short"}</span>}
               {closed ? null : <>{!direction && <Lead>Qty</Lead>}{count.format(Math.abs(r.quantity))}</>}
             </div>
-            <div role="cell" className="figure order-4 text-center text-[14.5px] md:order-none md:text-right"><Lead>Avg</Lead>{amount(r.average)}</div>
-            <div role="cell" className="figure order-5 text-right text-[14.5px] md:order-none"><Lead>Last</Lead>{amount(r.last)}</div>
+            <div role="cell" className="figure order-4 text-center text-label md:order-none md:text-right"><Lead>Avg</Lead>{amount(r.average)}</div>
+            <div role="cell" className="figure order-5 text-right text-label md:order-none"><Lead>Last</Lead>{amount(r.last)}</div>
             <Bar value={r.pnl} scale={scale} />
-            <div role="cell" className="order-2 text-right text-[16px] font-semibold md:order-none"><Signed value={r.pnl} className="px-1" /></div>
+            <div role="cell" className="order-2 text-right text-lead font-semibold md:order-none"><Signed value={r.pnl} className="px-1" /></div>
           </div>
         );
       })}
@@ -92,7 +92,7 @@ export function Orders({ rows, view, onView }: { rows: Row<Order>[]; view: Order
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show orders">
         {(Object.keys(ORDER_VIEWS) as OrderView[]).map((v) => (
           <button key={v} type="button" aria-pressed={view === v} onClick={() => onView(v)}
-            className={`h-8 cursor-pointer rounded-full border px-3 text-[14px] font-medium ${view === v ? "border-accent bg-accent-soft text-text" : "border-line text-dim hover:bg-raise"}`}>
+            className={`h-8 cursor-pointer rounded-full border px-3 text-label font-medium ${view === v ? "border-accent bg-accent-soft text-text" : "border-line text-dim hover:bg-raise"}`}>
             {VIEW_NAMES[v]} <span className="figure text-mute">{rows.filter(ORDER_VIEWS[v]).length}</span>
           </button>
         ))}
@@ -109,25 +109,25 @@ export function Orders({ rows, view, onView }: { rows: Row<Order>[]; view: Order
             const share = o.quantity ? Math.min(100, (o.filled / o.quantity) * 100) : 0;
             return (
               <div role="row" key={id} className={`${ROW} ${ORDER_COLUMNS}`}>
-                <div role="cell" className="figure order-6 col-span-3 text-[13.5px] text-mute md:order-none md:col-span-1 md:text-[14.5px] md:text-dim">{orderTime(o.at)}</div>
+                <div role="cell" className="figure order-6 col-span-3 text-caption text-mute md:order-none md:col-span-1 md:text-label md:text-dim">{orderTime(o.at)}</div>
                 <div role="cell" className="order-3 md:order-none">
-                  <span className={`inline-block rounded-[4px] px-2 py-0.5 text-[13px] font-semibold ${o.side === "Buy" ? "bg-gain-soft text-bid" : o.side === "Sell" ? "bg-loss-soft text-ask" : "bg-raise text-dim"}`}>{o.side || "–"}</span>
+                  <span className={`inline-block rounded-[4px] px-2 py-0.5 text-caption font-semibold ${o.side === "Buy" ? "bg-gain-soft text-bid" : o.side === "Sell" ? "bg-loss-soft text-ask" : "bg-raise text-dim"}`}>{o.side || "–"}</span>
                 </div>
                 <div role="rowheader" className="order-1 col-span-2 min-w-0 md:order-none md:col-span-1">
-                  <span className="break-all text-[15.5px] font-semibold">{o.symbol}</span>
-                  <span className="block text-[13px] text-mute">{[o.exchange, o.product, o.type, o.broker].filter(Boolean).join("  ")}</span>
+                  <span className="break-all text-body font-semibold">{o.symbol}</span>
+                  <span className="block text-caption text-mute">{[o.exchange, o.product, o.type, o.broker].filter(Boolean).join("  ")}</span>
                 </div>
-                <div role="cell" className="figure order-4 text-[14.5px] md:order-none md:text-right">
+                <div role="cell" className="figure order-4 text-label md:order-none md:text-right">
                   <Lead>Filled</Lead>{count.format(o.filled)} / {count.format(o.quantity)}
                   <span aria-hidden className="mt-1 block h-1 rounded-full bg-raise"><span className="block h-full rounded-full bg-mute" style={{ width: `${share}%` }} /></span>
                 </div>
-                <div role="cell" className="figure order-5 text-center text-[14.5px] md:order-none md:text-right"><Lead>Asked</Lead>{o.price === null ? "Market" : money.format(o.price)}</div>
-                <div role="cell" className="figure order-5 hidden text-right text-[14.5px] md:order-none md:block">{amount(o.average)}</div>
-                <div role="cell" className={`order-2 text-right text-[14.5px] md:order-none md:text-left ${/reject|fail/i.test(o.status) ? "text-loss" : ""}`}>
+                <div role="cell" className="figure order-5 text-center text-label md:order-none md:text-right"><Lead>Asked</Lead>{o.price === null ? "Market" : money.format(o.price)}</div>
+                <div role="cell" className="figure order-5 hidden text-right text-label md:order-none md:block">{amount(o.average)}</div>
+                <div role="cell" className={`order-2 text-right text-label md:order-none md:text-left ${/reject|fail/i.test(o.status) ? "text-loss" : ""}`}>
                   {o.status || "–"}
-                  {o.average !== null && <span className="figure block text-[13.5px] text-dim md:hidden">filled at {money.format(o.average)}</span>}
+                  {o.average !== null && <span className="figure block text-caption text-dim md:hidden">filled at {money.format(o.average)}</span>}
                   {o.note && (
-                    <button type="button" className="ml-2 cursor-pointer text-[13px] text-mute underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>Why</button>
+                    <button type="button" className="ml-2 cursor-pointer text-caption text-mute underline" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>Why</button>
                   )}
                 </div>
                 {o.note && open === id && <p role="cell" className="hint order-7 col-span-3 md:order-none md:col-span-7">{o.note}</p>}

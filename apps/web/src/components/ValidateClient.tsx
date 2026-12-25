@@ -12,7 +12,7 @@ function Section({ title, intro, children }: { title: string; intro: string; chi
     <section className="panel space-y-4">
       <div>
         <h2 className="panel-title mb-1">{title}</h2>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-dim">{intro}</p>
+        <p className="max-w-3xl text-body leading-relaxed text-dim">{intro}</p>
       </div>
       {children}
     </section>
@@ -43,7 +43,7 @@ function SaveCheck({ strategies, label, pending, onSave }: { strategies: { id: s
       <button className="btn" type="button" disabled={!id || pending || busy} onClick={() => start(async () => setNote(await onSave(id)))}>
         {busy ? "Saving" : "Save to strategy"}
       </button>
-      {note && <span className="text-[14.5px] text-dim" role="status">{note}</span>}
+      {note && <span className="text-label text-dim" role="status">{note}</span>}
     </div>
   );
 }
@@ -84,7 +84,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
       >
         <label className="field">
           {MATRIX_HINT}
-          <textarea className="input num h-40 text-[14px]" value={matrix} onChange={(e) => { setMatrix(e.target.value); setPbo(null); setRc(null); }} placeholder={"2025-01-02,0.0012,-0.0004,0.0021\n2025-01-03,-0.0008,0.0011,-0.0002"} />
+          <textarea className="input num h-40 text-label" value={matrix} onChange={(e) => { setMatrix(e.target.value); setPbo(null); setRc(null); }} placeholder={"2025-01-02,0.0012,-0.0004,0.0021\n2025-01-03,-0.0008,0.0011,-0.0002"} />
         </label>
         <div className="flex flex-wrap items-end gap-3">
           <label className="field">
@@ -132,8 +132,8 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
             }}
           />
         )}
-        <h3 className="pt-2 text-[15px] font-semibold">White&apos;s Reality Check on the same search</h3>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-dim">
+        <h3 className="pt-2 text-body font-semibold">White&apos;s Reality Check on the same search</h3>
+        <p className="max-w-3xl text-body leading-relaxed text-dim">
           Tests whether the best combination beats zero after accounting for every combination searched. Each column is demeaned so all have
           zero true return, then whole rows are resampled in stationary bootstrap blocks to keep the dependence between days and between
           combinations.
@@ -199,7 +199,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
       >
         <label className="field">
           One fold per line: in sample return, in sample days, out of sample return, out of sample days. Returns as decimals (0.12 = 12%).
-          <textarea className="input num h-28 text-[14px]" value={folds} onChange={(e) => setFolds(e.target.value)} placeholder={"0.18,504,0.05,126\n0.22,504,0.09,126"} />
+          <textarea className="input num h-28 text-label" value={folds} onChange={(e) => setFolds(e.target.value)} placeholder={"0.18,504,0.05,126\n0.22,504,0.09,126"} />
         </label>
         <button
           className="btn-primary"

@@ -19,7 +19,7 @@ const odds = (x: number | null) => (x === null ? "Its odds cannot be worked out.
 /** Who saw some days, with a link to the run. Open ends mean the run did not record where it started or stopped. */
 export function SeenRows({ rows }: { rows: SeenBy[] }) {
   return (
-    <ul className="mt-1 space-y-1 text-[14.5px] text-dim">
+    <ul className="mt-1 space-y-1 text-label text-dim">
       {rows.map((s, i) => (
         <li key={i}>
           {s.runId ? <Link href={`/app/runs/${s.runId}`} className="underline">{runTitle(s.what)}</Link> : runTitle(s.what)}
@@ -54,7 +54,7 @@ function StocksRunning({ exam }: { exam: ExamState }) {
     setNow({ failed: false, state: r?.ok ? "Started again with the same stocks and days." : r?.error ?? "The app did not answer. Try again." });
   });
   return (
-    <div className="mb-2 text-[15px]">
+    <div className="mb-2 text-body">
       <p>Exam on 50 stocks, <span className="num">{exam.days}</span> trading days. <span className="text-dim" role="status">{now.state}{!now.failed && " It should take 5 to 10 minutes, and you can leave this page."}</span></p>
       {now.failed && <button type="button" className="btn-ghost btn-sm mt-1" disabled={pending} onClick={again}>{pending ? "Starting" : "Run it again, same stocks"}</button>}
     </div>
@@ -96,8 +96,8 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
   const option = (o: ExamOption, title: string, text: React.ReactNode, ask: string, yes: string, key = o.first, go_ = () => press(o)) => (
     <li key={key} className="py-3 first:pt-0">
       <p className="font-medium">{title}</p>
-      <div className="mt-0.5 text-[14.5px] text-dim">{text}</div>
-      {sure === key && <p className="mt-1 text-[14.5px] text-caution" role="status">{ask}</p>}
+      <div className="mt-0.5 text-label text-dim">{text}</div>
+      {sure === key && <p className="mt-1 text-label text-caution" role="status">{ask}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" disabled={pending} onClick={() => (sure === key ? go_() : setSure(key))}>{pending && sure === key ? "Starting" : sure === key ? yes : "Choose this"}</button>
         {sure === key && !pending && <button type="button" className="btn-ghost btn-sm" onClick={() => setSure(null)}>Not now</button>}
@@ -110,20 +110,20 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
   return (
     <div className="mt-2 max-w-[72ch]">
       {exams.map((e) => e.status === "running" && !e.of ? <StocksRunning key={e.id} exam={e} /> : (
-        <p key={e.id} className="mb-2 text-[15px]">
+        <p key={e.id} className="mb-2 text-body">
           {e.status === "waiting"
             ? <>Frozen on {niceDay(new Date(Date.parse(e.created) + 5.5 * 3_600_000).toISOString())}. Its exam is the first <span className="num">{e.days}</span> trading days from {niceDay(e.firstDay)}.{so && <span className="num">{` ${so.have} of ${so.days} stored so far.`}</span>}</>
             : <>{EXAM_NAME[e.source]}{e.of && `, sat by ${runTitle(`: ${e.of}`).slice(2)}, the same kind of rule`}, {e.status === "running" ? "running" : <><span className={e.status === "pass" ? "font-medium text-gain" : "font-medium text-loss"}>{e.status === "pass" ? "passed" : "failed"}</span>. <Link href={`/app/runs/${e.resultId}`} className="underline">Open the result</Link></>}</>}
         </p>
       ))}
-      {failed && <p className="text-[14.5px] text-dim">This exact rule is finished. A changed rule is a new idea and starts again from step 1.</p>}
+      {failed && <p className="text-label text-dim">This exact rule is finished. A changed rule is a new idea and starts again from step 1.</p>}
       {waiting && (so && so.have >= so.days
         ? <button type="button" className="btn btn-sm" disabled={pending} onClick={() => go(() => startFrozen(waiting.id), open)}>{pending ? "Testing" : "Sit the exam"}</button>
         : <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={() => go(() => daysSoFar(waiting.id), setSo)}>{pending ? "Counting" : "Count the days so far"}</button>)}
 
       {!failed && !c && (!waiting || own.length < 2) && (
         <div className={exams.length ? "mt-2" : ""}>
-          {!exams.length && <p className="mb-2 text-[14.5px] text-dim">An exam uses days no idea was built on. You choose it here, before any result.</p>}
+          {!exams.length && <p className="mb-2 text-label text-dim">An exam uses days no idea was built on. You choose it here, before any result.</p>}
           <button type="button" className={exams.length ? "btn-ghost btn-sm" : "btn btn-sm"} disabled={pending} onClick={() => load(false)}>{pending ? "Counting days" : exams.length ? "Other exams for this idea" : "See the exams that fit"}</button>
         </div>
       )}
@@ -131,18 +131,18 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
       {!failed && c && (
         <div className="space-y-3">
           {c.late && (
-            <p className="text-[14.5px] text-caution">
+            <p className="text-label text-caution">
               {c.late === "overnight" ? "This rule holds positions overnight, which prop firm accounts do not allow."
                 : `This rule can hold positions until ${clockTime(c.late)} Chicago, and some prop firms close them at 3:10 PM.`}
               {" "}An exam uses its days up. If this rule is for a prop account, test it again with closing hours first.
             </p>
           )}
-          {c.failed.length > 0 && <p className="text-[14.5px] text-caution">Step {c.failed.join(" and ")} did not pass. A pass here would not change that, and the days are used up all the same.</p>}
+          {c.failed.length > 0 && <p className="text-label text-caution">Step {c.failed.join(" and ")} did not pass. A pass here would not change that, and the days are used up all the same.</p>}
           {asked.length > 0 && (
             <div className="rounded-[6px] border border-line p-3">
-              <p className="text-[14.5px]">These rules ran on {c.ask.length > 0 && `an index that moves with ${instrumentName(c.instrument)}`}{c.ask.length > 0 && c.stocks.ask.length > 0 && " or on "}{c.stocks.ask.length > 0 && "a stock"}. If yours is the same kind of rule, those days are not fresh for it.</p>
+              <p className="text-label">These rules ran on {c.ask.length > 0 && `an index that moves with ${instrumentName(c.instrument)}`}{c.ask.length > 0 && c.stocks.ask.length > 0 && " or on "}{c.stocks.ask.length > 0 && "a stock"}. If yours is the same kind of rule, those days are not fresh for it.</p>
               <SeenRows rows={asked} />
-              <label className="mt-2 flex items-start gap-2 text-[15px]">
+              <label className="mt-2 flex items-start gap-2 text-body">
                 <input type="checkbox" className="mt-1.5 accent-[var(--color-accent)]" checked={tick ?? c.different} disabled={pending} onChange={(e) => { setTick(e.target.checked); load(e.target.checked); }} />
                 Mine is a different kind of rule from all of these{tick !== null && <span className="text-mute">, counting days</span>}
               </label>
@@ -160,7 +160,7 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
             {!own.some((e) => e.source === "new_days") && (
               <li className="py-3 first:pt-0">
                 <p className="font-medium">Days that have not happened yet</p>
-                <p className="mt-0.5 text-[14.5px] text-dim">The rule is frozen today and examined later. Any number of ideas can wait for the same days, so nothing is used up.</p>
+                <p className="mt-0.5 text-label text-dim">The rule is frozen today and examined later. Any number of ideas can wait for the same days, so nothing is used up.</p>
                 <div className="mt-2 flex flex-wrap items-end gap-2">
                   <label className="field">
                     How long
@@ -178,10 +178,10 @@ export function ExamPanel({ runId, exams }: { runId: string; exams: ExamState[] 
               "The result will be marked as already seen.", "Yes, look at them"))}
           </ul>
           {c.sharpe !== null && <p className="hint">The odds use this idea&apos;s own backtest Sharpe of {c.sharpe.toFixed(2)}, which usually flatters. An idea with no edge passes 5 times in 100.</p>}
-          {c.stocks.why && !exams.some((e) => e.source === "stocks") && <p className="text-[14.5px] text-dim">No stock exam for this idea. {c.stocks.why}</p>}
+          {c.stocks.why && !exams.some((e) => e.source === "stocks") && <p className="text-label text-dim">No stock exam for this idea. {c.stocks.why}</p>}
           {!c.unseen.length && (
             <div>
-              <p className="text-[14.5px] text-dim">
+              <p className="text-label text-dim">
                 {c.tooShort ? `Only ${c.tooShort} unseen trading days are left here, too few to say anything (it takes 30).` : "No unseen days are left here for this kind of rule."}
                 {c.seen.length > 0 && " Who has seen the others:"}
               </p>

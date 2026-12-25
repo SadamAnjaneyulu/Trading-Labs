@@ -46,7 +46,7 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
   const dates = [0, .25, .5, .75, 1].map((t) => Math.round(t * (labels.length - 1))).filter((n, i, all) => all.indexOf(n) === i);
   return <figure className="min-w-0 space-y-3 rounded-[4px] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-4 has-[input:focus-visible]:outline-accent">
     <figcaption className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <span className="text-[17px] font-semibold">{title}</span><span className="num text-[14.5px] text-dim">{labels[k]} · {other ? `${other.name} ${fmt(values[k])} · ${other.other} ${fmt(other.values[k])}` : fmt(values[k])}</span>
+      <span className="text-title font-semibold">{title}</span><span className="num text-label text-dim">{labels[k]} · {other ? `${other.name} ${fmt(values[k])} · ${other.other} ${fmt(other.values[k])}` : fmt(values[k])}</span>
     </figcaption>
     <div className="flex gap-3">
       <svg className="h-52 min-w-0 grow cursor-crosshair overflow-visible" viewBox="0 0 1000 100" preserveAspectRatio="none"
@@ -55,7 +55,7 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
           setFocus(Math.max(0, Math.min(values.length-1, Math.round((e.clientX - r.left) / r.width * (values.length-1)))));
         }}>
         {shadeFrom != null && shadeFrom < values.length && <rect x={x(shadeFrom)} width={1000 - x(shadeFrom)} height="100" className="fill-raise" />}
-        {marks.map(v => <line key={v} y1={y(v)} y2={y(v)} x2="1000" className={v === 0 && min < 0 ? "stroke-line-strong" : "stroke-line"} vectorEffect="non-scaling-stroke" />)}
+        {marks.map(v => <line key={v} y1={y(v)} y2={y(v)} x2="1000" className={v === 0 && min < 0 ? "stroke-line-strong" : "stroke-line [stroke-dasharray:2_3]"} vectorEffect="non-scaling-stroke" />)}
         {band && <path d={`${band.high.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join(" ")} ${band.low.map((v, i) => `L${x(i)},${y(v)}`).reverse().join(" ")}Z`} fill={TONE[tone]} fillOpacity=".16" />}
         {area && valid.length === values.length && <path d={`${path} L1000,${y(0)} L0,${y(0)}Z`} fill={TONE[tone]} fillOpacity=".14" />}
         <path d={path} stroke={TONE[tone]} strokeWidth="2" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke" />
@@ -63,13 +63,13 @@ export function LinePlot({ title, labels, values, percent, hint, tone = "accent"
         {focus != null && <line x1={x(k)} x2={x(k)} y2="100" className="stroke-mute" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
         {values[k] != null && <line x1={x(k)} x2={x(k)} y1={y(values[k])} y2={y(values[k])} stroke={TONE[tone]} strokeWidth="8" strokeLinecap="round" vectorEffect="non-scaling-stroke" />}
       </svg>
-      <div className="num relative w-[4.5rem] flex-none text-[13px] text-mute">{marks.map(v => <span key={v} className="absolute left-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{mark(v)}</span>)}</div>
+      <div className="num relative w-[4.5rem] flex-none text-caption text-mute">{marks.map(v => <span key={v} className="absolute left-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>{mark(v)}</span>)}</div>
     </div>
-    <div className="num flex justify-between pr-[5.25rem] text-[13px] text-mute">{dates.map((n, i) => <span key={n} className={i % 2 ? "hidden sm:inline" : ""}>{labels[n]}</span>)}</div>
-    {other && <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-dim">
+    <div className="num flex justify-between pr-[5.25rem] text-caption text-mute">{dates.map((n, i) => <span key={n} className={i % 2 ? "hidden sm:inline" : ""}>{labels[n]}</span>)}</div>
+    {other && <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-label text-dim">
       {[[other.name, TONE[tone]], [other.other, TONE.second]].map(([label, colour]) => <span key={label} className="flex items-center gap-2"><span aria-hidden className="h-0.5 w-4" style={{ background: colour }} />{label}</span>)}
     </p>}
-    {shadeFrom != null && shadeLabel && shadeFrom < values.length && <p className="flex items-center gap-2 text-[14px] text-dim"><span aria-hidden className="size-3.5 rounded-[2px] border border-line bg-raise" />{shadeLabel}</p>}
+    {shadeFrom != null && shadeLabel && shadeFrom < values.length && <p className="flex items-center gap-2 text-label text-dim"><span aria-hidden className="size-3.5 rounded-[2px] border border-line bg-raise" />{shadeLabel}</p>}
     <input type="range" className="sr-only" aria-label={"Inspect " + title} min={0} max={values.length-1} value={k} onChange={e => setFocus(Number(e.target.value))} />
     {hint && <Note>{hint}</Note>}
   </figure>;
@@ -99,14 +99,14 @@ export function Matrix({ grid, solid, title, xName, yName, unit = "", domain, st
   const label = (i: number, j: number) => `${xName} ${x[j]} · ${yName} ${y[i]} · ${num(z[i][j])}${z[i][j] == null ? "" : unit}`;
   const clippedLow = domain != null && actualMin < min, clippedHigh = domain != null && actualMax > max;
   const legend = (v: number, low: boolean) => `${low && clippedLow ? "≤" : !low && clippedHigh ? "≥" : ""}${num(v)}${unit}`;
-  const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
+  const button = (on: boolean) => `h-8 cursor-pointer rounded-[4px] px-3 text-label ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`;
   return <section className="min-w-0 space-y-4">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h3 className="text-[19px] font-semibold">{title}</h3>
+      <h3 className="text-heading font-semibold">{title}</h3>
       <div className="ml-auto flex rounded-[6px] border border-line-strong p-0.5" role="group" aria-label={`How to show ${title}`}>{["Numbers","3D view"].map((name,i) =>
         <button type="button" className={button(view === !!i)} aria-pressed={view === !!i} key={name} onClick={() => setView(!!i)}>{name}</button>)}</div>
     </div>
-    <div className="num flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[14px] text-dim">
+    <div className="num flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-label text-dim">
       <span className="flex items-center gap-2.5" aria-label={`Color scale ${legend(min,true)} to ${legend(max,false)}`}>
         {legend(min,true)}<span className="h-3 w-40 rounded-[2px]" style={{background:min === max ? heatCss(heat, .5) : `linear-gradient(to right,${HEAT[heat].stops.join(",")})`}} />{legend(max,false)}
       </span>
@@ -120,7 +120,7 @@ export function Matrix({ grid, solid, title, xName, yName, unit = "", domain, st
     </div>
     {view ? sheet ? <Surface3D solid={sheet} title={title} heat={heat} scale={scale} range={[min, max]} />
       : <p className="hint">A surface needs at least two values on each side. The numbers are in the other view.</p>
-      : <p className="num text-[14.5px] text-dim">{spot && z[spot[0]]?.[spot[1]] !== undefined ? label(...spot) : "Inspect any cell for its coordinates."}</p>}
+      : <p className="num text-label text-dim">{spot && z[spot[0]]?.[spot[1]] !== undefined ? label(...spot) : "Inspect any cell for its coordinates."}</p>}
     {!view && <div className="table-scroll max-h-[30rem] overflow-auto rounded-[6px] border border-line">
       <table className="table"><thead><tr><th>{yName} / {xName}</th>{x.map(v => <th key={v} className="!text-right">{v}</th>)}</tr></thead>
         <tbody>{z.map((row,i) => <tr key={y[i]}><td className="sticky left-0 bg-panel font-medium">{y[i]}</td>{row.map((v,j) =>

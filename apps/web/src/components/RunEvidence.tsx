@@ -26,7 +26,7 @@ function Exits({ reasons }: { reasons: Record<string, number> }) {
   return (
     <figure className="space-y-1.5">
       <figcaption className="font-medium">How trades ended</figcaption>
-      <div className="flex h-4 gap-px overflow-hidden rounded-[3px]" aria-hidden>
+      <div className="flex h-4 gap-px overflow-hidden rounded-[2px]" aria-hidden>
         {parts.map(([k, n]) => <div key={k} className={REASONS[k]?.[1] ?? "bg-mute"} style={{ width: `${(n / total) * 100}%` }} />)}
       </div>
       <p className="num text-xs text-dim">{parts.map(([k, n]) => `${REASONS[k]?.[0] ?? k} ${n}`).join(" · ")}</p>
@@ -70,7 +70,7 @@ export function RunEvidence({ runId, combinations, checks, noCharts }: { runId: 
         <ErrorNote>{now.error}</ErrorNote>
       ) : c ? (
         <div>
-          <p className={`text-[14.5px] ${c.matches ? "text-dim" : "text-loss"}`}>
+          <p className={`text-label ${c.matches ? "text-dim" : "text-loss"}`}>
             {c.matches
               ? "Rebuilt just now: trade count, Sharpe and return equal the stored run."
               : "Rebuilt just now, and it does NOT equal the stored run. The data or the engine has changed since. These charts show the new result."}

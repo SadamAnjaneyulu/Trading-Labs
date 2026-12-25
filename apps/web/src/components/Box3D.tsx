@@ -185,12 +185,12 @@ export function Box3D({ title, size: box, start, names: [xName, yName, zName], x
       <canvas ref={canvas} aria-hidden className="absolute inset-0 size-full" />
       <svg className="absolute inset-0 size-full" viewBox={`0 0 ${W} ${H}`} aria-hidden>
         {overlay?.(at, plain)}
-        {words.map((n) => <text key={n.key} x={n.x} y={n.y} textAnchor={n.end ? "end" : "middle"} className={`num text-[13px] ${n.bold ? "fill-text font-semibold" : "fill-dim"}`}>{n.text}</text>)}
+        {words.map((n) => <text key={n.key} x={n.x} y={n.y} textAnchor={n.end ? "end" : "middle"} className={`num text-caption ${n.bold ? "fill-text font-semibold" : "fill-dim"}`}>{n.text}</text>)}
       </svg>
     </div>
-    <p className="num text-center text-[15px] font-medium">{readout}</p>
+    <p className="num text-center text-body font-medium">{readout}</p>
     {plain && <p className="hint text-center">{without} <button type="button" className="cursor-pointer underline" onClick={() => setAgain(again + 1)}>Try again</button></p>}
-    <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-x-6 gap-y-2 text-[14.5px] text-dim">
+    <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-x-6 gap-y-2 text-label text-dim">
       <label className="flex min-w-56 flex-1 items-center gap-3">Turn<input type="range" className={slider} min={0} max={360} value={Math.round(turn)} onChange={(ev) => setView({ tilt, turn: Number(ev.target.value) })} /><span className="num w-10 text-right">{Math.round(turn)}°</span></label>
       <label className="flex min-w-56 flex-1 items-center gap-3">Tilt<input type="range" className={slider} min={5} max={85} value={Math.round(tilt)} onChange={(ev) => setView({ turn, tilt: Number(ev.target.value) })} /><span className="num w-10 text-right">{Math.round(tilt)}°</span></label>
       <button type="button" className="btn btn-sm" onClick={() => setView(start)}>Reset view</button>

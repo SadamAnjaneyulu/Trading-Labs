@@ -19,7 +19,7 @@ export function ExpiryWarning({ date }: { date: string }) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   if (day !== 2 && day !== 4) return null;                  // the model marks Thursdays whatever days it learned on
   return (
-    <p className="text-[15px] font-medium text-caution">
+    <p className="text-body font-medium text-caution">
       {day === 2 ? "Tuesday is now Nifty's expiry day, and the forecast gives nothing extra for it." : "The forecast still treats Thursday as expiry day. Expiry is now Tuesday."} Expiry days have not been checked on their own.
     </p>
   );
@@ -51,17 +51,17 @@ export function Levels({ levels, at, name }: { levels: Morning["levels"]; at: nu
 function Answer({ data: d }: { data: Morning }) {
   return (
     <div className="space-y-3">
-      <p className="text-[22px] font-semibold leading-snug">{HEADLINE[d.size.label]}. From open to close, one standard deviation is {price(d.sd_points)} points ({pct01(d.sd, 2)}).</p>
-      {d.stale && <p className="text-[15px] font-medium text-caution">The stored data ends on {d.data_to}. If NSE traded after that, download it first, or the gap and yesterday&apos;s move are wrong.</p>}
+      <p className="text-figure font-semibold leading-snug">{HEADLINE[d.size.label]}. From open to close, one standard deviation is {price(d.sd_points)} points ({pct01(d.sd, 2)}).</p>
+      {d.stale && <p className="text-body font-medium text-caution">The stored data ends on {d.data_to}. If NSE traded after that, download it first, or the gap and yesterday&apos;s move are wrong.</p>}
       <ExpiryWarning date={d.date} />
-      <p className="text-[15px] text-dim">For {d.date}. Open {price(d.open)}, a gap of {d.gap > 0 ? "+" : ""}{pct01(d.gap, 2)} from {price(d.last_close)} on {d.data_to}. India VIX closed at <span className="num">{d.vix.toFixed(2)}</span>.</p>
+      <p className="text-body text-dim">For {d.date}. Open {price(d.open)}, a gap of {d.gap > 0 ? "+" : ""}{pct01(d.gap, 2)} from {price(d.last_close)} on {d.data_to}. India VIX closed at <span className="num">{d.vix.toFixed(2)}</span>.</p>
       <Levels levels={d.levels} at={d.open} name="Open" />
       <NewerDays passed>
         Every level was reached about as often as said, the size beat India VIX (narrowly), yesterday and last month, and calm, normal and wild days came out in that order. Since April 2026 the +1 SD level was reached on 25% of days, against 18% said.
       </NewerDays>
-      <p className="text-[15.5px]">No option prices were compared. A calm or wild day may already be in the premium, so this alone does not say sell or buy.</p>
-      <p className="text-[15.5px]">{d.closes.map((c, i) => <span key={c.sd}>{i ? ", and within " : "The close stayed within "}{c.sd} SD of the open on <b className="num">{share(c.inside, c.of)}</b></span>)} of past days.</p>
-      <p className="text-[15.5px]">On {d.size.days} past {d.size.label} days, high to low was typically <b className="num">{pct01(d.size.range, 2)}</b> and Nifty closed more than 1% from the open on <b className="num">{share(d.size.over_1_percent, d.size.days)}</b>.</p>
+      <p className="text-body">No option prices were compared. A calm or wild day may already be in the premium, so this alone does not say sell or buy.</p>
+      <p className="text-body">{d.closes.map((c, i) => <span key={c.sd}>{i ? ", and within " : "The close stayed within "}{c.sd} SD of the open on <b className="num">{share(c.inside, c.of)}</b></span>)} of past days.</p>
+      <p className="text-body">On {d.size.days} past {d.size.label} days, high to low was typically <b className="num">{pct01(d.size.range, 2)}</b> and Nifty closed more than 1% from the open on <b className="num">{share(d.size.over_1_percent, d.size.days)}</b>.</p>
       {d.touch ? <TouchOdds rows={d.touch} open={d.open} /> : d.touch_error && <p className="hint">No touch odds: {d.touch_error}</p>}
       <Note>
         This says how far Nifty may go, not which way. It gives no range or trend call: that was tested and did no better than luck.

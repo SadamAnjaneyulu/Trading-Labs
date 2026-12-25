@@ -72,12 +72,12 @@ export function EditRun({ runId, version, plan, heldFrom }: { runId: string; ver
                   <legend className="mb-1.5">{name}</legend>
                   <div className="flex flex-wrap gap-x-4 gap-y-2">
                     {choices.map(([v, label]) => (
-                      <label key={String(v)} className="flex items-center gap-1.5 text-[15px] font-normal text-text">
+                      <label key={String(v)} className="flex items-center gap-1.5 text-body font-normal text-text">
                         <input type="checkbox" className="accent-[var(--color-accent)]" checked={all.includes(v)} onChange={() => toggle(k, v)} />{label}
                       </label>
                     ))}
                   </div>
-                  {problems[k] && <span className="text-[14px] text-loss">{problems[k]}</span>}
+                  {problems[k] && <span className="text-label text-loss">{problems[k]}</span>}
                 </fieldset>
               );
             }
@@ -85,15 +85,15 @@ export function EditRun({ runId, version, plan, heldFrom }: { runId: string; ver
               <label key={k} className="field">
                 {name}
                 <input className="input" value={typed[k]} aria-invalid={Boolean(problems[k])} onChange={(e) => setTyped((t) => ({ ...t, [k]: e.target.value }))} />
-                {problems[k] && <span className="text-[14px] text-loss">{problems[k]}</span>}
+                {problems[k] && <span className="text-label text-loss">{problems[k]}</span>}
               </label>
             );
           })}
         </div>
         {plan.code !== undefined && (
           <details className="mt-4" open={!keys.length}>
-            <summary className="cursor-pointer text-[14.5px] text-dim">The code behind these rules</summary>
-            <textarea className="input mt-2 font-mono !text-[14px]" rows={16} spellCheck={false} aria-label="Code" value={f.code} onChange={(e) => set({ code: e.target.value })} />
+            <summary className="cursor-pointer text-label text-dim">The code behind these rules</summary>
+            <textarea className="input mt-2 font-mono !text-label" rows={16} spellCheck={false} aria-label="Code" value={f.code} onChange={(e) => set({ code: e.target.value })} />
           </details>
         )}
       </section>
@@ -111,7 +111,7 @@ export function EditRun({ runId, version, plan, heldFrom }: { runId: string; ver
           {heldFrom ? `Days from ${heldFrom} are held back on ${plan.symbol}. A search never reads them.` : "The newest 30% of the days are held back for the final exam."} An empty date uses all the data there is.
         </p>
         <details className="mt-3">
-          <summary className="cursor-pointer text-[14.5px] text-dim">Costs</summary>
+          <summary className="cursor-pointer text-label text-dim">Costs</summary>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             {COST_FIELDS.map((k) => (
               <label key={k} className="field">{COSTS[k]}<input className="input" inputMode="decimal" value={f[k]} onChange={(e) => set({ [k]: e.target.value })} /></label>

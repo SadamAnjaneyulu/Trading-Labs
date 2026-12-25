@@ -15,7 +15,7 @@ export function EdgeOverTime({ trades }: { trades: { exit_ts: string; pnl: numbe
   const r = rollingMean(trades.map((t) => t.pnl), size);
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2 text-[14.5px] text-dim">
+      <div className="flex items-center gap-2 text-label text-dim">
         Trades in each average
         {fits.map((n) => <button key={n} type="button" aria-pressed={n === size} className={`chip ${n === size ? "text-text font-semibold" : ""}`} onClick={() => setPicked(n)}>{n}</button>)}
       </div>

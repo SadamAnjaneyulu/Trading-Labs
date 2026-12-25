@@ -26,7 +26,7 @@ export default async function Runs({ searchParams }: { searchParams: Promise<{ p
         <RunTable rows={rows} deleted={deleted} full />
       )}
       {pages > 1 && (
-        <nav className="mt-4 flex items-center gap-3 text-[14.5px]" aria-label="Pages of runs">
+        <nav className="mt-4 flex items-center gap-3 text-label" aria-label="Pages of runs">
           {page > 1 && <Link href={at(page - 1)} className="btn-ghost btn-sm">Newer</Link>}
           <span className="text-mute">Page {page} of {pages}, {total} runs</span>
           {page < pages && <Link href={at(page + 1)} className="btn-ghost btn-sm">Older</Link>}

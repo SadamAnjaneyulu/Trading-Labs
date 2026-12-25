@@ -41,12 +41,12 @@ export function PlatformRunners({ runners, choices }: { runners: RunnerView[]; c
         return (
           <section key={r.id} className="panel">
             <div className="flex flex-wrap items-baseline justify-between gap-3">
-              <h3 className="text-[17px] font-semibold">
+              <h3 className="text-title font-semibold">
                 {PLATFORM[r.platform] ?? r.platform} {r.account}, {r.instrument}
               </h3>
               <p className={line.tone}>{line.text}</p>
             </div>
-            <p className="mt-1 text-[14.5px] text-dim">
+            <p className="mt-1 text-label text-dim">
               {s.contracts} contract{s.contracts === 1 ? "" : "s"} per trade, daily loss limit {s.daily_loss}. Set on that computer.
               {r.connected && s.state === "running" && ` Position ${s.position}. Today ${s.day_pnl ?? "not reported"}.`}
             </p>

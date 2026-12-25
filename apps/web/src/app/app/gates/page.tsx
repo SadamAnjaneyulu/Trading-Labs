@@ -32,13 +32,13 @@ export default async function Gates() {
         it. Leave a threshold empty to switch that gate off. Missing evidence counts as untested, never as a pass.
       </PageHeader>
       <GatesClient init={gates} />
-      <h2 className="mb-1 mt-10 text-[15px] font-semibold">How evidence is gathered</h2>
+      <h2 className="mb-1 mt-10 text-body font-semibold">How evidence is gathered</h2>
       <p className="hint mb-5">The order that keeps each test independent of the last.</p>
       <ol className="grid gap-x-10 gap-y-6 md:grid-cols-2">
         {STEPS.map((s, i) => (
           <li key={s.name} className="border-t border-line pt-4">
             <h2 className="font-semibold">
-              <span className="num mr-2 text-[14.5px] text-accent">Step {i + 1}</span>
+              <span className="num mr-2 text-label text-accent">Step {i + 1}</span>
               {s.name}
             </h2>
             <p className="mt-1 leading-relaxed text-dim">{s.body}</p>

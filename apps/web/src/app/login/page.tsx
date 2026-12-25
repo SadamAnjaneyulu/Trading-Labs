@@ -29,7 +29,7 @@ export default async function Login() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
       <section className="hidden flex-col justify-between border-r border-line bg-desk p-12 lg:flex">
-        <Link href="/" className="inline-flex items-center gap-2.5 text-[16px] font-semibold">
+        <Link href="/" className="inline-flex items-center gap-2.5 text-lead font-semibold">
           <Mark />
           Trading Labs
         </Link>
@@ -37,7 +37,7 @@ export default async function Login() {
           <p className="text-[28px] font-semibold leading-tight">A research desk that tells you when a backtest could be luck.</p>
           <ul className="mt-8 flex flex-col gap-3.5">
             {POINTS.map((p) => (
-              <li key={p} className="flex gap-3 text-[15px] leading-relaxed text-dim">
+              <li key={p} className="flex gap-3 text-body leading-relaxed text-dim">
                 <span aria-hidden className="mt-[9px] size-1.5 flex-none rounded-full bg-accent" />
                 {p}
               </li>
@@ -49,15 +49,15 @@ export default async function Login() {
 
       <section className="flex flex-col items-center justify-center px-6 py-16">
         <div className="w-full max-w-[22rem]">
-          <Link href="/" className="mb-10 inline-flex items-center gap-2.5 text-[16px] font-semibold lg:hidden">
+          <Link href="/" className="mb-10 inline-flex items-center gap-2.5 text-lead font-semibold lg:hidden">
             <Mark />
             Trading Labs
           </Link>
-          <h1 className="text-[26px] font-semibold">Sign in to your lab</h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
+          <h1 className="text-page font-semibold">Sign in to your lab</h1>
+          <p className="mt-2 text-body leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
           <div className="mt-8 flex flex-col gap-3">
             {providerList.length === 0 && (
-              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-[14.5px] leading-relaxed text-caution">
+              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-label leading-relaxed text-caution">
                 Sign in is not set up on this server yet. The owner needs to add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET, or the Google pair, to the environment.
               </p>
             )}
@@ -69,7 +69,7 @@ export default async function Login() {
                   await signIn(p.id, { redirectTo: "/app" });
                 }}
               >
-                <button type="submit" className="btn h-11 w-full text-[15px]">
+                <button type="submit" className="btn h-11 w-full text-body">
                   {PROVIDER_ICON[p.id]}
                   Continue with {p.name}
                 </button>

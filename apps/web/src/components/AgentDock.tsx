@@ -44,11 +44,11 @@ export function AgentDock() {
   return (
         <aside
           aria-label="Agent"
-          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-panel shadow-2xl sm:w-[480px]"
+          className="fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-panel shadow-pop sm:w-[480px]"
         >
           <div className="flex items-center gap-2 border-b border-line px-4 py-3">
             <Icon name="assistant" size={16} className="text-accent" />
-            <h2 className="flex-1 text-[15px] font-semibold">Agent</h2>
+            <h2 className="flex-1 text-body font-semibold">Agent</h2>
             {!listing && (
               <button type="button" onClick={newChat} className="btn-ghost btn-sm">
                 <Icon name="plus" size={14} />

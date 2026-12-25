@@ -21,7 +21,7 @@ export const Result = memo(function Result(props: Props) {
   }, [state]);
   if (View) return <View {...props} />;
   return state === "failed" ? (
-    <p role="alert" className="mt-2 text-[14.5px] text-loss">The tables and charts did not load. Reload the page.</p>
+    <p role="alert" className="mt-2 text-label text-loss">The tables and charts did not load. Reload the page.</p>
   ) : (
     <p role="status" className="hint mt-2">Loading the tables and charts</p>
   );

@@ -29,7 +29,7 @@ const PLATFORMS = [
 export function FuturesPlatforms() {
   return (
     <section id="platforms" className="mt-8">
-      <h2 className="text-[19px] font-bold">Futures platforms, for prop firm accounts</h2>
+      <h2 className="text-heading font-bold">Futures platforms, for prop firm accounts</h2>
       <p className="mt-1 max-w-[72ch] leading-relaxed text-dim">
         Your platform login stays on your own computer. A small program there places the orders, and you press Run and Stop on this site.
         None of these has been tried in the real platform yet, so start on a simulator or demo. Apex and some other firms ban bots, so check yours first.
@@ -37,14 +37,14 @@ export function FuturesPlatforms() {
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         {PLATFORMS.map((p) => (
           <div key={p.name} className="panel">
-            <h3 className="text-[17px] font-semibold">{p.name}</h3>
+            <h3 className="text-title font-semibold">{p.name}</h3>
             <p className="mt-1 leading-relaxed text-dim">For {p.reaches}</p>
             <p className="mt-1 leading-relaxed">{p.first}</p>
           </div>
         ))}
       </div>
       <div className="panel mt-4">
-        <h3 className="text-[17px] font-semibold">Set it up once, on a Windows computer</h3>
+        <h3 className="text-title font-semibold">Set it up once, on a Windows computer</h3>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5 leading-relaxed">
           <li><a className="underline" href={`${REPO}/archive/refs/heads/main.zip`}>Download the program</a> and unzip it. It is in services/connector.</li>
           <li>Follow the <a className="underline" href={`${REPO}/blob/main/docs/CONNECTOR.md`} target="_blank" rel="noreferrer">setup guide</a> for your platform.</li>

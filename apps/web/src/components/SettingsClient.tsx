@@ -13,7 +13,7 @@ export function SettingsClient({ signOutAction, user }: { signOutAction: () => P
     <div className="grid gap-5 lg:grid-cols-2">
       <section className="panel">
         <h2 className="panel-title">Account</h2>
-        <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-[15px]">
+        <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-body">
           <dt className="text-mute">Name</dt>
           <dd>{user.name || "Not shared by your sign in provider"}</dd>
           <dt className="text-mute">Email</dt>

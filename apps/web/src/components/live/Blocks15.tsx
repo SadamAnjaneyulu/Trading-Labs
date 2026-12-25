@@ -30,9 +30,9 @@ function Answer({ data: d, name }: { data: Reading; name: string }) {
   const sample = d.record.stays["80"].blocks;
   return (
     <div className="space-y-4">
-      <p className="text-[15px] text-dim">{name} on {d.date}, read up to {d.as_at} IST.</p>
-      {d.stale && <p className="text-[15px] font-medium text-caution">The stored data ends on {d.data_to}. If the market traded after that, download it first, or these ranges are wrong.</p>}
-      <p className="text-[20px] font-semibold leading-snug">
+      <p className="text-body text-dim">{name} on {d.date}, read up to {d.as_at} IST.</p>
+      {d.stale && <p className="text-body font-medium text-caution">The stored data ends on {d.data_to}. If the market traded after that, download it first, or these ranges are wrong.</p>}
+      <p className="text-heading font-semibold leading-snug">
         {now.from} to {now.to}: fixed at {now.from} from {price(now.price)}.{now.done ? " This block is over." : ""}
       </p>
       <div className="table-wrap">
@@ -57,13 +57,13 @@ function Answer({ data: d, name }: { data: Reading; name: string }) {
           </tbody>
         </table>
       </div>
-      <p className="text-[15.5px]">&ldquo;Whole 15 minutes&rdquo; means price never left the range. &ldquo;At {now.to}&rdquo; means it was inside when the block ended, wherever it went in between.</p>
+      <p className="text-body">&ldquo;Whole 15 minutes&rdquo; means price never left the range. &ldquo;At {now.to}&rdquo; means it was inside when the block ended, wherever it went in between.</p>
 
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Chance shown for today's blocks">
-        <h3 className="mr-2 text-[18px] font-semibold">Today&apos;s blocks</h3>
+        <h3 className="mr-2 text-title font-semibold">Today&apos;s blocks</h3>
         {CHANCES.map((c) => <button key={c} type="button" aria-pressed={chance === c} className={chance === c ? "btn-primary" : "btn"} onClick={() => pick(c)}>{c}%</button>)}
       </div>
-      <p className="text-[15.5px]">Price stayed inside the {chance}% range for the whole block in <b className="num">{kept} of {finished.length}</b> finished blocks today. One day is too few to judge the chance.</p>
+      <p className="text-body">Price stayed inside the {chance}% range for the whole block in <b className="num">{kept} of {finished.length}</b> finished blocks today. One day is too few to judge the chance.</p>
       <div className="table-wrap">
         <table className="table">
           <thead><tr><th>Block</th><th className="text-right">Range from</th><th className="text-right">to</th><th className="text-right">Low seen</th><th className="text-right">High seen</th><th>Stayed inside</th></tr></thead>
@@ -84,7 +84,7 @@ function Answer({ data: d, name }: { data: Reading; name: string }) {
           </tbody>
         </table>
       </div>
-      <p className="text-[15.5px]">{NEWER[d.symbol]}</p>
+      <p className="text-body">{NEWER[d.symbol]}</p>
       <Note>
         These ranges say how far price is likely to move, not which way. An 80% range is meant to fail about 2 times in 10.
         &ldquo;Held before&rdquo; is the share of {sample.toLocaleString("en-IN")} past blocks, {d.counted_from} to {d.fitted_to}.
