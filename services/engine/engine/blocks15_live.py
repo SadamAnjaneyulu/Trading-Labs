@@ -1,8 +1,11 @@
 """Fixed 15 minute ranges for today's Nifty, Bank Nifty and Sensex. blocks15.py does the work.
 
 Each block that has started gets its ranges from what had printed when it started, so they are the same every time
-they are asked for. What has happened since is reported beside them and changes nothing. As on the 09:15 card,
-everything fitted or counted uses only days before `frozen_before`; later days are inputs alone.
+they are asked for. What has happened since is reported beside them and changes nothing.
+
+Each index has one saved model: it is fitted on that index's own days before FITTED_BEFORE and never refitted on later
+ones, so what runs live is what was tested (docs/BLOCKS15.md). Later days are inputs alone. An earlier
+`frozen_before` (the user's held back date) still wins. Changing the date is a new model and needs a new test.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ from . import update_study as us
 from .lake import Lake
 
 SYMBOLS = {"NIFTY": "nse", "BANKNIFTY": "nse", "SENSEX": "bse"}
+FITTED_BEFORE = date(2024, 11, 18)
 COUNT = len(bk.starts(m.MARKETS["NIFTY"]))
 
 
@@ -90,9 +94,10 @@ def reading(d: ds.Days, vix_by_day: dict[date, float], today: date, minutes: lis
     issued = min(done // bk.BLOCK + 1, COUNT)                # blocks that have started with what they need
     # Only what the newest block had when it started goes in, so nothing printed since can move a range.
     g = to_grid(d, today, open_, rows[:, :bk.BLOCK * (issued - 1)])
-    known = np.array([x < min(frozen_before, today) for x in g.dates])
+    fit_before = min(frozen_before, today, FITTED_BEFORE)
+    known = np.array([x < fit_before for x in g.dates])
 
-    seen = hashlib.blake2b(f"{symbol} {today} {frozen_before} {issued}".encode())
+    seen = hashlib.blake2b(f"{symbol} {today} {fit_before} {issued}".encode())
     for a in (g.o, g.h, g.l, g.c, np.array(sorted((x.toordinal(), v) for x, v in vix_by_day.items()))):
         seen.update(np.ascontiguousarray(a, dtype="float64").tobytes())
     key = seen.digest()
@@ -143,6 +148,8 @@ def read(today: date, symbol: str, recent) -> tuple[ds.Days, dict]:
         return days, vix
     _, vix = morning._stored(today)
     held = _BARS.get((today, symbol))
+    for key in [k for k in _BARS if k[0] != today]:
+        del _BARS[key]
     if held and monotonic() - held[0] < morning.KEEP_SECONDS:
         bars = held[1]
     else:
@@ -152,8 +159,7 @@ def read(today: date, symbol: str, recent) -> tuple[ds.Days, dict]:
                                          hours=ds.HOURS)
         if not bars.num_rows:
             raise ValueError(f"No {symbol} bars are stored.")
-        _BARS.clear()
-        _BARS[today, symbol] = monotonic(), bars
+        _BARS[today, symbol] = monotonic(), bars           # one series an index, so three charts do not reload
     days = ds.to_days(bars)
     if recent is None:
         return days, vix

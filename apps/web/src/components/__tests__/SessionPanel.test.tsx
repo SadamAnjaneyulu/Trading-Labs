@@ -45,7 +45,7 @@ const show = async (symbol: string, code: string) => {
 const later = () => act(async () => { await vi.advanceTimersByTimeAsync(65_000); });
 
 describe("the 15 minute boxes", () => {
-  it("are drawn for Bank Nifty when asked, at the times their blocks were fixed for", async () => {
+  it("are drawn for Bank Nifty from the start, at the times their blocks were fixed for, and can be switched off", async () => {
     const range = (low: number, high: number) => ({ low, high, points: (high - low) / 2 });
     const kinds = { "70": range(24950, 25050), "80": range(24900, 25100), "90": range(24800, 25200) };
     const reading = { symbol: "BANKNIFTY", date: "2026-12-24", as_at: "09:35", final: false, price: 25000, data_to: "2026-12-23", stale: false,
@@ -54,15 +54,14 @@ describe("the 15 minute boxes", () => {
     vi.mocked(fetch).mockImplementation(async (url, init) =>
       String(url).startsWith("/api/markets/blocks15") ? (asked.push(String(url)), Response.json(reading)) : before(url, init));
     await show("BANKNIFTY", "CNXBAN");
-    expect(drawn().boxes).toBeUndefined();
-    fireEvent.click(screen.getByRole("button", { name: "15 minute ranges", pressed: false }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     expect(asked).toContain("/api/markets/blocks15?symbol=BANKNIFTY");
     expect(drawn().boxes).toEqual([{ from: Date.parse("2026-12-24T09:30:00+05:30"), to: Date.parse("2026-12-24T09:45:00+05:30"),
       low: 24900, high: 25100, outerLow: 24800, outerHigh: 25200 }]);
     close = 25300;
     await later();
     expect(drawn().boxes![0]).toMatchObject({ low: 24900, high: 25100 });
+    fireEvent.click(screen.getByRole("button", { name: "15 minute ranges", pressed: true }));
+    expect(drawn().boxes).toBeUndefined();
   });
 });
 
@@ -75,7 +74,7 @@ describe("today's levels on the day view", () => {
     expect(drawn().bars.at(-1)!.close).toBe(25200);
     expect([level("Day upper level"), level("Day lower level")]).toEqual([25250, 24800]);
     expect(asked).toContain("/api/live/profile?market=nse&symbol=BANKNIFTY&day=2026-12-24");
-    expect(asked.some((u) => u.startsWith("/api/markets/"))).toBe(false);          // the Nifty forecasts are not borrowed
+    expect(asked.filter((u) => u.startsWith("/api/markets/") && u !== "/api/markets/blocks15?symbol=BANKNIFTY")).toEqual([]);   // the Nifty forecasts are not borrowed
     fireEvent.click(screen.getByRole("button", { name: "Update from now" }));
     expect(level("Usual high from now")).toBe(25200 * 1.01);                       // shown apart, and only when asked
     expect(level("Day upper level")).toBe(25250);

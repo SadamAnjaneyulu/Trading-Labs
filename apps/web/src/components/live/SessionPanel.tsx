@@ -166,7 +166,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const open = bars.length && clock(bars[0].at, venue) === (venue === "india" ? "09:15" : venue === "us" ? "09:30" : "00:00") ? bars[0].open : 0;
   const morning = useSeries<Morning>(nifty && isToday && open && on.levels ? `/api/markets/morning?${new URLSearchParams({open: String(open)})}` : "");
   const wantsDuring = nifty && isToday && !paused && (on.update || view === "during");
-  const wantsBlocks = ranged && isToday && !paused && (on.next15 || view === "blocks");
+  const wantsBlocks = ranged && isToday && !paused && (on.ranges || view === "blocks");
   const during = useReading<Intraday>("/api/markets/morning/now", wantsDuring);
   const blocks = useReading<Fifteen>(`/api/markets/blocks15?symbol=${series.symbol}`, wantsBlocks);
   const outlook = useSeries<Outlook>(profile && on.tomorrow ? `/api/markets/outlook?${profile}&days=5` : "");
@@ -271,13 +271,13 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   // The boxes stay after the close: they are the day's record, and none of them moves.
   let boxes: Box[] | undefined;
   const fixed = blocks.data;
-  if (on.next15 && ranged && fixed && fixed.date === day && choice.tf <= 15) {
+  if (on.ranges && ranged && fixed && fixed.date === day && choice.tf <= 15) {
     const at = (clock: string) => Date.parse(`${fixed.date}T${clock}:00+05:30`);
     boxes = fixed.blocks.map((b) => ({from: at(b.from), to: at(b.to), low: b.ranges.stays["80"].low, high: b.ranges.stays["80"].high,
       outerLow: b.ranges.stays["90"].low, outerHigh: b.ranges.stays["90"].high}));
     const current = fixed.blocks[fixed.blocks.length - 1];
     basis.push(`15 minute ranges: the shaded box is where price stayed for a whole block about 8 times in 10 on past days, the dashed outline 9 in 10. Each box was fixed when its block started. ${current.from} to ${current.to}: ${price(current.ranges.stays["80"].low)} to ${price(current.ranges.stays["80"].high)}. It says nothing about direction.`);
-  } else if (on.next15 && ranged && choice.tf > 15) basis.push("The 15 minute boxes are drawn on charts of 15 minutes or less.");
+  } else if (on.ranges && ranged && choice.tf > 15) basis.push("The 15 minute boxes are drawn on charts of 15 minutes or less.");
   if (shut && on.update && !stored) basis.push("The update lines are drawn only while the market is open.");
   if (on.tomorrow && outlook.data) {
     for (const r of outlook.data.reach.rows.filter((r) => r.chance < 0.5)) levels.push({price: r.price, label: `Next, 1 in ${Math.round(1 / r.chance)} ${r.side}`});
@@ -287,12 +287,12 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
     if (!gap && bars.length >= 15) levels.push({price: hi, label: "First 15 min high"}, {price: lo, label: "First 15 min low"});
     if (previous && choice.tf < 1440) levels.push({price: previous.close, label: venue === "crypto" ? "Close at 00:00 UTC" : "Previous close"});
   }
-  const trouble = [on.levels && morning.error, on.update && during.error, on.next15 && blocks.error, on.tomorrow && outlook.error].filter(Boolean);
+  const trouble = [on.levels && morning.error, on.update && during.error, on.ranges && blocks.error, on.tomorrow && outlook.error].filter(Boolean);
 
   const toggles: [Overlay, string][] = [
     ...(profile ? [["levels", "Today’s levels"]] as [Overlay, string][] : []),
     ...(profile && !stored ? [["update", "Update from now"]] as [Overlay, string][] : []),
-    ...(ranged ? [["next15", "15 minute ranges"]] as [Overlay, string][] : []),
+    ...(ranged ? [["ranges", "15 minute ranges"]] as [Overlay, string][] : []),
     ...(profile ? [["tomorrow", "Next session"]] as [Overlay, string][] : []),
     ["opening", "Opening range"],
   ];

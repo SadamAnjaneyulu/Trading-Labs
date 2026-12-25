@@ -11,6 +11,12 @@ Two ranges for each chance:
 - **Whole block**: price never left it during the 15 minutes.
 - **At the end**: price was inside it when the block ended.
 
+## The saved model
+
+One for each index, fitted only on that index's days before 18 November 2024 and not refitted since
+(`FITTED_BEFORE` in `blocks15_live.py`). New days feed it; they do not change it. So the live ranges come from the
+same model that was counted below, and any past day's ranges can be worked out again from its bars.
+
 ## How
 
 1. A line predicts the size of the block's move from the time of day, what today and earlier days have done so far,

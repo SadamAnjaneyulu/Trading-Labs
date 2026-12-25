@@ -88,6 +88,7 @@ function Answer({ data: d, name }: { data: Reading; name: string }) {
       <Note>
         These ranges say how far price is likely to move, not which way. An 80% range is meant to fail about 2 times in 10.
         &ldquo;Held before&rdquo; is the share of {sample.toLocaleString("en-IN")} past blocks, {d.counted_from} to {d.fitted_to}.
+        The model is fixed: fitted on this index&apos;s days up to {d.fitted_to} and not changed since. Each new day only feeds it.
         The 9:15 block has no bars of its own yet, so it is worked out from the gap, yesterday and India VIX.
         Expiry days have not been checked on their own.
         {d.locked_from && ` Prices from ${d.locked_from} are held back: they are read here only as inputs, never to fit or count.`}

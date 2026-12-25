@@ -64,6 +64,16 @@ def test_wider_chances_give_wider_ranges_around_the_price(data):
         assert abs(out["record"]["stays"][level]["stayed_inside"] - int(level) / 100) < 0.05
 
 
+def test_the_saved_model_is_not_refitted_on_later_days(data, monkeypatch):
+    d, vix = data
+    monkeypatch.setattr(live, "FITTED_BEFORE", d.dates[400])
+    saved = read(d, vix, 100, frozen=d.dates[400])
+    for lock in (d.dates[420], d.dates[LAST]):
+        later = read(d, vix, 100, frozen=lock)
+        assert bands(later) == bands(saved) and later["record"] == saved["record"]
+        assert later["fitted_to"] == d.dates[399].isoformat()
+
+
 def test_held_back_days_are_not_counted(data):
     d, vix = data
     lock = d.dates[400]
