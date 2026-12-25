@@ -3,6 +3,7 @@ import type { ToolOutput, ToolRunner } from "@/lib/ai";
 import { db } from "@/lib/db";
 import { ClosedRunError, runTool, type ToolContext } from "@/lib/research/tools";
 import { isCard } from "@/lib/card";
+import { BLIND_NOTE, carriesResult } from "@/lib/blind";
 import { openCards } from "@/lib/runCard";
 import { namedIndices } from "@/lib/research/setups";
 import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
@@ -32,8 +33,18 @@ export function makeToolRunner(userId: string, access: ChatAccess, chatId?: stri
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
     if (name === "get_strategy") return withoutResults(r, access);
-    return { forModel: r.summary, forUser: r.data, runId: r.runId };
+    return blind(name, r);
   };
+}
+
+/** The page renders these from the data itself; the rest are shown as the tool's own words. */
+const NOT_DRAWN = new Set(["get_research_run", "rerun_research_run", "get_job", "get_bulk_backtest"]);
+
+/** What the model gets back: never a result. The user still gets all of it. */
+function blind(name: string, r: { summary: string; data: unknown; runId?: string }): ToolOutput {
+  // A note that a test is already running holds no result, and the desk reads it.
+  if (!carriesResult(name, r.data, r.runId) || r.summary.startsWith("This test is already running")) return { forModel: r.summary, forUser: r.data, runId: r.runId };
+  return { forModel: `${BLIND_NOTE}${r.runId ? ` Run id ${r.runId}.` : ""}`, forUser: r.data, runId: r.runId, ...(NOT_DRAWN.has(name) ? { read: r.summary } : {}) };
 }
 
 /** The idea in a backtest call that has one value for each setting, or null for a search over several. */
@@ -54,8 +65,7 @@ function oneIdea(args: unknown, words: string): Record<string, unknown> | null {
 /** One card for each index the user named, or for each card their change is about. A model often drafts only the first. */
 async function ideaCards(ctx: ToolContext, args: unknown): Promise<ToolOutput> {
   const draft = async (sent: unknown): Promise<ToolOutput> => {
-    const r = await runTool(ctx, "test_idea", sent);
-    return { forModel: r.summary, forUser: r.data, runId: r.runId };
+    return blind("test_idea", await runTool(ctx, "test_idea", sent));
   };
   const first = await draft(args);
   if (!isCard(first.forUser) || !first.forUser.args.symbol) return first;
@@ -75,6 +85,6 @@ async function ideaCards(ctx: ToolContext, args: unknown): Promise<ToolOutput> {
 function withoutResults(r: { data: unknown }, access: ChatAccess): ToolOutput {
   const { backtest, forward, validation, ledger, ...rules } = r.data as Record<string, unknown>;
   const s = rules as { id: string; name: string };
-  if (mayOpen(access, s.id) || named(access, s.name)) return { forModel: JSON.stringify(r.data), forUser: r.data };
+  if (mayOpen(access, s.id) || named(access, s.name)) return { forModel: `${JSON.stringify(rules)}\nIts saved results are never given to you. The user reads them on the Strategies page.`, forUser: r.data };
   return { forModel: `${JSON.stringify(rules)}\nIts saved results are left out: the user has not named this strategy in this chat.`, forUser: rules };
 }

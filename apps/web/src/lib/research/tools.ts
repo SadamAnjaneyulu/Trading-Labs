@@ -755,8 +755,10 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
     a.params = one.params;
   }
 
+  // What stops the card from being read at all. A value waiting to be confirmed is read like any other.
+  const broken = () => problems.filter((p) => !p.confirm);
   let found: Facts & { timeframe: string; resample_minutes?: number } | null = null;
-  if (!problems.some((p) => p.field === "instrument" || p.field === "timeframe")) {
+  if (!broken().some((p) => p.field === "instrument" || p.field === "timeframe")) {
     const at = a as unknown as { market: string; symbol: string; timeframe: string; hours?: string };
     const r = resolveSeries(at, isCryptoMarket(at.market) ? [] : (await engine.lakeHoldings()).series);
     if ("error" in r) problems.push({ field: /bar size|cannot be built/.test(r.error) ? "timeframe" : "instrument", text: plainError(r.error) });
@@ -783,8 +785,8 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   }
   for (const k of edited) if (k.startsWith("execution.")) sources[k.slice(10)] = YOU_SET;
   for (const [k, from] of Object.entries(sources)) if (from === "given in the request") sources[k] = "your words";
-  if (template && !problems.length) Object.assign(a, describeRule(template, a.params));
-  if (!problems.length) {
+  if (template && !broken().length) Object.assign(a, describeRule(template, a.params));
+  if (!broken().length) {
     const whole = TOOL_SPECS.test_idea.input.safeParse(a);
     for (const i of whole.success ? [] : whole.error.issues.slice(0, 3)) problems.push({ field: i.path.join("."), text: `${i.path.map(String).at(-1)?.replaceAll("_", " ") ?? "A setting"}: ${i.message}` });
   }
@@ -794,7 +796,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   const said = `${words}\n${pasted ?? ""}`;
   // "A 15 minute range" on 5 minute bars is 3 bars: worked out from the words, so it is theirs.
   const worked = template ? (statedParams(template, said, barMinutes(String(a.timeframe)) ?? 0).params.range_bars as number | undefined) : undefined;
-  const missing = (field: string) => problems.some((p) => p.field.startsWith(field));
+  const missing = (field: string) => broken().some((p) => p.field.startsWith(field));
   const rows: CardRow[] = [
     { label: "Instrument", value: found ? instrument(found) : String(a.symbol || "blank"), from: a.symbol ? instrumentFrom(String(a.symbol), words, from) : "blank" },
     { label: "Bars", value: String(a.timeframe || "blank"), from: !a.timeframe ? "blank" : edited.includes("timeframe") ? YOU_SET : sourceOf(bars.match(/^\d+/) ? bars : String(a.timeframe), words, from) },

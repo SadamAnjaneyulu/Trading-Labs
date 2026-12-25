@@ -1,3 +1,5 @@
+import { claimsResult, FROM_RUNS } from "./answer";
+import { HIDDEN, RESULT_TOOLS } from "./blind";
 import { isCard } from "./card";
 import type { AgentStep } from "./ai";
 
@@ -33,4 +35,15 @@ export const testedNew = (steps: AgentStep[] = []) => steps.some((s) => s.ok && 
 export function freshHistory<T extends { tested: boolean }>(rows: T[]): T[] {
   const tests = rows.flatMap((r, i) => (r.tested ? [i] : []));
   return tests.length < 2 ? rows : rows.slice(tests[tests.length - 2] + 1);
+}
+
+/**
+ * A past message as the model gets it. An answer that carried results is replaced whole; the note keeps the rule and
+ * the run id, so a follow up still knows what was tested.
+ */
+export function modelView(row: { role: string; content: string; note: string; tested: boolean }): string {
+  if (row.role !== "assistant") return row.content + row.note;
+  const results = row.tested || row.content.startsWith(FROM_RUNS) || claimsResult(row.content) ||
+    row.note.split("\n").some((line) => RESULT_TOOLS.has(line.split(" ")[0]) && !line.includes("card drafted, not run") && !line.includes(" failed: "));
+  return (results ? HIDDEN : row.content) + row.note;
 }

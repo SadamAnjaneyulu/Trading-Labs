@@ -183,7 +183,7 @@ export function oneVersion(declared: Record<string, unknown>, given: Record<stri
 export function missingRules(a: { entry?: string; exit?: string }): string | null {
   const gaps = [...(a.entry?.trim() ? [] : ["when a trade opens"]), ...(a.exit?.trim() ? [] : ["when it closes"])];
   if (!gaps.length) return null;
-  return `Nothing ran. This test needs entry and exit in the user's words, and ${gaps.join(" and ")} is missing. If the user said it, call again with it. If not, ask them in one message with lettered options and a recommended one, and do not choose for them. If they only want to know how the market behaves, use a study tool instead.`;
+  return `Nothing ran. This test needs entry and exit in the user's words, and ${gaps.join(" and ")} is missing. If the user said it, call again with it. If not, ask them in one message with lettered options, and do not say which to pick. If they only want to know how the market behaves, use a study tool instead.`;
 }
 
 const text = (x: unknown) => (typeof x === "string" ? x : "");

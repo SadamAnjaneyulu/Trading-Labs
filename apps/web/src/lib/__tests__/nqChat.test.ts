@@ -66,7 +66,8 @@ describe("the NQ breakout chat", () => {
     }));
     expect(cards).toHaveLength(1);
     expect(cards[0].tool).toBe("test_idea");
-    expect(cards[0].problems).toEqual([]);
+    // These words give no range length, so the agent's 3 waits for one press.
+    expect(cards[0].problems).toMatchObject([{ field: "params.range_bars", confirm: true, fix: { label: "Use 3" } }]);
     expect(cards[0].args.params).toMatchObject({ range_bars: 3, direction: "both", stop_type: "range", target_type: "r", target_value: 2, intraday: true });
     expect(cards[0].args.hours).toBe(NY_HOURS);
     expect(cards[0].notTested.join(" ")).toMatch(/high volati/);

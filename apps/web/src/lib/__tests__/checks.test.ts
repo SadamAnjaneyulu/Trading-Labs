@@ -28,7 +28,7 @@ describe("what the gated tests say", () => {
   });
 
   it("says when only the final exam is left", () => {
-    expect(checksVerdict({ steps: steps("pass", "pass", "pass", "pass", "pass") })).toEqual({ bad: false, text: "Passed steps 1 to 5. Ready for the final exam." });
+    expect(checksVerdict({ steps: steps("pass", "pass", "pass", "pass", "pass") })).toEqual({ bad: false, text: "Passed steps 1 to 5. The final exam has not been taken." });
     expect(checksVerdict({ steps: steps("fail", "pass", "pass", "pass", "pass") }).bad).toBe(true);
     expect(examReady({ steps: steps("fail", "pass", "pass", "pass", "pass") })).toBe(true);
     expect(examReady({ steps: steps("pass", "pass", "fail") })).toBe(false);

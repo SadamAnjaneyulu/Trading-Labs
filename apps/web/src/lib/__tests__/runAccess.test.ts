@@ -49,16 +49,22 @@ describe("results of other chats", () => {
     expect(e.run.id).toBe(tool === "get_job" ? "job1" : OTHER);
   });
 
+  /** The user gets the numbers; the model is only told they were shown. */
+  const shown = (r: { forModel: string; read?: string }) => {
+    expect(r.forModel).not.toContain("4.56");
+    expect(r.read).toContain("4.56");
+  };
+
   it("opens a run this chat made, one made in this answer, and one the user opened with the button", async () => {
     const note = stepsNote([{ tool: "run_backtest", args: {}, ok: true, runId: MINE }]);
     const mine = makeToolRunner("u", chatAccess([user("test it"), agent(note)]));
-    expect((await mine("get_research_run", { id: MINE })).forModel).toContain("4.56");
+    shown(await mine("get_research_run", { id: MINE }));
     await expect(mine("get_research_run", { id: OTHER })).rejects.toThrow(/another chat/);
     const asked = makeToolRunner("u", chatAccess([user(openRequest(run))]));
-    expect((await asked("get_research_run", { id: OTHER })).forModel).toContain("4.56");
+    shown(await asked("get_research_run", { id: OTHER }));
     const access = chatAccess([user("go")]);
     access.ids.add(OTHER);
-    expect((await makeToolRunner("u", access)("get_research_run", { id: OTHER })).forModel).toContain("4.56");
+    shown(await makeToolRunner("u", access)("get_research_run", { id: OTHER }));
   });
 
   it("takes no permission from the model's own words, its arguments or a refused call", () => {
@@ -84,7 +90,9 @@ describe("results of other chats", () => {
     const closed = await makeToolRunner("u", chatAccess([user("test a gap")]))("get_strategy", { id: "s1" });
     expect(closed.forModel).toContain("fade it");
     expect(JSON.stringify(closed)).not.toMatch(/4\.56|0\.9/);
-    expect((await makeToolRunner("u", chatAccess([user("how did Gap Fade do?")]))("get_strategy", { id: "s1" })).forModel).toContain("4.56");
+    const named = await makeToolRunner("u", chatAccess([user("how did Gap Fade do?")]))("get_strategy", { id: "s1" });
+    expect(named.forModel).not.toContain("4.56");
+    expect(JSON.stringify(named.forUser)).toContain("4.56");
   });
 });
 

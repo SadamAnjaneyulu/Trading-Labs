@@ -4,9 +4,9 @@
  */
 import { barMinutes, DAY_TRADES, fillTemplate } from "./research/idea";
 import { theirCosts } from "./theirCosts";
-import { bareSize, exitSaid, namedIndices, plainWords, setupsNamed, statedBars, statedParams, TEMPLATES, type Template } from "./research/setups";
+import { bareSize, exitSaid, namedIndices, plainWords, setupsNamed, statedBars, statedParams, statedSettings, TEMPLATES, type Template } from "./research/setups";
 import { wholeRule } from "./wholeRule";
-import { notTested, type Card, type CardField, type CardProblem } from "./card";
+import { notTested, numbers, TEXTBOOK, type Card, type CardField, type CardProblem } from "./card";
 
 type Bag = Record<string, unknown>;
 export type Drafting = {
@@ -194,6 +194,18 @@ export function draftRule(sent: unknown, d: Drafting): Drafted {
     const closes = ["stop_type", "target_type"].some((k) => (params[k] ?? "none") !== "none");
     if (!closes && !exitSaid(template, all) && !["params.stop_type", "params.target_type", "params.intraday"].some((k) => edited.has(k)))
       problems.push({ field: "params.stop_type", text: "You did not say how a trade closes. Set a stop or a target, or close at the end of the day.", fix: CLOSE_THE_DAY });
+    // A value the model picked is not the user's idea. It waits until they take it or type their own.
+    const mine = new Set([...typed(all), ...numbers(all.replace(/(\d),(?=\d)/g, "$1")), ...(TEXTBOOK[template] ?? [])]), sentParams = bag(bag(sent).params);
+    for (const [k, v] of Object.entries(params)) {
+      if (!(k in sentParams) || said.params[k] !== undefined || edited.has(`params.${k}`)) continue;
+      const number = typeof v === "number" && v !== 0 && !mine.has(v);
+      const side = k === "direction" && v !== "both" && !statedSettings(all).direction;
+      if (!number && !side) continue;
+      const name = kinds[k].label.toLowerCase();
+      problems.push({ field: `params.${k}`, confirm: true, text: `You did not give the ${name}. The agent chose ${String(v)}.`, fix: { label: `Use ${String(v)}`, edits: { [`params.${k}`]: String(v) } } });
+    }
+    if (size && minutes && !saidBars && !same && !edited.has("timeframe") && !typed(all).has(parseInt(size, 10)) && !/\b(daily|hourly|day bars?)\b/i.test(all))
+      problems.push({ field: "timeframe", confirm: true, text: `You did not give the bar size. The agent chose ${size}.`, fix: { label: `Use ${size}`, edits: { timeframe: size } } });
   } else if (!text(a.code)) problems.push({ field: "template", text: "Which rule? Pick one, or describe when a trade opens and closes." });
 
   // A US index trades almost all day, so where its day starts decides what "the opening" is.
