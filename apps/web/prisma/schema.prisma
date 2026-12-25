@@ -329,6 +329,8 @@ model FinalExam {
   status    String
   /// The stocks of a stock exam, drawn at random and stored before it started
   stocks    Json      @default("[]")
+  /// The trades made on the exam days, at one contract: { bar: minutes, rows: [...] }. Prop sim reads them.
+  trades    Json?
   /// The run that holds the result
   resultId  String?
   /// The user's word that rules on related indices, named here, are a different kind

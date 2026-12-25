@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { checkDeskSize, storedTradesCsv } from "@/lib/deskTrades";
+import { examLists } from "@/lib/examSources";
 import { engine, EngineError } from "@/lib/engine";
 import { currencyFor } from "@/lib/propDesk";
 import { withEngineSlot } from "@/lib/slots";
@@ -65,6 +66,7 @@ export const listSchema = z.object({
   name: z.string().trim().min(1).max(120), contracts: finite.positive().max(1000),
   minis: finite.positive().max(1000).nullish(), // mini contracts one unit of the list holds (micro = 0.1)
   trades_csv: z.string().max(2_000_000).optional(), strategyId: z.string().cuid().optional(),
+  examId: z.string().max(40).optional(),
 });
 
 export const fundedSchema = z.object({
@@ -83,6 +85,12 @@ export const fundedSchema = z.object({
 
 /** Lists that point at a saved strategy load its stored trade list server side. */
 export async function loadLists(userId: string, input: z.output<typeof listSchema>[]) {
+  if (input.some((l) => l.examId)) {
+    if (!input.every((l) => l.examId))
+      throw new EngineError("A passed exam cannot be mixed with other lists: their days are not known to be unseen.");
+    const { lists, currency } = await examLists(userId, input);
+    return { lists, currency };
+  }
   const ids = [...new Set(input.flatMap((l) => (l.strategyId ? [l.strategyId] : [])))];
   const markets = await db.strategy.findMany({ where: { userId, id: { in: ids } }, select: { market: true } });
   if (new Set(markets.map((s) => currencyFor(s.market))).size > 1)

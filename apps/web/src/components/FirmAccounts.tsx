@@ -8,10 +8,12 @@ import { ACCOUNTS, CHECKED, FIRMS, NOT_ADDED, firmById, type Account } from "@/l
 import { withChanges, type RuleValue } from "@/lib/propFirms/overrides";
 import type { Field } from "@/lib/propFirms/reader";
 import { cash, currencyFor } from "@/lib/propDesk";
-import { num, pct01 } from "@/lib/format";
+import { niceDay, num, pct01 } from "@/lib/format";
+import { clockTime, sharedDays } from "@/lib/examLists";
+import type { ExamSource } from "@/lib/examSources";
 import { ErrorNote } from "./ui";
 
-type Row = { key: string; name: string; contracts: string; minis: string; strategyId?: string; csv: string };
+type Row = { key: string; name: string; contracts: string; minis: string; strategyId?: string; examId?: string; csv: string };
 type Fees = Record<"eval_fee" | "activation_fee" | "monthly_fee", string>;
 
 const FIRST = "topstep-combine-50K";
@@ -176,8 +178,8 @@ function WatchNote({ watch }: { watch: RuleWatch | undefined }) {
 let seq = 0;
 const key = () => `a${++seq}`;
 
-export function FirmAccounts({ sources, watch, values }: {
-  sources: { id: string; name: string; market: string }[]; watch: RuleWatch[]; values: (RuleValue & { url: string })[];
+export function FirmAccounts({ sources, exams, watch, values }: {
+  sources: { id: string; name: string; market: string }[]; exams: ExamSource[]; watch: RuleWatch[]; values: (RuleValue & { url: string })[];
 }) {
   const accounts = useMemo(() => withChanges(ACCOUNTS, values), [values]);
   const byId = (x: string) => accounts.find((a) => a.id === x);
@@ -195,6 +197,10 @@ export function FirmAccounts({ sources, watch, values }: {
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const usable = sources.filter((s) => currencyFor(s.market) === "USD");
+  // Passed exams are unseen days, the others are not known to be, so one simulation takes one kind.
+  const examRows = rows.flatMap((r) => exams.find((e) => e.id === r.examId) ?? []);
+  const otherRows = rows.length > examRows.length;
+  const days = examRows.length > 1 ? sharedDays(examRows) : null;
 
   const clear = () => { setToday(null); setRuns(null); setErr(null); };
   const pick = (next: Account | undefined) => {
@@ -211,7 +217,7 @@ export function FirmAccounts({ sources, watch, values }: {
     if (!rows.length) return setErr("Add at least one strategy or pasted trade list.");
     const lists = rows.map((r) => ({
       name: r.name.trim() || "Unnamed", contracts: Number(r.contracts), minis: Number(r.minis),
-      ...(r.strategyId ? { strategyId: r.strategyId } : { trades_csv: r.csv }),
+      ...(r.examId ? { examId: r.examId } : r.strategyId ? { strategyId: r.strategyId } : { trades_csv: r.csv }),
     }));
     if (lists.some((l) => !(l.contracts > 0))) return setErr("Contracts must be above zero on every list.");
     const money = (v: string) => (v.trim() === "" ? null : Number(v));
@@ -247,7 +253,7 @@ export function FirmAccounts({ sources, watch, values }: {
   };
 
   const edit = (i: number, patch: Partial<Row>) => { clear(); setRows((rs) => rs.map((x, j) => (j === i ? { ...x, ...patch } : x))); };
-  const add = (row: Omit<Row, "key" | "contracts" | "minis">) => { clear(); setRows((r) => [...r, { key: key(), contracts: "1", minis: "1", ...row }]); };
+  const add = (row: Omit<Row, "key" | "contracts" | "minis">, minis = 1) => { clear(); setRows((r) => [...r, { key: key(), contracts: "1", minis: String(minis), ...row }]); };
   const feeKnown = Object.values(fees).every((v) => v.trim() !== "");
 
   return (
@@ -320,7 +326,17 @@ export function FirmAccounts({ sources, watch, values }: {
           <h2 className="panel-title">Strategies (up to 4)</h2>
           <div className="mb-3 flex flex-wrap gap-2">
             <select
-              className="input w-auto" value="" aria-label="Add a saved strategy" disabled={rows.length >= 4}
+              className="input w-auto max-w-full" value="" aria-label="Add a passed exam" disabled={rows.length >= 4 || otherRows}
+              onChange={(e) => {
+                const x = exams.find((y) => y.id === e.target.value);
+                if (x) add({ name: x.name, examId: x.id, csv: "" }, x.minis);
+              }}
+            >
+              <option value="">{exams.length ? "Add a passed final exam" : "No passed final exam on US futures yet"}</option>
+              {exams.filter((x) => !rows.some((r) => r.examId === x.id)).map((x) => <option key={x.id} value={x.id}>{`${x.name}, ${x.symbol}, ${niceDay(x.first)} to ${niceDay(x.last)}`}</option>)}
+            </select>
+            <select
+              className="input w-auto" value="" aria-label="Add a saved strategy" disabled={rows.length >= 4 || examRows.length > 0}
               onChange={(e) => {
                 const s = usable.find((x) => x.id === e.target.value);
                 if (s) add({ name: s.name, strategyId: s.id, csv: "" });
@@ -329,27 +345,35 @@ export function FirmAccounts({ sources, watch, values }: {
               <option value="">{usable.length ? "Add a saved strategy" : "No saved US dollar strategy has trades yet"}</option>
               {usable.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
-            <button className="btn" type="button" disabled={rows.length >= 4} onClick={() => add({ name: `List ${rows.length + 1}`, csv: "" })}>
+            <button className="btn" type="button" disabled={rows.length >= 4 || examRows.length > 0} onClick={() => add({ name: `List ${rows.length + 1}`, csv: "" })}>
               Paste a trade list
             </button>
           </div>
-          {rows.length === 0 && <p className="text-dim">Add a saved strategy, or paste date,pnl lines in US dollars for one contract, after costs.</p>}
+          {rows.length === 0 && (
+            <p className="text-dim">
+              A passed final exam gives the honest chance: its days were never used to build the rule. You can also add a saved strategy, or paste date,pnl lines in US dollars for one contract, after costs.
+            </p>
+          )}
           <div className="space-y-3">
             {rows.map((r, i) => (
               <div key={r.key} className="grid items-start gap-2 md:grid-cols-[14rem_6rem_9rem_1fr_auto]">
                 <input className="input" aria-label="Name" value={r.name} onChange={(e) => edit(i, { name: e.target.value })} />
                 <input className="input num" aria-label="Contracts" inputMode="decimal" value={r.contracts} onChange={(e) => edit(i, { contracts: e.target.value })} />
-                <select className="input" aria-label="Contract type" value={r.minis} onChange={(e) => edit(i, { minis: e.target.value })}>
+                <select className="input" aria-label="Contract type" disabled={Boolean(r.examId)} value={r.minis} onChange={(e) => edit(i, { minis: e.target.value })}>
                   <option value="1">Mini</option>
                   <option value="0.1">Micro</option>
                 </select>
-                {r.strategyId
+                {r.examId
+                  ? <ExamNote exam={exams.find((e) => e.id === r.examId)} firm={firm} />
+                  : r.strategyId
                   ? <p className="py-2 text-[14.5px] text-dim">Uses the trades stored on this strategy.</p>
                   : <textarea className="input num h-20 text-[14px]" aria-label="Trades" placeholder="2025-01-02,250" value={r.csv} onChange={(e) => edit(i, { csv: e.target.value })} />}
                 <button className="btn-ghost btn-sm md:mt-1" type="button" onClick={() => { clear(); setRows((rs) => rs.filter((_, j) => j !== i)); }}>Remove</button>
               </div>
             ))}
           </div>
+          {days && <p className="hint mt-2">Only {niceDay(days.first)} to {niceDay(days.last)} is counted, the days every chosen exam covers.</p>}
+          {examRows.length > 1 && !days && <p className="mt-2 text-[14.5px] text-caution">These exams share no days, so they cannot be simulated together.</p>}
         </section>
 
         <section className="panel">
@@ -395,8 +419,32 @@ export function FirmAccounts({ sources, watch, values }: {
 
       {pending && <p className="text-dim" role="status">Simulating…</p>}
       {err && <ErrorNote>{err}</ErrorNote>}
+      {(today || runs) && otherRows && (
+        <p className="text-[15px] text-caution">
+          These lists were saved or pasted, so the site cannot tell whether the rule was tuned on these days. Only a passed final exam is known to be unseen. Treat this chance as possibly too high.
+        </p>
+      )}
+      {(today || runs) && examRows.length > 0 && (
+        <p className="text-[15px] text-dim">Only passed exams can be chosen, so these days went well by selection. Read the chance as the high side.</p>
+      )}
       {today && <Today r={today} />}
       {runs && (instant ? <Payouts runs={runs} feeKnown={feeKnown} /> : <Pass runs={runs} feeKnown={feeKnown} />)}
+    </div>
+  );
+}
+
+/** What an exam list is made of, and what the chosen firm would not have allowed in it. */
+function ExamNote({ exam, firm }: { exam?: ExamSource; firm: { id: string; name: string; flatBy: string } }) {
+  if (!exam) return <p className="py-2 text-[14.5px] text-dim">This exam is no longer listed. Remove it.</p>;
+  const late = exam.late[firm.id] ?? 0;
+  return (
+    <div className="py-2 text-[14.5px] text-dim">
+      <p>Unseen days, {niceDay(exam.first)} to {niceDay(exam.last)}, <span className="num">{exam.trades}</span> trades.</p>
+      {late > 0 && (
+        <p className="text-caution">
+          <span className="num">{late}</span> of them were still open after {clockTime(firm.flatBy)} Chicago, when {firm.name} closes positions. The chance counts them as tested, not as the firm would have closed them.
+        </p>
+      )}
     </div>
   );
 }

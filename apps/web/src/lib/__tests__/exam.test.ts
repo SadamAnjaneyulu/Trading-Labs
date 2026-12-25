@@ -23,11 +23,11 @@ const NOW = "2026-12-24T07:00:00Z";
 const at = (d: string) => new Date(`${d}T00:00:00Z`);
 const keys = ["backtest", "lookahead", "overfitting", "walk_forward", "stress", "held_back"];
 const metrics = { total_trades: 10, win_rate: 50, profit_factor: 1.3, sharpe: 2, return_pct: 5, max_drawdown_pct: 1, trades_per_day: 1, net_pnl: 5 };
-const run = (id: string, template: string, symbol: string, o: { start?: string; is_end?: string; passed?: number; params?: object; code?: string } = {}) => ({
+const run = (id: string, template: string, symbol: string, o: { market?: string; start?: string; is_end?: string; passed?: number; params?: object; code?: string } = {}) => ({
   id, userId: "u", label: `Idea: ${template} on ${symbol} 5m`, note: null, createdAt: at("2026-12-24"), grid: {},
   dataset: {
-    market: symbol === "SENSEX" ? "bse" : "nse", symbol, timeframe: "1m", start: o.start ?? "2020-01-01", is_end: o.is_end ?? "2024-11-14",
-    request: { market: symbol === "SENSEX" ? "bse" : "nse", symbol, timeframe: "1m", resample_minutes: 5, start: o.start ?? "2020-01-01", ...(o.code ? { code: o.code } : { template }), params: o.params ?? { a: 1 } },
+    market: o.market ?? (symbol === "SENSEX" ? "bse" : "nse"), symbol, timeframe: "1m", start: o.start ?? "2020-01-01", is_end: o.is_end ?? "2024-11-14",
+    request: { market: o.market ?? (symbol === "SENSEX" ? "bse" : "nse"), symbol, timeframe: "1m", resample_minutes: 5, start: o.start ?? "2020-01-01", ...(o.code ? { code: o.code } : { template }), params: o.params ?? { a: 1 } },
   },
   summary: {
     kind: "checks", idea: {}, params: o.params ?? { a: 1 }, combination: 1, combinations: 1, execution: { capital: 1, days_per_year: 252 }, report: { metrics, dsr: 1, pbo: null, n_trials: 1 },
@@ -71,10 +71,11 @@ beforeEach(() => {
     const days = weekdays(s.first, s.last);
     return days.length ? { first: days[0], last: days.at(-1), sessions: days.length, from: `${days[0]}T03:45:00Z`, until: null, start: start ?? "2020-01-01", days } : { first: null, last: null, sessions: 0 };
   }) }));
-  h.engine.exam = vi.fn(async (b) => ({ first: b.first, last: b.last, sessions: weekdays(b.first, b.last).length, status: verdict, checks: [], note: null, metrics, market: null }));
+  h.engine.exam = vi.fn(async (b) => ({ first: b.first, last: b.last, sessions: weekdays(b.first, b.last).length, status: verdict, checks: [], note: null, metrics, market: null, trades: [TRADE] }));
 });
 
 const FRESH = { first: "2024-11-18", last: "2025-07-09" };
+const TRADE = { session: "2024-11-19", entry: "2024-11-19T04:00:00+00:00", exit: "2024-11-19T05:00:00+00:00", pnl: 300, mae: -90, mfe: 330, carried: false };
 
 describe("the days nobody has seen", () => {
   it("leaves Nifty one stretch, 18 Nov 2024 to 9 Jul 2025, and the few days after the last run", async () => {
@@ -135,6 +136,12 @@ describe("the final exam", () => {
     expect(c.waits.map((w) => w.days)).toEqual([63, 126, 252, 378]);
     expect(h.engine.exam).not.toHaveBeenCalled();
     expect(looks).toEqual([]);
+  });
+
+  it("says before the exam that a futures rule can hold past some firms' closing time", async () => {
+    expect((await examChoices("u", "ready", false)).late).toBeNull();
+    runs.push(run("fut", "gap", "NQ", { passed: 5, market: "cme" }));
+    expect((await examChoices("u", "fut", false)).late).toBe("16:00");
   });
 
   it("keeps the result, marks the days as seen and fills the out of sample gate", async () => {
@@ -249,4 +256,13 @@ it("is reached only from the signed in user's own actions", () => {
 it("keeps deleted runs and their labels on the list", () => {
   const [s] = seenList([{ ...history()[1], note: "Wrong rule", deletedAt: new Date() } as any], [], []);
   expect(s).toMatchObject({ instrument: "nse/NIFTY", rule: "band_fade", last: "2024-11-14", note: "Wrong rule" });
+});
+
+describe("the trades of an exam", () => {
+  it("are kept with the exam, at one contract, for Prop sim", async () => {
+    (runs.at(-1)!.summary as any).execution.contracts = 3;
+    await sitExam("u", { runId: "ready", first: "2024-11-15", last: "2025-07-09", different: false });
+    expect(exams[0].trades).toEqual({ bar: 5, rows: [{ session: "2024-11-19", entry: TRADE.entry, exit: TRADE.exit, pnl: 100, mae: -30, mfe: 110 }] });
+    expect(JSON.stringify(runs.at(-1)!.summary)).not.toContain(TRADE.entry);
+  });
 });

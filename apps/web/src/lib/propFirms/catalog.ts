@@ -43,12 +43,30 @@ export type Firm = {
   india: string;
   bots: { status: "conditions" | "ask" | "banned"; note: string };
   sources: string[];
+  /** Chicago time by which positions must be closed each day. See HOURS. */
+  flatBy: string;
 };
 
 const help = (host: string, ...ids: string[]) => ids.map((id) => `https://${host}/en/articles/${id}`);
 const INDIA = "India is not on the firm's list of blocked countries.";
 
-export const FIRMS: Firm[] = [
+/** Chicago time by which each firm wants positions closed, and the help page it was read on (25 Dec 2026). The daily
+ *  check flags a changed page but does not change the time. */
+const HOURS: Record<string, [string, string]> = {
+  topstep: ["15:10", "https://www.topstep.com/live-funded-account-rules"],
+  mffu: ["15:10", "https://help.myfundedfutures.com/en/articles/9558251-permitted-times-to-trade"],
+  apex: ["15:59", "https://support.apextraderfunding.com/hc/en-us/articles/31519771524891-Futures-Trading-Times"],
+  lucid: ["15:45", "https://support.lucidtrading.com/en/articles/11404729-allowed-trading-times"],
+  tradeify: ["15:45", "https://help.tradeify.co/en/articles/10495876-rules-permitted-times-to-trade"],
+  fundednext: ["15:10", "https://helpfutures.fundednext.com/en/articles/17225754-what-are-the-trading-hours-in-fundednext-futures"],
+  tpt: ["15:55", "https://takeprofittraderhelp.zendesk.com/hc/en-us/articles/15170347090461-Rule-4-Trade-Approved-Products-During-Approved-Hours"],
+  alpha: ["15:20", "https://help.alpha-futures.com/en/articles/9492096-what-and-when-you-can-trade"],
+  tradeday: ["15:50", "https://tradeday.freshdesk.com/en/support/solutions/articles/103000018874"],
+  bulenox: ["15:59", "https://bulenox.com/help-center/qualification"],
+  earn2trade: ["15:50", "https://help.earn2trade.com/en/articles/3224526-are-there-any-restrictions-on-when-i-can-trade-in-my-evaluation-account"],
+};
+
+const LISTED: Omit<Firm, "flatBy">[] = [
   {
     id: "topstep", name: "Topstep", india: INDIA + " Payouts outside the US go by wire, $30 each.",
     bots: { status: "conditions", note: "Bots allowed through the TopstepX API only, from your own computer: no VPS or VPN, and not on a Live Funded account." },
@@ -133,6 +151,11 @@ export const FIRMS: Firm[] = [
       .concat("https://www.earn2trade.com/trader-career-path", "https://www.earn2trade.com/gauntlet-mini"),
   },
 ];
+
+export const FIRMS: Firm[] = LISTED.map((f) => {
+  const [flatBy, page] = HOURS[f.id]!;
+  return { ...f, flatBy, sources: f.sources.includes(page) ? f.sources : [...f.sources, page] };
+});
 
 /** Firms whose pages have not been mapped yet, shown so their absence is not read as a verdict. */
 export const NOT_ADDED = "Phidias (bans bots), Elite Trader Funding and DayTraders; also Bulenox Fast Track and Momentum, Earn2Trade's larger Gauntlet Mini sizes and Access plan, and FundedNext's Bolt plan.";

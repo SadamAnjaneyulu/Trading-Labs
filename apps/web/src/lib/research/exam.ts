@@ -8,6 +8,7 @@ import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { isCryptoMarket } from "@/lib/binance";
 import { BACKTEST_RULE, examReady } from "@/lib/checks";
+import { holdsPast, perContract } from "@/lib/examLists";
 import { db } from "@/lib/db";
 import { engine, type ChecksResult, type SpanDays } from "@/lib/engine";
 import { withEngineSlot } from "@/lib/slots";
@@ -74,6 +75,8 @@ export type SeenBy = ReturnType<typeof about>;
 export type ExamOption = { first: string; last: string; sessions: number; odds: number | null };
 export type ExamChoices = {
   instrument: string; sharpe: number | null; failed: number[];
+  /** A futures rule that can hold later than some prop firm allows: a Chicago time, "overnight", or null. */
+  late: string | null;
   /** Whole stretches of days nobody has seen. One press uses one up. */
   unseen: ExamOption[]; tooShort: number;
   /** Rules on an index that moves with this one, that may be the same kind. */
@@ -105,6 +108,7 @@ async function plan(userId: string, x: Subject, different: boolean, slot: Slot):
     choices: {
       instrument: `${x.series.market}/${x.series.symbol}`, sharpe, failed: x.result.steps.flatMap((s, i) => (i < 5 && s.status !== "pass" ? [i + 1] : [])),
       unseen: enough.map(option), tooShort: spans.filter((s) => s.sessions > 0 && s.sessions < MIN_EXAM_DAYS).reduce((n, s) => n + s.sessions, 0),
+      late: holdsPast(x.series, x.result.params ?? {}),
       ask: now.ask.map(about), different, seen: now.seen.map(about), looks: looks.map(option),
       waits: WAITS.map((months) => { const days = waitDays(months, perYear); return { months, days, odds: odds(days) }; }),
     },
@@ -120,7 +124,7 @@ const alone = <T,>(userId: string, s: IdeaSeries, fn: () => Promise<T>) => {
 export const slotFor = (userId: string): Slot => (fn) => withEngineSlot(userId, fn, Date.now() + 60_000);
 
 /** The exams already started for this exact rule. */
-const examsOf = (userId: string, idea: string) => db.finalExam.findMany({ where: { userId, idea }, orderBy: { createdAt: "asc" } });
+const examsOf = (userId: string, idea: string) => db.finalExam.findMany({ where: { userId, idea }, orderBy: { createdAt: "asc" }, omit: { trades: true } });
 
 export async function refuseFailed(userId: string, x: Subject) {
   if ((await examsOf(userId, x.idea)).some((e) => e.status === "fail"))
@@ -165,7 +169,7 @@ async function sit(x: Subject, span: SpanDays, slot: Slot) {
  * The result, the look at the days and the exam's own row go in together or not at all: a failure before this uses no days,
  * and no result can be seen without its days being marked.
  */
-async function keep(userId: string, x: Subject, r: Awaited<ReturnType<typeof sit>>, exam: Omit<Exam, "first" | "last" | "sessions">, seenBy: number, row: (resultId: string, status: string) => Prisma.PrismaPromise<unknown>[]) {
+async function keep(userId: string, x: Subject, r: Awaited<ReturnType<typeof sit>>, exam: Omit<Exam, "first" | "last" | "sessions">, seenBy: number, row: (resultId: string, status: string, trades?: Prisma.InputJsonObject) => Prisma.PrismaPromise<unknown>[]) {
   const seen = exam.source === "seen";
   // Seen days cannot prove a success, but a fail on them is still a fail.
   const note = seen ? `These days were already shown by ${seenBy} earlier run${seenBy === 1 ? " or study" : "s or studies"}. CONTAMINATED OOS: not independent evidence.` : null;
@@ -176,7 +180,10 @@ async function keep(userId: string, x: Subject, r: Awaited<ReturnType<typeof sit
   const { is_idea: _idea, via: _via, client: _client, ms: _ms, ...source } = x.result as ChecksResult & Record<string, unknown>;
   const result = { ...source, steps, held_back: days, opened_held_back: true, exam: { ...exam, ...days } };
   const ds = x.run.dataset as Record<string, unknown>;
-  const { fingerprint, ...body } = r;
+  const { fingerprint, trades, ...body } = r;
+  // Kept beside the exam, not in the run: one contract's worth, so Prop sim can trade any number of them.
+  const bar = x.series.resample_minutes ?? barMinutes(x.series.timeframe) ?? 1;
+  const kept = trades && ({ bar, rows: perContract(trades, x.execution.contracts || 1).map(({ session, entry, exit, pnl, mae, mfe }) => ({ session, entry, exit, pnl, mae, mfe })) } as unknown as Prisma.InputJsonObject);
   const id = randomUUID().replaceAll("-", "");
   const label = `Final exam: ${x.name}`.slice(0, 200);
   await db.$transaction([
@@ -188,7 +195,7 @@ async function keep(userId: string, x: Subject, r: Awaited<ReturnType<typeof sit
       },
     }),
     db.oosLook.create({ data: { userId, series: `${x.series.market}/${x.series.symbol}/${x.series.timeframe}`, oosFirst: date(r.first), oosLast: date(r.last), label, rule: x.rule } }),
-    ...row(id, r.status),
+    ...row(id, r.status, kept),
   ]);
   return id;
 }
@@ -209,8 +216,9 @@ export async function sitExam(userId: string, a: { runId: string; first: string;
     }
     const different = a.different ? p.asked : [];
     const r = await sit(x, span, slot);
-    return keep(userId, x, r, { source: "unseen", ...(different.length ? { different } : {}) }, 0, (resultId, status) => [db.finalExam.create({
+    return keep(userId, x, r, { source: "unseen", ...(different.length ? { different } : {}) }, 0, (resultId, status, trades) => [db.finalExam.create({
       data: {
+        trades,
         userId, runId: x.run.id, idea: x.idea, label: x.name, series: `${x.series.market}/${x.series.symbol}/${x.series.timeframe}`, source: "unseen",
         firstDay: date(r.first), lastDay: date(r.last), days: r.sessions, status, resultId, different, satAt: new Date(),
       },
@@ -256,8 +264,8 @@ export async function sitFrozen(userId: string, examId: string): Promise<string>
     const span = (await slot(() => engine.days({ ...read, start: x.start, spans: [{ first, last }] }))).spans[0];
     if (!span.start) throw new ToolInputError("These days hold more bars than one test may read. Nothing was used.");
     const r = await sit(x, span, slot);
-    return keep(userId, x, r, { source: "new_days", frozen: iso(e.createdAt) }, 0, (resultId, status) => [
-      db.finalExam.update({ where: { id: e.id }, data: { status, resultId, lastDay: date(r.last), satAt: new Date() } }),
+    return keep(userId, x, r, { source: "new_days", frozen: iso(e.createdAt) }, 0, (resultId, status, trades) => [
+      db.finalExam.update({ where: { id: e.id }, data: { trades, status, resultId, lastDay: date(r.last), satAt: new Date() } }),
     ]);
   });
 }
@@ -289,4 +297,4 @@ export const tradingDays = cache(async (userId: string, x: SeenInstrument): Prom
 });
 
 export const examList = async (userId: string) =>
-  (await db.finalExam.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 100 })).map((e) => ({ id: e.id, label: e.label, source: e.source, runId: e.runId, resultId: e.resultId, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null }));
+  (await db.finalExam.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 100, omit: { trades: true } })).map((e) => ({ id: e.id, label: e.label, source: e.source, runId: e.runId, resultId: e.resultId, status: e.status, days: e.days, firstDay: iso(e.firstDay), lastDay: e.lastDay ? iso(e.lastDay) : null }));

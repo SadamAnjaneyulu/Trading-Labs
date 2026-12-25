@@ -375,6 +375,8 @@ export type ChecksResult = {
 export type ExamResult = {
   first: string; last: string; sessions: number; status: "pass" | "fail"; checks: CheckRow[]; note: string | null;
   metrics: ChecksMetrics; market: MarketFit | null; fingerprint?: EngineFingerprint;
+  /** The trades made on the exam days. An engine deployed before 25 Dec 2026 sends none. */
+  trades?: import("./examLists").ExamTrade[];
 };
 /** The names a stock exam may draw from, and the days they all have. */
 export type StockPool = { stocks: string[]; ranked: number; ranked_from: string; ranked_to: string; first: string; last: string };
