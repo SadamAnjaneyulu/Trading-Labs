@@ -208,3 +208,34 @@ def test_one_market_runs_end_to_end():
     import json
 
     json.dumps(m._clean(r), allow_nan=False)
+
+
+def test_the_unseen_check_is_what_passed_and_judges_only_those_days():
+    assert len(m.EXAM_MODELS) + len(m.EXAM_EVENTS) == 15
+    g = grid(200)
+    t = m.table(NQ, g)
+    keep = np.arange(g.n) >= 150
+    rows = m.event_study(NQ, g, t, keep=keep)
+    every = m.event_study(NQ, g, t)
+    assert 0 < rows["sharp_move:up"]["up"]["days"] <= 50 < every["sharp_move:up"]["up"]["days"]
+    loss = m.judged((t["base"]["up"] - t["y"]["up"]) ** 2, keep)
+    assert m.compare(loss, loss)["days"] == 50
+
+
+def test_an_unseen_pass_needs_the_sign_found_before_the_pair_and_the_late_start():
+    size = {r: _score() for r in m.RIVALS["size"]}
+    call = {r: _score() for r in m.RIVALS["up"]}
+    models = {"NQ": {"size": {"line": size}}, "ES": {"size": {"line": size}},
+              "BTC": {"up": {"trees": call}, "directional": {"trees": call}}}
+    events = {}
+    for name, key, label, sign in m.EXAM_EVENTS:
+        events.setdefault(name, {}).setdefault(key, {})[label] = _score(0.1 * sign)
+    events["ES"] = {"first_30_break:up": {"size": _score(-0.1)}}
+    late = {"BTC": {"up": {"trees": call}}}
+    assert all(m.exam_verdicts(models, late, events).values())
+    events["BTC"]["sharp_move:down"]["up"] = _score(-0.1)            # the other way round from what was found
+    events["ES"] = {"first_30_break:up": {"size": _score(0.1)}}
+    models["ES"]["size"]["line"] = size | {"over_day": _score(-0.01)}
+    r = m.exam_verdicts(models, {}, events)
+    failed = {k for k, v in r.items() if not v}
+    assert failed == {"NQ size", "ES size", "BTC up", "BTC sharp_move:down up", "NQ first_30_break:up size"}

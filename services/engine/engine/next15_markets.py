@@ -29,6 +29,11 @@ X events   EVENTS, up side and down side apart, the first time each day. Outcome
            them: two sided chance of luck below 0.05 / EVENT_TRIES, the same sign in both halves and on the paired
            market. Fewer than 30 days: too few.
 
+Unseen     Run once with "exam", on the user's yes (25 December 2026): only what passed on NQ, ES and BTC (EXAM_MODELS
+           and EXAM_EVENTS), the same models and settings, each day still predicted from the days before it, judged
+           only from 2025-07-01 to 2026-12-23. Same rivals, both halves, the pair, the late start for up, the sign
+           found before, and a chance of luck below 0.05 / 15.
+
 Costs are shown beside direction results and decide nothing. No trade is tested. Prints counts and rates only, never
 price rows. Writes nothing to the lake. Run: python -m engine.next15_markets OUTPUT.json
 """
@@ -36,7 +41,7 @@ from __future__ import annotations
 
 import json
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -102,6 +107,17 @@ MARKETS = {
     "SENSEX": _india("bse", "SENSEX", "NIFTY", 46.5),
 }
 TRIED_BEFORE = ("NIFTY", "BANKNIFTY", "SENSEX")      # their line was tested in next15_study.py and desk15_study.py
+
+# What passed on the days up to 2025-06-30 (run 51719405587), and so is checked once on the unseen days.
+EXAM_END = "2026-12-24"                                      # the first session not read
+EXAM_MODELS = (("NQ", "size", "line"), ("ES", "size", "line"), ("BTC", "up", "trees"), ("BTC", "directional", "trees"))
+EXAM_EVENTS = (("NQ", "first_30_break:up", "size", -1), ("BTC", "yesterday_break:up", "size", 1),
+               ("BTC", "yesterday_break:down", "up", 1), ("BTC", "yesterday_break:down", "size", 1),
+               ("BTC", "sharp_move:up", "size", 1), ("BTC", "sharp_move:down", "up", 1),
+               ("BTC", "sharp_move:down", "size", 1), ("BTC", "volume_surge:up", "size", 1),
+               ("BTC", "volume_surge:down", "size", 1), ("BTC", "stretched:up", "size", 1),
+               ("BTC", "stretched:down", "size", 1))
+EXAM_BAR = LUCK / (len(EXAM_MODELS) + len(EXAM_EVENTS))
 
 
 @dataclass
@@ -410,7 +426,12 @@ def tenths(said: np.ndarray, y: np.ndarray, ahead: np.ndarray, price_now: np.nda
     return out
 
 
-def calls(spec: Spec, g: Grid, t: dict, up_only: bool = False) -> dict:
+def judged(x: np.ndarray, keep: np.ndarray | None) -> np.ndarray:
+    """x (days x times) with the days that are not judged blanked."""
+    return x if keep is None else np.where(keep[:, None], x, np.nan)
+
+
+def calls(spec: Spec, g: Grid, t: dict, up_only: bool = False, keep: np.ndarray | None = None) -> dict:
     out = {}
     price_now = prices(g)[:, list(times(spec))]
     for q in ("up",) if up_only else ("up", "directional"):
@@ -419,6 +440,7 @@ def calls(spec: Spec, g: Grid, t: dict, up_only: bool = False) -> dict:
         clock = nx.walk(t["X"][:, :, CLOCK_X], y)
         boosted, _ = walk_trees(t["X"], y, True, ds.FIT_CHANCE)
         same = np.where(np.isfinite(line) & np.isfinite(boosted), 1.0, np.nan)
+        same = judged(same, keep)
         loss = {"base": (t["base"][q] - y) ** 2 * same, "clock": (clock - y) ** 2 * same,
                 "line": (line - y) ** 2 * same, "trees": (boosted - y) ** 2 * same}
         out[q] = {name: {f"over_{r}": compare(loss[r], loss[name]) for r in ("base", "clock")}
@@ -426,7 +448,7 @@ def calls(spec: Spec, g: Grid, t: dict, up_only: bool = False) -> dict:
         out[q]["trees"]["over_line"] = compare(loss["line"], loss["trees"])
         if q == "up":
             for name, said in (("line", line), ("trees", boosted)):
-                out[q][name]["tenths"] = tenths(said, y, t["ahead"], price_now)
+                out[q][name]["tenths"] = tenths(judged(said, keep), y, t["ahead"], price_now)
     return out
 
 
@@ -434,14 +456,14 @@ RIVALS = {"up": ("over_base", "over_clock"), "directional": ("over_base", "over_
           "size": ("over_recent", "over_day", "over_clock")}
 
 
-def sizes(t: dict) -> dict:
+def sizes(t: dict, keep: np.ndarray | None = None) -> dict:
     v = t["y"]["size"]
     line = per_time(walk_log_line(t["Z"], v), v)
     logs, spread = walk_trees(t["Z"], np.log(v), False, ds.FIT_VARIANCE)
     said = {"recent": lean(t, "recent"), "day": lean(t, "today"),
             "clock": per_time(walk_log_line(t["Z"][:, :, CLOCK_Z], v), v), "line": line,
             "trees": per_time(np.exp(logs + spread / 2), v)}
-    same = np.where(np.all([np.isfinite(f) for f in said.values()], axis=0), 1.0, np.nan)
+    same = judged(np.where(np.all([np.isfinite(f) for f in said.values()], axis=0), 1.0, np.nan), keep)
     loss = {name: qlike(v, f) * same for name, f in said.items()}
     out = {name: {f"over_{r}": compare(loss[r], loss[name]) for r in ("recent", "day", "clock")}
            for name in ("line", "trees")}
@@ -539,7 +561,7 @@ def worse(diffs: list[np.ndarray]) -> dict:
     return row
 
 
-def event_study(spec: Spec, g: Grid, t: dict, partner: Grid | None = None) -> dict:
+def event_study(spec: Spec, g: Grid, t: dict, partner: Grid | None = None, keep: np.ndarray | None = None) -> dict:
     """For each event and side: share up and size of move against two usuals each."""
     y, root = t["y"]["up"], np.sqrt(t["y"]["size"])
     known = np.isfinite(y)
@@ -555,6 +577,8 @@ def event_study(spec: Spec, g: Grid, t: dict, partner: Grid | None = None) -> di
     price_now = prices(g)[:, list(times(spec))]
     for (name, side), present in events(spec, g, partner).items():
         first = first_of_day(present & g.full[:, None])
+        if keep is not None:
+            first = first & keep[:, None]
         row = {}
         at = first & np.isfinite(y) & np.isfinite(usual_up[0]) & np.isfinite(usual_up[1])
         row["up"] = worse([y[at] - u[at] for u in usual_up])         # boolean picking keeps date order
@@ -646,6 +670,65 @@ def study(spec: Spec, g: Grid, partner: Grid | None, vix_by_day: dict | None) ->
             "events": event_study(spec, g, t, partner)}
 
 
+def exam_verdicts(models: dict, late: dict, events: dict) -> dict:
+    """{item: passed}. models and late are calls()/sizes() results by market; events are event_study() rows."""
+    out = {}
+    for name, q, model in EXAM_MODELS:
+        score = models.get(name, {}).get(q, {}).get(model, {})
+        ok = all(beats(score.get(r, {}), EXAM_BAR) for r in RIVALS[q])
+        partner = MARKETS[name].partner
+        if partner:
+            theirs = models.get(partner, {}).get(q, {}).get(model, {})
+            ok = ok and all(theirs.get(r, {}).get("gain", -1) > 0 for r in RIVALS[q])
+        if q == "up":
+            ok = ok and all(beats(late.get(name, {}).get(q, {}).get(model, {}).get(r, {}), EXAM_BAR) for r in RIVALS[q])
+        out[f"{name} {q}"] = bool(ok)
+    for name, key, label, sign in EXAM_EVENTS:
+        s = events.get(name, {}).get(key, {}).get(label, {})
+        ok = ("gain" in s and s["luck"] < EXAM_BAR
+              and all(np.sign(s[k]) == sign for k in ("gain", "first_half", "second_half")))
+        partner = MARKETS[name].partner
+        if partner:
+            ok = ok and np.sign(events.get(partner, {}).get(key, {}).get(label, {}).get("gain", 0)) == sign
+        out[f"{name} {key} {label}"] = bool(ok)
+    return out
+
+
+def exam(lake: Lake) -> dict:
+    """The one look at the unseen days. Prints only what is checked, beside the same figures on the earlier days, which
+    must match the first run."""
+    names = ("NQ", "ES", "BTC")
+    specs = {n: replace(MARKETS[n], end=EXAM_END) for n in names}
+    grids = {n: load(lake, specs[n]) for n in names}
+    wanted = {(n, key) for n, key, _, _ in EXAM_EVENTS}
+    wanted |= {(MARKETS[n].partner, key) for n, key in wanted if MARKETS[n].partner}
+    out = {"models": {}, "late": {}, "events": {}, "earlier": {}}
+    for n, spec in specs.items():
+        g, partner = grids[n], grids.get(spec.partner) if spec.partner else None
+        t = table(spec, g, partner)
+        keep = np.array([d >= date.fromisoformat(MARKETS[n].end) for d in g.dates])
+        for part, mask in (("unseen", keep), ("earlier", ~keep)):
+            mine = [(q, m) for market, q, m in EXAM_MODELS if market == n]
+            scores = {"size": sizes(t, mask)} if any(q == "size" for q, _ in mine) else calls(spec, g, t, keep=mask)
+            picked = {q: {m: scores[q][m]} for q, m in mine}
+            rows = event_study(spec, g, t, partner, keep=mask)
+            rows = {key: row for key, row in rows.items() if (n, key) in wanted}
+            if part == "unseen":
+                out["models"][n], out["events"][n] = picked, rows
+            else:
+                out["earlier"][n] = {"models": picked, "events": rows}
+        if any(q == "up" for market, q, _ in EXAM_MODELS if market == n):
+            out["late"][n] = calls(spec, g, table(spec, g, partner, delay=1), up_only=True, keep=keep)
+        out.setdefault("days", {})[n] = {"unseen": int((keep & g.full).sum()), "first": str(g.dates[int(np.argmax(keep))]),
+                                         "last": str(g.dates[-1])}
+        print(f"EXAM {n}: " + json.dumps(_clean({"days": out["days"][n], "unseen": out["models"][n],
+                                                 "late": out["late"].get(n), "events": out["events"][n],
+                                                 "earlier": out["earlier"][n]})), flush=True)
+    out["passes"] = exam_verdicts(out["models"], out["late"], out["events"])
+    print("Unseen passes:", json.dumps(out["passes"]), flush=True)
+    return out
+
+
 def run(lake: Lake, names: list[str] | None = None) -> dict:
     names = names or list(MARKETS)
     need = set(names) | {MARKETS[n].partner for n in names if MARKETS[n].partner}
@@ -663,6 +746,8 @@ def run(lake: Lake, names: list[str] | None = None) -> dict:
 
 
 if __name__ == "__main__":
-    result = _clean(run(Lake.from_env(), sys.argv[2].split(",") if len(sys.argv) > 2 else None))
+    what = sys.argv[2] if len(sys.argv) > 2 else None
+    lake = Lake.from_env()
+    result = _clean(exam(lake) if what == "exam" else run(lake, what.split(",") if what else None))
     with open(sys.argv[1], "w") as fh:
         json.dump(result, fh, allow_nan=False)
