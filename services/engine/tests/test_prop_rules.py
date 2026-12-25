@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from engine.api import app
-from engine.funded import (PASS, TIME, DD, EvalRules, PayoutRules, Start, pool_from_days, pool_from_trade_days,
+from engine.funded import (PASS, TIME, DD, DLL, EvalRules, PayoutRules, Start, pool_from_days, pool_from_trade_days,
                            simulate_attempts, simulate_funded)
 
 BASE = dict(size=50000.0, max_drawdown=2000.0, target=3000.0)
@@ -161,3 +161,31 @@ def test_says_when_the_contract_limit_cut_the_days():
     notes = post("/funded/simulate", {"lists": [lst], "rules": rules, "n_sims": 200})["runs"][0]["notes"]
     assert any("up to 4 mini contracts" in n for n in notes)
     assert post("/funded/today", {"lists": [lst], "rules": rules, "n_sims": 200})["notes"] == notes
+
+
+def test_profit_goal_and_consistency_change_with_the_payout_number():
+    # 1000 a day: the first payout needs 3000 of new profit, later ones 1000
+    res = paid(1000, horizon=5, min_cycle_profit_steps=[3000, 1000], max_payout_steps=[500])
+    assert (res.mean_days_to_first_payout, res.mean_payouts, res.mean_trader_total) == (3.0, 3.0, 1500.0)
+    # equal days: a best day of 20% needs 5 of them, 50% needs 2 after the first payout
+    res = paid(100, horizon=7, consistency_steps=[20, 50], max_payout_steps=[50])
+    assert (res.mean_days_to_first_payout, res.mean_payouts) == (5.0, 2.0)
+
+
+def test_instant_account_has_no_evaluation():
+    lst = {"name": "a", "trades_csv": csv(lambda i: 500, n=30)}
+    body = {"lists": [lst], "rules": {**RULES, "eval_fee": 300}, "instant": True, "n_sims": 200,
+            "payout": {"horizon_days": 5, "max_payout": 100, "n_accounts": 100}}
+    out = post("/funded/simulate", body)["runs"][0]
+    assert out["instant"] and "pass_rate" not in out and "sizes" not in out
+    assert out["funded"]["mean_trader_total"] == 500 and out["funded"]["net_per_funded"] == 200
+
+
+def test_daily_limit_that_fails_only_under_the_starting_balance():
+    r = dict(size=50000.0, max_drawdown=5000.0, daily_loss_limit=500.0, daily_loss_mode="fail_below_start")
+    # already under the start: the limit ends the account
+    assert run(-600, start=Start(balance=49900.0, threshold=45000.0), max_days=1, **r) == (DLL, 1)
+    # with 2000 of profit the same day only ends the day
+    assert run(-600, start=Start(balance=52000.0, threshold=47000.0), max_days=1, **r)[0] == TIME
+    trades = pool_from_trade_days([[(-600.0, -600.0, 0.0)]] * 5, np.ones(5, dtype=bool))
+    assert run(None, pool=trades, start=Start(balance=49900.0, threshold=45000.0), max_days=1, check_open_pnl=True, **r) == (DLL, 1)

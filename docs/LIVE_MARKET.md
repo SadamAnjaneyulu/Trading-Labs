@@ -19,11 +19,21 @@ The range uses the latest 20–60 complete prior sessions from a 100-calendar-da
 
 The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
 
+## Live and stored data
+
+Live pages show data up to now. Stored history holds what was last downloaded, and nothing downloads it daily. So the live forecasts (the 9:15 card, during the day, next 15 minutes, past day levels and Next session) read the latest finished sessions, up to 12 weekdays, from the signed in person's ICICI login and add them to the stored days for that request only. Nothing is written to storage. They are added only when they join on to the last stored day, so a gap is never skipped over. Without a login, or if ICICI fails, only stored days are used and the date they end on is shown. The GARCH, Monte Carlo and VIX tabs do not get this top-up yet.
+
 ## Charts
 
 The Day view uses TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles or a line, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week. The clock shows exchange time, and the time left in the current bar is written under the price on the price scale. Every level has its price on the axis and in the list under the chart, with a note saying what it rests on.
 
-The toolbar on the left draws a trend line, ray, horizontal line, rectangle or Fibonacci retracement. Click to place the points. Click a line to select it, then use the bin or the Delete key. Drawings are kept per instrument, and the lines switched on under **Show** are kept too, in this browser only.
+The bar on the left draws trend lines, rays, extended lines, arrows, horizontal and vertical lines, parallel channels, Fibonacci retracements, rectangles, text notes, long and short positions (entry, stop, target) and a measure tool. A group shows the last tool picked from it and opens to show the rest. Click to place the points, drag a drawing or its handles to move it, and use Undo or Ctrl/Cmd+Z. Magnet snaps to a candle's prices. Lock, hide and clear all are on the same bar.
+
+**Indicators** switches on volume, VWAP (from each session's start), VWAP bands, a volume profile of the session on screen (busiest price and the 70% value area), the previous session's high, low, close, profile levels, and EMA 9 and 21. Volume at a price is an estimate: each candle's volume is spread evenly over its range. These describe what traded. None has been tested as a signal.
+
+An index has no traded volume. Index charts take volume from the future that expires next and say which contract under the chart. VWAP and the profile are then the index's prices weighted by that volume. Before a contract became the nearest one it traded little. Daily and weekly index charts have no volume.
+
+**Layouts** saves the timeframe, style, indicators, forecast lines and drawings under a name, with the account (30 at most). Drawings not saved in a layout are kept per instrument in this browser only.
 
 Under the chart, **Full forecast** opens the 9:15 card, the next 15 minutes, the rest of the day, the next session or the past forecasts. The first three and the past forecasts are Nifty only, because they were tested on Nifty only.
 
@@ -37,7 +47,7 @@ The search box finds any NSE share by company name, NSE symbol or ICICI code. It
 
 ## Next session
 
-Opened under the chart on the Day view. It reads stored past sessions, not the live feed, so it works when the market is closed. It never reads from today on, nor from a held back out of sample date on. Look back 1 day, 3 days, 1 week, 1 month or 3 months. The maths is in `services/engine/engine/nextday.py` and `outlook.py`.
+Opened under the chart on the Day view. It reads finished sessions only (stored, plus the ICICI top-up above), so it works when the market is closed. Today counts once the market has closed. It never reads from a held back out of sample date on. Look back 1 day, 3 days, 1 week, 1 month or 3 months. The maths is in `services/engine/engine/nextday.py` and `outlook.py`.
 
 - **Expected move.** HAR (Corsi 2009) on each day's squared 5 minute returns plus the overnight gap, refitted daily on earlier days. Its QLIKE error is shown beside an exponential average, last month's average and yesterday. With India VIX stored, Nifty's forecast also uses it.
 - **Probability levels.** The price reached by 1 day in 2, 4 and 10 on each side, from past highs and lows measured in forecast moves. Each is checked walking forward: how often it was reached against the odds stated.

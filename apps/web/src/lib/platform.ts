@@ -70,10 +70,12 @@ export function sameMarket(symbol: string, instrument: string): boolean {
 const num = z.number().finite();
 export const checkIn = z.object({
   name: z.string().min(1).max(80),
-  platform: z.enum(["ninjatrader", "topstepx"]),
+  platform: z.enum(["ninjatrader", "topstepx", "quantower", "mt5"]),
   account: z.string().min(1).max(80),
   instrument: z.string().min(1).max(40),
   status: z.object({
+    /** The tested market a CFD symbol stands for, as the user wrote it in the computer's settings. MetaTrader only. */
+    market: z.string().max(12).optional(),
     state: z.enum(["waiting", "starting", "running", "stopping", "halted", "error", "ended"]),
     detail: z.string().max(300).default(""),
     strategy: z.string().max(200).default(""),

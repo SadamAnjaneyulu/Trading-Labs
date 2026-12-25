@@ -20,7 +20,7 @@ export default async function Live() {
       <h2 className="mb-2 text-[19px] font-bold">Futures platforms</h2>
       {platforms.runners.length === 0 ? (
         <div className="panel mb-6">
-          <Empty title="No computer connected yet" action={<Link className="btn" href="/app/brokers#platforms">Set up NinjaTrader or TopstepX</Link>}>
+          <Empty title="No computer connected yet" action={<Link className="btn" href="/app/brokers#platforms">Set up a futures platform</Link>}>
             Orders are sent by a small program on your own computer, not by this site. Set it up once and it appears here, where you
             choose a tested strategy and press Run.
           </Empty>

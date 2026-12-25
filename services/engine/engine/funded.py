@@ -113,7 +113,9 @@ class AccountRules:
     drawdown_type: DrawdownType = "eod"
     trailing_lock: float | None = None       # trailing threshold stops rising at this balance
     daily_loss_limit: float | None = None
-    daily_loss_mode: Literal["cap", "fail"] = "cap"
+    # cap: the day ends at the limit. fail: the account is lost. fail_below_start: the day ends, and the
+    # account is lost if that leaves it under its starting balance.
+    daily_loss_mode: Literal["cap", "fail", "fail_below_start"] = "cap"
     check_open_pnl: bool = False             # test breaches on each trade's open low (needs MAE)
     excursion_order: Literal["worst", "best"] = "worst"
     size_tiers: list[tuple[float, float, float | None]] | None = None  # (profit from, max minis, daily loss limit)
@@ -126,8 +128,8 @@ class AccountRules:
             raise ValueError("max_drawdown must be smaller than the account size")
         if self.drawdown_type not in ("eod", "intraday", "static"):
             raise ValueError("drawdown_type must be eod, intraday or static")
-        if self.daily_loss_mode not in ("cap", "fail"):
-            raise ValueError("daily_loss_mode must be cap or fail")
+        if self.daily_loss_mode not in ("cap", "fail", "fail_below_start"):
+            raise ValueError("daily_loss_mode must be cap, fail or fail_below_start")
         if self.excursion_order not in ("worst", "best"):
             raise ValueError("excursion_order must be worst or best")
         for name in ("trailing_lock", "daily_loss_limit"):
@@ -211,6 +213,9 @@ class PayoutRules(AccountRules):
     cycle_multiple: float | None = None      # and at most this many times the profit since the last payout
     max_payout_steps: list[float] | None = None  # cap for payout 1, 2, ...; the last one repeats
     after_payout_floor: float | None = None  # first payout moves the threshold to size + this
+    # One value for payout 1, payout 2, ...; the last one repeats. Set, they replace the two single values above.
+    min_cycle_profit_steps: list[float] | None = None
+    consistency_steps: list[float] | None = None
 
     def validate(self) -> None:
         self.validate_account()
@@ -238,6 +243,10 @@ class PayoutRules(AccountRules):
             raise ValueError("max_payout_steps must be amounts above zero")
         if self.after_payout_floor is not None and self.after_payout_floor < -self.max_drawdown:
             raise ValueError("after_payout_floor is below the starting threshold")
+        if self.min_cycle_profit_steps is not None and (not self.min_cycle_profit_steps or any(not _pos(x) for x in self.min_cycle_profit_steps)):
+            raise ValueError("min_cycle_profit_steps must be amounts above zero")
+        if self.consistency_steps is not None and (not self.consistency_steps or any(not (0 < x <= 100) for x in self.consistency_steps)):
+            raise ValueError("consistency_steps must be percentages above 0 and at most 100")
 
 
 @dataclass
@@ -312,12 +321,12 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
             p *= share
         if dll is not None:
             hit = p <= -dll
-            if r.daily_loss_mode == "fail":
-                s.outcome[act[hit]] = DLL
-                keep = ~hit
+            p[hit] = -dll[hit]
+            if r.daily_loss_mode != "cap":
+                lost = hit if r.daily_loss_mode == "fail" else hit & (start - dll < r.size)
+                s.outcome[act[lost]] = DLL
+                keep = ~lost
                 act, p, k, start = act[keep], p[keep], k[keep], start[keep]
-            else:
-                p[hit] = -dll[hit]
         s.bal[act] += p
         breach = s.bal[act] <= s.thr[act]
         s.outcome[act[breach]] = DD
@@ -343,12 +352,13 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
             lo = s.bal[sims] + mae
             if dll is not None:
                 hit = (lo - start[ii]) <= -dll[ii]
-                if r.daily_loss_mode == "fail":
-                    s.outcome[sims[hit]] = DLL
-                    alive[ii[hit]] = False
-                else:
-                    s.bal[sims[hit]] = start[ii[hit]] - dll[ii[hit]]
-                    stopped[ii[hit]] = True
+                floor = start[ii[hit]] - dll[ii[hit]]
+                s.bal[sims[hit]] = floor
+                stopped[ii[hit]] = True
+                if r.daily_loss_mode != "cap":
+                    lost = np.ones(floor.size, dtype=bool) if r.daily_loss_mode == "fail" else floor < r.size
+                    s.outcome[sims[hit][lost]] = DLL
+                    alive[ii[hit][lost]] = False
                 ok = ~hit
                 sims, ii, pnl, lo, hi = sims[ok], ii[ok], pnl[ok], lo[ok], hi[ok]
             low_test = lo if (r.check_open_pnl or r.drawdown_type == "intraday") else s.bal[sims] + pnl
@@ -374,7 +384,13 @@ def _step_day(s: _State, act: np.ndarray, pool: DayPool, r: AccountRules, rng: n
     return act
 
 
-def _consistent(s: _State, idx: np.ndarray, pct: float | None) -> np.ndarray:
+def _by_payout(values: list[float], n_pay: np.ndarray) -> np.ndarray:
+    """The value for each account's next payout; the last one repeats."""
+    steps = np.asarray(values, dtype=float)
+    return steps[np.minimum(n_pay, len(steps) - 1)]
+
+
+def _consistent(s: _State, idx: np.ndarray, pct: float | np.ndarray | None) -> np.ndarray:
     if pct is None:
         return np.ones(idx.size, dtype=bool)
     profit = s.bal[idx] - s.window_start[idx]
@@ -626,7 +642,9 @@ def simulate_funded(pool: DayPool | np.ndarray, r: PayoutRules, n: int = 20000, 
         if r.cycle_multiple is not None:
             withdrawable = np.minimum(withdrawable, r.cycle_multiple * cycle)
         eligible = ((s.tdays[act] - tdays_at_last[act]) >= r.min_days_between) & (withdrawable >= max(r.min_payout, 1e-9))
-        eligible &= _consistent(s, act, r.consistency_pct) & (cycle >= r.min_cycle_profit)
+        pct = _by_payout(r.consistency_steps, n_pay[act]) if r.consistency_steps else r.consistency_pct
+        goal = _by_payout(r.min_cycle_profit_steps, n_pay[act]) if r.min_cycle_profit_steps else r.min_cycle_profit
+        eligible &= _consistent(s, act, pct) & (cycle >= goal)
         if r.min_winning_days:
             eligible &= wins[act] >= r.min_winning_days
         if r.max_payouts is not None:
@@ -638,8 +656,7 @@ def simulate_funded(pool: DayPool | np.ndarray, r: PayoutRules, n: int = 20000, 
         if r.max_payout is not None:
             amt = np.minimum(amt, r.max_payout)
         if r.max_payout_steps:
-            steps = np.asarray(r.max_payout_steps, dtype=float)
-            amt = np.minimum(amt, steps[np.minimum(n_pay[idx], len(steps) - 1)])
+            amt = np.minimum(amt, _by_payout(r.max_payout_steps, n_pay[idx]))
         s.bal[idx] -= amt
         wins[idx] = 0
         if moved is not None:

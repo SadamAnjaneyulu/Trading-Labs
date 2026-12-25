@@ -89,6 +89,8 @@ export type FundedRun = {
   pool_trading_days: number;
   capped_at_hard_limit: boolean;
   used_trade_level?: boolean;
+  /** An instant funded account: only `funded` is filled, none of the pass figures. */
+  instant?: boolean;
   /** What the engine could not check for this run. */
   notes?: string[];
   funded?: PayoutResult;
@@ -487,8 +489,12 @@ export interface NseStored {
   as_of: string;
 }
 
+/** One minute of an India session. `recent` minutes are finished sessions the stored data may lack. */
+type Minute = { at: number; open: number; high: number; low: number; close: number; volume?: number };
+type NiftyRecent = { nifty: Minute[]; vix: Minute[] };
+
 export const engine = {
-  sessionProfile: (b: { market: string; symbol: string; before: string }) => post<import("./live/session").Profile>("/options/session-profile", b),
+  sessionProfile: (b: { market: string; symbol: string; before: string; recent?: Minute[] }) => post<import("./live/session").Profile>("/options/session-profile", b),
   similar: (b: { today: string; held_from: string; held_to: string; mark: number; unit: string; match: string; gap: number; move: number; prev_close?: number; gap_band?: [number, number]; move_band?: [number, number] }) =>
     post<import("./live/similar").Similar>("/markets/similar", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
@@ -529,12 +535,12 @@ export const engine = {
   parseTrades: (b: { trades_csv: string }) =>
     post<{ trades: ParsedTrade[]; rejected_lines: number; rejected_examples: string[] }>("/trades/parse", b),
   lakeCoverage: () => get<{ series: LakeSeries[] }>("/lake/coverage"),
-  outlook: (b: { market: string; symbol: string; before: string; days: number }) => post<Outlook>("/markets/outlook", b),
+  outlook: (b: { market: string; symbol: string; before: string; days: number; recent?: Minute[]; recent_vix?: Minute[] }) => post<Outlook>("/markets/outlook", b),
   vixRealised: (b: { market: string; symbol: string; before: string; horizon: number }) => post<VixRealised>("/markets/vix", b),
-  morning: (b: { today: string; frozen_before: string; open: number }) => post<Morning>("/markets/morning", b),
-  intraday: (b: { today: string; frozen_before: string; bars: { at: number; open: number; high: number; low: number; close: number }[] }) =>
+  morning: (b: { today: string; frozen_before: string; open: number; recent?: NiftyRecent }) => post<Morning>("/markets/morning", b),
+  intraday: (b: { today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
     post<Intraday>("/markets/intraday", b),
-  next15: (b: { today: string; frozen_before: string; bars: { at: number; open: number; high: number; low: number; close: number }[] }) =>
+  next15: (b: { today: string; frozen_before: string; bars: Minute[]; recent?: NiftyRecent }) =>
     post<Next15>("/markets/next15", b),
   garch: (b: { market: string; symbol: string; before: string; ahead: number }) => post<import("./live/garch").GarchView>("/markets/garch", b),
   priceMonteCarlo: (b: { market: string; symbol: string; before: string; horizon: number }) => post<PriceMonteCarlo>("/markets/montecarlo", b),

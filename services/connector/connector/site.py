@@ -144,8 +144,9 @@ class Supervisor:
             if app.runner.day_stop and app.runner.day_stop == app.runner.day:
                 detail = "daily loss limit reached: no more entries today"
         name = cfg.site_name or f"{cfg.platform} {cfg.account} {cfg.instrument}"
+        tested = {"market": cfg.market} if cfg.market else {}      # a MetaTrader symbol does not name its market
         return {"name": name[:80], "platform": cfg.platform, "account": cfg.account, "instrument": cfg.instrument,
-                "status": {"state": state, "detail": detail[:300],
+                "status": {**tested, "state": state, "detail": detail[:300],
                            "strategy": f"{app.cfg.template}, {app.cfg.bar_minutes} minute bars" if app else "",
                            "revision": int(self.acted.rsplit(":", 1)[-1] or 0),
                            "contracts": cfg.limits.contracts, "daily_loss": cfg.limits.daily_loss,

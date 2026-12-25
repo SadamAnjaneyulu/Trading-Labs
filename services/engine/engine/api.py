@@ -193,7 +193,7 @@ class RulesIn(Strict):
     consistency_pct: float | None = Field(None, gt=0, le=100)
     trailing_lock: float | None = Field(None, gt=0)
     daily_loss_limit: float | None = Field(None, gt=0)
-    daily_loss_mode: Literal["cap", "fail"] = "cap"
+    daily_loss_mode: Literal["cap", "fail", "fail_below_start"] = "cap"
     min_days: int = Field(0, ge=0, le=HARD_CAP_DAYS)
     max_days: int | None = Field(None, ge=1, le=HARD_CAP_DAYS)
     eval_fee: float = Field(0, ge=0)
@@ -218,7 +218,7 @@ class PayoutIn(Strict):
     drawdown_type: Literal["eod", "intraday", "static"] | None = None
     trailing_lock: float | None = Field(None, gt=0)
     daily_loss_limit: float | None = Field(None, gt=0)
-    daily_loss_mode: Literal["cap", "fail"] | None = None
+    daily_loss_mode: Literal["cap", "fail", "fail_below_start"] | None = None
     horizon_days: int = Field(60, ge=1, le=HARD_CAP_DAYS)
     min_days_between: int = Field(0, ge=0, le=HARD_CAP_DAYS)
     buffer: float = Field(0, ge=0)
@@ -237,6 +237,8 @@ class PayoutIn(Strict):
     cycle_multiple: float | None = Field(None, gt=0)
     max_payout_steps: list[float] | None = Field(None, min_length=1, max_length=50)
     after_payout_floor: float | None = None
+    min_cycle_profit_steps: list[float] | None = Field(None, min_length=1, max_length=50)
+    consistency_steps: list[float] | None = Field(None, min_length=1, max_length=50)
 
 
 class FundedIn(Strict):
@@ -249,6 +251,7 @@ class FundedIn(Strict):
     days_per_year: Literal[252, 365] = 252
     payout: PayoutIn | None = None
     open_pnl_if_available: bool = False   # lists without MAE/MFE: run without the open loss check and say so
+    instant: bool = False                 # no evaluation: the account is funded once the price is paid
 
 
 # Upper bound on account steps per request (sims x days x trades per day, summed over runs). About 4e7 steps
@@ -262,6 +265,8 @@ SIZE_SIMS = 5000      # evaluations per size, and as many again with no edge, fo
 @app.post("/funded/simulate")
 def funded(body: FundedIn):
     payout_rules = None
+    if body.instant and body.payout is None:
+        raise HTTPException(422, "An instant funded account needs its payout rules")
     try:
         rules = body.rules.build()
         rules.validate()
@@ -291,9 +296,11 @@ def funded(body: FundedIn):
         notes = []
         if (body.open_pnl_if_available and fn_rules is not None and fn_rules.needs_trades and not ev_rules.needs_trades
                 and not all(has_excursions(t) for _, _, t in group)):
+            if body.instant:
+                return {"name": name, "error": "This funded account needs MAE and MFE on every trade, and the lists have none."}
             fn_rules = None
             notes.append("Payouts were not simulated: this funded account needs MAE and MFE on every trade, and the lists have none.")
-        needs_trades = ev_rules.needs_trades or (fn_rules is not None and fn_rules.needs_trades)
+        needs_trades = (not body.instant and ev_rules.needs_trades) or (fn_rules is not None and fn_rules.needs_trades)
         if unchecked:
             notes.append("Losses on open trades were not checked: the lists have no MAE and MFE, so this is optimistic.")
         if (ev_rules.size_tiers or (fn_rules and fn_rules.size_tiers)) and ask is None:
@@ -325,7 +332,7 @@ def funded(body: FundedIn):
         return pool.t_pnl.shape[1] if pool.has_trades and r.needs_trades else 1
 
     def work(pool, k) -> float:
-        w = FUNDED_EVAL_PASSES * body.n_sims * (rules.max_days or HARD_CAP_DAYS) * k
+        w = 0 if body.instant else FUNDED_EVAL_PASSES * body.n_sims * (rules.max_days or HARD_CAP_DAYS) * k
         if payout_rules is not None:
             w += body.payout.n_accounts * payout_rules.horizon_days * k
         return float(w)
@@ -334,9 +341,17 @@ def funded(body: FundedIn):
         if isinstance(built, dict):
             return built
         name, group, start, end, pool, ev_rules, fn_rules, notes = built
-        ev = simulate_evaluation(pool, ev_rules, body.n_sims, body.seed, body.block)
         out = {"name": name, "contracts": [c for _, c, _ in group], "from": start.isoformat(),
-               "to": end.isoformat(), "notes": notes, **ev.to_dict()}
+               "to": end.isoformat(), "notes": notes}
+        if body.instant:
+            # nothing to pass: the price buys one funded account
+            cost = ev_rules.eval_fee + ev_rules.activation_fee
+            out["instant"] = True
+            out["funded"] = simulate_funded(pool, fn_rules, body.payout.n_accounts, body.seed + 1, body.block,
+                                            cost_per_funded=cost or None).to_dict()
+            return out
+        ev = simulate_evaluation(pool, ev_rules, body.n_sims, body.seed, body.block)
+        out |= ev.to_dict()
         if fn_rules is not None:
             out["funded"] = simulate_funded(pool, fn_rules, body.payout.n_accounts, body.seed + 1, body.block,
                                             cost_per_funded=ev.cost_per_funded).to_dict()
@@ -347,7 +362,8 @@ def funded(body: FundedIn):
         built.append(build("All lists on one account", parsed))
     for p in parsed:
         built.append(build(p[0] + (" alone" if len(parsed) > 1 else ""), [p]))
-    sized = next((b for b in built if not isinstance(b, dict)), None)   # sizes are compared for the first setup
+    # sizes are compared for the first setup, by pass chance, so there is nothing to compare for instant funding
+    sized = None if body.instant else next((b for b in built if not isinstance(b, dict)), None)
     size_sims = min(body.n_sims, SIZE_SIMS)
     total = sum(work(b[4], per_day(b[4], b[5])) for b in built if not isinstance(b, dict))
     if sized is not None:

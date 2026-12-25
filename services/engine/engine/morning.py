@@ -18,6 +18,7 @@ from time import monotonic
 from typing import Annotated
 
 import numpy as np
+import pyarrow as pa
 from fastapi import HTTPException
 from pydantic import Field
 
@@ -26,6 +27,7 @@ from . import update_study as us
 from .api import Strict, app
 from .fingerprint import ENGINE_COMMIT
 from .lake import Lake, LakeError
+from .recent import CLOSE_MINUTE, IST_SECONDS, MOST, Bars, added
 
 MIN_FIT_DAYS = 500                  # days with India VIX before the model is worth showing
 OLDEST_DAYS = 7                     # stored data older than this says nothing about today
@@ -208,6 +210,46 @@ _BARS: dict[date, object] = {}          # the 1 minute bars behind it, for the t
 KEEP_SECONDS = 600                  # the stored days are read once, then reused for this long
 
 
+class Recent(Strict):
+    """Finished sessions ICICI has that may not be stored yet. See recent.py."""
+    nifty: Bars = Field(default_factory=list, max_length=MOST)
+    vix: Bars = Field(default_factory=list, max_length=MOST)
+
+
+def _read(today: date, recent: Recent | None) -> tuple[ds.Days, dict, object]:
+    """The stored days before today, India VIX at each close and the minute bars behind them, with any recent
+    sessions the store lacks."""
+    days, vix = _stored(today)
+    bars = _BARS.get(today)               # one look: another request may replace it at any time
+    if recent is None or bars is None:
+        return days, vix, bars
+    extra = added(bars, recent.nifty, today)
+    if extra.num_rows:
+        more = ds.to_days(extra)
+        if more.n:
+            keep = sum(d < more.dates[0] for d in days.dates)
+            days = ds.Days(days.dates[:keep] + more.dates,
+                           *(np.concatenate([a[:keep], b]) for a, b in zip((days.o, days.h, days.l, days.c, days.bars),
+                                                                         (more.o, more.h, more.l, more.c, more.bars))),
+                           days.filled + more.filled)
+            bars = pa.concat_tables([bars.filter(pa.array([d < more.dates[0] for d in bars["session_date"].to_pylist()])), extra])
+    if vix:
+        # India VIX is only its close here, so a day counts once its bars reach the end of the session.
+        last = max(vix)
+        closes = {}
+        for b in sorted(recent.vix, key=lambda b: b.at):
+            day, second = divmod(b.at // 1000 + IST_SECONDS, 86_400)
+            day = date(1970, 1, 1) + timedelta(days=day)
+            if last < day < today and second // 60 < CLOSE_MINUTE:
+                closes[day] = (second // 60, b.close)
+        vix = vix | {d: c for d, (minute, c) in closes.items() if minute >= CLOSE_MINUTE - 5}
+    # The newest day must have its India VIX close, or the forecast would refuse to run: leave added days off until it does.
+    stored = _stored(today)[0]
+    while days.n and stored.n and days.dates[-1] > stored.dates[-1] and days.dates[-1] not in vix:
+        days = _until(days, days.dates[-1])
+    return days, vix, bars
+
+
 def _stored(today: date) -> tuple[ds.Days, dict]:
     """Nifty's stored days before today and India VIX at each close."""
     held = _READ.get(today)
@@ -244,14 +286,14 @@ class MorningIn(Strict):
     today: date
     frozen_before: date
     open: float = Field(gt=0, le=1_000_000)
+    recent: Recent | None = None
 
 
 @app.post("/markets/morning")
 def markets_morning(body: MorningIn):
     try:
         from . import reel_study              # here, because it leads back to this module
-        days, vix = _stored(body.today)
-        bars = _BARS.get(body.today)          # one look: another request may replace it at any time
+        days, vix, bars = _read(body.today, body.recent)
         minutes = None if bars is None else reel_study.to_days(bars)
         return card(days, vix, body.today, body.open, body.frozen_before, minutes) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
@@ -273,6 +315,7 @@ class IntradayIn(Strict):
     today: date
     frozen_before: date
     bars: list[MinuteIn] = Field(min_length=1, max_length=400)
+    recent: Recent | None = None
 
 
 @app.post("/markets/intraday")
@@ -280,7 +323,7 @@ def markets_intraday(body: IntradayIn):
     try:
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
-        days, vix = _stored(body.today)
+        days, vix, _ = _read(body.today, body.recent)
         return during(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))
@@ -292,7 +335,7 @@ def markets_next15(body: IntradayIn):
     try:
         opening = datetime.combine(body.today, datetime.min.time(), timezone.utc).timestamp() + ds.OPEN_UTC
         minutes = [(int((b.at / 1000 - opening) // 60), b.open, b.high, b.low, b.close) for b in body.bars]
-        days, vix = _stored(body.today)
+        days, vix, _ = _read(body.today, body.recent)
         return next15.reading(days, vix, body.today, minutes, body.frozen_before) | {"made": _made(body, days, vix)}
     except (ValueError, OverflowError, LakeError) as err:
         raise HTTPException(422, str(err))

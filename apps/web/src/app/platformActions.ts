@@ -27,9 +27,10 @@ export async function chooseStrategy(runnerId: string, runId: string, version: n
     if (!run) return "No stored test with that id.";
     const got = strategyFromRun(run, z.number().int().min(1).max(10_000).parse(version));
     if (!got.ok) return got.reason;
-    const runner = await db.platformRunner.findFirst({ where: { id: id.parse(runnerId), userId }, select: { instrument: true } });
+    const runner = await db.platformRunner.findFirst({ where: { id: id.parse(runnerId), userId }, select: { instrument: true, status: true } });
     if (!runner) return "That computer is not listed any more.";
-    if (!sameMarket(got.spec.symbol, runner.instrument)) return `This was tested on ${got.spec.symbol}, but that computer trades ${runner.instrument}.`;
+    const market = (runner.status as { market?: string } | null)?.market ?? runner.instrument;
+    if (!sameMarket(got.spec.symbol, market)) return `This was tested on ${got.spec.symbol}, but that computer trades ${runner.instrument}.`;
     const changed = await db.platformRunner.updateMany({
       where: { id: id.parse(runnerId), userId, running: false },
       data: { strategy: got.spec, label: got.label },

@@ -13,7 +13,8 @@ export type Tier = { from_profit: number; minis: number; daily_loss_limit?: numb
 
 export type FirmEval = {
   size: number; target: number; max_drawdown: number; drawdown_type: "eod" | "intraday" | "static";
-  trailing_lock?: number; daily_loss_limit?: number; consistency_pct?: number; min_days?: number; max_days?: number;
+  trailing_lock?: number; daily_loss_limit?: number; daily_loss_mode?: "fail" | "fail_below_start";
+  consistency_pct?: number; min_days?: number; max_days?: number;
   phase2_target?: number; size_tiers: Tier[];
 };
 
@@ -23,6 +24,8 @@ export type FirmPayout = {
   max_payout?: number; profit_split: number; max_payouts?: number; close_after_max_payouts?: boolean;
   consistency_pct?: number; min_winning_days?: number; winning_day_min?: number; min_cycle_profit?: number;
   payout_fraction?: number; cycle_multiple?: number; max_payout_steps?: number[]; after_payout_floor?: number;
+  /** One value for payout 1, payout 2, ...; the last one repeats. */
+  min_cycle_profit_steps?: number[]; consistency_steps?: number[];
 };
 
 /** Prices in US dollars. null: not read from the firm's pages, so the user types it. */
@@ -31,12 +34,14 @@ export type Fees = { eval_fee: number | null; activation_fee: number | null; mon
 export type Account = {
   id: string; firm: string; plan: string; size: string;
   rules: FirmEval; payout: FirmPayout | null; fees: Fees; notes: string[];
+  /** No evaluation: the price buys a funded account. rules are that account's, and its target is unused. */
+  instant?: true;
 };
 
 export type Firm = {
   id: string; name: string;
   india: string;
-  bots: { status: "conditions" | "ask"; note: string };
+  bots: { status: "conditions" | "ask" | "banned"; note: string };
   sources: string[];
 };
 
@@ -63,7 +68,7 @@ export const FIRMS: Firm[] = [
   },
   {
     id: "apex", name: "Apex Trader Funding", india: INDIA,
-    bots: { status: "ask", note: "Bots are banned at every stage. These accounts are for trading by hand only." },
+    bots: { status: "banned", note: "Bots are banned at every stage. These accounts are for trading by hand only." },
     sources: [
       "eod-trailing-drawdown-accounts/eod-evaluations", "eod-trailing-drawdown-accounts/eod-performance-accounts-pa",
       "eod-trailing-drawdown-accounts/eod-payouts", "intraday-trailing-drawdown-accounts/intraday-trailing-drawdown-explained",
@@ -76,13 +81,15 @@ export const FIRMS: Firm[] = [
     bots: { status: "ask", note: "The help centre allows bots, but the LucidPro and LucidDirect agreements ask for written approval first." },
     sources: help("support.lucidtrading.com", "12945790", "12945815-lucidflex-drawdown", "12945796-lucidflex-payouts",
       "12945808-lucidflex-scaling-plan", "12945795-lucidflex-funded-account", "12890029-lucidpro-evaluation-account",
-      "12890069-lucidpro-funded-account", "12890092-lucidpro-payouts", "11404636-restricted-countries"),
+      "12890069-lucidpro-funded-account", "12890092-lucidpro-payouts", "12890122-lucidpro-daily-loss-limit", "11404636-restricted-countries",
+      "12890148", "12890164", "12890185", "12890192", "12890178"),
   },
   {
     id: "tradeify", name: "Tradeify", india: INDIA,
     bots: { status: "conditions", note: "Your own bot only, used only at Tradeify, shown on a live video call. No login from a VPS." },
     sources: help("help.tradeify.co", "12853921-select-evaluation-accounts", "12853966-select-flex-and-select-daily-payout-policies",
-      "10495915-growth-evaluation-accounts", "10468320-rules-consistency-rule", "10495888-rules-restricted-countries"),
+      "10495915-growth-evaluation-accounts", "10468320-rules-consistency-rule", "10495888-rules-restricted-countries",
+      "10495938", "10495932", "10495897"),
   },
   {
     id: "fundednext", name: "FundedNext Futures", india: INDIA,
@@ -91,18 +98,53 @@ export const FIRMS: Firm[] = [
       "17228899-what-are-the-available-account-sizes-and-their-prices-in-fundednext-futures",
       "17230292-daily-loss-limit-and-maximum-loss-limit-at-fundednext-futures",
       "17230245-is-there-any-consistency-rule-to-be-followed-in-the-fundednext-futures-challenge-fundednext-account",
-      "17228971-are-any-countries-restricted-on-fundednext-futures"),
+      "17228971-are-any-countries-restricted-on-fundednext-futures", "17430065"),
+  },
+  {
+    id: "tpt", name: "Take Profit Trader", india: INDIA,
+    bots: { status: "banned", note: "Bots and algorithms are banned. These accounts are for trading by hand only." },
+    sources: [
+      "https://takeprofittrader.com/blog/plans",
+      ...["40866438124957", "40866438043037", "40739474201501", "15170265979165", "15171769361053", "15172219527581",
+        "40419036993437", "34431153546397", "22447557656477"].map((id) => `https://takeprofittraderhelp.zendesk.com/hc/en-us/articles/${id}`),
+    ],
+  },
+  {
+    id: "alpha", name: "Alpha Futures", india: INDIA,
+    bots: { status: "banned", note: "Bots are banned. These accounts are for trading by hand only." },
+    sources: help("help.alpha-futures.com", "15838742-direct-account-overview", "9492051", "9491999-maximum-loss-limit-mll",
+      "9492014-daily-loss-guard", "9523389"),
+  },
+  {
+    id: "tradeday", name: "TradeDay", india: INDIA,
+    bots: { status: "conditions", note: "Your own automated system is allowed with conditions. A bought bot is not." },
+    sources: ["https://tradeday.com/rules-and-fees",
+      ...["103000405229", "103000405228", "103000123294"].map((id) => `https://tradeday.freshdesk.com/support/solutions/articles/${id}`)],
+  },
+  {
+    id: "bulenox", name: "Bulenox", india: INDIA,
+    bots: { status: "conditions", note: "Bots are allowed. Running one from outside the platform needs the Rithmic API, $100 a month from a third party." },
+    sources: ["master", "qualification"].map((p) => `https://bulenox.com/help-center/${p}`).concat("https://bulenox.com/accounts-pricing", "https://bulenox.com/faq"),
+  },
+  {
+    id: "earn2trade", name: "Earn2Trade", india: "Whether India is accepted was not checked on the firm's own pages.",
+    bots: { status: "ask", note: "No rule about bots was found on the firm's pages. Ask them before running one." },
+    sources: help("help.earn2trade.com", "5941958", "5372687", "3395926", "3849975", "17779875", "5452472", "2159050")
+      .concat("https://www.earn2trade.com/trader-career-path", "https://www.earn2trade.com/gauntlet-mini"),
   },
 ];
 
 /** Firms whose pages have not been mapped yet, shown so their absence is not read as a verdict. */
-export const NOT_ADDED = "Take Profit Trader, Alpha Futures and Phidias (these three ban bots), Bulenox, Earn2Trade, TradeDay, Elite Trader Funding and DayTraders.";
+export const NOT_ADDED = "Phidias (bans bots), Elite Trader Funding and DayTraders; also Bulenox Fast Track and Momentum, Earn2Trade's larger Gauntlet Mini sizes and Access plan, and FundedNext's Bolt plan.";
 
 const NO_PRICE: Fees = { eval_fee: null, activation_fee: null, monthly_fee: null };
 const K = (n: number) => `${n / 1000}K`;
 const flat = (minis: number): Tier[] => [{ from_profit: 0, minis }];
 const steps = (rows: [number, number, number?][]): Tier[] => rows.map(([from_profit, minis, dll]) => ({ from_profit, minis, daily_loss_limit: dll ?? null }));
 const at = <T,>(xs: T[], i: number) => xs[i] as T;
+/** A daily limit that stops at some profit: the later tier's limit is the whole account, which the loss limit always reaches first. */
+const dllUntil = (size: number, minis: number, dll: number | null, until: number): Tier[] =>
+  dll === null ? flat(minis) : steps([[0, minis, dll], [until, minis, size]]);
 
 function topstep(): Account[] {
   const out: Account[] = [];
@@ -228,10 +270,23 @@ function lucid(): Account[] {
         min_payout: 500, payout_fraction: 0.5, max_payout: at([1000, 2000, 2500, 3000], i), max_payouts: 5, close_after_max_payouts: true, profit_split: 0.9 },
       notes: ["After 5 payouts the account moves to live trading, which is not simulated."] });
     const [first, later] = at([[1000, 1500], [2000, 2500], [2500, 3000], [3000, 3500]], i) as [number, number];
+    const dll = at([null, 1200, 1800, 2700], i), minis = at([2, 4, 6, 10], i);
     out.push({ id: `lucid-pro-${K(size)}`, firm: "lucid", plan: "LucidPro", size: K(size), fees: NO_PRICE,
-      rules: base,
-      payout: { buffer: mll + 100, min_cycle_profit: at([250, 500, 750, 1000], i), consistency_pct: 40, min_payout: 500, max_payout_steps: [first, later], profit_split: 0.9 },
-      notes: ["The funded account's daily loss limit and LucidScale are not simulated, so payout figures are optimistic.", "No limit on the number of payouts was confirmed."] });
+      rules: { ...base, ...(dll ? { daily_loss_limit: dll } : {}) },
+      payout: { buffer: mll + 100, min_cycle_profit: at([250, 500, 750, 1000], i), consistency_pct: 40, min_payout: 500, max_payout_steps: [first, later], profit_split: 0.9,
+        size_tiers: dllUntil(size, minis, dll, mll + 100) },
+      notes: [...(dll ? ["Lucid also sells it without the daily limit, at a higher price. Above the lock balance the funded limit becomes 60% of your best closing profit, which is not simulated, so payout figures are optimistic."] : []),
+        "No limit on the number of payouts was confirmed."] });
+  });
+  [25000, 50000, 100000, 150000].forEach((size, i) => {
+    const mll = at([1000, 2000, 3500, 5000], i), dll = at([null, 1200, 2100, 3000], i), minis = at([2, 4, 6, 10], i);
+    const low = at([1000, 2000, 2500, 3000], i), high = at([1000, 2500, 3000, 3500], i);
+    out.push({ id: `lucid-direct-${K(size)}`, firm: "lucid", plan: "LucidDirect", size: K(size), fees: NO_PRICE, instant: true,
+      rules: { size, target: 0, max_drawdown: mll, drawdown_type: "eod", trailing_lock: size + 100, size_tiers: dllUntil(size, minis, dll, mll + 100) },
+      payout: { consistency_pct: 20, min_cycle_profit_steps: at([[1500, 1250], [3000, 2500], [6000, 3500], [9000, 4500]], i), min_payout: 500,
+        max_payout_steps: [low, low, low, high], profit_split: 0.9 },
+      notes: [...(dll ? ["Above the lock balance the daily limit becomes 60% of your best closing profit, which is not simulated."] : []),
+        "A cap on the number of payouts is not stated on the firm's pages."] });
   });
   return out;
 }
@@ -252,6 +307,15 @@ function tradeify(): Account[] {
     out.push({ id: `tradeify-growth-${K(size)}`, firm: "tradeify", plan: "Growth Gauntlet", size: K(size), fees: NO_PRICE, payout: null,
       rules: { size, target: at([1500, 3000, 6000, 9000], i), max_drawdown: at([1000, 2000, 3500, 5000], i), drawdown_type: "eod", daily_loss_limit: at([600, 1250, 2500, 3750], i), min_days: 1, size_tiers: flat(at([1, 4, 8, 12], i)) },
       notes: ["Funded payout rules were not complete, so payouts are not simulated."] });
+  });
+  [25000, 50000, 100000, 150000].forEach((size, i) => {
+    const dll = at([null, 1250, 2250, 3000], i);
+    const low = at([1000, 2000, 2500, 3000], i), high = at([1000, 2500, 3000, 3500], i);
+    out.push({ id: `tradeify-lightning-${K(size)}`, firm: "tradeify", plan: "Lightning", size: K(size), fees: NO_PRICE, instant: true,
+      rules: { size, target: 0, max_drawdown: at([1000, 2000, 3500, 5250], i), drawdown_type: "eod", trailing_lock: size + 100, ...(dll ? { daily_loss_limit: dll } : {}), size_tiers: flat(at([1, 4, 8, 12], i)) },
+      payout: { consistency_steps: [20, 25, 30], min_cycle_profit_steps: at([[1500, 1000], [3000, 2000], [6000, 3500], [9000, 4500]], i), min_payout: 1000,
+        max_payout_steps: [low, low, low, high], profit_split: 0.9 },
+      notes: size === 100000 ? ["The 100K loss limit is the one for accounts bought from 23 November 2026."] : [] });
   });
   return out;
 }
@@ -278,9 +342,144 @@ function fundednext(): Account[] {
     out.push({ id: `fundednext-rapid-pro-${K(size)}`, firm: "fundednext", plan: "Rapid Pro", size: K(size), fees, rules: base, payout: null,
       notes: ["Price before discount codes.", "Funded payout rules were not read, so payouts are not simulated."] });
   });
+  [50000, 100000, 150000].forEach((size, i) => {
+    const mll = at([2000, 3500, 5000], i);
+    out.push({ id: `fundednext-direct-${K(size)}`, firm: "fundednext", plan: "Direct", size: K(size), instant: true,
+      fees: { eval_fee: at([249.99, 516.99, 666.99], i), activation_fee: 0, monthly_fee: 0 },
+      rules: { size, target: 0, max_drawdown: mll, drawdown_type: "eod", trailing_lock: size + 100, daily_loss_limit: at([1000, 2000, 3000], i), size_tiers: flat(at([3, 6, 8], i)) },
+      payout: { buffer: mll + 100, consistency_pct: 20, min_payout: at([800, 1500, 2000], i), max_payout: at([1200, 2000, 2500], i),
+        max_payouts: 5, close_after_max_payouts: true, profit_split: 0.9 },
+      notes: ["The firm measures the 20% best day over the account's whole life; here it restarts after each payout, which is easier.", "Price before discount codes."] });
+  });
   return out;
 }
 
-export const ACCOUNTS: Account[] = [...topstep(), ...mffu(), ...apex(), ...lucid(), ...tradeify(), ...fundednext()];
+function tpt(): Account[] {
+  const out: Account[] = [];
+  const plans = [
+    { id: "intraday", plan: "Intraday", test: "intraday", pro: "intraday", monthly: [110, 150, 360] },
+    { id: "classic", plan: "Classic", test: "eod", pro: "intraday", monthly: [150, 170, 465] },
+    { id: "eod", plan: "EOD", test: "eod", pro: "eod", monthly: [160, 209, 499] },
+  ] as const;
+  for (const p of plans) {
+    [25000, 50000, 150000].forEach((size, i) => {
+      const dd = at([1000, 2000, 4500], i), dll = p.id === "eod" ? at([500, 1000, 2500], i) : null;
+      out.push({ id: `tpt-${p.id}-${K(size)}`, firm: "tpt", plan: p.plan, size: K(size),
+        fees: { eval_fee: 0, activation_fee: 130, monthly_fee: at([...p.monthly], i) },
+        rules: { size, target: at([1500, 3000, 9000], i), max_drawdown: dd, drawdown_type: p.test, trailing_lock: size, consistency_pct: 50, min_days: 3,
+          ...(dll ? { daily_loss_limit: dll, daily_loss_mode: "fail_below_start" as const } : {}), size_tiers: flat(at([3, 6, 12], i)) },
+        payout: { drawdown_type: p.pro, buffer: dd, profit_split: 0.8 },
+        notes: ["List prices. The firm's discount codes lower them, and one removes the activation fee.",
+          "Funded contracts are taken to be the same as in the test. No minimum withdrawal was read, and the daily profit cap ($5,000 or $10,000) is not simulated."] });
+    });
+  }
+  return out;
+}
+
+function alpha(): Account[] {
+  const out: Account[] = [];
+  const winning = { min_winning_days: 5, winning_day_min: 200, min_cycle_profit: 0.01, payout_fraction: 0.5, profit_split: 0.9 };
+  [25000, 50000, 100000].forEach((size, i) => {
+    const dll = at([500, 1000, 2000], i);
+    out.push({ id: `alpha-zero-${K(size)}`, firm: "alpha", plan: "Zero", size: K(size), fees: { eval_fee: 0, activation_fee: 0, monthly_fee: at([89, 169, 279], i) },
+      rules: { size, target: at([1500, 3000, 6000], i), max_drawdown: at([1000, 2000, 3000], i), drawdown_type: "eod", trailing_lock: size, daily_loss_limit: dll, min_days: 1, size_tiers: flat(at([1, 3, 6], i)) },
+      payout: { ...winning, consistency_pct: 40, min_payout: 200, max_payout: at([1000, 1500, 2500], i) },
+      notes: ["The daily limit is taken to apply to the funded account too. Funded contract scaling was not read."] });
+  });
+  [50000, 100000, 150000].forEach((size, i) => {
+    out.push({ id: `alpha-standard-${K(size)}`, firm: "alpha", plan: "Standard", size: K(size), fees: { eval_fee: 0, activation_fee: 0, monthly_fee: at([149, 249, 349], i) },
+      rules: { size, target: at([3000, 6000, 9000], i), max_drawdown: at([2000, 3000, 4500], i), drawdown_type: "eod", trailing_lock: size, consistency_pct: 50, size_tiers: flat(at([5, 10, 15], i)) },
+      payout: { ...winning, daily_loss_limit: at([1000, 2000, 3000], i), consistency_pct: 40, min_payout: 500, max_payout: at([3000, 4000, 5000], i) },
+      notes: ["Funded contract scaling was not read, so payout figures are optimistic."] });
+    out.push({ id: `alpha-advanced-${K(size)}`, firm: "alpha", plan: "Advanced", size: K(size), fees: { eval_fee: 0, activation_fee: 0, monthly_fee: at([209, 349, 489], i) },
+      rules: { size, target: at([4000, 8000, 12000], i), max_drawdown: at([1750, 3500, 5250], i), drawdown_type: "eod", trailing_lock: size, consistency_pct: 40, size_tiers: flat(at([5, 10, 15], i)) },
+      payout: { ...winning, min_payout: 1000, max_payout: 15000 },
+      notes: ["No activation fee on accounts bought after 8 July 2026."] });
+  });
+  [25000, 50000, 100000, 150000].forEach((size, i) => {
+    out.push({ id: `alpha-direct-${K(size)}`, firm: "alpha", plan: "Direct", size: K(size), instant: true,
+      fees: { eval_fee: at([349, 519, 689, 859], i), activation_fee: 0, monthly_fee: 0 },
+      rules: { size, target: 0, max_drawdown: at([1000, 2000, 3000, 4500], i), drawdown_type: "eod", trailing_lock: size, daily_loss_limit: at([500, 1000, 2000, 3000], i), size_tiers: flat(at([2, 4, 8, 10], i)) },
+      payout: { consistency_pct: 20, min_cycle_profit_steps: at([[1500, 1000], [3000, 2000], [6000, 4000], [9000, 6000]], i), min_days_between: 5,
+        min_payout: 500, max_payout: at([1000, 2000, 2500, 3000], i), profit_split: 0.9 },
+      notes: ["Up to 4 payouts a month is counted as 5 trading days between payouts.", "List price."] });
+  });
+  return out;
+}
+
+function tradeday(): Account[] {
+  const out: Account[] = [];
+  const plans = [
+    { id: "quick-intraday", plan: "Quick Pay, intraday", type: "intraday", fee: [39, 49, 99, 159] },
+    { id: "quick-eod", plan: "Quick Pay, end of day", type: "eod", fee: [49, 69, 119, 176] },
+    { id: "fast", plan: "Fast Pass", type: "eod", fee: [69, 99, 199, 290] },
+  ] as const;
+  for (const p of plans) {
+    const fast = p.id === "fast";
+    [25000, 50000, 100000, 150000].forEach((size, i) => {
+      const top = at([2, 5, 10, 15], i);
+      // Fast Pass funded accounts start smaller and add one contract per $2,000 of profit
+      const scaling = steps(Array.from({ length: top - at([1, 2, 3, 4], i) + 1 }, (_, k) => [k * 2000, at([1, 2, 3, 4], i) + k] as [number, number]));
+      out.push({ id: `tradeday-${p.id}-${K(size)}`, firm: "tradeday", plan: p.plan, size: K(size),
+        fees: { eval_fee: at([...p.fee], i), activation_fee: 0, monthly_fee: 0 },
+        rules: { size, target: at([1500, 3000, 6000, 9000], i), max_drawdown: at([1000, 2000, 3000, 4500], i), drawdown_type: p.type, trailing_lock: size,
+          consistency_pct: fast ? 45 : 30, min_days: fast ? 3 : 5, size_tiers: flat(top) },
+        payout: fast
+          ? { size_tiers: scaling, min_winning_days: 5, winning_day_min: at([100, 150, 200, 250], i), consistency_pct: 45, min_payout: 250, payout_fraction: 0.5,
+              max_payout: at([750, 1500, 1875, 2250], i), max_payouts: 5, close_after_max_payouts: true, profit_split: 0.8 }
+          : { drawdown_type: "intraday", min_days_between: 1, min_payout: 250, profit_split: 0.5 },
+        notes: ["One-time price, a sale price when it was read.",
+          ...(fast ? ["The firm's two pages differ on the evaluation's contract limit; the larger one is used. After 5 payouts the account moves to live, which is not simulated."]
+            : ["The funded account trails intraday, so payouts need trade lists with MAE and MFE.", "The split is 50% up to $4,000 of profit, then 80%. It is counted as 50% throughout."])] });
+    });
+  }
+  return out;
+}
+
+function bulenox(): Account[] {
+  const out: Account[] = [];
+  const contracts = [3, 7, 12, 15];
+  const scaling = [
+    [[0, 2], [1500, 3]],
+    [[0, 2], [1500, 4], [4000, 7]],
+    [[0, 3], [2000, 5], [3000, 8], [5000, 12]],
+    [[0, 5], [4000, 8], [8000, 10], [10000, 15]],
+  ] as [number, number][][];
+  for (const kind of ["intraday", "eod"] as const) {
+    const eod = kind === "eod";
+    [25000, 50000, 100000, 150000].forEach((size, i) => {
+      const dd = at([1500, 2500, 3000, 4500], i), dll = at([500, 1100, 2200, 3300], i);
+      // the end of day option's daily limit goes away once the loss limit has trailed up to the starting balance
+      const tiers: Tier[] = eod
+        ? [...new Set([...at(scaling, i).map((t) => t[0]), dd])].sort((a, b) => a - b)
+            .map((from) => ({ from_profit: from, minis: at(scaling, i).filter((t) => t[0] <= from).at(-1)![1], daily_loss_limit: from >= dd ? size : dll }))
+        : flat(at(contracts, i));
+      out.push({ id: `bulenox-${kind}-${K(size)}`, firm: "bulenox", plan: eod ? "Option 2, end of day" : "Option 1, trailing", size: K(size),
+        fees: { eval_fee: at([145, 175, 215, 325], i), activation_fee: at([143, 148, 248, 498], i), monthly_fee: 0 },
+        rules: { size, target: at([1500, 3000, 6000, 9000], i), max_drawdown: dd, drawdown_type: kind, max_days: 21, size_tiers: tiers },
+        payout: { trailing_lock: size + 100, buffer: at([1600, 2600, 3100, 4600], i), min_payout: 1000, max_payout: at([1000, 1500, 1750, 2000], i),
+          consistency_pct: 40, min_days_between: 10, profit_split: 0.9 },
+        notes: ["The price gives 30 days, counted as 21 trading days.", "Whether the evaluation's loss limit stops trailing was not read; here it never stops, the stricter case.",
+          "The payout cap is the one for the first three payouts; the firm's later limit is different."] });
+    });
+  }
+  return out;
+}
+
+function earn2trade(): Account[] {
+  return ([
+    ["Trader Career Path", "tcp", 25000, 1750, 1500, 550, 2], ["Trader Career Path", "tcp", 50000, 3000, 2000, 1100, 4],
+    ["Trader Career Path", "tcp", 100000, 6000, 3500, 2200, 8], ["Gauntlet Mini", "gauntlet", 50000, 3000, 2000, 1100, 4],
+  ] as const).map(([plan, id, size, target, dd, dll, minis]) => ({
+    id: `earn2trade-${id}-${K(size)}`, firm: "earn2trade", plan, size: K(size), payout: null,
+    fees: { eval_fee: null, activation_fee: 139, monthly_fee: null },
+    rules: { size, target, max_drawdown: dd, drawdown_type: "eod" as const, trailing_lock: size, daily_loss_limit: dll, daily_loss_mode: "fail" as const, consistency_pct: 30, size_tiers: flat(minis) },
+    notes: ["Hitting the daily limit fails the account.", "The price was changing from monthly to one-time, so enter what you are quoted.",
+      "Payouts are not simulated: the split depends on the size of each withdrawal, and there is a total cap before the account moves to live."],
+  }));
+}
+
+export const ACCOUNTS: Account[] = [...topstep(), ...mffu(), ...apex(), ...lucid(), ...tradeify(), ...fundednext(),
+  ...tpt(), ...alpha(), ...tradeday(), ...bulenox(), ...earn2trade()];
 export const accountById = (id: string) => ACCOUNTS.find((a) => a.id === id);
 export const firmById = (id: string) => FIRMS.find((f) => f.id === id);

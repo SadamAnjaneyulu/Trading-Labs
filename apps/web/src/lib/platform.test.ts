@@ -64,6 +64,13 @@ describe("check in", () => {
     expect(checkIn.safeParse({ ...body, platform: "other" }).success).toBe(false);
   });
 
+  it("takes MetaTrader's tested market, and Quantower, from their reports", () => {
+    const mt5 = { ...body, platform: "mt5", instrument: "NAS100", status: { ...body.status, market: "NQ" } };
+    const got = checkIn.safeParse(mt5);
+    expect(got.success && sameMarket("NQ", got.data.status.market ?? got.data.instrument)).toBe(true);
+    expect(checkIn.safeParse({ ...body, platform: "quantower" }).success).toBe(true);
+  });
+
   it("calls a computer connected only while it keeps checking in", () => {
     const now = Date.now();
     expect(connected(new Date(now - 5_000), now)).toBe(true);

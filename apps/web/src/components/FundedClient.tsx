@@ -20,7 +20,7 @@ const EMPTY: RuleForm = {
   check_open_pnl: "false", excursion_order: "worst", consistency_pct: "",
 };
 
-type FirmOnly = "size_tiers" | "min_winning_days" | "winning_day_min" | "min_cycle_profit" | "payout_fraction" | "cycle_multiple" | "max_payout_steps" | "after_payout_floor";
+type FirmOnly = "size_tiers" | "min_winning_days" | "winning_day_min" | "min_cycle_profit" | "payout_fraction" | "cycle_multiple" | "max_payout_steps" | "after_payout_floor" | "min_cycle_profit_steps" | "consistency_steps";
 type PayoutForm = Record<Exclude<keyof PayoutInput, "close_after_max_payouts" | "n_accounts" | FirmOnly>, string> & { close_after_max_payouts: boolean };
 const PAYOUT_EMPTY: PayoutForm = {
   size: "", max_drawdown: "", drawdown_type: "", trailing_lock: "", daily_loss_limit: "", horizon_days: "60",

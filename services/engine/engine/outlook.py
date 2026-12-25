@@ -15,6 +15,7 @@ from . import implied_realized, nextday
 from .api import Strict, app
 from .funded import wilson
 from .lake import ON_DEMAND, Lake
+from .recent import MOST, Bars, topped
 from .options import MIN_GARCH_RETURNS, fit_garch
 
 US_FUTURES = {"cme", "cbot", "comex", "nymex", "ice_us", "cfe"}
@@ -81,7 +82,7 @@ class Sessions:
         self.usual = np.array([np.median(share[max(0, i - 20):i]) if i >= 5 else np.nan for i in range(self.n + 1)])
 
 
-def load(market: str, symbol: str, before: date) -> tuple[Sessions, int]:
+def load(market: str, symbol: str, before: date, recent: Bars | None = None) -> tuple[Sessions, int]:
     lake = Lake.from_env()
     crypto = market in ON_DEMAND
     step = 15 if crypto else 5
@@ -92,6 +93,8 @@ def load(market: str, symbol: str, before: date) -> tuple[Sessions, int]:
         table = lake.read_bars(market, symbol, f"{step}m", start.isoformat(), end.isoformat())
     else:
         table = lake.read_bars(market, symbol, "1m", start.isoformat(), end.isoformat(), hours=hours)
+    if market in ("nse", "bse"):
+        table = topped(table, recent, before)
     return Sessions(table, step, before), step
 
 
@@ -354,13 +357,14 @@ def outlook(s: Sessions, k: int, crypto: bool, step: int, vix: np.ndarray | None
     }
 
 
-def india_vix(market: str, symbol: str, s: Sessions) -> np.ndarray | None:
+def india_vix(market: str, symbol: str, s: Sessions, recent: Bars | None = None) -> np.ndarray | None:
     """India VIX at the close of each session, for the Nifty 50 only, when its bars are stored."""
     if (market, symbol) != ("nse", "NIFTY"):
         return None
     start = datetime.combine(date.fromisoformat(s.dates[0]), datetime.min.time(), timezone.utc)
     end = datetime.combine(date.fromisoformat(s.dates[-1]) + timedelta(days=1), datetime.min.time(), timezone.utc)
     table = Lake.from_env().read_bars("nse", "INDIAVIX", "1m", start.isoformat(), end.isoformat(), hours=HOURS["nse"])
+    table = topped(table, recent, end.date())
     if not table.num_rows:
         return None
     closes = {str(d): c for d, c in zip(table["session_date"].to_pylist(), table["close"].to_pylist()) if c and c > 0}
@@ -521,6 +525,8 @@ class OutlookIn(Strict):
     symbol: str = Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9._-]+$")
     before: date
     days: int = Field(5, ge=1, le=63)
+    recent: Bars | None = Field(None, max_length=MOST)      # finished sessions the store may lack, see recent.py
+    recent_vix: Bars | None = Field(None, max_length=MOST)
 
 
 class VixIn(Strict):
@@ -552,8 +558,8 @@ def _known(market: str) -> None:
 def markets_outlook(body: OutlookIn):
     try:
         _known(body.market)
-        s, step = load(body.market, body.symbol, body.before)
-        vix = india_vix(body.market, body.symbol, s)
+        s, step = load(body.market, body.symbol, body.before, body.recent)
+        vix = india_vix(body.market, body.symbol, s, body.recent_vix)
         return outlook(s, body.days, body.market in ON_DEMAND, step, vix) | {"bar_minutes": step}
     except (ValueError, OverflowError) as err:
         raise HTTPException(422, str(err))

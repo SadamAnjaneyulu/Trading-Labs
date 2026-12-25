@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { runAccountSim, runTodayPick } from "@/app/actions";
 import type { FundedRun, TodayResult } from "@/lib/engine";
 import type { RuleWatch } from "@/lib/propFirms/watch";
-import { ACCOUNTS, CHECKED, FIRMS, NOT_ADDED, accountById, firmById, type Account } from "@/lib/propFirms/catalog";
+import { ACCOUNTS, CHECKED, FIRMS, NOT_ADDED, firmById, type Account } from "@/lib/propFirms/catalog";
+import { withChanges, type RuleValue } from "@/lib/propFirms/overrides";
+import type { Field } from "@/lib/propFirms/reader";
 import { cash, currencyFor } from "@/lib/propDesk";
 import { num, pct01 } from "@/lib/format";
 import { ErrorNote } from "./ui";
@@ -18,18 +20,46 @@ const feesOf = (a: Account): Fees => ({
   eval_fee: a.fees.eval_fee?.toString() ?? "", activation_fee: a.fees.activation_fee?.toString() ?? "", monthly_fee: a.fees.monthly_fee?.toString() ?? "",
 });
 
+const DRAWDOWN = { eod: "trails the best closing balance", intraday: "trails the best open balance during the day", static: "fixed" };
+const DLL_END = { cap: "ends the day", fail: "fails the account", fail_below_start: "ends the day, and fails the account if it is then below its start" };
+
+const dailyLimit = (a: Account) => a.rules.daily_loss_limit ?? a.rules.size_tiers[0]?.daily_loss_limit ?? null;
+const contracts = (a: Account) => [...new Set(a.rules.size_tiers.map((t) => t.minis))].join(" to ");
+/** "$1,500 for the first payout, then $1,250" from a per payout list. */
+const byPayout = (xs: number[], show: (x: number) => string) =>
+  xs.filter((x, i) => i === 0 || x !== xs[i - 1]).map((x, i) => (i ? show(x) : `${show(x)} for the first payout`)).join(", then ");
+
+function maxLoss(a: Account): string {
+  const r = a.rules, base = a.plan === "Two step challenge" ? 0 : r.size;
+  const lock = r.trailing_lock ? `, stops moving at ${r.trailing_lock === base ? "the starting balance" : `${usd(r.trailing_lock - base)} above the start`}` : "";
+  return `${usd(r.max_drawdown)}, ${DRAWDOWN[r.drawdown_type]}${lock}`;
+}
+
 function facts(a: Account): [string, string][] {
-  const r = a.rules;
-  const base = a.plan === "Two step challenge" ? 0 : r.size;
-  const drawdown = { eod: "trails the best closing balance", intraday: "trails the best open balance during the day", static: "fixed" }[r.drawdown_type];
-  const contracts = [...new Set(r.size_tiers.map((t) => t.minis))].join(" to ");
+  const r = a.rules, p = a.payout;
+  const dll = dailyLimit(a);
+  const later = r.size_tiers.some((t) => t.daily_loss_limit != null && t.daily_loss_limit >= r.size);
+  const daily: [string, string] = ["Daily loss limit",
+    dll ? `${usd(dll)}, ${DLL_END[r.daily_loss_mode ?? "cap"]}${later ? "; it goes away once you are far enough ahead" : ""}` : "None"];
+  const size: [string, string] = ["Contracts", `${contracts(a)} mini (ten micros count as one mini)`];
+  if (a.instant) {
+    const share = p?.consistency_steps ? byPayout(p.consistency_steps, (x) => `${x}%`) : p?.consistency_pct ? `${p.consistency_pct}%` : null;
+    return [
+      ["Evaluation", "None. You are funded from the first day"],
+      ["Most you can lose", maxLoss(a)],
+      daily,
+      ["Profit before a payout", p?.min_cycle_profit_steps ? byPayout(p.min_cycle_profit_steps, usd) : "No set amount"],
+      ["Consistency", share ? `Best day at most ${share} of the profit` : "None"],
+      size,
+    ];
+  }
   return [
     ["Profit target", usd(r.target) + (r.phase2_target ? `, then ${usd(r.phase2_target)} in round two` : "")],
-    ["Most you can lose", `${usd(r.max_drawdown)}, ${drawdown}${r.trailing_lock ? `, stops moving at ${r.trailing_lock === base ? "the starting balance" : `${usd(r.trailing_lock - base)} above the start`}` : ""}`],
-    ["Daily loss limit", r.daily_loss_limit ? `${usd(r.daily_loss_limit)}, ends the day` : "None"],
+    ["Most you can lose", maxLoss(a)],
+    daily,
     ["Consistency", r.consistency_pct ? `Best day at most ${r.consistency_pct}% of the profit` : "None"],
     ["Trading days", `${r.min_days ? `At least ${r.min_days}` : "No minimum"}${r.max_days ? `, at most ${r.max_days}` : ""}`],
-    ["Contracts", `${contracts} mini (ten micros count as one mini)`],
+    size,
   ];
 }
 
@@ -39,11 +69,87 @@ function payoutLine(a: Account): string {
   const parts = [`you keep ${Math.round(p.profit_split * 100)}%`];
   if (p.min_winning_days) parts.push(`${p.min_winning_days} winning days of ${usd(p.winning_day_min)} or more between payouts`);
   if (p.min_days_between) parts.push(`${p.min_days_between} trading days between payouts`);
+  if (p.consistency_pct && !a.instant) parts.push(`best day at most ${p.consistency_pct}% of a payout's profit`);
   if (p.buffer) parts.push(`keep ${usd(p.buffer)} of profit in the account`);
+  if (p.min_payout) parts.push(`at least ${usd(p.min_payout)} each`);
   if (p.max_payout) parts.push(`at most ${usd(p.max_payout)} each`);
   if (p.max_payout_steps) parts.push(`limits from ${usd(p.max_payout_steps[0])} rising to ${usd(p.max_payout_steps[p.max_payout_steps.length - 1])}`);
   if (p.max_payouts) parts.push(`${p.max_payouts} payouts in all`);
+  if (p.drawdown_type && p.drawdown_type !== a.rules.drawdown_type) parts.push(`the loss limit then ${DRAWDOWN[p.drawdown_type]}`);
   return `Funded account: ${parts.join(", ")}.`;
+}
+
+const FIELD_NAMES: Record<Field, string> = {
+  target: "profit target", max_drawdown: "most you can lose", daily_loss_limit: "daily loss limit",
+  consistency_pct: "consistency", min_days: "minimum days", minis: "contracts", eval_fee: "price",
+};
+const fieldValue = (f: Field, v: number) => (f === "consistency_pct" ? (v ? `${v}%` : "none") : f === "min_days" || f === "minis" ? String(v) : v ? usd(v) : "none");
+
+/** What the daily check has changed for this account, and which of its rules it can follow at all. */
+function AutoRules({ account, values }: { account: Account; values: (RuleValue & { url: string })[] }) {
+  const mine = values.filter((v) => v.accountId === account.id);
+  const changed = mine.filter((v) => v.value != null);
+  return (
+    <>
+      {changed.length > 0 && (
+        <ul className="mb-2 list-disc rounded-[6px] border border-caution/35 px-4 py-2.5 pl-9 text-[15px] text-caution">
+          {changed.map((v) => (
+            <li key={v.field}>
+              Changed by itself on {v.changedAt}: {FIELD_NAMES[v.field]} was {fieldValue(v.field, v.base)}, now {fieldValue(v.field, v.value!)}.{" "}
+              <a className="underline" href={v.url} target="_blank" rel="noreferrer">Check the firm&apos;s page</a>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="hint">
+        {mine.length
+          ? `The daily check updates these by itself: ${mine.map((v) => FIELD_NAMES[v.field]).join(", ")}. Other rules here change only when they are reviewed.`
+          : "The daily check cannot update any of this account's rules by itself yet. They change only when they are reviewed."}
+      </p>
+    </>
+  );
+}
+
+/** Every firm's account of one size side by side, so the differences show. */
+function Compare({ accounts, account, onPick }: { accounts: Account[]; account: Account; onPick: (a: Account) => void }) {
+  const [botsOnly, setBotsOnly] = useState(false);
+  const rows = accounts.filter((a) => a.size === account.size && (!botsOnly || firmById(a.firm)!.bots.status === "conditions"));
+  const BOTS = { conditions: "Allowed", ask: "Ask first", banned: "Banned" };
+  return (
+    <details className="mt-3">
+      <summary className="cursor-pointer text-[15px] font-semibold">Compare every firm at {account.size}</summary>
+      <label className="mt-2 flex items-center gap-2 text-[14.5px]">
+        <input type="checkbox" checked={botsOnly} onChange={(e) => setBotsOnly(e.target.checked)} />
+        Only firms that allow bots
+      </label>
+      <div className="table-wrap mt-2">
+        <table className="table">
+          <thead>
+            <tr><th>Firm and plan</th><th>Target</th><th>Most you can lose</th><th>Daily limit</th><th>Best day</th><th>Min days</th><th>Contracts</th><th>Bots</th><th>Price</th></tr>
+          </thead>
+          <tbody>
+            {rows.map((a) => {
+              const r = a.rules, bots = firmById(a.firm)!.bots.status, dll = dailyLimit(a);
+              const price = a.fees.monthly_fee ? `${usd(a.fees.monthly_fee)} a month` : a.fees.eval_fee ? usd(a.fees.eval_fee) : "";
+              return (
+                <tr key={a.id} aria-selected={a.id === account.id} className={a.id === account.id ? "font-semibold" : ""}>
+                  <td><button type="button" className="text-left underline" onClick={() => onPick(a)}>{firmById(a.firm)!.name}, {a.plan}</button></td>
+                  <td className="num">{a.instant ? "Instant" : usd(r.target)}</td>
+                  <td className="num">{usd(r.max_drawdown)} {({ eod: "closing", intraday: "intraday", static: "fixed" })[r.drawdown_type]}</td>
+                  <td className="num">{dll ? usd(dll) : "None"}</td>
+                  <td className="num">{(a.instant ? a.payout?.consistency_steps?.[0] ?? a.payout?.consistency_pct : r.consistency_pct) ? `${a.instant ? a.payout?.consistency_steps?.[0] ?? a.payout?.consistency_pct : r.consistency_pct}%` : "None"}</td>
+                  <td className="num">{r.min_days ?? 0}</td>
+                  <td className="num">{contracts(a)}</td>
+                  <td className={bots === "banned" ? "text-loss" : ""}>{BOTS[bots]}</td>
+                  <td className="num">{price || "Not read"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
 }
 
 function WatchNote({ watch }: { watch: RuleWatch | undefined }) {
@@ -70,11 +176,16 @@ function WatchNote({ watch }: { watch: RuleWatch | undefined }) {
 let seq = 0;
 const key = () => `a${++seq}`;
 
-export function FirmAccounts({ sources, watch }: { sources: { id: string; name: string; market: string }[]; watch: RuleWatch[] }) {
+export function FirmAccounts({ sources, watch, values }: {
+  sources: { id: string; name: string; market: string }[]; watch: RuleWatch[]; values: (RuleValue & { url: string })[];
+}) {
+  const accounts = useMemo(() => withChanges(ACCOUNTS, values), [values]);
+  const byId = (x: string) => accounts.find((a) => a.id === x);
   const [id, setId] = useState(FIRST);
-  const account = accountById(id) as Account;
+  const account = byId(id) as Account;
   const firm = firmById(account.firm)!;
   const [fees, setFees] = useState<Fees>(() => feesOf(account));
+  const instant = account.instant ?? false;
   const [rows, setRows] = useState<Row[]>([]);
   const [running, setRunning] = useState(false);
   const [at, setAt] = useState({ profit: "", room: "", used_days: "", traded_days: "", best_day: "" });
@@ -92,7 +203,7 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
     setFees(feesOf(next));
     clear();
   };
-  const mine = ACCOUNTS.filter((a) => a.firm === account.firm);
+  const mine = accounts.filter((a) => a.firm === account.firm);
   const plans = [...new Set(mine.map((a) => a.plan))];
   const sizes = mine.filter((a) => a.plan === account.plan);
 
@@ -107,7 +218,7 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
     const f = { eval_fee: money(fees.eval_fee), activation_fee: money(fees.activation_fee), monthly_fee: money(fees.monthly_fee) };
     if (Object.values(f).some((x) => x != null && !(x >= 0))) return setErr("Prices must be zero or more, or left empty.");
     let where = null;
-    if (running) {
+    if (running && !instant) {
       if (at.profit.trim() === "" || at.room.trim() === "") return setErr("Enter the profit so far and the room left before the account fails.");
       where = {
         profit: Number(at.profit), room: Number(at.room), used_days: Number(at.used_days || 0),
@@ -147,19 +258,22 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="field">
               Firm
-              <select className="input" value={account.firm} onChange={(e) => pick(ACCOUNTS.find((a) => a.firm === e.target.value))}>
+              <select className="input" value={account.firm} onChange={(e) => {
+                const theirs = accounts.filter((a) => a.firm === e.target.value);
+                pick(theirs.find((a) => a.size === account.size && !a.instant) ?? theirs[0]);
+              }}>
                 {FIRMS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
             </label>
             <label className="field">
               Plan
               <select className="input" value={account.plan} onChange={(e) => pick(mine.find((a) => a.plan === e.target.value && a.size === account.size) ?? mine.find((a) => a.plan === e.target.value))}>
-                {plans.map((p) => <option key={p}>{p}</option>)}
+                {plans.map((p) => <option key={p} value={p}>{mine.find((a) => a.plan === p)?.instant ? `${p} (instant funding)` : p}</option>)}
               </select>
             </label>
             <label className="field">
               Size
-              <select className="input" value={account.id} onChange={(e) => pick(accountById(e.target.value))}>
+              <select className="input" value={account.id} onChange={(e) => pick(byId(e.target.value))}>
                 {sizes.map((a) => <option key={a.id} value={a.id}>{a.size}</option>)}
               </select>
             </label>
@@ -168,18 +282,22 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
           <dl className="mt-4 grid gap-x-8 gap-y-2 text-[15px] md:grid-cols-2">
             {facts(account).map(([k, v]) => (
               <div key={k} className="flex gap-3 border-t border-line pt-2">
-                <dt className="w-36 shrink-0 text-dim">{k}</dt>
+                <dt className="w-40 shrink-0 text-dim">{k}</dt>
                 <dd className="num min-w-0">{v}</dd>
               </div>
             ))}
           </dl>
           <p className="mt-3 text-[15px] leading-relaxed">{payoutLine(account)}</p>
-          <p className="mt-2 text-[15px] leading-relaxed"><strong>Algos:</strong> {firm.bots.note}</p>
+          <p className={`mt-2 text-[15px] leading-relaxed ${firm.bots.status === "banned" ? "text-loss" : ""}`}><strong>Algos:</strong> {firm.bots.note}</p>
           <p className="mt-1 text-[15px] leading-relaxed"><strong>From India:</strong> {firm.india}</p>
           {account.notes.length > 0 && (
             <ul className="hint mt-2 list-disc pl-5">{account.notes.map((n) => <li key={n}>{n}</li>)}</ul>
           )}
-          <div className="mt-3"><WatchNote watch={watch.find((w) => w.firm === firm.id)} /></div>
+          <Compare accounts={accounts} account={account} onPick={pick} />
+          <div className="mt-3 space-y-2">
+            <AutoRules account={account} values={values} />
+            <WatchNote watch={watch.find((w) => w.firm === firm.id)} />
+          </div>
           <details className="mt-2 text-[14.5px]">
             <summary className="cursor-pointer text-dim">Rules read from the firm&apos;s pages on {CHECKED}</summary>
             <ul className="mt-1 list-disc break-all pl-5">
@@ -235,12 +353,16 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
         </section>
 
         <section className="panel">
-          <h2 className="panel-title">Where the account stands</h2>
-          <label className="flex items-center gap-2 text-[15px]">
-            <input type="checkbox" checked={running} onChange={(e) => { clear(); setRunning(e.target.checked); }} />
-            I am part way through this evaluation
-          </label>
-          {running && (
+          <h2 className="panel-title">{instant ? "Payouts" : "Where the account stands"}</h2>
+          {instant ? (
+            <p className="text-[15px]">This account has no evaluation, so there is no pass chance or today&apos;s pick. The figure to look at is what it pays.</p>
+          ) : (
+            <label className="flex items-center gap-2 text-[15px]">
+              <input type="checkbox" checked={running} onChange={(e) => { clear(); setRunning(e.target.checked); }} />
+              I am part way through this evaluation
+            </label>
+          )}
+          {running && !instant && (
             <>
               <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
                 {([["profit", "Profit or loss so far ($)"], ["room", "Room left before it fails ($)"], ["used_days", "Days used"], ["traded_days", "Days traded"], ["best_day", "Best day so far ($)"]] as const).map(([k, label]) => (
@@ -254,26 +376,32 @@ export function FirmAccounts({ sources, watch }: { sources: { id: string; name: 
             </>
           )}
           <div className="mt-4 flex flex-wrap items-end gap-3">
-            <button className="btn-primary" type="button" onClick={() => go("today")}>Pick today&apos;s strategies</button>
-            <button className="btn" type="button" onClick={() => go("pass")}>Pass chance from a fresh account</button>
+            {instant ? (
+              <button className="btn-primary" type="button" onClick={() => go("pass")}>Payout chance from a new account</button>
+            ) : (
+              <>
+                <button className="btn-primary" type="button" onClick={() => go("today")}>Pick today&apos;s strategies</button>
+                <button className="btn" type="button" onClick={() => go("pass")}>Pass chance from a fresh account</button>
+              </>
+            )}
             <label className="field">
               Only count days from (optional)
               <input className="input" type="date" value={oos} onChange={(e) => { clear(); setOos(e.target.value); }} />
             </label>
           </div>
-          <p className="hint mt-2">The date applies to the pass chance button. Use it to leave out the days a strategy was built on.</p>
+          <p className="hint mt-2">The date applies to the {instant ? "payout" : "pass"} chance button. Use it to leave out the days a strategy was built on.</p>
         </section>
       </fieldset>
 
       {pending && <p className="text-dim" role="status">Simulating…</p>}
       {err && <ErrorNote>{err}</ErrorNote>}
       {today && <Today r={today} />}
-      {runs && <Pass runs={runs} feeKnown={feeKnown} />}
+      {runs && (instant ? <Payouts runs={runs} feeKnown={feeKnown} /> : <Pass runs={runs} feeKnown={feeKnown} />)}
     </div>
   );
 }
 
-const PAST = "A pass chance repeats what these trade lists did in the past. For a strategy that has not passed the Validate checks, treat it as unproven.";
+const PAST = "A pass or payout chance repeats what these trade lists did in the past. For a strategy that has not passed the Validate checks, treat it as unproven.";
 
 function Today({ r }: { r: TodayResult }) {
   const best = r.rows[0]!;
@@ -380,6 +508,37 @@ function Pass({ runs, feeKnown }: { runs: FundedRun[]; feeKnown: boolean }) {
           </div>
         </>
       )}
+      <p className="hint">{PAST}</p>
+      {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-[14.5px] text-caution">{n}</p>)}
+    </section>
+  );
+}
+
+function Payouts({ runs, feeKnown }: { runs: FundedRun[]; feeKnown: boolean }) {
+  return (
+    <section className="panel space-y-3">
+      <h2 className="panel-title">Payouts from a new funded account, next 60 trading days</h2>
+      <div className="table-wrap">
+        <table className="table">
+          <thead>
+            <tr><th>Strategies</th><th>Any payout</th><th>Lose the account</th><th>Average paid to you</th><th>Middle case</th><th>Average paid minus price</th></tr>
+          </thead>
+          <tbody>
+            {runs.map((x) => x.error || !x.funded ? (
+              <tr key={x.name}><td>{x.name}</td><td colSpan={5} className="text-loss">{x.error ?? "Not simulated"}</td></tr>
+            ) : (
+              <tr key={x.name}>
+                <td>{x.name}</td>
+                <td className="num">{pct01(x.funded.prob_any_payout)}</td>
+                <td className="num">{pct01(x.funded.breached)}</td>
+                <td className="num">{usd(x.funded.mean_trader_total)}</td>
+                <td className="num">{usd(x.funded.median_trader_total)}</td>
+                <td className="num">{feeKnown ? usd(x.funded.net_per_funded) : "Enter prices"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="hint">{PAST}</p>
       {[...new Set(runs.flatMap((x) => x.notes ?? []))].map((n) => <p key={n} className="text-[14.5px] text-caution">{n}</p>)}
     </section>

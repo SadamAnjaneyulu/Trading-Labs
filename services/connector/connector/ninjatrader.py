@@ -1,4 +1,4 @@
-"""Talks to the TradingLabsBridge add-on inside NinjaTrader 8, over this computer only.
+"""Talks to the bridge inside NinjaTrader 8 (an add-on) or Quantower (a strategy), over this computer only.
 
 One message per line, fields separated by "|". Times on the wire are UTC milliseconds.
 """
@@ -39,7 +39,9 @@ def parse(line: str) -> tuple | None:
 
 
 class NinjaTrader:
-    def __init__(self, host: str, port: int, token_file: Path, account: str, instrument: str, history_days: int):
+    def __init__(self, host: str, port: int, token_file: Path, account: str, instrument: str, history_days: int,
+                 label: str = "NinjaTrader"):
+        self.label = label
         self.addr = (host, port)
         self.token_file = token_file
         self.account, self.instrument, self.days = account, instrument, history_days
@@ -61,7 +63,7 @@ class NinjaTrader:
     def submit(self, o: Order) -> None:
         price = "" if o.price is None else repr(float(o.price))
         if not self._write(f"ORDER|{o.tag}|{o.side}|{o.qty}|{o.kind}|{price}|{o.oco or ''}"):
-            self.events.put(("reject", o.tag, "not connected to NinjaTrader"))
+            self.events.put(("reject", o.tag, f"not connected to {self.label}"))
 
     def cancel(self, tag: str) -> None:
         self._write(f"CANCEL|{tag}")
@@ -104,7 +106,7 @@ class NinjaTrader:
                 sock = socket.create_connection(self.addr, timeout=10)
             except OSError as e:
                 if not warned:
-                    log.warning("waiting for NinjaTrader and the add-on (%s)", e)
+                    log.warning("waiting for %s and its bridge (%s)", self.label, e)
                     warned = True
                 time.sleep(3)
                 continue
@@ -121,7 +123,7 @@ class NinjaTrader:
                         try:
                             event = parse(line)
                         except (ValueError, IndexError):
-                            log.error("unreadable message from the add-on: %r", line[:200])
+                            log.error("unreadable message from the bridge: %r", line[:200])
                             continue
                         if event:
                             self.events.put(event)
