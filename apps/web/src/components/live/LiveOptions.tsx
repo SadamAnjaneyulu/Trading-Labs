@@ -11,7 +11,7 @@ import { solidFromSlices } from "@/lib/solid";
 import { Matrix, Snapshot } from "../Plots";
 import { ErrorNote, Kpi, Note, Verdict } from "../ui";
 import { DayTable } from "./DayTable";
-import { DaySize, IntradaySim } from "./IntradaySim";
+import { DaySize } from "./DaySize";
 import { useCryptoFeed, useIndiaFeed, type Feed } from "./feeds";
 import { LiveOdds, LivePaths, MoveGauge, TomorrowSize } from "./LiveRead";
 import { Positioning } from "./Positioning";
@@ -96,7 +96,7 @@ const ABOUT: Record<Exclude<View, "Day">, string> = {
   Pricing: "Live bid and ask at each strike beside a fair price from a curve through the smile, with Greeks.",
   Volatility: "What a usual day is priced at right now, which side costs more, and the near expiries.",
   Garch: "How big a usual day is, and how much of it the price has used so far.",
-  MonteCarlo: "Where the price can still go today, and how often a target is reached before a stop.",
+  MonteCarlo: "Where the price could be over the coming days, and the odds option prices give of touching a level.",
   Positioning: "Where the open contracts sit, what changed since the last close and what that change looks like.",
   Depth: "Up to five levels of bids and offers for the chosen strike, and which side is heavier at each strike.",
 };
@@ -178,10 +178,9 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
   const close = feed.closes?.closes.at(-1);
   const step = slice ? Math.min(...slice.rows.slice(1).map((r, i) => r.strike - slice.rows[i].strike).filter((d) => d > 0)) : 0;
   const waiting = <p className="panel hint" role="status">Waiting for fresh option prices. This reading is live, so it is blank while the market is shut.</p>;
-  // These two read the underlying's own bars, so they stay up when option quotes stop, as after the close.
+  // This reads the underlying's own bars, so it stays up when option quotes stop, as after the close.
   const gauge = daySigma != null && spot != null && !!close;
-  const fromBars = shown === "MonteCarlo" ? <IntradaySim key={`${where}/${symbol}`} where={where} symbol={symbol} paused={paused} />
-    : shown === "Garch" && !gauge ? <DaySize key={`${where}/${symbol}`} where={where} symbol={symbol} paused={paused} /> : null;
+  const fromBars = shown === "Garch" && !gauge ? <DaySize key={`${where}/${symbol}`} where={where} symbol={symbol} paused={paused} /> : null;
 
   const menu = !view && (
     <div className="flex flex-wrap gap-1" role="group" aria-label="Option view">
