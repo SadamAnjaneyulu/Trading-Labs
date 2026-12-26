@@ -51,3 +51,14 @@ def test_skipped_first_day_and_paired_identity():
     assert two[0].all()
     assert two[2].tolist()==[False,True]
     assert paired(one[0],one[0],np.ones(3,bool))["hi"]==0
+
+
+def test_consistency_and_exit_slip():
+    from engine.es_rules import attempts
+    x=np.zeros((4,4,2))
+    x[1,:,0]=[20,20,20,0]
+    x[2,3,0]=-10
+    size=np.array([20,20,30,40])
+    assert attempts(x,size,1.30,50)[1].tolist()==[True,False,False]
+    assert attempts(x,size,1.30,55)[1].tolist()==[True,True,False]
+    assert attempts(x,size,1.30,100,.25)[3][-1] < attempts(x,size,1.30)[3][-1]
