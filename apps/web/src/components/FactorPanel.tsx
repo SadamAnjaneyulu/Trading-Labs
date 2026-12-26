@@ -44,7 +44,6 @@ export function FactorPanel() {
         <Kpi label="Next-session rank IC" value={num(data.decay[0].rank,3)} note={data.assets+" assets per session"} />
         <Kpi label="Mean net long–short spread" value={pct01(data.net,3)} note={data.valid+" dates with five groups"} />
       </div>
-      <p className="hint">IC measures the relationship between today’s score and later returns. Rank IC compares the ordering. Positive values favor higher scores. Overlapping horizons share observations and can exaggerate confidence.</p>
       <div className="grid gap-5 lg:grid-cols-2">
         <LinePlot title="Daily rank IC" labels={labels} values={data.points.map(p => p.rank)} />
         <LinePlot title="Rank IC · 20 valid dates" labels={labels} values={data.points.map(p => p.rolling)} />
@@ -58,7 +57,6 @@ export function FactorPanel() {
         <LinePlot title="Long high, short low · after costs" labels={labels} values={data.points.map(p => p.spread)} percent />
         <LinePlot title="Gross weight traded" labels={labels} values={data.points.map(p => p.turnover)} percent />
       </div>
-      <p className="hint">Each leg has unit exposure. Costs apply to changes in target weights including opening both legs. Ties use average rank. Dates missing a group are skipped. This diagnostic excludes borrow, drift, impact and final liquidation.</p>
       <Snapshot name="factor-results" data={{ data, costBps: Number(cost), csv:raw }} />
     </section>}
   </div>;
