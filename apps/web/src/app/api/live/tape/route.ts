@@ -2,7 +2,7 @@ import "server-only";
 import { auth } from "@/auth";
 import { readTape } from "@/lib/live/tape";
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /** GET: the desk's price tape. */
 export async function GET() {
