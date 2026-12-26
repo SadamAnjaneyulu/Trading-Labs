@@ -198,8 +198,9 @@ def close_hedging_rows(days: list[Day]) -> list[dict]:
                 rets.append(st / prev_close_st - 1)
             prev_close_st, prev_close_raw = st, float(d.close[last])
         else:
-            prev_close_st = None          # a half day breaks the chain, as its 16:00 price does not exist
-            rets = []
+            # A day with no 16:00 price (a holiday's short session) is skipped, and so is the next day, which has
+            # no previous session close. The 20 day sd keeps the returns it has (run 1 restarted it here: a bug).
+            prev_close_st = None
     # what follows: from today's 16:00 to the next session's 15:30, signed later
     for i in range(len(rows) - 1):
         nxt = rows[i + 1]
@@ -418,7 +419,14 @@ def run_daily() -> dict:
         out[f"H2 {sym} month end rebalancing, bigger half of signals"] = score("", dd, sym, big)
         over = [hold(dd, sym, e, T, 1.0)[0] for e, T, s in sig if s > 0]
         under = [hold(dd, sym, e, T, 1.0)[0] for e, T, s in sig if s < 0]
-        out[f"H2 {sym} check"] = {"overweight_months": summary(over), "underweight_months": summary(under),
+        cells = {}
+        for e, T, s_ in sig:
+            m0 = [m for m in months if m[-1] == T][0]
+            stock_mtd = np.prod(1 + dd.ret[months[months.index(m0) - 1][-1] + 1: e + 1]) - 1
+            key = ("stocks_up_mtd" if stock_mtd > 0 else "stocks_down_mtd") + ("_overweight" if s_ > 0 else "_underweight")
+            cells.setdefault(key, []).append(hold(dd, sym, e, T, 1.0)[0])
+        out[f"H2 {sym} check"] = {"by_stock_move_and_signal": {k: summary(v) for k, v in sorted(cells.items())},
+                                  "overweight_months": summary(over), "underweight_months": summary(under),
                                   "over_minus_under_bps": float((np.mean(over) - np.mean(under)) * 1e4) if over and under else None,
                                   "months_with_signal": len(sig), "first": dd.dates[sig[0][0]].isoformat() if sig else None}
 
@@ -461,6 +469,8 @@ def run_daily() -> dict:
                 past = np.prod(1 + dd.ret[ends[i - L] + 1: ends[i] + 1]) - 1
                 legs.append((ends[i], ends[i + 1], 1.0 if past > 0 else -1.0))
             out[f"H4 {sym} trend rule, {L} month lookback"] = score("", dd, sym, legs)
+        out[f"H4 {sym} check"] = {"always_long_month": summary([hold(dd, sym, ends[i], ends[i + 1], 1.0)[0]
+                                                                for i in range(12, len(ends) - 1)])}
 
     # H5 option expiry week
     for sym in ("ES", "NQ"):
