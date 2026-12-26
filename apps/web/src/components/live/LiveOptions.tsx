@@ -220,7 +220,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
     <div className="space-y-4">
       {menu}
       <div className="flex flex-wrap items-end gap-3">
-        <h2 className="mr-auto pb-1 font-semibold">{symbol} options <span className="ml-1 text-xs font-normal text-dim">{where === "india" ? "ICICI Breeze · INR" : "Binance · USDT"}</span></h2>
+        <h2 className="mr-auto pb-1 font-semibold">{symbol} options <span className="ml-1 text-xs font-normal text-dim">{where === "india" ? "ICICI Breeze · INR" : "Deribit · USD"}</span></h2>
         <label className="field">Expiry
           <select className="input num" value={feed.expiry || expiry} onChange={(e) => { setExpiry(e.target.value); setStrike(null); }} disabled={paused || !feed.expiries.length}>
             {!feed.expiries.length && <option value="">—</option>}
@@ -258,7 +258,7 @@ export function LiveOptions({where, symbol, paused, view}: {where: "india" | "cr
           {shown === "Pricing" && <>
             {actionable && <Verdict bad={false}>{chainLine(slice)}</Verdict>}
             <p className="hint">{curveTrust(slice).why} Select a strike for its Greeks and order book.</p>
-            <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Binance"} sends them. IV, Greeks, the fair price and the gap are recalculated every few seconds.</p>
+            <p className="hint">Bid, ask, mid, open interest and imbalance move as {where === "india" ? "ICICI" : "Deribit"} sends them. IV, Greeks, the fair price and the gap are recalculated every few seconds.</p>
             <ChainTable slice={quoted!} strike={picked?.strike ?? null} pick={setStrike} actionable={actionable} />
             {picked && <StrikeDetail row={picked} books={{ C: books("C"), P: books("P") }} />}
             <FitPanel analysis={data!} slice={slice} actionable={actionable} />

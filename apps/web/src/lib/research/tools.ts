@@ -15,8 +15,8 @@ import { cardFields, sessionFrom, SESSIONS, datesSaid, heldBackAsked, draftRule,
 import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
-import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/crypto";
+import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCondition, runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk, dispatchIdeaRun, ideaRunState } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
@@ -24,7 +24,7 @@ import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseRelationship, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseRelationship, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -590,16 +590,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   const on = args as { market?: unknown; symbol?: unknown } | null;
   const run = () => runNamed(ctx, slot, name, args);
   const out = await (TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run());
-  return on?.market === "binance-perp" && ["run_backtest", "validate_strategy", "train_ml_model", "run_python_strategy"].includes(name) ? withFundingNote(out) : out;
-}
-
-/** Funding is not in any backtest yet, so every perpetual result says so. */
-function withFundingNote(r: ToolResult): ToolResult {
-  const data = r.data as { execution?: object } | undefined;
-  return {
-    ...r, summary: `${r.summary}\nPerpetual funding payments are not charged in these results.`,
-    ...(data?.execution ? { data: { ...data, execution: { ...data.execution, funding_excluded: true } } } : {}),
-  };
+  return out;
 }
 
 /** A reason is the user's or none: it must be a passage of what they wrote. One the model wrote would make a pattern look explained. */
@@ -677,8 +668,7 @@ async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
     throw new ToolInputError("Nothing ran. The user's target is the middle of the band: set target_type to mid and target_value to 0, or ask them before changing it.");
   if (words && !datesSaid(words)) { delete a.start; delete a.end; }
   if (words && !SETTINGS_SAID.test(words)) delete a.execution;
-  const crypto = isCryptoMarket(a.market.toLowerCase());
-  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, crypto ? [] : (await engine.lakeHoldings()).series);
+  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
   if ("error" in found) throw new ToolInputError(found.error);
   missingFacts(found, await savedInstrument(ctx.userId, found.market, found.symbol), a.execution as { point_value?: number } | undefined);
   const lock = await lockStart(ctx.userId, found);
@@ -781,7 +771,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   let found: Facts & { timeframe: string; resample_minutes?: number } | null = null;
   if (!broken().some((p) => p.field === "instrument" || p.field === "timeframe")) {
     const at = a as unknown as { market: string; symbol: string; timeframe: string; hours?: string };
-    const r = resolveSeries(at, isCryptoMarket(at.market) ? [] : (await engine.lakeHoldings()).series);
+    const r = resolveSeries(at, isCryptoMarket(at.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
     if ("error" in r) problems.push({ field: /bar size|cannot be built/.test(r.error) ? "timeframe" : "instrument", text: plainError(r.error) });
     else {
       found = r;
@@ -1231,21 +1221,6 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if ("error" in found) throw new ToolInputError(found.error);
       return takeTurn(ctx, found, () => studyCondition(ctx, slot, a, found));
     }
-    case "order_book_study": {
-      const a = parse(name, args);
-      // The study reads returns, so the earliest lock on this perpetual or its spot pair applies.
-      const series = `binance-perp/${a.symbol}`;
-      // A crypto session is one UTC day and the study reads nothing after its last day.
-      const locked = await lockStart(ctx.userId, { market: "binance-perp", symbol: a.symbol });
-      if (locked && a.end >= locked) throw new ToolInputError(`${series} has its out of sample window locked from ${locked}. Set the last day before ${locked}.`);
-      const r: OrderBookStudy = await slot(() => engine.orderBook(a));
-      const runId = await ledger(ctx, {
-        label: `Order book study: ${a.symbol}`, grid: { bands: [...new Set(r.rows.map((x) => x.band_pct))], horizons: [...new Set(r.rows.map((x) => x.horizon_minutes))] },
-        combinations: r.tests, dataset: dataset({ market: "binance-perp", symbol: a.symbol, timeframe: "5m", start: a.start, end: a.end }, { request: a }),
-        summary: { kind: "order_book", ...r },
-      });
-      return { summary: summariseOrderBook(r, runId), data: r, runId };
-    }
     case "check_strategy_code": {
       const a = needCode(parse(name, args));
       await enforceLock(ctx.userId, a);
@@ -1583,8 +1558,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const req = a.tool === "run_python_strategy" ? needCode(parse(a.tool, await resolveCode(ctx.userId, a.args))) : parse(a.tool, a.args);
       const grid = (a.tool === "run_python_strategy" ? (req as PythonArgs).params : (req as { params: Record<string, unknown> }).params) ?? {};
       const combos = Object.values(grid).reduce<number>((n, v) => n * (Array.isArray(v) ? v.length : 1), 1);
-      const crypto = isCryptoMarket(req.market) ? expectedBars({ ...req, market: req.market }) : null;
-      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Binance data needs a start date and a timeframe of 1s (spot), 1m, 3m, 5m, 15m, 30m, 1h, 4h or 1d.");
+      const crypto = isCryptoMarket(req.market) ? expectedBars(req) : null;
+      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Coinbase data needs a start date and a timeframe of 1m, 5m, 15m, 30m, 1h, 4h or 1d.");
       const storedBars = async () => {
         const { series } = await engine.lakeHoldings();
         const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);

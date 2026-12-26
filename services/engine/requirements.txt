@@ -5,3 +5,4 @@ duckdb>=1.5
 pyarrow>=16
 boto3>=1.35
 urllib3>=2
+cryptography>=42

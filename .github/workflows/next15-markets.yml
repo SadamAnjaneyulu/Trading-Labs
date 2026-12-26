@@ -1,7 +1,7 @@
 name: Next 15 minutes, six markets
 
 # NQ, ES, BTC, Nifty, Bank Nifty and Sensex: direction, size and "if X" over the next 15 minutes. Reads the stored bars
-# and Binance's public archive, writes nothing to the lake, and prints counts and rates only. The rules are fixed in
+# and, for the frozen BTC exam only, Binance's public archive (engine/binance.py), writes nothing to the lake, and prints counts and rates only. The rules are fixed in
 # services/engine/engine/next15_markets.py.
 
 permissions:

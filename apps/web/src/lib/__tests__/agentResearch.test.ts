@@ -367,8 +367,8 @@ describe("edge research by time of day", () => {
     await runTool(ctx, "time_of_day_profile", { ...ask, bucket_minutes: 30 });
     expect(h.engine.timeProfile.mock.calls[0][0]).toMatchObject({ timeframe: "1m", bucket_minutes: 30 });
     expect(h.engine.timeProfile.mock.calls[0][0].resample_minutes).toBeUndefined();
-    await runTool(ctx, "time_of_day_profile", { ...ask, market: "binance", symbol: "btcusdt", timeframe: "1m", bucket_minutes: 60 });
-    expect(h.engine.timeProfile.mock.calls[1][0]).toMatchObject({ symbol: "BTCUSDT", timeframe: "1h", tz: "UTC" });
+    await runTool(ctx, "time_of_day_profile", { ...ask, market: "coinbase", symbol: "btcusdt", timeframe: "1m", bucket_minutes: 60 });
+    expect(h.engine.timeProfile.mock.calls[1][0]).toMatchObject({ symbol: "BTC-USD", timeframe: "1h", tz: "UTC" });
   });
 });
 

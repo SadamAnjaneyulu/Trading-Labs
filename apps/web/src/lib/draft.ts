@@ -2,6 +2,7 @@
  * Turns whatever a model sent for a test into a card's settings. The model only types: what the user plainly said wins
  * over it, a hand edit wins over both, and a blank or impossible setting is named instead of refused. Pure.
  */
+import { cryptoSymbol } from "./crypto";
 import { barMinutes, DAY_TRADES, fillTemplate } from "./research/idea";
 import { theirCosts } from "./theirCosts";
 import { bareSize, exitSaid, namedIndices, namedSetup, plainWords, setupsNamed, statedBars, statedParams, statedSettings, TEMPLATES, type Template } from "./research/setups";
@@ -107,8 +108,8 @@ export function instrumentOf(value: string): { market: string; symbol: string } 
   if (/^(bse[\s_-]*)?sensex$/i.test(name)) return { market: "bse", symbol: "SENSEX" };
   if (rest.length) return { market: m.toLowerCase(), symbol: name };
   if (US_INDEX.test(s)) return { market: "cme", symbol: s.toUpperCase() };
-  if (/^(btc|eth|sol|bnb|xrp)$/i.test(s)) return { market: "binance", symbol: `${s.toUpperCase()}USDT` };
-  return { market: /usd[tc]$/i.test(s) ? "binance" : "nse", symbol: s.toUpperCase() };
+  if (/^(btc|eth|sol|xrp|doge)$/i.test(s)) return { market: "coinbase", symbol: `${s.toUpperCase()}-USD` };
+  return /usd[tc]?$/i.test(s) && /^(btc|eth|sol|xrp|doge)/i.test(s) ? { market: "coinbase", symbol: cryptoSymbol(s) } : { market: "nse", symbol: s.toUpperCase() };
 }
 
 /** Costs, sizes and dates only the user's own words can give. */
@@ -167,12 +168,12 @@ export function draftRule(sent: unknown, d: Drafting): Drafted {
   let on = instrumentOf([text(a.market), text(a.symbol)].filter(Boolean).join("/"));
   if (!text(a.symbol)) on = null;
   if (on && !text(a.market)) on = instrumentOf(text(a.symbol));
-  const spoken = on !== null && new RegExp(`(?<![a-z0-9])${on.symbol.replace(/USDT$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(latest);
+  const spoken = on !== null && new RegExp(`(?<![a-z0-9])${on.symbol.replace(/-?USDT?$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "i").test(latest);
   if (same && !spoken) on = { market: text(same.args.market), symbol: text(same.args.symbol) };
   if (wanted.length && !(d.edited ?? []).includes("instrument") && !wanted.some((w) => w.symbol === on?.symbol)) on = wanted[0];
   if (wanted.length && same) edited.delete("instrument");
   Object.assign(a, { market: on?.market ?? "", symbol: on?.symbol ?? "" });
-  if (!on?.symbol) problems.push({ field: "instrument", text: "Which instrument? For example NIFTY, SENSEX or BTCUSDT." });
+  if (!on?.symbol) problems.push({ field: "instrument", text: "Which instrument? For example NIFTY, SENSEX or BTC-USD." });
 
   // Bar size.
   const saidBars = statedBars(same ? latest : all);

@@ -6,7 +6,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import type { Prisma } from "@prisma/client";
-import { isCryptoMarket } from "@/lib/binance";
+import { isCryptoMarket } from "@/lib/crypto";
 import { BACKTEST_RULE, examReady } from "@/lib/checks";
 import { holdsPast, perContract } from "@/lib/examLists";
 import { db } from "@/lib/db";

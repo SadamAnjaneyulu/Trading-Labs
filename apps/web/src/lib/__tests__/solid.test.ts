@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HEAT, heatRgb, heatText, type Heat } from "@/lib/heat";
-import { surfaceExpiries } from "@/lib/live/binanceOptions";
+import { surfaceExpiries } from "@/lib/live/deribitOptions";
 import type { AnalyzedSlice } from "@/lib/live/types";
 import { curve, solidFromGrid, solidFromSlices } from "@/lib/solid";
 

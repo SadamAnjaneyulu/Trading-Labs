@@ -57,8 +57,8 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
       <section id="bars" className="panel scroll-mt-6 space-y-4">
         <h2 className="panel-title">Look at bars</h2>
         <p className="hint">
-          Crypto needs no loading: use market <span className="num">binance</span> (spot) or <span className="num">binance-perp</span>, a pair such as{" "}
-          <span className="num">BTCUSDT</span> and a From date. The live order book is on the <Link className="underline" href="/app/markets/book?at=crypto:BTC">Markets, Order book</Link> page.
+          Crypto needs no loading: use market <span className="num">coinbase</span>, a pair such as <span className="num">BTC-USD</span> and a From date.
+          The live order book is on the <Link className="underline" href="/app/markets/book?at=crypto:BTC">Markets, Order book</Link> page.
         </p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
           <label className="field">Market<input className="input" value={q.market} onChange={(e) => setQ({ ...q, market: e.target.value })} /></label>

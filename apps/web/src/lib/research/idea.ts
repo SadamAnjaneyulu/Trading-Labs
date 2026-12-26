@@ -4,7 +4,7 @@
  * the engine from dates and bar counts alone (engine/checks.py plan_window).
  */
 import { baseCostFor, EXCHANGE_FEE_PCT, indiaFee } from "@/lib/baseCosts";
-import { CRYPTO_MARKETS, isCryptoMarket } from "@/lib/binance";
+import { COINBASE_SIZES, CRYPTO_SINCE, cryptoSymbol, isCryptoMarket } from "@/lib/crypto";
 import type { SavedExecution, SettingSource } from "./executionSource";
 import type { TradePair } from "./lookahead";
 import { dayBefore, endInstant } from "./oosLock";
@@ -37,9 +37,10 @@ export function resolveSeries(a: Asked, stored: { market: string; symbol: string
   let market = a.market.toLowerCase(), symbol = a.symbol, sizes: string[];
   // A model often writes the market again in front of the symbol: nse/nse/RELIANCE.
   if (symbol.toLowerCase().startsWith(`${market}/`)) symbol = symbol.slice(market.length + 1);
+  // Crypto is read from Coinbase on demand, under its name for the pair: btc, BTCUSDT and btc/usd are BTC-USD.
   if (isCryptoMarket(market)) {
-    symbol = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    sizes = Object.keys(MINUTES);
+    symbol = cryptoSymbol(symbol);
+    sizes = COINBASE_SIZES;
   } else {
     const named = stored.filter((s) => same(s.symbol, symbol));
     const found = named.filter((s) => same(s.market, market));
@@ -74,7 +75,7 @@ export function defaultDates(s: IdeaSeries, maxBars: number, holdFrom: string | 
   if (!isCryptoMarket(s.market)) return {};
   const span = maxBars * (s.resample_minutes ?? MINUTES[s.timeframe] ?? 1) * 60_000;
   const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const since = Date.parse(CRYPTO_MARKETS[s.market].since);
+  const since = Date.parse(CRYPTO_SINCE);
   if (!holdFrom) return { start: day(Math.max(since, now - span)) };
   const hold = Date.parse(holdFrom), end = hold + span * (1 - SPLIT_SHARE) + DAY;
   return { start: day(Math.max(since, hold - span * SPLIT_SHARE)), ...(end < now ? { end: day(end) } : {}) };

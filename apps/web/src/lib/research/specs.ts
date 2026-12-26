@@ -19,13 +19,13 @@ export const executionSchema = z
     intrabar: z.enum(["stop_first", "target_first", "skip"]).describe("When one bar touches both stop and target"),
     capital: z.number().positive().describe("Starting capital for returns, Sharpe and drawdown"),
     days_per_year: z.union([z.literal(252), z.literal(365)]).optional().describe("252 for exchange calendars (default), 365 for crypto"),
-    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on binance markets, the published taker fee is used"),
+    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on coinbase, the published taker fee is used"),
   })
   .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
 
 const series = {
-  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. binance (spot) and binance-perp are read from Binance on demand"),
-  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTCUSDT"),
+  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. coinbase (crypto spot) is read from Coinbase on demand"),
+  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTC-USD"),
   timeframe: z.string().min(1).max(16).describe("Stored bar timeframe, for example 1m or 5m"),
   start: z.string().max(40).optional().describe("ISO date or datetime, optional"),
   end: z.string().max(40).optional().describe("ISO date or datetime, optional"),
@@ -124,12 +124,6 @@ export const conditionSchema = z.object({
   condition: z.string().min(3).max(400).describe("The condition in the user's words"),
   code: z.string().min(20).max(20_000).describe("Python: condition(bars) returns True or False for every bar"),
   horizons: z.array(z.number().int().min(1).max(500)).min(1).max(6).optional().describe("Bars ahead to measure, only when the user named them"),
-});
-
-export const orderBookSchema = z.object({
-  symbol: z.string().regex(/^[A-Z0-9]{2,30}$/, "Capitals, for example BTCUSDT").describe("Binance USD-M perpetual, for example BTCUSDT"),
-  start: day.describe("First day (UTC), 2023-01-01 at the earliest"),
-  end: day.describe("Last day, included. Yesterday (UTC) at the latest. At most 120 days in one call"),
 });
 
 export const pythonSchema = z.object({
@@ -283,7 +277,7 @@ export type ToolSpec = { title: string; description: string; input: z.ZodObject;
 export const TOOL_SPECS = {
   list_market_data: {
     title: "List market data",
-    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus the crypto markets read from Binance on demand. Call before any test. A large lake is grouped; use search for exact names.",
+    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus Coinbase crypto read on demand. Call before any test. A large lake is grouped; use search for exact names.",
     input: z.object({
       search: z.string().max(80).optional().describe("Words the market, symbol or timeframe must contain, for example 'NIFTY FUT' or 'RELIANCE'"),
     }),
@@ -368,16 +362,6 @@ export const TOOL_SPECS = {
       "A lead is something to test with test_idea, never a strategy.",
     input: conditionSchema,
     readOnly: false,
-  },
-  order_book_study: {
-    title: "Order book lean against the next move",
-    description:
-      "Statistical study on crypto perpetuals, not a strategy: does the lean of the order book, (bids - asks) / (bids + asks) within 0.2% to 5% of the price, " +
-      "say anything about the return over the next 5, 15, 60 and 240 minutes? Sampled every 5 minutes from Binance's free depth history. Returns rank correlations, " +
-      "t from non overlapping samples, both halves of the period, and mean returns by fifth of the lean, before any cost. This history has totals per band about every 30 seconds, " +
-      "not single price levels; live level 2 data is on the Crypto order book page.",
-    input: orderBookSchema,
-    readOnly: true,
   },
   check_strategy_code: {
     title: "Check AI written strategy code before running it",

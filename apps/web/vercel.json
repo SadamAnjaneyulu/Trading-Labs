@@ -11,7 +11,7 @@
     { "path": "/api/rules/check", "schedule": "30 0 * * *" }
   ],
   "functions": {
-    "src/app/api/live/binance/route.ts": { "regions": ["bom1"] },
+    "src/app/api/live/deribit/route.ts": { "regions": ["bom1"] },
     "src/app/api/live/futures/route.ts": { "regions": ["bom1"] },
     "src/app/api/live/bars/route.ts": { "regions": ["bom1"] },
     "src/app/api/live/history/route.ts": { "regions": ["bom1"] },

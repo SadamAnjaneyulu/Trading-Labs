@@ -34,9 +34,9 @@ describe("a day trade", () => {
 });
 
 describe("cleanArgs", () => {
-  it("uses stored names, keeps a perpetual's market, and drops nulls", () => {
+  it("uses stored names and drops nulls", () => {
     expect(cleanArgs("series_stats", { market: "nse", symbol: "NIFTY_BANK", end: null }, "")).toEqual({ market: "nse", symbol: "BANKNIFTY" });
-    expect(cleanArgs("series_stats", { market: "binance-perp", symbol: "BTC" }, "")).toEqual({ market: "binance-perp", symbol: "BTCUSDT" });
+    expect(cleanArgs("series_stats", { market: "coinbase", symbol: "BTC" }, "")).toEqual({ market: "coinbase", symbol: "BTC-USD" });
     expect(cleanArgs("series_stats", { market: "nse", symbol: "NIFTY_FUT_2026-12-31" }, "")).toEqual({ market: "nse", symbol: "NIFTY_FUT_2026-12-31" });
     expect(cleanArgs("submit_job", { tool: "compare_series", args: { symbol: "SENSEX", market: "nse", end: null } }, "")).toEqual({ tool: "compare_series", args: { symbol: "SENSEX", market: "bse" } });
   });

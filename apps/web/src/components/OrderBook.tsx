@@ -2,53 +2,41 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CRYPTO_MARKETS, type CryptoMarket } from "@/lib/binance";
+import { COINS, cryptoSymbol } from "@/lib/crypto";
 import {
-  bookStream, CSV_LEVELS, depthUrl, HEAT_ROWS, HORIZONS, KEEP, LocalBook, parseChange, parseTrade, priceStep, SIGNALS, study, takeSample, toCsv, tradeStream,
-  type Level, type Sample,
+  CSV_LEVELS, FEED, HEAT_ROWS, HORIZONS, KEEP, LocalBook, parseFeed, priceStep, Sequence, SIGNALS, study, subscribe, takeSample, toCsv,
+  type FeedMessage, type Level, type Sample,
 } from "@/lib/orderbook";
 import { ASK, BID, BookTape, size } from "./BookTape";
 import { ErrorNote, Kpi, SectionHead } from "./ui";
 
-const POPULAR = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "DOGEUSDT"];
-const QUIET_MS = 60_000;             // reconnect when a stream goes silent this long
-const RELOAD_MS = 30_000;            // at most one new snapshot in this time when the price leaves the known range
+const POPULAR = COINS.map((c) => `${c}-USD`);
+const QUIET_MS = 30_000;             // reconnect when a stream goes silent this long; heartbeats arrive every second
+const NO_BOOK_MS = 15_000;           // a pair Coinbase does not list never sends a book
 const SPANS = [[120, "2 min"], [600, "10 min"], [1800, "30 min"]] as const;
 const LADDER = 12;
 type Status = "connecting" | "live" | "reconnecting";
-export type BookView = { market: CryptoMarket; symbol: string };
 type Live = { bids: Level[]; asks: Level[]; samples: Sample[]; step: number; decimals: number };
 const NOTHING: Live = { bids: [], asks: [], samples: [], step: 0, decimals: 2 };
 
-class Refused extends Error {}
-async function fetchSnapshot(v: BookView, signal: AbortSignal) {
-  let res: Response;
-  try {
-    res = await fetch(depthUrl(v.market, v.symbol), { signal, cache: "no-store" });
-  } catch (e) {
-    if (signal.aborted) throw e;
-    throw new Error("Binance could not be reached from this browser. Check your connection, or whether your network blocks Binance.");
-  }
-  if (res.status === 400) throw new Refused(`Binance has no ${CRYPTO_MARKETS[v.market].label.toLowerCase()} pair called ${v.symbol}.`);
-  if (res.status === 451) throw new Refused("Binance does not serve this market in your location.");
-  if (res.status === 429 || res.status === 418) throw new Refused("Binance's request limit was reached. Wait a minute, then choose the pair again.");
-  if (!res.ok) throw new Error(`Binance answered with HTTP ${res.status}.`);
-  return res.json();
-}
-
-/** Keep one WebSocket open. Returns the way to close it. */
-function keepOpen(url: string, on: { open?: () => void; message: (raw: string) => void; down?: (tries: number) => void }) {
+/** Keep one subscription open, numbered without holes. A missed message means a new connection and a fresh book. */
+function keepOpen(channel: "level2" | "market_trades", symbol: string, on: { message: (m: FeedMessage) => void; down?: (tries: number) => void }) {
   let ws: WebSocket, heard = Date.now(), tries = 0, done = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  const order = new Sequence();
   const connect = () => {
-    const socket = (ws = new WebSocket(url));
+    const socket = (ws = new WebSocket(FEED));
     heard = Date.now();
-    socket.onopen = () => on.open?.();
-    socket.onmessage = (m) => {
+    order.reset();
+    socket.onopen = () => { for (const m of subscribe(channel, symbol)) socket.send(m); };
+    socket.onmessage = (raw) => {
       if (done || ws !== socket) return;
+      const m = parseFeed(String(raw.data), symbol);
+      if (!m) return;
       heard = Date.now();
+      if (!order.next(m.seq)) { socket.close(); return; }
       tries = 0;
-      on.message(String(m.data));
+      on.message(m);
     };
     socket.onclose = () => {
       if (done || ws !== socket) return;
@@ -68,59 +56,30 @@ function keepOpen(url: string, on: { open?: () => void; message: (raw: string) =
   };
 }
 
-function useLiveBook(view: BookView) {
+function useLiveBook(symbol: string) {
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<Live>(NOTHING);
 
   useEffect(() => {
-    const stop = new AbortController(), book = new LocalBook(view.market);
+    const book = new LocalBook();
     const bySec = new Map<number, { buy: number; sell: number }>();
-    let samples: Sample[] = [], step = 0, sec = 0, syncing = false, synced = 0, fresh = false;
+    let samples: Sample[] = [], step = 0, sec = 0, fresh = false;
     setStatus("connecting");
     setError(null);
     setLive(NOTHING);
+    const missing = setTimeout(() => { if (!book.synced) setError(`Coinbase sent no order book for ${symbol}. Check the pair, for example BTC-USD.`); }, NO_BOOK_MS);
 
-    const sync = async () => {
-      if (syncing) return;
-      syncing = true;
-      for (let wait = 500; !stop.signal.aborted; wait = Math.min(30_000, wait * 2)) {
-        try {
-          const joined = book.load(await fetchSnapshot(view, stop.signal));
-          if (stop.signal.aborted) return;
-          synced = Date.now();
-          if (joined) {
-            const bid = book.side("bids")[0]?.[0], ask = book.side("asks")[0]?.[0];
-            if (!bid || !ask) throw new Refused(`${view.symbol} has no two sided order book right now.`);
-            const mid = (bid + ask) / 2;
-            step ||= priceStep(Math.min(mid - book.low, book.high - mid, mid * 0.003), HEAT_ROWS - 10, 10 ** -book.decimals);
-            fresh = true;
-            setStatus("live");
-            setError(null);
-            break;
-          }
-        } catch (e) {
-          if (stop.signal.aborted) return;
-          setError((e as Error).message);
-          if (e instanceof Refused) { shut(); return; }
-        }
-        await new Promise((r) => setTimeout(r, wait));
-      }
-      syncing = false;
-    };
-
-    const closeBook = keepOpen(bookStream(view.market, view.symbol), {
-      open: () => { book.reset(); void sync(); },
+    const closeBook = keepOpen("level2", symbol, {
       down: (tries) => {
         setStatus("reconnecting");
         book.reset();
         sec = 0;
-        if (tries >= 3) setError("Binance's live stream could not be reached. Still trying.");
+        if (tries >= 3) setError("Coinbase's live feed could not be reached. Still trying.");
       },
-      message: (raw) => {
-        const c = parseChange(raw, view.symbol);
-        if (!c) return;
-        const now = Math.floor(c.E / 1000);
+      message: (m) => {
+        if (!m.book.length) return;
+        const now = Math.floor(m.at / 1000);
         // The book before the first change of a new second is the book at the end of the last one.
         if (book.synced && step && sec && now > sec) {
           const s = takeSample(book, sec, step);
@@ -128,27 +87,32 @@ function useLiveBook(view: BookView) {
             Object.assign(s, bySec.get(sec));
             samples = [...samples.slice(1 - KEEP), s];
             for (const k of bySec.keys()) if (k <= sec) bySec.delete(k);
-            const room = 20 * step;
-            if (Date.now() - synced > RELOAD_MS && (s.mid - book.low < room || book.high - s.mid < room)) void sync();
           }
         }
-        sec = now;
-        const ok = book.apply(c);
+        if (Number.isFinite(now)) sec = now;
+        for (const e of m.book) book.apply(e);
+        if (!book.synced) return;
+        if (!step) {
+          const bid = book.side("bids")[0]?.[0], ask = book.side("asks")[0]?.[0];
+          if (!bid || !ask) { setError(`${symbol} has no two sided order book right now.`); return; }
+          step = priceStep((bid + ask) / 2 * 0.003, HEAT_ROWS - 10, 10 ** -book.decimals);
+        }
         fresh = true;
-        if (!ok && !syncing) { setStatus("reconnecting"); void sync(); }
+        setStatus("live");
+        setError(null);
       },
     });
-    const closeTrades = keepOpen(tradeStream(view.market, view.symbol), {
-      message: (raw) => {
-        const t = parseTrade(raw, view.symbol);
-        if (!t) return;
-        const at = Math.floor(t.at / 1000), side = t.buy ? "buy" : "sell";
-        // The two streams are not in step, so a trade can arrive just after its second was sampled.
-        const done = samples.slice(-5).find((s) => s.sec === at);
-        if (done) { done[side] += t.qty; return; }
-        const slot = bySec.get(at) ?? { buy: 0, sell: 0 };
-        slot[side] += t.qty;
-        bySec.set(at, slot);
+    const closeTrades = keepOpen("market_trades", symbol, {
+      message: (m) => {
+        for (const t of m.trades) {
+          const at = Math.floor(t.at / 1000), side = t.buy ? "buy" : "sell";
+          // The two connections are not in step, so a trade can arrive just after its second was sampled.
+          const done = samples.slice(-5).find((s) => s.sec === at);
+          if (done) { done[side] += t.qty; continue; }
+          const slot = bySec.get(at) ?? { buy: 0, sell: 0 };
+          slot[side] += t.qty;
+          bySec.set(at, slot);
+        }
       },
     });
     const draw = setInterval(() => {
@@ -156,36 +120,36 @@ function useLiveBook(view: BookView) {
       fresh = false;
       setLive({ bids: book.side("bids").slice(0, LADDER), asks: book.side("asks").slice(0, LADDER), samples, step, decimals: book.decimals });
     }, 250);
-    const shut = () => {
-      stop.abort();
+    return () => {
+      clearTimeout(missing);
       clearInterval(draw);
       closeBook();
       closeTrades();
     };
-    return shut;
-  }, [view]);
+  }, [symbol]);
 
   return { status, error, live };
 }
 
 export function OrderBook({ coin = "BTC" }: { coin?: string }) {
-  const [view, setView] = useState<BookView>({ market: "binance-perp", symbol: `${coin}USDT` });
-  const [typed, setTyped] = useState(`${coin}USDT`);
+  const [symbol, setSymbol] = useState(cryptoSymbol(coin));
+  const [typed, setTyped] = useState(symbol);
   const [span, setSpan] = useState<number>(600);
-  const { status, error, live } = useLiveBook(view);
+  const { status, error, live } = useLiveBook(symbol);
   const { bids, asks, samples, step, decimals } = live;
   const last = samples[samples.length - 1];
+  const current = symbol;
   const pick = (symbol: string) => {
-    const s = symbol.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
-    if (!s) return;
+    if (!/[A-Za-z0-9]/.test(symbol)) return;
+    const s = cryptoSymbol(symbol);
     setTyped(s);
-    if (s !== view.symbol) setView({ ...view, symbol: s });
+    if (s !== current) setSymbol(s);
   };
   const usable = samples.filter((s) => s.levels.length === CSV_LEVELS).length;
   const save = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([toCsv(samples)], { type: "text/csv" }));
-    a.download = `${view.symbol}-${view.market}-${new Date(samples[0].sec * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "")}.csv`;
+    a.download = `${symbol}-coinbase-${new Date(samples[0].sec * 1000).toISOString().slice(0, 16).replace(/[:T]/g, "")}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -203,11 +167,6 @@ export function OrderBook({ coin = "BTC" }: { coin?: string }) {
             <datalist id="crypto-pairs">{POPULAR.map((s) => <option key={s} value={s} />)}</datalist>
             <button className="btn" type="submit">Show</button>
           </form>
-          <label className="field">Market
-            <select className="input" value={view.market} onChange={(e) => setView({ ...view, market: e.target.value as CryptoMarket })}>
-              {Object.entries(CRYPTO_MARKETS).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
-            </select>
-          </label>
           <div role="group" aria-label="Time shown" className="flex flex-wrap gap-1">
             {SPANS.map(([s, name]) => (
               <button key={s} type="button" aria-pressed={span === s} className={span === s ? "btn px-2.5" : "btn-ghost px-2.5"} onClick={() => setSpan(s)}>{name}</button>
@@ -227,7 +186,7 @@ export function OrderBook({ coin = "BTC" }: { coin?: string }) {
               <Kpi label="Book lean, within 0.05%" value={last.band == null ? "Not covered" : signed(last.band)} note="Plus means more bids than asks" />
               <Kpi label="Trade flow, last 10 s" value={bought + sold > 0 ? signed((bought - sold) / (bought + sold)) : "No trades"} note={`Bought ${size(bought)}, sold ${size(sold)}`} />
             </div>
-            <BookTape samples={samples} step={step} decimals={decimals} span={span} label={`${view.symbol} order book over time. The current levels are in the table below.`} />
+            <BookTape samples={samples} step={step} decimals={decimals} span={span} label={`${symbol} order book over time. The current levels are in the table below.`} />
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-label text-dim">
               <Key rgb={BID}>Bids waiting</Key><Key rgb={ASK}>Asks waiting</Key>
               <span className="inline-flex items-center gap-2"><span aria-hidden className="h-0.5 w-4 bg-text" />Middle price</span>
@@ -388,7 +347,7 @@ function SignalTest({ samples }: { samples: Sample[] }) {
       </div>
       <ul className="hint list-disc space-y-1 pl-5">
         <li>Top number: rank correlation, from −1 to +1. Bright means |t| is {STRICT} or more, which stays rare by luck even though {SIGNALS.length * HORIZONS.length} numbers are tested here.</li>
-        <li>bps: the average move towards the signal over its strongest fifth. Buying and selling at market costs the spread, {spread.toFixed(3)} bps here, plus Binance&rsquo;s fee both ways. A smaller number is not a tradable edge at market.</li>
+        <li>bps: the average move towards the signal over its strongest fifth. Buying and selling at market costs the spread, {spread.toFixed(3)} bps here, plus Coinbase&rsquo;s fee both ways. A smaller number is not a tradable edge at market.</li>
         <li>This is one short session, so treat it as an idea to test on other days, not as proof.</li>
       </ul>
     </section>

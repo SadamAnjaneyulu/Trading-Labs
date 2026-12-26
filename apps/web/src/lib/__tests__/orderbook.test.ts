@@ -1,64 +1,55 @@
 import { describe, expect, it } from "vitest";
 import { parseRecording } from "../market";
-import {
-  bookStream, depthUrl, HEAT_ROWS, LocalBook, parseChange, parseTrade, priceStep, ranks, study, takeSample, toCsv, tradeStream, type Sample, type Snapshot,
-} from "../orderbook";
+import { HEAT_ROWS, LocalBook, parseFeed, priceStep, ranks, Sequence, study, subscribe, takeSample, toCsv, type BookEvent, type Sample } from "../orderbook";
 
-type C = Parameters<LocalBook["apply"]>[0];
-const change = (over: Partial<C>): C => ({ E: 0, U: 0, u: 0, b: [], a: [], ...over });
-const snap = (id: number): Snapshot => ({ lastUpdateId: id, bids: [["100.50", "1"], ["100.00", "2"]], asks: [["101.00", "3"], ["102.00", "4"]] });
+const row = (side: "bid" | "offer", price: string, qty: string) => ({ side, price_level: price, new_quantity: qty });
+const snapshot = (): BookEvent => ({ type: "snapshot", updates: [row("bid", "100.50", "1"), row("bid", "100.00", "2"), row("offer", "101.00", "3"), row("offer", "102.00", "4")] });
 
 describe("order book", () => {
-  it("builds the documented addresses", () => {
-    expect(depthUrl("binance", "BTCUSDT")).toBe("https://data-api.binance.vision/api/v3/depth?symbol=BTCUSDT&limit=5000");
-    expect(depthUrl("binance-perp", "BTCUSDT")).toBe("https://fapi.binance.com/fapi/v1/depth?symbol=BTCUSDT&limit=1000");
-    expect(bookStream("binance", "BTCUSDT")).toBe("wss://data-stream.binance.vision/ws/btcusdt@depth@100ms");
-    expect(bookStream("binance-perp", "BTCUSDT")).toBe("wss://fstream.binance.com/public/ws/btcusdt@depth@100ms");
-    expect(tradeStream("binance-perp", "BTCUSDT")).toBe("wss://fstream.binance.com/market/ws/btcusdt@aggTrade");
+  it("subscribes to the public feed with heartbeats and no key", () => {
+    expect(subscribe("level2", "BTC-USD").map((m) => JSON.parse(m))).toEqual([
+      { type: "subscribe", channel: "level2", product_ids: ["BTC-USD"] }, { type: "subscribe", channel: "heartbeats" },
+    ]);
   });
 
-  it("joins a futures snapshot to the stream and follows it", () => {
-    const b = new LocalBook("binance-perp");
-    b.apply(change({ U: 5, u: 9, pu: 4, b: [["100.50", "99"]] }));             // older than the snapshot
-    b.apply(change({ U: 11, u: 20, pu: 9, b: [["100.50", "0"], ["100.40", "7"]] }));
-    expect(b.load(snap(12))).toBe(true);
+  it("starts from the snapshot, follows changes, and ignores changes before it", () => {
+    const b = new LocalBook();
+    b.apply({ type: "update", updates: [row("bid", "100.50", "99")] });       // before any snapshot
+    expect(b.synced).toBe(false);
+    b.apply(snapshot());
+    expect(b.side("bids")).toEqual([[100.5, 1], [100, 2]]);
+    b.apply({ type: "update", updates: [row("bid", "100.50", "0"), row("bid", "100.40", "7"), row("offer", "101.00", "5")] });
     expect(b.side("bids")).toEqual([[100.4, 7], [100, 2]]);
-    expect(b.apply(change({ U: 30, u: 31, pu: 20, a: [["101.00", "5"]] }))).toBe(true);
     expect(b.side("asks")).toEqual([[101, 5], [102, 4]]);
     expect(b.decimals).toBe(1);
-    expect(b.apply(change({ U: 40, u: 41, pu: 35 }))).toBe(false);              // 32 to 35 never arrived
-    expect(b.synced).toBe(false);
+    expect([b.low, b.high]).toEqual([0, Infinity]);
+    b.apply(snapshot());                                                         // a new subscription starts over
+    expect(b.side("bids")).toEqual([[100.5, 1], [100, 2]]);
   });
 
-  it("checks spot numbering and refuses a snapshot older than the stream", () => {
-    const b = new LocalBook("binance");
-    b.apply(change({ U: 10, u: 12 }));
-    expect(b.load(snap(5))).toBe(false);
-    expect(b.load(snap(11))).toBe(true);
-    expect(b.apply(change({ U: 13, u: 15 }))).toBe(true);
-    expect(b.apply(change({ U: 17, u: 18 }))).toBe(false);
+  it("sees a missed message by its number", () => {
+    const n = new Sequence();
+    expect([1, 2, 3].map((x) => n.next(x))).toEqual([true, true, true]);
+    expect(n.next(5)).toBe(false);
+    n.reset();
+    expect(n.next(9)).toBe(true);
   });
 
-  it("ignores levels beyond a cut off snapshot", () => {
-    const b = new LocalBook("binance-perp");
-    const many = (from: number, dir: number): [string, string][] => Array.from({ length: 1000 }, (_, i) => [(from + dir * i * 0.1).toFixed(1), "1"]);
-    b.load({ lastUpdateId: 1, bids: many(1000, -1), asks: many(1000.1, 1) });
-    expect([b.low, b.high]).toEqual([900.1, 1100]);
-    b.apply(change({ U: 2, u: 2, pu: 1, b: [["500.0", "50"]] }));
-    expect(b.side("bids").at(-1)).toEqual([900.1, 1]);
-    const s = takeSample(b, 1, 5)!;
-    expect(s.heat[HEAT_ROWS]).toBe(50);
-    expect(s.heat[0]).toBeNaN();
-    expect(s.band).toBeCloseTo(0, 5);
-  });
-
-  it("reads only this pair's messages, and names the side that crossed", () => {
-    const m = { e: "depthUpdate", s: "BTCUSDT", b: [], a: [] };
-    expect(parseChange(JSON.stringify(m), "BTCUSDT")).toEqual(m);
-    for (const bad of [JSON.stringify({ ...m, s: "ETHUSDT" }), JSON.stringify({ ...m, e: "trade" }), "nope"]) expect(parseChange(bad, "BTCUSDT")).toBeNull();
-    const t = { e: "aggTrade", s: "BTCUSDT", T: 5, q: "2", m: true };
-    expect(parseTrade(JSON.stringify(t), "BTCUSDT")).toEqual({ at: 5, qty: 2, buy: false });
-    expect(parseTrade(JSON.stringify({ ...t, q: "x" }), "BTCUSDT")).toBeNull();
+  it("reads only this pair, keeps past trades out, and names the side that crossed", () => {
+    const book = { channel: "l2_data", timestamp: "2026-12-26T10:00:01.123456789Z", sequence_num: 7, events: [
+      { type: "update", product_id: "BTC-USD", updates: [row("bid", "1", "2")] }, { type: "update", product_id: "ETH-USD", updates: [row("bid", "1", "2")] }] };
+    const m = parseFeed(JSON.stringify(book), "BTC-USD")!;
+    expect(m).toMatchObject({ seq: 7, at: Date.parse("2026-12-26T10:00:01.123Z"), trades: [] });
+    expect(m.book).toHaveLength(1);
+    const trade = (side: string, size = "2") => ({ trade_id: "1", product_id: "BTC-USD", price: "100", size, side, time: "2026-12-26T10:00:02.5Z" });
+    const tape = { channel: "market_trades", timestamp: "2026-12-26T10:00:02Z", sequence_num: 8, events: [
+      { type: "snapshot", trades: [trade("BUY")] }, { type: "update", trades: [trade("SELL"), trade("BUY"), trade("BUY", "x")] }] };
+    // Coinbase gives the maker's side: a SELL maker means a buyer took the offer.
+    expect(parseFeed(JSON.stringify(tape), "BTC-USD")!.trades).toEqual([
+      { at: Date.parse("2026-12-26T10:00:02.5Z"), qty: 2, buy: true }, { at: Date.parse("2026-12-26T10:00:02.5Z"), qty: 2, buy: false }]);
+    const beat = { channel: "heartbeats", timestamp: "2026-12-26T10:00:03Z", sequence_num: 9, events: [{ current_time: "x", heartbeat_counter: 3 }] };
+    expect(parseFeed(JSON.stringify(beat), "BTC-USD")).toMatchObject({ seq: 9, book: [], trades: [] });
+    expect(parseFeed("nope", "BTC-USD")).toBeNull();
   });
 
   it("picks round price steps no finer than the tick", () => {
@@ -66,8 +57,8 @@ describe("order book", () => {
   });
 
   it("writes a recording the replay page accepts", () => {
-    const b = new LocalBook("binance");
-    b.load({ lastUpdateId: 1, bids: Array.from({ length: 25 }, (_, i) => [String(100 - i), "1"]), asks: Array.from({ length: 25 }, (_, i) => [String(101 + i), "2"]) });
+    const b = new LocalBook();
+    b.apply({ type: "snapshot", updates: [...Array.from({ length: 25 }, (_, i) => row("bid", String(100 - i), "1")), ...Array.from({ length: 25 }, (_, i) => row("offer", String(101 + i), "2"))] });
     const csv = toCsv([1, 2, 3].map((s) => takeSample(b, 1_700_000_000 + s, 1)!));
     const frames = parseRecording("depth", csv);
     expect(frames).toHaveLength(3);

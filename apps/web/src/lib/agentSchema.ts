@@ -22,7 +22,6 @@ const SHORT: Partial<Record<ToolName, string>> = {
   run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs. The final exam after it is the user's own press on the run page.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
-  order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
     "Needed first: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full validation.",
@@ -46,8 +45,8 @@ const SHORT: Partial<Record<ToolName, string>> = {
 const SHORT_FIELD: [string, string][] = [
   ["Bar size of the idea", "Bar size, for example 5m, 15m or 1h"],
   ["Python for a rule no template has", "A rule no template has"],
-  ["Lake market key", "nse, bse, cme, binance (spot) or binance-perp"],
-  ["Lake symbol key", "For example MNQ, NIFTY or BTCUSDT"],
+  ["Lake market key", "nse, bse, cme or coinbase"],
+  ["Lake symbol key", "For example MNQ, NIFTY or BTC-USD"],
   ["Keep only bars that open inside these exchange hours", "Exchange hours, for example 09:15-15:30 Asia/Kolkata"],
   ["The exact Python you will pass", "The exact Python to check"],
   ["Python defining strategy(bars, ex)", "Give check_id instead"],

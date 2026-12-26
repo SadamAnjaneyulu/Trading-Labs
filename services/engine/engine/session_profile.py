@@ -13,7 +13,7 @@ from .api import Strict, app
 from .lake import Lake
 from .recent import MOST, Bars, topped
 
-Market = Literal["nse", "bse", "binance", "binance-perp"]
+Market = Literal["nse", "bse", "coinbase"]
 INDIA_MARKETS = {"nse", "bse"}
 IST = timezone(timedelta(hours=5, minutes=30))
 MINUTE_US = 60_000_000
