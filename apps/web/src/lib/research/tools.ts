@@ -43,7 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, type OptionSettings } from "./optionIdea";
+import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, withoutCard, tradeEdit, OTHER_INDEX, type OptionSettings } from "./optionIdea";
 import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
@@ -847,14 +847,32 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
   const lock = await lockStart(ctx.userId, { market: "nse", symbol: settings.underlying });
   const held = heldBackRow(lock, heldBackAsked(words));
   const problems = missing.filter((m) => !(m === "the target" && edited.has("params.target_r")) && !(m === "how long the opening range is" && edited.has("params.range_minutes")))
-    .map((m) => ({ field: m === "the target" ? "params.target_r" : m === "how long the opening range is" ? "params.range_minutes" : "params.range_minutes", text: `Your words do not give ${m}.` }));
+    .map((m) => m === OTHER_INDEX ? { field: "params.underlying", text: `The Index must be ${OTHER_INDEX}.` }
+      : { field: m === "the target" ? "params.target_r" : "params.range_minutes", text: `Your words do not give ${m}.` });
   if (settings.range_minutes && settings.signal_minutes && settings.range_minutes % settings.signal_minutes)
     problems.push({ field: "params.signal_minutes", text: "The break bars must divide the opening range." });
+  // The sale must come after the range is built and by the 15:25 square off, or no trade could be held.
+  const sold = /^(\d\d):(\d\d)$/.exec(String(settings.exit_time ?? ""));
+  const soldAt = sold ? Number(sold[1]) * 60 + Number(sold[2]) : NaN;
+  if (sold && (soldAt > 15 * 60 + 25 || soldAt <= 9 * 60 + 15 + (Number(settings.range_minutes) || 0)))
+    problems.push({ field: "params.exit_time", text: "The sale must be after the opening range ends and by the 15:25 square off." });
+  // Every setting must be one the test can read, or the card would show Run and then fail.
+  const checked = TOOL_SPECS.test_option_idea.input.safeParse(optionArgs({ underlying: settings.underlying, params: settings }));
+  if (!checked.success)
+    for (const issue of checked.error.issues) {
+      const k = String(issue.path[0] ?? "") as keyof OptionSettings;
+      const field = `params.${k}`;
+      if (!OPTION_SHOWN[k] || problems.some((p) => p.field === field)) continue;
+      problems.push({ field, text: `${OPTION_SHOWN[k]} needs a value the test can use.` });
+    }
   const unasked = Object.entries(from).filter(([, f]) => f.startsWith("filled")).map(([k]) => k.replaceAll("_", " "));
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
-    notTested: [...notTested(words, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    // A pasted card's own labels, such as Gap and On an expiry day, are not conditions the user asked for.
+    // Words typed into the pasted Trade or Stop row are never read as settings, so each is named as not tested.
+    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }),
+      ...(tradeEdit(words) ? tradeEdit(words).split("\n").map((e) => `Not tested, from the card's Trade or Stop row: "${e}". The test buys one lot of the at the money option and stops at the other side of the range.`) : []), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };

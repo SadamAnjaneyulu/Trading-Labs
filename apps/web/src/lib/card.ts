@@ -68,8 +68,27 @@ const UNHELD: { re: RegExp; unless?: Template[]; covered?: (params: Record<strin
   { re: /\b(?:half|partial|scale (?:in|out)|pyramid\w*|re-?entry|second entry)\b/gi },
 ];
 
+/** Words just before a filter that take it back, as in "remove the gap filter". A "no" is kept: "no trades before 10" is a rule. */
+const UNSAID = /\b(?:remove|removing|drop|without|turn off|switch off|take out|get rid of)\s+(?:the\s+|any\s+)?(?:[a-z]+\s+)?$/i;
+
+/**
+ * What of a match the words still ask for. "remove the gap filter" names the gap and the filter and asks for neither;
+ * "remove gap filter and only when price > 100" still asks for the price condition after it.
+ */
+function stillAsked(words: string, m: RegExpMatchArray): string {
+  const at = m.index ?? 0, text = m[0].trim();
+  const before = words.slice(Math.max(0, at - 60), at), taken = UNSAID.exec(before);
+  // "Do not remove the VWAP filter" keeps the filter.
+  if (!taken || /\b(?:do not|don't|dont|never|not)\s*$/i.test(before.slice(0, taken.index))) return text;
+  if (/^\s*filter\b/i.test(words.slice(at + m[0].length))) return "";
+  const rest = /^filter\b(.*)$/is.exec(text)?.[1].replace(/^[\s,]*(?:and|then|but|also)?\s*/i, "").trim();
+  // Only a condition of its own is kept, not "and test it".
+  return rest === undefined ? text : /^(?:only (?:if|when)|unless|except|skip (?:if|when))\b/i.test(rest) ? rest : "";
+}
+
 export function notTested(words: string, template: Template, params: Record<string, unknown> = {}): string[] {
-  const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params)).flatMap((u) => [...words.matchAll(u.re)].map((m) => m[0].trim()));
+  const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params))
+    .flatMap((u) => [...words.matchAll(u.re)].map((m) => stillAsked(words, m)).filter(Boolean));
   return [...new Set(found.map((f) => f.toLowerCase()))].slice(0, 8);
 }
 

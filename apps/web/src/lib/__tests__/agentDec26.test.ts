@@ -10,7 +10,8 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 import type { Card } from "../card";
 import { datesSaid, heldBackAsked } from "../draft";
 import { chatAccess } from "../runAccess";
-import { optionBuyAsked, optionSettings } from "../research/optionIdea";
+import { cardSettings, FROM_CARD, optionBuyAsked, optionRows, optionSettings, withoutCard, tradeEdit, type OptionSettings } from "../research/optionIdea";
+import { notTested } from "../card";
 import { rangeBars, setupsNamed, statedParams } from "../research/setups";
 import { heldBackRow, monthsBefore, runTool, type ToolContext } from "../research/tools";
 
@@ -99,5 +100,136 @@ describe("an option buy", () => {
     const ctx = { ...chat(OPTION), edited: ["params.underlying"], cardId: "c1" };
     const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { underlying: "BANKNIFTY" } })).data as Card;
     expect(params(c).underlying).toBe("BANKNIFTY");
+  });
+});
+
+/** An option card the user copied from one chat and pasted into the next, with "test this", as on 26 December. */
+const PASTED_CARD = `You
+Trade (your words)
+buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot
+Index (your words)
+Nifty 50
+Change
+Opening range, minutes (your words)
+5
+Change
+Break judged on bars of, minutes (filled in: breaks judged on bars as long as the range)
+5
+Change
+Break must close within, minutes after the range (your words)
+60
+Change
+Side (filled in: calls and puts)
+Calls and puts
+Change
+Gap (filled in: any day)
+Any day, either side
+Change
+Target, times the risk on the index (your words)
+1.5
+Change
+On an expiry day (filled in: the expiring contract on expiry day)
+Buy the expiring contract
+Change
+Sold by, India time (filled in: before the 15:25 square off)
+15:20
+Change
+Slippage, premium points a fill (filled in: an assumption)
+1
+Change
+Capital, rupees (filled in: for return and drawdown)
+100000
+Change
+Stop (your words)
+the other side of the range, on the index
+Charges (published charges)
+Zerodha's published option charges, Dec 2026 rates
+Held back (desk rule: one split for each instrument)
+2024-11-18 to the newest day, about 2.1 years test this`;
+
+describe("an option card pasted back", () => {
+  it("is read row by row, and each setting says it came from the pasted card", () => {
+    expect(cardSettings(PASTED_CARD)).toMatchObject({ underlying: "NIFTY", range_minutes: 5, signal_minutes: 5, window_minutes: 60, target_r: 1.5, gap_filter: "none", exit_time: "15:20", capital: 100000 });
+    const { settings, from, missing } = optionSettings(PASTED_CARD);
+    expect(settings).toMatchObject({ range_minutes: 5, window_minutes: 60, target_r: 1.5 });
+    expect(missing).toEqual([]);
+    expect(from.range_minutes).toBe(FROM_CARD);
+  });
+  it("drafts a card that can run, with nothing listed as left out", async () => {
+    const c = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;
+    expect(params(c)).toMatchObject({ range_minutes: 5, window_minutes: 60, target_r: 1.5 });
+    expect(c.problems).toEqual([]);
+    expect(c.notTested.filter((x) => !/^Not in your words/.test(x))).toEqual([]);
+  });
+  it("never shows Run for a setting the test cannot read, such as a blank target or a 0 minute range", async () => {
+    const noTarget = "When nifty breaks the first 5min range buy the ATM call if it breaks above and the ATM put if it breaks below. stoploss is the opposite side of the range";
+    const ctx = { ...chat(noTarget), edited: ["params.target_r", "params.range_minutes"], cardId: "c1" };
+    const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { range_minutes: 0 } })).data as Card;
+    expect(c.problems?.map((p) => p.field).sort()).toEqual(["params.range_minutes", "params.target_r"]);
+    expect(c.rows.find((r) => r.label.startsWith("Target"))?.value).toBe("blank");
+  });
+});
+
+describe("a pasted card's rows", () => {
+  const asCard = (s: OptionSettings) => optionRows(s, {}).map((r) => `${r.label} (${r.from})\n${r.value}\nChange`).join("\n");
+  const base = optionSettings(OPTION).settings;
+  it("come back as the same settings, whatever the labels and other values say", () => {
+    const s = { ...base, underlying: "BANKNIFTY", direction: "short", slippage_points: 0 } as OptionSettings;
+    expect(optionSettings(asCard(s)).settings).toMatchObject({ underlying: "BANKNIFTY", direction: "short", slippage_points: 0, range_minutes: 5, target_r: 1.5 });
+  });
+  it("of the newest card win over an older one in the same chat", () => {
+    const later = asCard({ ...base, underlying: "BANKNIFTY", range_minutes: 15, signal_minutes: 15, target_r: 3 } as OptionSettings);
+    expect(optionSettings(`${asCard(base)}\n${later}`).settings).toMatchObject({ underlying: "BANKNIFTY", range_minutes: 15, target_r: 3 });
+  });
+  it("are changed only by words written after the card, and a pasted stop the test cannot hold stays open", () => {
+    expect(optionSettings(`target is 2R\n${PASTED_CARD}`).settings.target_r).toBe(1.5);
+    expect(optionSettings(PASTED_CARD.replace("the other side of the range, on the index", "10 points")).missing).toContain("the stop at the other side of the range");
+  });
+  it("give way to a removed gap filter, and keep a value the test cannot use so the card can say so", async () => {
+    const gapCard = PASTED_CARD.replace("Any day, either side", "Only the side of the opening gap");
+    expect(optionSettings(`${gapCard}\nRemove gap filter and test it`).settings.gap_filter).toBe("none");
+    expect(optionSettings(`${gapCard}\nDo not remove the gap filter`).settings.gap_filter).toBe("with_gap");
+    const zero = PASTED_CARD.replace("(your words)\n60", "(your words)\n0");
+    const c = (await runTool(chat(zero), "test_option_idea", {})).data as Card;
+    expect(c.problems?.map((p) => p.field)).toContain("params.window_minutes");
+  });
+  it("block an index the test has no prices for, and check words typed into the Trade row", async () => {
+    const sensex = PASTED_CARD.replace("(your words)\nNifty 50", "(your words)\nSENSEX");
+    const s = await runTool(chat(sensex), "test_option_idea", {});
+    expect((s.data as Card).problems?.map((p) => p.field)).toContain("params.underlying");
+    const vwap = PASTED_CARD.replace("nearest expiry, one lot", "nearest expiry, one lot, only when above VWAP");
+    expect(tradeEdit(vwap)).toMatch(/vwap/i);
+    expect(tradeEdit(PASTED_CARD)).toBe("");
+    const trail = PASTED_CARD.replace("the other side of the range, on the index", "the other side of the range, on the index, then trail the stop");
+    expect(tradeEdit(trail)).toMatch(/trail/);
+    expect(optionSettings(trail).missing).toContain("the stop at the other side of the range");
+    const v = (await runTool(chat(vwap), "test_option_idea", {})).data as Card;
+    expect(v.notTested?.join(" ")).toMatch(/vwap/i);
+    const lots = (await runTool(chat(PASTED_CARD.replace("nearest expiry, one lot", "nearest expiry, one lot, use two lots instead")), "test_option_idea", {})).data as Card;
+    expect(lots.notTested?.join(" ")).toMatch(/use two lots instead/);
+    const plain = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;
+    expect(plain.notTested?.join(" ") ?? "").not.toMatch(/Your words ask for/);
+  });
+  it("hold only what the words outside them do not ask to change", () => {
+    expect(optionSettings(`${PASTED_CARD}\nUse a stop of 10 points instead`).missing).toContain("the stop at the other side of the range");
+    expect(optionSettings(`${PASTED_CARD}\nUse a target of 20 points instead`).missing).toContain("the target");
+  });
+  it("are the only lines taken out of the words", () => {
+    const words = "Buy ATM calls on the first 5 minute opening range breakout (only when above VWAP)\nStop at the other side of the range and target 2R";
+    expect(withoutCard(words)).toBe(words);
+  });
+  it("leave a restriction typed outside the card on the list of what is not tested", async () => {
+    const c = (await runTool(chat(`${PASTED_CARD}\nskip expiry days`), "test_option_idea", {})).data as Card;
+    expect(c.notTested.join(" ")).toMatch(/expiry days/);
+  });
+});
+
+describe("words that take a condition back", () => {
+  it("are not listed as left out, but a rule that says no still is", () => {
+    expect(notTested("ok remove gap filter and test it", "opening_range_breakout")).toEqual([]);
+    expect(notTested("only when above vwap", "opening_range_breakout")).toEqual(["only when above vwap", "vwap"]);
+    expect(notTested("no trades before 10:00", "opening_range_breakout")).toEqual(["before 10:00"]);
+    expect(notTested("remove gap filter and only when price > 100", "opening_range_breakout")).toEqual(["only when price > 100"]);
+    expect(notTested("Do not remove the VWAP filter", "opening_range_breakout")).toEqual(expect.arrayContaining(["vwap"]));
   });
 });
