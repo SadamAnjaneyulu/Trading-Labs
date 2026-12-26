@@ -14,6 +14,21 @@ export const usFutures = ["cme","cbot","comex","nymex","ice_us","cfe"];
 export const usEquities = ["nyse","nasdaq","amex","arca","iex","us","us_equities","cboe"];
 
 export const venues = [["india", "India"], ["crypto", "Crypto"], ["us", "US · stored"]] as const;
+/** Live US indices: desk code, name, Yahoo Finance symbol. */
+export const usIndices = [
+  ["SPX", "S&P 500", "^GSPC"], ["NDX", "Nasdaq 100", "^NDX"], ["DJI", "Dow Jones", "^DJI"],
+  ["RUT", "Russell 2000", "^RUT"], ["VIX", "Cboe VIX", "^VIX"],
+] as const;
+/** Live US shares and ETFs shown by default; any listed ticker can be typed. SPY, QQQ, DIA, IWM and GLD track ES, NQ, YM, RTY and GC. */
+export const usStocks = [
+  ["SPY", "SPY · S&P 500 ETF"], ["QQQ", "QQQ · Nasdaq 100 ETF"], ["DIA", "DIA · Dow ETF"], ["IWM", "IWM · Russell 2000 ETF"],
+  ["GLD", "GLD · Gold ETF"], ["AAPL", "Apple"], ["MSFT", "Microsoft"], ["NVDA", "Nvidia"], ["AMZN", "Amazon"], ["TSLA", "Tesla"],
+] as const;
+/** The two live US products. Anything else under venue "us" is a stored series. */
+export const usLive = ["index", "stock"] as const;
+export type UsLive = typeof usLive[number];
+export const isUsLive = (product: string | null | undefined): product is UsLive => usLive.includes(product as UsLive);
+export const usTicker = /^[A-Z]{1,5}(\.[A-Z]{1,2})?$/;
 export const products = {
   india: [["options", "Index options"], ["cash", "Index"], ["future", "Index futures"], ["stock", "Stocks"]],
   crypto: [["options", "Options"], ["spot", "Spot"], ["perp", "Perpetuals"], ["future", "Dated futures"]],

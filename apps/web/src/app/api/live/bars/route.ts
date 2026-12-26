@@ -2,8 +2,9 @@ import "server-only";
 import { auth } from "@/auth";
 import { breezeLive } from "@/lib/brokers/store";
 import { engine, EngineError } from "@/lib/engine";
-import { licensedRefusal } from "@/lib/licensed";
+import { licensedRefusal, usLiveRefusal } from "@/lib/licensed";
 import { SessionBarsError, sessionBars, sessionInstrument, storedSessionBars } from "@/lib/live/sessionBars";
+import { UsFeedError, usSessionBars } from "@/lib/live/usLive";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
 
@@ -18,6 +19,11 @@ export async function GET(req: Request) {
   const instrument = sessionInstrument(new URL(req.url).searchParams);
   if (!instrument) return reply({ error: "Choose a valid market, instrument and session date or contract expiry where required." }, 400);
   try {
+    if (instrument.venue === "us" && !("market" in instrument)) {
+      const refused = usLiveRefusal(session.user?.email);
+      if (refused) return reply({ error: refused }, 403);
+      return reply(await usSessionBars(instrument));
+    }
     if (instrument.venue === "us") {
       const refused = licensedRefusal(instrument.market, session.user?.email);
       if (refused) return reply({ error: refused }, 403);
@@ -30,6 +36,7 @@ export async function GET(req: Request) {
     const login = instrument.venue === "india" ? await breezeLive(userId) : undefined;
     return reply(await sessionBars(instrument, login ?? undefined));
   } catch (error) {
+    if (error instanceof UsFeedError) return reply({ error: error.message }, 502);
     if (error instanceof SessionBarsError) {
       return error.login ? reply({ error: error.message, login: true }, 401) : reply({ error: error.message }, 502);
     }

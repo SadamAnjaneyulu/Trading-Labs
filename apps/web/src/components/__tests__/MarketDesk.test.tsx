@@ -82,8 +82,21 @@ it("opens one group of instruments at a time, starting with the chosen one's", (
   fireEvent.click(group(/^Indian indices/));
   expect(list.getByRole("link", { name: "Nifty 50" }).getAttribute("href")).toBe("/app/markets?at=india%3ANIFTY");
   expect(list.queryByRole("link", { name: "Ethereum, ETH" })).toBeNull();
-  fireEvent.click(group(/^US markets/));
-  expect(list.getByText(/No live US feed is connected yet/)).toBeTruthy();
+  fireEvent.click(group(/^US stored/));
+  expect(list.getByText(/Prices imported under/)).toBeTruthy();
+  fireEvent.click(group(/^US stocks/));
+  expect(list.getByRole("link", { name: "SPY · S&P 500 ETF" }).getAttribute("href")).toBe("/app/markets?at=us%3ASPY");
+  expect(list.getByRole("textbox", { name: "US ticker" })).toBeTruthy();
+});
+
+it("opens a live US ticker on the Day view with its own price feed", () => {
+  show("/app/markets", "at=us:AMD");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("AMD");
+  expect(fetch).toHaveBeenCalledWith("/api/live/bars?venue=us&product=stock&symbol=AMD", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/live/usquote?product=stock&symbol=AMD", expect.anything());
+  const list = within(screen.getByRole("complementary", { name: "Instruments" }));
+  expect(list.getByRole("button", { name: /^US stocks/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(list.getByRole("link", { name: "AMD" }).getAttribute("aria-current")).toBe("true");
 });
 
 it("reads GARCH from past days, also for a stock that has no options", () => {
