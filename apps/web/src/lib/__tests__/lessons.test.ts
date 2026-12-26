@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runAgent } from "../ai";
+import { runAgent } from "../agent";
 import { refusedLesson, relevantLessons } from "../lessons";
 import { ruleSoFar } from "../research/setups";
 

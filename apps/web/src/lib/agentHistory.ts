@@ -1,7 +1,7 @@
 import { claimsResult, FROM_RUNS } from "./answer";
 import { HIDDEN, RESULT_TOOLS } from "./blind";
 import { isCard } from "./card";
-import type { AgentStep } from "./ai";
+import type { AgentStep } from "./agent/types";
 
 /**
  * What an earlier answer did, in one short note the agent gets back with the chat. Without it a follow up such as

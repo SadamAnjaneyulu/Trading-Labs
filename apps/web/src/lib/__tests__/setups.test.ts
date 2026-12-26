@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { optionsAsked, contradicted, statedSettings, droppedExit, liftParams, namedSetup, normalHours, rangeBars, readyToRun, setupRules, bandPlan, statedParams } from "../research/setups";
-import { NUDGE, NUDGE_CARD, runAgent } from "../ai";
+import { NUDGE, NUDGE_CARD, runAgent } from "../agent";
 
 /** The user's own message from the chat that failed: everything was in it and the agent asked for four turns. */
 const ASKED = "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.";

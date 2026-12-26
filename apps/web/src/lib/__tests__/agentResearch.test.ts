@@ -21,8 +21,8 @@ import { summariseFunded, summariseProfile } from "../research/format";
 import { bulkCombinations } from "../research/grid";
 import { TOOL_SPECS } from "../research/specs";
 import { runTool } from "../research/tools";
-import { runAgent, type ChatMessage, type ToolRunner } from "../ai";
-import { startingGroups } from "../agentGroups";
+import { runAgent, type ChatMessage, type ToolRunner } from "../agent";
+import { startingSkills } from "../agent/skills";
 import { allStocksCall } from "../research/setups";
 import { openHeldBack, readUniverse } from "../research/universe";
 
@@ -834,9 +834,9 @@ describe("correlation of two instruments", () => {
   });
 
   it("is offered at once when the question asks for it", () => {
-    expect(startingGroups("", "find correlation in nifty and reliance")).toContain("compare");
-    expect(startingGroups("", "does bank nifty lead or lag nifty")).toContain("compare");
-    expect(startingGroups("", "backtest a breakout on nifty")).toEqual(["backtest"]);
+    expect(startingSkills("", "find correlation in nifty and reliance")).toContain("compare");
+    expect(startingSkills("", "does bank nifty lead or lag nifty")).toContain("compare");
+    expect(startingSkills("", "backtest a breakout on nifty")).toEqual(["test"]);
   });
 });
 

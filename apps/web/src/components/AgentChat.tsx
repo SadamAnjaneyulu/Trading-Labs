@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { AgentStep, Provider } from "@/lib/ai";
+import type { AgentStep, Provider } from "@/lib/agent/types";
 import { STOPPED, UNFINISHED, type ChatListItem, type Msg, type OpenChat } from "@/lib/chatView";
 import { providerName } from "@/lib/agentProviders";
 import { TeachButton } from "./TeachButton";

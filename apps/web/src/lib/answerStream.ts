@@ -1,4 +1,4 @@
-import type { AgentStep } from "./ai";
+import type { AgentStep } from "./agent/types";
 
 /**
  * Reads an answer that the app sends while it is written, one JSON object per line. `draw` gets the words and steps so

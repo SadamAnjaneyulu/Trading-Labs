@@ -7,7 +7,7 @@ vi.mock("@/lib/codeRunner", () => ({ runPythonStrategy: async () => ({}) }));
 import { barsToCsv } from "../research/tools";
 import { oosNote, pageStoredRows, seven, summariseBacktest, summariseProfile, summariseValidation } from "../research/format";
 import { TOOL_NAMES, TOOL_SPECS, toolJsonSchema } from "../research/specs";
-import { TOOLS } from "../ai";
+import { TOOLS } from "../agent";
 import type { BacktestResult, TimeProfileResult, ValidateResult } from "../engine";
 
 const m = (t: number) => ({ total_trades: t, win_rate: 40, profit_factor: 1.2345, sharpe: 0.5, return_pct: 3, max_drawdown_pct: 2, trades_per_day: 0.9 });

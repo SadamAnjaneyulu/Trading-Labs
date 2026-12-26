@@ -9,7 +9,7 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 
 import { stepsNote } from "../agentHistory";
 import { makeToolRunner } from "../agentTools";
-import { FROM_WORDS, MODELS_DOWN, runAgent, type AgentReply, type AgentStep, type ChatMessage } from "../ai";
+import { FROM_WORDS, MODELS_DOWN, runAgent, type AgentReply, type AgentStep, type ChatMessage } from "../agent";
 import { isCard, type Card } from "../card";
 import { chatAccess } from "../runAccess";
 

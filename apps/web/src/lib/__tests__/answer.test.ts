@@ -6,7 +6,7 @@ import { evidence } from "../evidence";
 import { ownMessages } from "../pasted";
 import { checkExecution } from "../research/executionSource";
 import { wantsMidTarget } from "../research/setups";
-import { runAgent, type AgentStep } from "../ai";
+import { runAgent, type AgentStep } from "../agent";
 
 /** The shape of the chat that failed: a band rule, then tables no run produced. */
 const asked = "Test this on Nifty, Sensex and Bank Nifty: build their own 2SD band, take the opposite of a touch, sl 50 points from the band and tp is the mid of the band";

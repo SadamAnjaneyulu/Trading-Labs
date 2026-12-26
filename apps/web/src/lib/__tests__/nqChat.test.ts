@@ -9,7 +9,7 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 
 import { stepsNote } from "../agentHistory";
 import { makeToolRunner } from "../agentTools";
-import { NO_VOLATILITY_FILTER, runAgent, type AgentStep, type ChatMessage } from "../ai";
+import { NO_VOLATILITY_FILTER, runAgent, type AgentStep, type ChatMessage } from "../agent";
 import { isCard, type Card } from "../card";
 import { NY_HOURS } from "../draft";
 import { chatAccess } from "../runAccess";

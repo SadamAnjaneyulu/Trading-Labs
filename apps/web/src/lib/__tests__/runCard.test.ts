@@ -68,6 +68,31 @@ describe("typing run it", () => {
   });
 });
 
+describe("what the card review found", () => {
+  const found = { ...full, notTested: ['Not on the card: "no entries during lunch"'] };
+  it("is not dropped by typing run it", async () => {
+    h.rows = [row(found)];
+    const r = await runOpenCards("u", "chat");
+    expect(r).toMatchObject({ ok: true, text: expect.stringContaining('This test cannot hold part of your idea: "no entries during lunch"'), steps: [] });
+    expect(h.runTool).not.toHaveBeenCalled();
+  });
+  it("stays on the card after a change by hand", async () => {
+    h.rows = [row(found)];
+    h.runTool.mockResolvedValue({ summary: "", data: { ...full, args: { symbol: "NIFTY", params: { stop_value: 60 } } } });
+    const r = await editCard("u", "chat", "c1", { "params.stop_value": "60" });
+    expect(r.ok && r.card.notTested).toEqual(['Not on the card: "no entries during lunch"']);
+  });
+  it("is checked again after a change by hand, and goes when the change closed it", async () => {
+    h.rows = [row(found)];
+    h.runTool.mockResolvedValue({ summary: "", data: { ...full, args: { symbol: "NIFTY", params: { stop_value: 60 } } } });
+    const r = await editCard("u", "chat", "c1", { "params.stop_value": "60" }, async () => []);
+    expect(r.ok && r.card.notTested).toEqual([]);
+    h.rows = [row(found)];
+    const kept = await editCard("u", "chat", "c1", { "params.stop_value": "60" }, async () => null);
+    expect(kept.ok && kept.card.notTested).toEqual(['Not on the card: "no entries during lunch"']);
+  });
+});
+
 describe("changing a card by hand", () => {
   it("drafts it again with the change, runs nothing, and saves it in place", async () => {
     h.rows = [row(full)];

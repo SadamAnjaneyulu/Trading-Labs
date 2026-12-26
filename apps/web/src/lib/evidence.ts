@@ -1,4 +1,4 @@
-import type { AgentStep } from "@/lib/ai";
+import type { AgentStep } from "@/lib/agent/types";
 import { isCard } from "@/lib/card";
 
 /** Tools that compute something new from market or trade data. A code check is not a test of an idea. */

@@ -12,7 +12,8 @@ vi.mock("@/lib/chats", () => ({
   saveAnswer: async (_id: string, _turn: unknown, reply: unknown) => { kept.push(reply); return "saved"; },
   wasStopped: async () => false,
 }));
-vi.mock("@/lib/ai", () => ({
+vi.mock("@/lib/agent", () => ({
+  cardReviewer: () => async () => [],
   runAgent: async (...a: unknown[]) => {
     const live = a[7] as { text: (d: string) => void; step: (s: object) => void } | undefined;
     const step = { tool: "list_market_data", args: {}, ok: true };

@@ -5,7 +5,7 @@ import { diffPaths, makeFingerprint, resultHash, sha256Hex, stableStringify } fr
 import { compareCut, lookaheadPassed, pickCuts, type TradePair } from "../research/lookahead";
 import { summariseCodeCheck, summariseRerun } from "../research/format";
 import { TOOL_SPECS, toolJsonSchema, RESEARCH_RULES } from "../research/specs";
-import { AGENT_TOOLS } from "../ai";
+import { AGENT_TOOLS } from "../agent";
 
 describe("fingerprints", () => {
   it("writes the same JSON for the same value whatever the key order", () => {
