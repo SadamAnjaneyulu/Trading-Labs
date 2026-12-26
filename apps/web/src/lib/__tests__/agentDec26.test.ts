@@ -185,6 +185,14 @@ describe("a pasted card's rows", () => {
     expect(optionSettings(`target is 2R\n${PASTED_CARD}`).settings.target_r).toBe(1.5);
     expect(optionSettings(PASTED_CARD.replace("the other side of the range, on the index", "10 points")).missing).toContain("the stop at the other side of the range");
   });
+  it("give way to a removed gap filter, and keep a value the test cannot use so the card can say so", async () => {
+    const gapCard = PASTED_CARD.replace("Any day, either side", "Only the side of the opening gap");
+    expect(optionSettings(`${gapCard}\nRemove gap filter and test it`).settings.gap_filter).toBe("none");
+    expect(optionSettings(`${gapCard}\nDo not remove the gap filter`).settings.gap_filter).toBe("with_gap");
+    const zero = PASTED_CARD.replace("(your words)\n60", "(your words)\n0");
+    const c = (await runTool(chat(zero), "test_option_idea", {})).data as Card;
+    expect(c.problems?.map((p) => p.field)).toContain("params.window_minutes");
+  });
   it("hold only what the words outside them do not ask to change", () => {
     expect(optionSettings(`${PASTED_CARD}\nUse a stop of 10 points instead`).missing).toContain("the stop at the other side of the range");
     expect(optionSettings(`${PASTED_CARD}\nUse a target of 20 points instead`).missing).toContain("the target");

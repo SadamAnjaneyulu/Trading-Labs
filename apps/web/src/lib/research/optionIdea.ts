@@ -54,13 +54,11 @@ export function cardSettings(raw: string): Partial<OptionSettings> {
     if (!m) continue;
     const value = m[1].trim();
     const choice = CHOICES[k]?.find(([, name]) => name.toLowerCase() === value.toLowerCase())?.[0];
-    if (CHOICES[k]) { if (choice) out[k] = choice; }
-    else if (k === "exit_time") { if (/^\d{1,2}:\d\d$/.test(value)) out[k] = value.padStart(5, "0"); }
-    else {
-      const n = Number(value.replaceAll(",", ""));
-      // No slippage is a real setting; every other number on the card must be above zero.
-      if (Number.isFinite(n) && (n > 0 || (k === "slippage_points" && n === 0))) out[k] = n;
-    }
+    // A value the test cannot use is kept as written, so the card shows a problem there and Run stays off,
+    // rather than a default taking its place unseen.
+    if (CHOICES[k]) out[k] = choice ?? value;
+    else if (k === "exit_time") out[k] = /^\d{1,2}:\d\d$/.test(value) ? value.padStart(5, "0") : value;
+    else out[k] = Number(value.replaceAll(",", ""));
   }
   return out as Partial<OptionSettings>;
 }
@@ -106,6 +104,9 @@ export function readOption(raw: string): Read {
   const side = statedSettings(words).direction;
   if (side) mine("direction", side);
   if (WITH_GAP.test(words)) mine("gap_filter", "with_gap");
+  // "Remove the gap filter" asks for every day, also over a pasted card that had one. "Do not remove it" does not.
+  else if (/\b(?:remove|drop|without|turn off|switch off|no)\s+(?:the\s+)?gap\s+filter\b/i.test(words) && !/\b(?:do not|don't|dont|never|not)\s+(?:remove|drop|turn off|switch off)\s+(?:the\s+)?gap\s+filter\b/i.test(words))
+    mine("gap_filter", "none");
   if (card) {
     // A pasted card is the user's rule as they saw it: what the words alone did not give comes from its rows.
     for (const [k, v] of Object.entries(pasted) as [keyof OptionSettings, unknown][]) {
