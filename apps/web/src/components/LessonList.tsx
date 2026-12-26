@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-type Row = { id: number; asked: string; text: string; active: boolean };
+type Row = { id: number; asked: string; text: string; active: boolean; always: boolean };
 
 /** Every saved lesson, to edit, switch off or delete. */
 export function LessonList({ lessons }: { lessons: Row[] }) {
@@ -30,7 +30,7 @@ export function LessonList({ lessons }: { lessons: Row[] }) {
             <input className="input min-w-0 flex-1" defaultValue={l.text} maxLength={200} aria-label="Lesson"
               onBlur={(e) => { if (e.target.value.trim() !== l.text) void send("PATCH", { id: l.id, text: e.target.value }); }} />
             <button type="button" className="btn btn-sm" onClick={() => void send("DELETE", { id: l.id })}>Delete</button>
-            <p className="hint w-full truncate">From: {l.asked}</p>
+            <p className="hint w-full truncate">{l.always ? "Standing rule, sent with every request" : `From: ${l.asked}`}</p>
           </li>
         ))}
       </ul>

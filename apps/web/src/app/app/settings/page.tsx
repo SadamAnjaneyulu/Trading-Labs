@@ -22,7 +22,7 @@ export default async function Settings() {
     ? await db.agentCall.findMany({ where: { at: { gt: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { at: "desc" }, take: 2_000 }).catch(() => [])
     : [];
   const lessons = isAdminEmail(session?.user?.email)
-    ? await db.lesson.findMany({ where: { userId: session!.user!.id }, orderBy: { id: "desc" }, select: { id: true, asked: true, text: true, active: true } }).catch(() => [])
+    ? await db.lesson.findMany({ where: { userId: session!.user!.id }, orderBy: { id: "desc" }, select: { id: true, asked: true, text: true, active: true, always: true } }).catch(() => [])
     : [];
   async function doSignOut() {
     "use server";

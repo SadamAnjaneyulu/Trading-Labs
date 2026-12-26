@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { agentEnv } from "@/lib/agentEnv";
 import { dbMeter } from "@/lib/meterDb";
-import { lessonsFor } from "@/lib/lessonsDb";
+import { keepStandingRule, lessonsFor } from "@/lib/lessonsDb";
 import { runCard, runOpenCards } from "@/lib/runCard";
 import { cardReviewer, readImage, readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/agent";
 import { makeToolRunner } from "@/lib/agentTools";
@@ -15,6 +15,9 @@ import { STOPPED } from "@/lib/chatView";
 import { MAX_IMAGE_CHARS, MAX_PAPER_CHARS } from "@/lib/researchPaper";
 
 // Model and research tool calls share the function runtime.
+/** Said when a message set a standing rule. */
+const standingSaid = (rule: string) => `Saved as a standing rule, sent with every request from now on: "${rule}". Switch it off or delete it in Settings, under Agent lessons.`;
+
 export const maxDuration = 300;
 
 const Body = z.object({ chatId: z.uuid(), question: z.string().trim().min(1).max(60_000), page: z.string().max(60).optional(),
@@ -44,6 +47,8 @@ export async function POST(req: Request) {
   const { turn } = started;
 
   const answer = async (live?: AgentLive) => {
+    // "From now on ..." is kept first, so this answer already follows it.
+    const kept = paper || parsed.data.card ? null : await keepStandingRule(userId, parsed.data.question);
     const lessons = paper ? [] : await lessonsFor(userId, parsed.data.question);
     const work = parsed.data.card
       ? runCard(userId, chatId, parsed.data.card, live?.step)
@@ -52,10 +57,11 @@ export async function POST(req: Request) {
       : paper
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId, cardReviewer(agentEnv(), fetch, dbMeter())), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons));
-    const reply = await work.catch((e): AgentReply => {
+    const done = await work.catch((e): AgentReply => {
       console.error("agent failed", e);
       return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };
     });
+    const reply: AgentReply = kept && done.ok ? { ...done, text: `${standingSaid(kept)}\n\n${done.text}` } : done;
     const saved = await saveAnswer(chatId, turn, reply);
     const questionId = turn.questionId;
     if (saved === "stopped") return { status: 200, body: { ok: false, error: STOPPED, steps: reply.steps, saved: true, questionId } };
