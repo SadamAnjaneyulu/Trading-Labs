@@ -115,7 +115,7 @@ describe("verify: the card review", () => {
     expect(withGaps(same, [])).toBe(same);
   });
 
-  it("asks Groq's smaller model first, and adds nothing when no model answers", async () => {
+  it("asks Groq's smaller model first, and says so when no model could review", async () => {
     const urls: string[] = [];
     const bodies: { model: string }[] = [];
     const f: typeof fetch = async (u, init) => {
@@ -126,7 +126,7 @@ describe("verify: the card review", () => {
     expect(await cardReviewer({ GROQ_API_KEY: "k", GEMINI_API_KEY: "g" }, f)(card(words))).toEqual(["after 10:30"]);
     expect(bodies[0].model).toBe("openai/gpt-oss-20b");
     const down: typeof fetch = async () => new Response("{}", { status: 503 });
-    expect(await cardReviewer({ GROQ_API_KEY: "k" }, down)(card(words))).toEqual([]);
-    expect(await cardReviewer({}, f)(card(words))).toEqual([]);
+    expect(await cardReviewer({ GROQ_API_KEY: "k" }, down)(card(words))).toBeNull();
+    expect(await cardReviewer({}, f)(card(words))).toBeNull();
   });
 });

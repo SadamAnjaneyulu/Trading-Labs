@@ -13,7 +13,8 @@ import type { Meter } from "../meter";
 import { callAny, freshHealth, pause, targets } from "./providers";
 import type { Env } from "./types";
 
-export type CardReviewer = (card: Card) => Promise<string[]>;
+/** What the review found missing, or null when no model could do the review. */
+export type CardReviewer = (card: Card) => Promise<string[] | null>;
 
 export const REVIEW_PROMPT = `You check a backtest card against a trader's own words. You see only those words and the card.
 List every condition the trader asked for that the card does not hold: a filter, an entry or exit detail, a stop, a target, a session, a day, a time or a date rule.
@@ -74,18 +75,19 @@ export function foundGaps(reply: string, card: Card): string[] {
   return out;
 }
 
-/** The reviewer for one question, on the small free models. It never throws: a review that fails adds nothing. */
+/** The reviewer for one question, on the small free models. It never throws: a review that could not run gives null. */
 export function cardReviewer(env: Env, fetcher: typeof fetch = fetch, meter?: Meter): CardReviewer {
   const order = ["groq_small", "gemini_lite"];
   const ts = targets(env).filter((t) => order.includes(t.provider)).sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
   return async (card) => {
-    if (!ts.length || !card.words.trim()) return [];
+    if (!card.words.trim()) return [];
+    if (!ts.length) return null;
     const messages: WireMessage[] = [{ role: "system", content: REVIEW_PROMPT }, { role: "user", content: reviewText(card) }];
     try {
       const got = await callAny(ts, freshHealth(), messages, null, fetcher, Date.now() + REVIEW_MS, pause, undefined, meter);
-      return got ? foundGaps(got.reply.content, card) : [];
+      return got ? foundGaps(got.reply.content, card) : null;
     } catch {
-      return [];
+      return null;
     }
   };
 }

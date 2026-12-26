@@ -23,7 +23,7 @@ export function makeToolRunner(userId: string, access: ChatAccess, chatId?: stri
 
 /** Each card in a tool's output, with what the review found missing from it. A review never fails the tool. */
 async function reviewed(out: ToolOutput, review: CardReviewer): Promise<ToolOutput> {
-  const one = async (o: ToolOutput): Promise<ToolOutput> => (isCard(o.forUser) ? { ...o, forUser: withGaps(o.forUser, await review(o.forUser).catch(() => [])) } : o);
+  const one = async (o: ToolOutput): Promise<ToolOutput> => (isCard(o.forUser) ? { ...o, forUser: withGaps(o.forUser, (await review(o.forUser).catch(() => null)) ?? []) } : o);
   const [first, ...more] = await Promise.all([out, ...(out.more ?? [])].map(one));
   return out.more ? { ...first, more } : first;
 }

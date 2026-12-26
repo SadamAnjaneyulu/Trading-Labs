@@ -82,6 +82,15 @@ describe("what the card review found", () => {
     const r = await editCard("u", "chat", "c1", { "params.stop_value": "60" });
     expect(r.ok && r.card.notTested).toEqual(['Not on the card: "no entries during lunch"']);
   });
+  it("is checked again after a change by hand, and goes when the change closed it", async () => {
+    h.rows = [row(found)];
+    h.runTool.mockResolvedValue({ summary: "", data: { ...full, args: { symbol: "NIFTY", params: { stop_value: 60 } } } });
+    const r = await editCard("u", "chat", "c1", { "params.stop_value": "60" }, async () => []);
+    expect(r.ok && r.card.notTested).toEqual([]);
+    h.rows = [row(found)];
+    const kept = await editCard("u", "chat", "c1", { "params.stop_value": "60" }, async () => null);
+    expect(kept.ok && kept.card.notTested).toEqual(['Not on the card: "no entries during lunch"']);
+  });
 });
 
 describe("changing a card by hand", () => {

@@ -16,7 +16,7 @@ A free model picks the right tool far more often from four tools than from forty
 
 ## Card review
 
-A drafted card goes to Groq's smaller model, then Gemini Flash-Lite, with only your words and the card. Their free allowances are counted apart from the main model's. The review can only add a "Not on the card" line, never change a setting, and each line must quote words you wrote. A review that fails or times out adds nothing.
+A drafted card goes to Groq's smaller model, then Gemini Flash-Lite, with only your words and the card. Their free allowances are counted apart from the main model's. The review can only add a "Not on the card" line, never change a setting, and each line must quote words you wrote. A review that fails or times out adds nothing. After a change by hand, a card with review lines is reviewed again; if no model can do it, the old lines stay. Typing "run it" stops on a review line just as on the desk's own list.
 
 ## Memory
 
