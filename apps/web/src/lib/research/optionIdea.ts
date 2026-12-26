@@ -1,0 +1,108 @@
+/**
+ * The settings of an option buy on an opening range break, read from the user's own words. What the words do not give
+ * is a desk default, named as one on the card, never a value a model chose. Pure, unit tested.
+ */
+import type { CardField, CardRow } from "@/lib/card";
+import { namedIndices, plainWords, rangeBars, statedParams, statedSettings, WITH_GAP } from "./setups";
+
+export type OptionSettings = {
+  underlying: "NIFTY" | "BANKNIFTY";
+  range_minutes: number;
+  signal_minutes: number;
+  window_minutes: number;
+  direction: "both" | "long" | "short";
+  gap_filter: "none" | "with_gap";
+  target_r: number;
+  expiry_day: "same" | "next";
+  exit_time: string;
+  slippage_points: number;
+  capital: number;
+};
+export const OPTION_KEYS = ["range_minutes", "signal_minutes", "window_minutes", "direction", "gap_filter", "target_r", "expiry_day", "exit_time", "slippage_points", "capital"] as const;
+
+/** The desk's defaults for what the words leave out. Each one is shown as a default on the card. */
+const DEFAULTS = { window_minutes: 375, direction: "both", gap_filter: "none", expiry_day: "same", exit_time: "15:20", capital: 100_000 } as const;
+export const SLIPPAGE: Record<OptionSettings["underlying"], number> = { NIFTY: 1, BANKNIFTY: 2 };
+/** Rupees a point for one lot, the lot sizes of the Dec 2026 contracts. */
+export const OPTION_LOT: Record<OptionSettings["underlying"], number> = { NIFTY: 65, BANKNIFTY: 30 };
+
+/** An option trade this tool can test: buying the call or the put on a break of the opening range. */
+export const OPTION_BUY = /\b(?:buy|buying|long)\b[^.\n]{0,40}\b(?:calls?|puts?|ce|pe)\b|\b(?:calls?|puts?|ce|pe)\b[^.\n]{0,20}\b(?:buy|buying)\b/i;
+const NOT_THIS = /\b(?:sell|selling|short|write|writing)\b[^.\n]{0,30}\b(?:calls?|puts?|ce|pe|options?|straddles?|strangles?)\b|straddle|strangle|condor|butterfly|spread|\botm\b|\bitm\b|\d{4,6}\s*(?:ce|pe)\b/i;
+
+/** Whether the words ask for the one option trade this tool can test. */
+export const optionBuyAsked = (words: string) => OPTION_BUY.test(words) && !NOT_THIS.test(words);
+
+const minutesOf = (n: string, unit: string) => Math.round(Number(n) * (/^h/i.test(unit) ? 60 : 1));
+
+export type Read = { settings: Partial<OptionSettings>; from: Partial<Record<keyof OptionSettings, string>>; missing: string[] };
+
+/** What the words give. `from` says, for each setting, that it is the user's. */
+export function readOption(raw: string): Read {
+  const words = plainWords(raw), s: Partial<OptionSettings> = {}, from: Read["from"] = {}, missing: string[] = [];
+  const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
+  const on = namedIndices(words).find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY");
+  if (on) mine("underlying", on.symbol);
+  const range = rangeBars(words, 1);
+  if (range && !("error" in range)) mine("range_minutes", range.minutes);
+  else missing.push("how long the opening range is");
+  const window = [...words.matchAll(/\b(?:next|within|in\s+the\s+next)\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\b/gi)].at(-1);
+  if (window) mine("window_minutes", minutesOf(window[1], window[2]));
+  const p = statedParams("opening_range_breakout", words, 1).params;
+  if (p.target_type === "r") mine("target_r", Number(p.target_value));
+  else missing.push("the target");
+  if (p.stop_type !== "range") missing.push("the stop at the other side of the range");
+  const side = statedSettings(words).direction;
+  if (side) mine("direction", side);
+  if (WITH_GAP.test(words)) mine("gap_filter", "with_gap");
+  return { settings: s, from, missing };
+}
+
+/** Every setting: the user's, then the card's hand edits, then the desk's defaults, with where each came from. */
+export function optionSettings(words: string, edited: Partial<Record<string, unknown>> = {}): { settings: OptionSettings; from: Record<string, string>; missing: string[] } {
+  const read = readOption(words);
+  const from: Record<string, string> = { ...read.from };
+  const out: Record<string, unknown> = { ...read.settings };
+  for (const [k, v] of Object.entries(edited)) if (v !== undefined && v !== "") { out[k] = v; from[k] = "you set this"; }
+  const underlying = (out.underlying === "BANKNIFTY" ? "BANKNIFTY" : "NIFTY") as OptionSettings["underlying"];
+  if (!from.underlying) from.underlying = "filled in: Nifty";
+  const range = Number(out.range_minutes) || 0;
+  const fill = (k: keyof OptionSettings, v: unknown, why: string) => { if (out[k] === undefined) { out[k] = v; from[k] = `filled in: ${why}`; } };
+  fill("signal_minutes", range || 5, "breaks judged on bars as long as the range");
+  fill("window_minutes", DEFAULTS.window_minutes, "any time in the session");
+  fill("direction", DEFAULTS.direction, "calls and puts");
+  fill("gap_filter", DEFAULTS.gap_filter, "any day");
+  fill("expiry_day", DEFAULTS.expiry_day, "the expiring contract on expiry day");
+  fill("exit_time", DEFAULTS.exit_time, "before the 15:25 square off");
+  fill("slippage_points", SLIPPAGE[underlying], "an assumption");
+  fill("capital", DEFAULTS.capital, "for return and drawdown");
+  return { settings: { ...(out as OptionSettings), underlying, range_minutes: range }, from, missing: read.missing };
+}
+
+const SHOWN: Record<keyof OptionSettings, string> = {
+  underlying: "Index", range_minutes: "Opening range, minutes", signal_minutes: "Break judged on bars of, minutes", window_minutes: "Break must close within, minutes after the range",
+  direction: "Side", gap_filter: "Gap", target_r: "Target, times the risk on the index", expiry_day: "On an expiry day", exit_time: "Sold by, India time",
+  slippage_points: "Slippage, premium points a fill", capital: "Capital, rupees",
+};
+const CHOICES: Partial<Record<keyof OptionSettings, [string, string][]>> = {
+  underlying: [["NIFTY", "Nifty 50"], ["BANKNIFTY", "Nifty Bank"]],
+  direction: [["both", "Calls and puts"], ["long", "Calls only"], ["short", "Puts only"]],
+  gap_filter: [["none", "Any day, either side"], ["with_gap", "Only the side of the opening gap"]],
+  expiry_day: [["same", "Buy the expiring contract"], ["next", "Buy the next expiry"]],
+};
+const shown = (k: keyof OptionSettings, v: unknown) => CHOICES[k]?.find(([x]) => x === String(v))?.[1] ?? String(v);
+
+export function optionRows(s: OptionSettings, from: Record<string, string>): CardRow[] {
+  return [
+    { label: "Trade", value: "buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot", from: "your words" },
+    ...(Object.keys(SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
+    { label: "Stop", value: "the other side of the range, on the index", from: "your words" },
+    { label: "Charges", value: "Zerodha's published option charges, Dec 2026 rates", from: "published charges" },
+  ];
+}
+
+export function optionFields(s: OptionSettings): CardField[] {
+  return (Object.keys(SHOWN) as (keyof OptionSettings)[]).map((k) => ({
+    key: `params.${k}`, label: SHOWN[k], kind: CHOICES[k] ? "choice" : k === "exit_time" ? "text" : "number", value: String(s[k]), ...(CHOICES[k] ? { options: CHOICES[k] } : {}),
+  }));
+}

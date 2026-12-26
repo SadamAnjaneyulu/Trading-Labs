@@ -12,7 +12,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
   list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
     "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Give a template with params, or code. A gap shows on a card. " +
-    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
+    "Templates: opening_range_breakout (range_bars, direction long|short|both, gap_filter with_gap), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
     "Each needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
     "Code: PARAMS = {...} and strategy(bars, ex). bars: DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +
     "Use numpy, not row loops. Return [{entry_time, exit_time, pnl}], times = ts of the fill bars, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
@@ -33,6 +33,8 @@ const SHORT: Partial<Record<ToolName, string>> = {
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
   start_bulk_backtest: "A large search run on GitHub Actions. In sample days only: kill gates, then more checks on the survivors. Returns a run id.",
   get_bulk_backtest: "Status and results of a bulk run.",
+  test_option_idea: "Buys the ATM call on a NIFTY or BANKNIFTY opening range break up, the put on a break down. Stop and target on the index. Returns a run id.",
+  get_option_idea: "Status and results of an option test.",
   rerun_research_run: "Run a ledger entry again and check it reproduces.",
   set_oos_lock: "Lock a series' out of sample window from a date the user gave.",
   save_strategy: "Create a registry strategy (needs name and market) or change the one with this id. Only given fields change. No performance numbers.",

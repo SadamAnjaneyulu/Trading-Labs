@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { ClosedRunError, runTool, type ToolContext } from "@/lib/research/tools";
 import { isCard } from "@/lib/card";
 import { BLIND_NOTE, carriesResult } from "@/lib/blind";
-import { openCards } from "@/lib/runCard";
+import { openCards, ranCards } from "@/lib/runCard";
 import { namedIndices } from "@/lib/research/setups";
 import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
 
@@ -28,7 +28,10 @@ export function makeToolRunner(userId: string, access: ChatAccess, chatId?: stri
     // One version of a built in rule is one idea, however the model asked: the same card, checks and report.
     const one = name === "run_backtest" || name === "validate_strategy" ? oneIdea(args, access.asked) : null;
     if (one) [name, args] = ["test_idea", one];
-    if (name === "test_idea") return ideaCards({ ...ctx, priors: chatId ? await openCards(userId, chatId) : [] }, args);
+    if (name === "test_idea") {
+      const open = chatId ? await openCards(userId, chatId) : [];
+      return ideaCards({ ...ctx, priors: open.length || !chatId ? open : await ranCards(userId, chatId) }, args);
+    }
     const r = await runTool(ctx, name, args);
     if (r.runId) access.ids.add(r.runId);
     if (name === "submit_job") access.ids.add((r.data as { id: string }).id);
@@ -38,7 +41,7 @@ export function makeToolRunner(userId: string, access: ChatAccess, chatId?: stri
 }
 
 /** The page renders these from the data itself; the rest are shown as the tool's own words. */
-const NOT_DRAWN = new Set(["get_research_run", "rerun_research_run", "get_job", "get_bulk_backtest"]);
+const NOT_DRAWN = new Set(["get_research_run", "rerun_research_run", "get_job", "get_bulk_backtest", "get_option_idea"]);
 
 /** What the model gets back: never a result. The user still gets all of it. */
 function blind(name: string, r: { summary: string; data: unknown; runId?: string }): ToolOutput {

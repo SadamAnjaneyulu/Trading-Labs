@@ -37,6 +37,17 @@ def bulk_result(run_id: str, offset: int = Query(0, ge=0), limit: int = Query(10
     return r | {"rows_total": len(rows), "offset": offset, "rows": rows[offset:offset + limit]}
 
 
+@app.get("/idea_runs/result/{run_id}")
+def idea_run_result(run_id: str):
+    """The result of an idea run (engine/idea_runs.py) on GitHub Actions. 404 while it has not finished."""
+    if not RUN_ID.match(run_id):
+        raise HTTPException(422, "bad run id")
+    raw = Lake.from_env().store.get(f"idea_runs/{run_id}/result.json")
+    if raw is None:
+        raise HTTPException(404, json.dumps({"finished": False}))
+    return json.loads(raw)
+
+
 @app.get("/research/stock-pool")
 def stock_pool():
     """The stocks a stock exam may draw from and the days they share. No price is read."""
