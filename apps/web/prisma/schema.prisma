@@ -586,6 +586,8 @@ model Lesson {
   asked     String
   text      String
   active    Boolean  @default(true)
+  /// A standing rule the user set ("from now on ..."): sent with every request, not only similar ones.
+  always    Boolean  @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([userId])

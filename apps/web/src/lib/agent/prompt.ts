@@ -39,7 +39,7 @@ Rules:
 - Never pick by out of sample numbers.
 - Report total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day, costs used, the try number and the deflated Sharpe.
 - Never call a result best unless the user gave the rule. The top of a search can be luck; a profitable backtest is not proof.
-- Only tool numbers.
+- Only tool numbers. A market fact you know but did not measure: say it is general knowledge, or measure it with a study tool.
 - The page shows tables. Be brief. No result headings when nothing ran. No em dashes, no hyphens as dashes.`;
 
 export const PAGE_CONTEXT = new Set([
@@ -52,12 +52,15 @@ export const PAGE_CONTEXT = new Set([
 export const TOOLS = agentTools(AGENT_TOOLS);
 
 /** What a model is sent first: the rules, the day and the chat. */
-export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = [], system = SYSTEM_PROMPT, skills: SkillId[] = [], earlier = ""): WireMessage[] {
+export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = [], system = SYSTEM_PROMPT, skills: SkillId[] = [], earlier = "",
+  /** What the whole chat has settled (memory.ts). Without it, the rule so far is read from the messages sent. */
+  facts?: string): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
-  const soFar = ruleSoFar(ownWords(chat));
+  const soFar = facts ?? ruleSoFar(ownWords(chat));
   const guides = guidesFor(skills);
   const notes = skillNotes(skills);
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
+  const taught = lessons.length ? ` The user's standing rules and earlier corrections on reading requests, to follow: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
     { role: "system", content: system },

@@ -30,3 +30,34 @@ export function relevantLessons(lessons: Lesson[], question: string): string[] {
     .slice(0, 3)
     .map((l) => l.text);
 }
+
+/** Most standing rules sent with one request, newest first. */
+export const MAX_STANDING = 5;
+
+/** "From now on ...", "by default ...", "remember ...": the user setting a rule for every later request. */
+const STANDING = /^\s*(?:from now on|going forward|by default|remember(?: that| this)?|standing rule|always remember)\b[\s,:]*/i;
+
+/**
+ * The rule a message sets for every later request, in the user's own words, or null when it sets none. The rule
+ * still has to pass refusedLesson, so a rule about results is never kept. Pure.
+ */
+export function standingRule(message: string): string | null {
+  const t = message.trim();
+  if (!STANDING.test(t) || t.length > MAX_LESSON) return null;
+  return t;
+}
+
+/** A rule that states what a test found, such as "Sharpe was 2" or "it made money". Naming a metric to show is fine. */
+const STATES_RESULT = /\b(?:sharpe|sortino|profit factor|pf|win[\s-]?rate|return|drawdown|dd)\b\s*(?:of|was|is|were|at|=|:)?\s*-?\d|\b(?:made|makes|lost|loses?) money\b|\b(?:it|this|that) (?:works?|worked)\b|\d+(?:\.\d+)?\s*%\s*(?:annual\s+|total\s+)?returns?\b/i;
+
+/** Why a standing rule cannot be kept, or null when it can. A rule may name metrics to show, never a result. Pure. */
+export function refusedRule(text: string): string | null {
+  const t = text.trim();
+  if (t.length < 8 || t.length > MAX_LESSON) return refusedLesson(t);
+  return STATES_RESULT.test(t) ? "A standing rule can say how to work, not what a test found. The agent must not carry results between chats." : null;
+}
+
+/** The user's standing rules, newest first, each marked so the model reads it as one. */
+export function standingLessons(lessons: (Lesson & { always?: boolean })[]): string[] {
+  return lessons.filter((l) => l.always).slice(0, MAX_STANDING).map((l) => `Standing rule: ${l.text}`);
+}
