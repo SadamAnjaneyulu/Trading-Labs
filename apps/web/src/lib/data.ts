@@ -181,6 +181,8 @@ export async function listCheckedRuns() {
     orderBy: { createdAt: "desc" }, take: 30, select: { id: true, label: true, createdAt: true },
   });
   return rows.map((r) => ({ id: r.id, title: runTitle(r.label), at: r.createdAt.toISOString().slice(0, 10) }));
+}
+
 /** What the Desk reads from the last week's runs: counts of each step passed, and the runs that wait on a choice. Summaries are read here and not sent on. */
 export async function weekOfRuns(now = Date.now()) {
   const userId = await requireUserId();
