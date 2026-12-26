@@ -843,7 +843,8 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
 /** The option settings the model sent, flat or as a card keeps them under params. Only a hand edit of the card is kept from them. */
 const optionArgs = (args: unknown) => {
   const a = (args ?? {}) as Record<string, unknown>;
-  return { ...((a.params ?? {}) as Record<string, unknown>), ...Object.fromEntries(Object.entries(a).filter(([k]) => k !== "params")) };
+  // A card keeps every setting under params, where a hand edit lands, so those win over the copy beside them.
+  return { ...Object.fromEntries(Object.entries(a).filter(([k]) => k !== "params")), ...((a.params ?? {}) as Record<string, unknown>) };
 };
 
 /** An option buy as a card. Its settings come from the user's words and hand edits; the rest are desk defaults, named so. */
@@ -863,7 +864,7 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
-    notTested: [...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    notTested: [...notTested(words, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };
@@ -999,7 +1000,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       if (ALL_STOCKS.test(a.symbol)) {
         const p = params as Record<string, unknown>, bar = barMinutes(a.timeframe);
-        if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180)
+        if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180 || (p.gap_filter ?? "none") !== "none")
           throw new ToolInputError("Testing all stocks works for one rule so far: the opening range breakout on NSE, stop at the other side of the range, target a multiple of that risk, closed the same day. Other rules run on one instrument.");
         // Dates, code and cost settings are not carried to the runners, so they are refused rather than dropped.
         const dropped = [a.start && "a start date", a.end && "an end date", a.is_end && "your own in sample split", code && "code", a.execution && Object.keys(a.execution).length > 0 && "your own cost or size settings", a.hours && a.hours !== INDIA_HOURS && "other trading hours"].filter(Boolean);
@@ -1325,6 +1326,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (a.range_minutes % a.signal_minutes) throw new ToolInputError("The break bars must divide the opening range.", "Not run: the bars that judge the break must divide the opening range.");
       const inst = { market: "nse", symbol: a.underlying };
       const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
+      // One test at a time per instrument, as for test_idea, so two chats never set two splits.
+      return takeTurn(ctx, inst, async () => {
       let lock = await lockStart(ctx.userId, inst);
       if (!lock) {
         const found = resolveSeries({ ...inst, timeframe: "1m" }, (await engine.lakeHoldings()).series);
@@ -1336,6 +1339,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         // The newest 30% of the calendar, or the months the user asked for. Every later idea on the index uses it too.
         lock = months ? monthsBefore(stored.last.slice(0, 10), months) : new Date(first + 0.7 * (last - first)).toISOString().slice(0, 10);
         await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${lock}T00:00:00Z`), reason: months ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
+        // Only a split that is stored may be used: another write may have set an earlier one.
+        lock = await lockStart(ctx.userId, inst);
+        if (!lock) throw new ToolInputError("The held back days could not be set, so nothing ran. Ask again.");
       }
       const before = await searchSize(ctx.userId, inst);
       const rule = { ...a, lot: OPTION_LOT[a.underlying], held_back_from: lock, read_held_back: false };
@@ -1357,6 +1363,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         data: { kind: "option_test", id: runId, status: "queued", held_back_from: lock },
         runId,
       };
+      });
     }
     case "get_option_idea": {
       const a = parse(name, args);

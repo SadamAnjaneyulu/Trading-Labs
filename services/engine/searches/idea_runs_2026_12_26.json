@@ -1,7 +1,7 @@
 {
  "jobs": [
   {
-   "name": "NIFTY ATM option buy on a 5 minute range break, 1 minute close",
+   "name": "NIFTY ATM option buy on a 5 minute range break, 1 minute close (exits counted from the fill minute)",
    "kind": "option_orb",
    "rule": {
     "underlying": "NIFTY",
