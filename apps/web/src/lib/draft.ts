@@ -68,7 +68,7 @@ export const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)
 const HOLD_BACK = /out[\s-]of[\s-]sample|\boos\b|\bhel[dl]?[\s-]?back|\bhold(?:ing)?[\s-]?(?:back|out)|\bunseen\b|\bfor\s+(?:the\s+)?(?:testing|validation|test)\b/i;
 const CALENDAR = /\b(19|20)\d\d\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|(?<![:\d])\d{1,2}[/-]\d{1,2}(?![:\d])/i;
 /** The parts of the words that say how many days to hold back, with no calendar date in them. */
-const holdBackClauses = (words: string) => words.split(/[.;,\n]+|\band\b/i).filter((c) => HOLD_BACK.test(c) && !CALENDAR.test(c));
+const holdBackClauses = (words: string) => words.split(/(?<!\d)\.|\.(?!\d)|[;,\n]+|\band\b/i).filter((c) => HOLD_BACK.test(c) && !CALENDAR.test(c));
 /**
  * Whether the words give dates for the test. "Keep the newest 2 years for out of sample" asks for held back days, not
  * an end date: read as one, it cut the test short and then held back the newest 30% of what was left.

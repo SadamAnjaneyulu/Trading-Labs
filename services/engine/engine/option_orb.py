@@ -217,11 +217,13 @@ def signal(rule: Rule, d: Day, prev_close: float | None) -> dict | None:
     return None
 
 
-def index_exit(rule: Rule, d: Day, s: dict) -> tuple[int, str]:
-    """(the minute to sell the option, why): the minute after the index reaches the stop or target, else exit_time."""
+def index_exit(rule: Rule, d: Day, s: dict, held_from: int | None = None) -> tuple[int, str]:
+    """(the minute to sell the option, why): the minute after the index reaches the stop or target, else exit_time.
+    Only minutes from held_from (the minute the option was bought, by default the entry minute) count."""
     last = rule.exit_minute()
     call = s["side"] == "C"
-    for i in np.flatnonzero((d.minute >= s["entry_minute"]) & (d.minute < last)):
+    start = s["entry_minute"] if held_from is None else held_from
+    for i in np.flatnonzero((d.minute >= start) & (d.minute < last)):
         hit_stop = d.l[i] <= s["stop"] if call else d.h[i] >= s["stop"]
         hit_target = d.h[i] >= s["target"] if call else d.l[i] <= s["target"]
         if hit_stop or hit_target:
@@ -282,7 +284,7 @@ def run(rule: Rule, days: list[Day], expiries: list[date], load_expiry) -> dict:
             book.skip("no option price at the entry minute")
             continue
         strike, (paid, bought_at) = min(priced, key=lambda x: (abs(x[0] - s["signal_close"]), x[0]))
-        out_minute, why = index_exit(rule, d, s)
+        out_minute, why = index_exit(rule, d, s, bought_at)
         sold = _exit_price(legs[(strike, s["side"])], max(out_minute, bought_at + 1))
         if sold is None:
             book.skip("no option price to sell")
