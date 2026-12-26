@@ -158,9 +158,10 @@ export async function getStrategyRun(strategyId: string) {
 export const RUNS_PAGE = 25;
 
 /** Stored runs, newest first. Page numbers start at 1. Deleted ones have a list of their own. */
-export async function listSearchRuns(page: number, deleted = false) {
+export async function listSearchRuns(page: number, deleted = false, find = "") {
   const userId = await requireUserId();
-  const where = { userId, deletedAt: deleted ? { not: null } : null };
+  const words = find.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  const where = { userId, deletedAt: deleted ? { not: null } : null, AND: words.map((w) => ({ label: { contains: w, mode: "insensitive" as const } })) };
   const [total, rows, removed] = await Promise.all([
     db.searchRun.count({ where }),
     db.searchRun.findMany({

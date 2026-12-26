@@ -21,7 +21,13 @@ function Spark({ line }: { line: number[] }) {
 function Tests({ g }: { g: Row["glance"] }) {
   if (!g?.steps) return <span className="text-mute">Not run</span>;
   const all = g.passed === g.steps;
-  return <span className={`inline-block rounded-[4px] px-2 py-0.5 text-label font-medium ${g.failed ? "bg-loss-soft text-loss" : all ? "bg-gain-soft text-gain" : "bg-raise text-dim"}`}>{g.passed} of {g.steps} passed</span>;
+  const tone = g.failed ? "bg-loss-soft text-loss" : all ? "bg-gain-soft text-gain" : "bg-caution/15 text-caution";
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-label">
+      <span aria-hidden className={`grid size-5 place-items-center rounded-full text-caption font-bold ${tone}`}>{g.failed ? "✕" : all ? "✓" : "!"}</span>
+      <span className={g.failed ? "text-loss" : "text-dim"}><span className="num">{g.passed}</span> of <span className="num">{g.steps}</span> passed</span>
+    </span>
+  );
 }
 
 /** Stored runs with the figures of the one version tested. A search shows how many versions it had and names none. */

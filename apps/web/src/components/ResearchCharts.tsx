@@ -25,7 +25,6 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
       <Kpi label="Daily VaR · 95%" value={pct01(data.var,2)} note="Historical loss threshold" />
       <Kpi label="Expected shortfall" value={pct01(data.es,2)} note="Average loss in the lower tail" />
     </div>
-    <p className="hint">VaR and shortfall use daily returns on starting capital. With fewer than 100 days the worst 5% can be just a handful of observations.</p>
     <div className="grid gap-5 lg:grid-cols-2">
       <LinePlot area title={"Profit and loss, "+currency} labels={labels} values={points.map(p => p.equity)} hint="Look for long flat stretches or gains concentrated in a few days." />
       <LinePlot title="Drawdown" percent area tone="second" labels={labels} values={points.map(p => p.drawdown)} hint="Depth measures loss from the prior peak. Width shows how long recovery took." />
@@ -37,7 +36,6 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
           <div key={h.low} className={`flex-1 ${h.high <= 0 ? "bg-loss/70" : h.low >= 0 ? "bg-gain/70" : "bg-dim"}`}
             style={{ height: pct01(h.count/highest,3) }} title={`${pct01(h.low,2)} to ${pct01(h.high,2)} · ${h.count} days`} />)}</div>
         <div className="num flex justify-between text-xs text-mute"><span>{pct01(histogram[0].low,2)}</span><span>{pct01(histogram.at(-1)?.high,2)}</span></div>
-        <p className="hint mt-2">The left tail shows unusually bad days. Tall bars mean more observations in that range.</p>
       </div>
     </div>
     <h3 className="font-semibold">Monthly returns · fixed capital</h3>
@@ -47,7 +45,6 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
         return <td key={i} className="num" style={v ? { backgroundColor: `color-mix(in srgb, var(--color-${v > 0 ? "gain" : "loss"}) ${Math.min(45, 8 + Math.abs(v) * 500).toFixed(0)}%, transparent)` } : {}}>{v == null ? "—" : pct01(v,2)}</td>;
       })}</tr>)}</tbody>
     </table></div>
-    <p className="hint">First and last months may be partial. A missing month has no calendar coverage. Stronger colour means a bigger move.</p>
   </div>;
 }
 
@@ -62,12 +59,10 @@ function RegimeView({ data }: { data: RegimeChart }) {
     </div>
     <LinePlot title="Session close" labels={labels} values={points.map(p => p.price)} />
     <div className="flex h-6 overflow-hidden rounded-[4px]">{points.map(p => <div key={p.label} className={`flex-1 ${p.regime === "Range" ? "bg-text" : p.regime === "Mixed" ? "bg-line-strong" : p.regime === "Uptrend" ? "bg-gain" : "bg-loss"}`} title={p.label+" · "+p.regime} />)}</div>
-    <p className="hint">Green is an uptrend, red a downtrend, grey mixed conditions, and the strongest shade (black on light, white on dark) a range. The last session may be incomplete.</p>
     <div className="grid gap-5 md:grid-cols-2">
       <LinePlot title="Directional efficiency" percent labels={labels} values={points.map(p => p.efficiency)} />
       <LinePlot title="Annualized volatility" percent labels={labels} values={points.map(p => p.volatility)} />
     </div>
-    <p className="hint">Efficiency divides absolute net log movement by total absolute log movement. At most 20% is called range and at least 50% is called trending. These thresholds are exploratory. High volatility can occur in either state. Test any rule on later sessions before using it to choose a strategy.</p>
   </div>;
 }
 

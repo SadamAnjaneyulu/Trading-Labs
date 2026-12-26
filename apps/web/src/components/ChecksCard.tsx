@@ -70,15 +70,25 @@ export function Pane({ title, aside, children, className = "" }: { title: string
   );
 }
 
+/** The stress step's figures. Runs store them as metrics, or only as the two checks it is judged on. */
+export function stressFigures(r: ChecksView): { return_pct: number | null; profit_factor: number | null; profit_factor_infinite?: boolean } | null {
+  const st = r.steps.find((s) => s.key === "stress");
+  if (!st || st.status === "not_run") return null;
+  if (st.metrics) return st.metrics;
+  const ret = st.checks.find((c) => c.name === "return_pct"), pfc = st.checks.find((c) => c.name === "profit_factor");
+  if (!ret && !pfc) return null;
+  return { return_pct: ret?.value ?? null, profit_factor: pfc?.value ?? null, profit_factor_infinite: pfc?.infinite };
+}
+
 type Doubt = { tone: Tone; name: string; line: string; value: string };
 
 /** Ways this result could be luck or a fluke, each read from the run's own numbers. Nothing is listed that the run did not measure. */
 export function doubts(r: ChecksView): Doubt[] {
   const out: Doubt[] = [];
   const m = r.report.metrics;
-  const stress = r.steps.find((s) => s.key === "stress");
-  if (stress?.metrics) {
-    const x = stress.metrics, base = m.return_pct ?? 0, after = x.return_pct ?? 0;
+  const stress = r.steps.find((s) => s.key === "stress"), x = stressFigures(r);
+  if (stress && x) {
+    const base = m.return_pct ?? 0, after = x.return_pct ?? 0;
     const tone: Tone = stress.status === "fail" || after <= 0 ? "loss" : base > 0 && after < base / 2 ? "caution" : "gain";
     out.push({ tone, name: "Costs", line: `At ${r.stress_multiple || 2} times the costs, return is ${pct(after, 2)} and profit factor ${pf(x.profit_factor, x.profit_factor_infinite)}.`, value: pf(x.profit_factor, x.profit_factor_infinite) });
   }

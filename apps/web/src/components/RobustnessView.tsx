@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { checksVerdict, examReady } from "@/lib/checks";
 import { num, pct, pf } from "@/lib/format";
-import { CheckTiles, doubts, Pane, REGIMES, STATUS_WORD, type ChecksView } from "./ChecksCard";
+import { CheckTiles, doubts, Pane, REGIMES, STATUS_WORD, stressFigures, type ChecksView } from "./ChecksCard";
 import { Verdict } from "./ui";
 
 const TONE: Record<string, string> = { gain: "bg-gain", loss: "bg-loss", caution: "bg-caution", mute: "bg-line-strong" };
@@ -20,7 +20,7 @@ export function RobustnessView({ r, runId }: { r: ChecksView; runId: string }) {
   ];
   const costRows = [
     { name: "Costs as run", x: m },
-    ...(stress?.metrics ? [{ name: `Costs times ${r.stress_multiple || 2}`, x: stress.metrics }] : []),
+    ...(stressFigures(r) ? [{ name: `Costs times ${r.stress_multiple || 2}`, x: { ...stressFigures(r)!, ...(stress?.metrics ?? {}) } }] : []),
   ];
   const pfTop = Math.max(1.5, ...costRows.map((c) => c.x.profit_factor ?? 0));
   const regimes = Object.entries(r.report.regimes?.rows ?? {});
@@ -77,7 +77,7 @@ export function RobustnessView({ r, runId }: { r: ChecksView; runId: string }) {
                   <td className="num">{num(x.sharpe)}</td>
                   <td className="num">{pct(x.win_rate)}</td>
                   <td className="num">{pct(x.max_drawdown_pct, 2)}</td>
-                  <td className="num">{x.total_trades}</td>
+                  <td className="num">{x.total_trades ?? "n/a"}</td>
                 </tr>
               ))}
             </tbody>
