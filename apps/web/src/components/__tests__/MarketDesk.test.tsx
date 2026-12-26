@@ -92,7 +92,7 @@ it("opens a live US ticker on the Day view with its own price feed", () => {
   show("/app/markets", "at=us:AMD");
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("AMD");
   expect(fetch).toHaveBeenCalledWith("/api/live/bars?venue=us&product=stock&symbol=AMD", expect.anything());
-  expect(fetch).toHaveBeenCalledWith("/api/live/usquote?product=stock&symbol=AMD", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/live/bars?venue=us&product=stock&symbol=AMD&quote=1", expect.anything());
   const list = within(screen.getByRole("complementary", { name: "Instruments" }));
   expect(list.getByRole("button", { name: /^US stocks/ }).getAttribute("aria-expanded")).toBe("true");
   expect(list.getByRole("link", { name: "AMD" }).getAttribute("aria-current")).toBe("true");
