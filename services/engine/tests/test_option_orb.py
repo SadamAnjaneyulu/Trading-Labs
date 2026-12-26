@@ -90,3 +90,10 @@ def test_bad_settings_are_refused():
 def test_charges_match_the_published_rates():
     # Rs 40 brokerage on a 65 lot, fees on 100 points traded, STT on the 60 sold, stamp on the 40 bought.
     assert charges(40, 60, 65) == pytest.approx((40 / 65 + 0.0003553 * 100 + 0.000001 * 100) * 1.18 + 0.0015 * 60 + 0.00003 * 40)
+
+
+def test_a_late_fill_counts_only_the_minutes_it_was_held():
+    rows = BREAK_UP[:11] + [(11, 104, 104, 98, 104)] + flat(12, 375, 104)   # the stop is reached at minute 11
+    s = signal(Rule(), day(D0, rows), 99.0)
+    assert index_exit(Rule(), day(D0, rows), s) == (12, "stop")
+    assert index_exit(Rule(), day(D0, rows), s, held_from=12) == (Rule().exit_minute(), "session_end")

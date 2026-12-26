@@ -51,15 +51,17 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
   // Typing "run it" is not agreeing to a smaller idea than the one asked for. Only the button on the card says that.
   const asked = [...new Set(cards.flatMap((c) => (c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template, (c.args.params ?? {}) as Record<string, unknown>) : [])))];
   if (asked.length) return { ok: true, text: `**Nothing ran.** This test cannot hold part of your idea: ${asked.join("; ")}. Running without it would test a different idea. Press "Run without these" on the card if you want that, or change the rule.`, providers: [], steps: [] };
-  const steps: AgentStep[] = [], failed: string[] = [];
+  const steps: AgentStep[] = [], failed: string[] = [], started: string[] = [];
   for (const c of cards) {
     if (await stopped()) return { ok: false, error: STOPPED, steps };
     const r = await runCard(userId, chatId, c.id, live);
     steps.push(...r.steps);
     if (r.ok && !r.steps.some((s) => s.ok)) failed.push(`${String(c.args.symbol)}: ${r.text}`);
+    // A test on GitHub Actions has no result to show yet: what started is its answer.
+    else if (r.ok && c.tool === "test_option_idea") started.push(r.text);
   }
   const results = codeAnswer(steps);
-  return { ok: true, text: results ? leftOut(cards.flatMap((c) => c.notTested)) + results : failed.join("\n\n"), providers: [], steps };
+  return { ok: true, text: [results ? leftOut(cards.flatMap((c) => c.notTested)) + results : "", ...started, ...failed].filter(Boolean).join("\n\n"), providers: [], steps };
 }
 
 /**

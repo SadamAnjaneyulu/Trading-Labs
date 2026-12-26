@@ -59,6 +59,7 @@ describe("a held back length is not an end date", () => {
   it("reads 2 years out of sample as held back days, and real dates as dates", () => {
     expect(datesSaid(HOLD)).toBe(false);
     expect(heldBackAsked(HOLD)).toBe(24);
+    expect(heldBackAsked("Keep the newest 1.5 years for out of sample.")).toBe(18);
     expect(datesSaid("test from 2021 and keep 2 years for out of sample")).toBe(true);
     expect(datesSaid("out of sample from Jan 2024")).toBe(true);
   });
@@ -89,5 +90,14 @@ describe("an option buy", () => {
     expect(params(c)).toMatchObject({ underlying: "NIFTY", range_minutes: 5, target_r: 1.5 });
     expect(c.problems).toEqual([]);
     expect(c.notTested.join(" ")).toMatch(/filled in: signal minutes/);
+  });
+  it("names a condition the option test cannot hold", async () => {
+    const c = (await runTool(chat(`${OPTION} Only when above VWAP.`), "test_option_idea", {})).data as Card;
+    expect(c.notTested.join(" ")).toMatch(/vwap/i);
+  });
+  it("keeps the index changed by hand on the card", async () => {
+    const ctx = { ...chat(OPTION), edited: ["params.underlying"], cardId: "c1" };
+    const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { underlying: "BANKNIFTY" } })).data as Card;
+    expect(params(c).underlying).toBe("BANKNIFTY");
   });
 });
