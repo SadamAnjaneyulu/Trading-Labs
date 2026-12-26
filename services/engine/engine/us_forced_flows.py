@@ -289,9 +289,11 @@ class Daily:
     level: np.ndarray       # front future close, for costs (carried forward)
 
 
-def load_daily(sym: str, rf: dict[date, float]) -> Daily:
+def load_daily(sym: str, rf: dict[date, float], until: date | None = None) -> Daily:
     ds, _, adj = yahoo_daily(ETF[sym])
-    if sym == "GC":
+    if until is not None:
+        cut_at = until
+    elif sym == "GC":
         cut_at = ds[int(len(ds) * GOLD_SHARE)]          # dates only
     else:
         cut_at = CUT_US
@@ -299,6 +301,7 @@ def load_daily(sym: str, rf: dict[date, float]) -> Daily:
     ds, adj = [ds[i] for i in keep], adj[keep]
     fd, fc, _ = yahoo_daily(FUT[sym])
     fmap = {d: v for d, v in zip(fd, fc) if d < cut_at}
+
     lv, cur = [], np.nan
     for d in ds:
         cur = fmap.get(d, cur)
@@ -532,9 +535,74 @@ def _clean(x):
     return x
 
 
+# ------------------------------------------------------------------ held back exam (Anji's yes, 26 Dec 2026)
+EXAM_END = date(2026, 12, 24)        # first day not read: the desk's stored data ends 2026-12-23
+EXAM_VERSIONS = ("H2 ES month end rebalancing, every month", "H2 ES month end rebalancing, bigger half of signals",
+                 "H3 ES turn of month, reversal days, only after a falling week")
+# Fixed before the exam run: a version HELD if, on trades entered on or after CUT_US, its mean net return per trade
+# is above zero and its profit factor is above 1. It is PROVEN only if also the one sided p of the mean net return
+# is below 0.05 / 3. Same rules and costs as the built on run; the median for the bigger half uses all earlier months.
+
+
+def run_exam() -> dict:
+    rf = load_rf()
+    dd = load_daily("ES", rf, until=EXAM_END)
+    bd, _, ba = yahoo_daily("IEF")
+    sd_, _, sa = yahoo_daily("SPY")
+    bond = {d: v for d, v in zip(bd, ba) if d < EXAM_END}
+    eq = {d: v for d, v in zip(sd_, sa) if d < EXAM_END}
+    months = month_index(dd.dates)
+    sig = []
+    for i, m in enumerate(months):
+        if i == 0:
+            continue
+        prev_T, T = months[i - 1][-1], m[-1]
+        e = T - 4
+        d0, d1 = dd.dates[prev_T], dd.dates[e]
+        if d0 not in bond or d1 not in bond or d0 not in eq or d1 not in eq:
+            continue
+        rs, rb = eq[d1] / eq[d0] - 1, bond[d1] / bond[d0] - 1
+        w = 0.6 * (1 + rs) / (0.6 * (1 + rs) + 0.4 * (1 + rb))
+        sig.append((e, T, w - 0.6))
+    every = [(e, T, -1.0 if s > 0 else 1.0) for e, T, s in sig if s != 0]
+    big, past = [], []
+    for e, T, s in sig:
+        if len(past) >= 24 and abs(s) >= np.median(past) and s != 0:
+            big.append((e, T, -1.0 if s > 0 else 1.0))
+        past.append(abs(s))
+    fall = []
+    for m in months:
+        T = m[-1]
+        e = T - (settle_lag(dd.dates[T]) + 1)
+        if e - 5 >= 0 and np.prod(1 + dd.ret[e - 4: e + 1]) - 1 < 0:
+            fall.append((e, T - 1, 1.0))
+    out = {}
+    for name, legs in zip(EXAM_VERSIONS, (every, big, fall)):
+        built = [x for x in legs if dd.dates[x[0]] < CUT_US]
+        held = [x for x in legs if dd.dates[x[0]] >= CUT_US and x[1] < len(dd.dates)]
+        sub = Daily(dd.dates, dd.ret, dd.level)
+        b = score("", sub, "ES", built)
+        h = score("", sub, "ES", held)
+        nets = [hold(dd, "ES", a, c, s)[1] for a, c, s in held]
+        m_, t_ = nw_t(nets) if len(nets) >= 3 else (float("nan"), float("nan"))
+        one = float(0.5 * math.erfc(t_ / math.sqrt(2))) if math.isfinite(t_) else None
+        pf = h["metrics"]["profit_factor"]
+        held_ok = bool(nets and float(np.mean(nets)) > 0 and pf is not None and pf > 1)
+        out[name] = {"built_on": b, "held_back": h,
+                     "held_back_window": {"first_entry": dd.dates[held[0][0]].isoformat() if held else None,
+                                          "last_exit": dd.dates[held[-1][1]].isoformat() if held else None},
+                     "sides": [("long" if s > 0 else "short") for _, _, s in held],
+                     "one_sided_p": one, "held": held_ok,
+                     "proven": bool(held_ok and one is not None and one < 0.05 / 3)}
+        print(f"EXAM {name}: " + json.dumps(_clean(out[name])), flush=True)
+    return out
+
+
 def main(argv: list[str]) -> None:
     part = argv[2] if len(argv) > 2 else "all"
     result = {"tries": TRIES, "cut_us": CUT_US.isoformat()}
+    if part == "exam":
+        result["exam"] = run_exam()
     if part in ("all", "intraday"):
         result["H1"] = run_intraday()
     if part in ("all", "daily"):

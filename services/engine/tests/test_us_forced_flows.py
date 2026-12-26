@@ -79,3 +79,12 @@ def test_close_hedging_sign():
     t0 = _tables(60, drift_last=0.0)
     res0 = uf.h1(uf.close_hedging_rows(uf.days_from_tables(t0, t0)), "ES")
     assert abs(res0["versions"]["ES close hedging, entry 15:30 ET, move >= 0.0 x 20 day sd"]["gross"]["mean_bps"]) < 1e-6
+
+
+def test_exam_reads_only_to_exam_end(monkeypatch):
+    monkeypatch.setattr(uf, "yahoo_daily", fake_yahoo)
+    out = uf.run_exam()
+    assert len(out) == 3
+    for v in out.values():
+        assert v["held_back_window"]["first_entry"] >= "2025-07-01"
+        assert v["held_back_window"]["last_exit"] < "2026-12-24"
