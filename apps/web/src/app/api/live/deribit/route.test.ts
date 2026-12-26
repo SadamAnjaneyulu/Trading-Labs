@@ -16,6 +16,12 @@ const summary = [
 
 const request = (query = "base=BTC") => new Request(`https://desk.test/api/live/deribit?${query}`);
 
+/** Order books are paced under Deribit's own get_order_book limit, so let the fake clock run. */
+async function settle<T>(pending: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(10_000);
+  return pending;
+}
+
 function upstream(overrides: Record<string, Response> = {}) {
   const start = Date.parse("2026-12-21T00:00:00Z") / 1000;
   const fetch = vi.fn(async (input: URL) => {
@@ -62,7 +68,7 @@ describe("desk crypto options route", () => {
   it("shares upstream work and preserves the actual snapshot age", async () => {
     const fetch = upstream();
     const { GET } = await import("./route");
-    const responses = await Promise.all([GET(request()), GET(request(`base=BTC&expiry=${expiry}`))]);
+    const responses = await settle(Promise.all([GET(request()), GET(request(`base=BTC&expiry=${expiry}`))]));
     const first = responses[0];
     expect(first.headers.get("Cache-Control")).toBe("private, no-store");
     const data = await first.json();
@@ -91,7 +97,7 @@ describe("desk crypto options route", () => {
       candles: Response.json(null, { status: 500 }),
     });
     const { GET } = await import("./route");
-    const res = await GET(request());
+    const res = await settle(GET(request()));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       books: 0, closes: null,
@@ -119,5 +125,37 @@ describe("desk crypto options route", () => {
     expect(paused.status).toBe(503);
     expect(paused.headers.get("Retry-After")).toBe("20");
     expect(fetch).toHaveBeenCalledTimes(calls);
+  });
+
+  it("keeps order book calls under Deribit's limit of 1 a second with a burst of 5", async () => {
+    const times: number[] = [];
+    const fetch = upstream();
+    const inner = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (input: URL) => {
+      if (input.pathname.endsWith("/get_order_book")) times.push(Date.now());
+      return inner(input);
+    });
+    const { GET } = await import("./route");
+    const res = await settle(GET(request()));
+    expect(res.status).toBe(200);
+    expect((await res.json()).books).toBe(10);
+    expect(times).toHaveLength(10);
+    // Never more than 5 in any one second window.
+    for (const t of times) expect(times.filter((u) => u >= t && u < t + 1_000).length).toBeLessThanOrEqual(5);
+  });
+
+  it("pauses only the order books when Deribit refuses them, and the chain keeps updating", async () => {
+    const fetch = upstream({ get_order_book: Response.json(null, { status: 429 }) });
+    const { GET } = await import("./route");
+    const res = await settle(GET(request()));
+    expect(res.status).toBe(200);
+    expect((await res.json()).books).toBe(0);
+    const books = () => fetch.mock.calls.filter(([url]) => url.pathname.endsWith("/get_order_book")).length;
+    const before = books();
+    expect(before).toBeLessThanOrEqual(4);
+    vi.setSystemTime(now + 16_000);
+    const next = await GET(request());
+    expect(next.status).toBe(200);
+    expect(books()).toBe(before);
   });
 });
