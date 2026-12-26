@@ -49,7 +49,8 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function cardSettings(raw: string): Partial<OptionSettings> {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]) {
-    const m = new RegExp(`^\\s*${escape(OPTION_SHOWN[k])}\\s*\\([^)\\n]*\\)\\s*\\n\\s*([^\\n]+?)\\s*$`, "im").exec(raw);
+    // The newest card wins: a later paste is the user's revision of an earlier one.
+    const m = [...raw.matchAll(new RegExp(`^\\s*${escape(OPTION_SHOWN[k])}\\s*\\([^)\\n]*\\)\\s*\\n\\s*([^\\n]+?)\\s*$`, "gim"))].at(-1);
     if (!m) continue;
     const value = m[1].trim();
     const choice = CHOICES[k]?.find(([, name]) => name.toLowerCase() === value.toLowerCase())?.[0];
@@ -106,8 +107,10 @@ export function readOption(raw: string): Read {
       (s as Record<string, unknown>)[k] = v;
       from[k] = FROM_CARD;
     }
-    // The option test's stop is always the other side of the range, and the card says so.
-    const held = (m: string) => (m === "the target" ? s.target_r !== undefined : m === "how long the opening range is" ? s.range_minutes !== undefined : true);
+    // The card holds a setting only when the words outside it do not ask for another kind, such as a stop in points:
+    // the option test's stop is always the other side of the range and its target is in R.
+    const held = (m: string) => (m === "the target" ? s.target_r !== undefined && (p.target_type === undefined || p.target_type === "r")
+      : m === "how long the opening range is" ? s.range_minutes !== undefined : p.stop_type === undefined);
     missing.splice(0, missing.length, ...missing.filter((m) => !held(m)));
   }
   return { settings: s, from, missing };
