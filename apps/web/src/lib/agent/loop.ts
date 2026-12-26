@@ -33,6 +33,9 @@ import { AI_SETTINGS } from "./settings";
 import { AGENT_TOOLS, fittingSkills, loadSkill, offeredTools, skillOf, startingSkills, useLoaded, guidesFor } from "./skills";
 import type { AgentLive, AgentReply, AgentStep, ChatMessage, Env, Provider, ToolRunner, Words } from "./types";
 
+/** A first code check and two fixes. */
+export const MAX_CODE_CHECKS = 3;
+
 /** Steps that decide nothing: the model looks something up and then goes on. */
 const LOOK_UPS = new Set(["use_skill", "list_market_data", "list_instruments"]);
 
@@ -180,6 +183,12 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
     const [before, after] = steps.filter((s) => !s.ok).slice(-2);
     if (after && before.error === after.error && !steps.some((s) => s.ok))
       return { ok: true, text: refused(steps) ?? `**Nothing ran.** ${after.say ?? plainError(after.error ?? "")}`, providers, steps };
+    // A code check that keeps failing: two fixes are enough, and the user sees why rather than a long silence.
+    const failedChecks = steps.filter((s) => s.ok && s.tool === "check_strategy_code" && (s.result as { ok?: unknown } | undefined)?.ok === false);
+    if (failedChecks.length >= MAX_CODE_CHECKS) {
+      const errors = ((failedChecks.at(-1)!.result as { errors?: unknown }).errors ?? []) as unknown[];
+      return { ok: true, text: `**Nothing ran.** The strategy code failed its check ${failedChecks.length} times, so I stopped. Last errors: ${errors.map(String).join("; ") || "none listed"}.`, providers, steps };
+    }
     // 2. Spec: a card waits for the user, so the model has nothing to add to it.
     if (steps.some((s) => s.ok && isCard(s.result))) return { ok: true, text: CARD_TEXT, providers, steps };
   }

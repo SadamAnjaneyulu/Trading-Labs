@@ -8,6 +8,7 @@ import { agentTools } from "../agentSchema";
 import { estimateTokens } from "../agentTokens";
 import { TOOL_NAMES, type ToolName } from "../research/specs";
 import { COMPARES, DAY_SHAPE } from "../studyAsk";
+import { SKILL_BODIES } from "./skillBodies";
 
 /** Sent with every skill: the look up and the test card are needed in almost every question. */
 export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies readonly ToolName[];
@@ -158,6 +159,25 @@ export function fittingSkills(loaded: SkillId[], checked: boolean): SkillId[] {
 /** The tools to send for the loaded skills. */
 export const offeredTools = (loaded: SkillId[], checked: boolean) => build(fittingSkills(loaded, checked), checked);
 
+/** A skill's instructions from its SKILL.md, sent when it is loaded. */
+export const bodyOf = (skill: SkillId) => SKILL_BODIES[skill]?.body ?? "";
+
+/** Most characters of skill instructions in one request, so the conversation keeps its room on Groq's free plan. */
+export const MAX_SKILL_CHARS = 2_000;
+
+/** The instructions of the skills sent, newest first, as many whole ones as fit. */
+export function skillNotes(skills: SkillId[]): string {
+  const out: string[] = [];
+  let used = 0;
+  for (const s of skills.slice().reverse()) {
+    const body = bodyOf(s);
+    if (!body || used + body.length > MAX_SKILL_CHARS) continue;
+    out.unshift(`[${s} skill]\n${body}`);
+    used += body.length;
+  }
+  return out.join("\n\n");
+}
+
 /** The guides of the skills that are sent, one line each. */
 export const guidesFor = (skills: SkillId[]) =>
   skills.flatMap((s) => {
@@ -185,5 +205,6 @@ export function loadSkill(loaded: SkillId[], args: unknown): string {
   const skill = a?.skill ?? a?.group;
   if (!isSkill(skill)) return `Error: there is no such skill. Skills: ${SKILL_IDS.map((s) => `${s} (${SKILLS[s].purpose})`).join("; ")}.`;
   useLoaded(loaded, skill);
-  return `Loaded: ${SKILLS[skill].tools.join(", ")}. Call them now.`;
+  const body = bodyOf(skill);
+  return `Loaded: ${SKILLS[skill].tools.join(", ")}. Call them now.${body ? `\n${body}` : ""}`;
 }
