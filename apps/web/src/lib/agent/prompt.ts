@@ -52,9 +52,11 @@ export const PAGE_CONTEXT = new Set([
 export const TOOLS = agentTools(AGENT_TOOLS);
 
 /** What a model is sent first: the rules, the day and the chat. */
-export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = [], system = SYSTEM_PROMPT, skills: SkillId[] = [], earlier = ""): WireMessage[] {
+export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: string[] = [], system = SYSTEM_PROMPT, skills: SkillId[] = [], earlier = "",
+  /** What the whole chat has settled (memory.ts). Without it, the rule so far is read from the messages sent. */
+  facts?: string): WireMessage[] {
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
-  const soFar = ruleSoFar(ownWords(chat));
+  const soFar = facts ?? ruleSoFar(ownWords(chat));
   const guides = guidesFor(skills);
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.

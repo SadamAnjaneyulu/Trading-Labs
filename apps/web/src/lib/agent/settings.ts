@@ -15,8 +15,9 @@ export const AI_SETTINGS = {
   maxOutputTokens: 2000,
   /** Groq's free plan allows 8K tokens a minute per model and refuses any single request above that. */
   requestTokens: 7_700,
-  maxInputChars: 9_000,
-  maxMessages: 10,
+  /** What the chat may send before each provider's own token budget cuts it (agentTokens.ts fitMessages): Gemini takes far more than Groq. */
+  maxInputChars: 24_000,
+  maxMessages: 24,
   /** Model calls per question, tool rounds included. Each one uses one free request. */
   maxSteps: 10,
   maxToolChars: 4_000,

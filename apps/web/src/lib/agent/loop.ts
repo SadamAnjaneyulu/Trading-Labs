@@ -26,7 +26,7 @@ import { plainWords, wantsAllStocks } from "../research/setups";
 import { SCOPE_REPLY } from "../agentScope";
 import { cardFromWords, deskRoute, keep } from "./desk";
 import { holdsBack, MODELS_DOWN, FROM_WORDS, NOTHING_RAN, reminderFor, TEST_WORDS, verify } from "./gates";
-import { earlierNote, trimHistory } from "./memory";
+import { earlierNote, settledFacts, trimHistory } from "./memory";
 import { opening } from "./prompt";
 import { callAny, freshHealth, isGemini, metered, NO_KEY, parseArgs, pause, prepare, ProviderError, targets, timeoutFor } from "./providers";
 import { AI_SETTINGS } from "./settings";
@@ -72,7 +72,7 @@ export async function runAgent(history: ChatMessage[], env: Env, runTool: ToolRu
   const loaded = startingSkills(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat[chat.length - 1].content);
   let checked = chat.some((m) => m.role === "assistant" && m.content.includes("check_strategy_code"));
   const now = new Date();
-  const messages = opening(chat, now, page, lessons, undefined, fittingSkills(loaded, checked), earlierNote(history, chat));
+  const messages = opening(chat, now, page, lessons, undefined, fittingSkills(loaded, checked), earlierNote(history, chat), settledFacts(history));
   const providers: Provider[] = [];
   /** What the tools sent back, to check the model's numbers against. */
   const outputs: string[] = [];
@@ -197,7 +197,7 @@ export async function firstDecision(history: ChatMessage[], provider: Provider, 
   if (!t) return { error: "has no key set" };
   const chat = trimHistory(history);
   const loaded = startingSkills(chat.findLast((m) => m.role === "assistant")?.content ?? "", chat.at(-1)?.content);
-  const messages = opening(chat, new Date(), undefined, lessons, system, fittingSkills(loaded, false), earlierNote(history, chat));
+  const messages = opening(chat, new Date(), undefined, lessons, system, fittingSkills(loaded, false), earlierNote(history, chat), settledFacts(history));
   const reminder = reminderFor(history);
   const reading = { words: plainWords(ownWords(history).join("\n")), pasted: pastedRule(history) || undefined, latest: history.at(-1)?.content };
   /** A test is judged by the card it becomes, since that is what the user sees and runs. */

@@ -1,3 +1,4 @@
+import { AI_SETTINGS } from "../agent/settings";
 import { describe, expect, it } from "vitest";
 import type { Card } from "../card";
 import { earlierNote, EARLIER_CHARS, trimHistory } from "../agent/memory";
@@ -46,7 +47,7 @@ describe("memory", () => {
   it("keeps the user's earlier requests in a short note when the chat is cut", () => {
     const history = [
       { role: "user" as const, content: "First ask about BANKNIFTY gaps. ".repeat(20) },
-      { role: "assistant" as const, content: "x".repeat(9_000) },
+      { role: "assistant" as const, content: "x".repeat(AI_SETTINGS.maxInputChars) },
       { role: "user" as const, content: "Now test it" },
     ];
     const kept = trimHistory(history);
