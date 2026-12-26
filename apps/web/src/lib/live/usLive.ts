@@ -109,3 +109,11 @@ export async function usQuote(instrument: UsInstrument): Promise<UsQuote> {
   if (!quote) throw new UsFeedError("Yahoo Finance sent no price.");
   return { ...quote, source: SOURCE };
 }
+
+/** The newest price and the last finished day's close, for a change on the day. Shared for half a minute. */
+export async function usDay(instrument: UsInstrument): Promise<{ price: number; at: number; previous: number | null }> {
+  const { bars, quote } = await yahoo(instrument, "1d", "5d", 30);
+  if (!quote) throw new UsFeedError("Yahoo Finance sent no price.");
+  const done = bars.filter((b) => etDay(b.at) !== etDay(quote.at));
+  return { ...quote, previous: done.at(-1)?.close ?? null };
+}
