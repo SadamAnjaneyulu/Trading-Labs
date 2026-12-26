@@ -56,7 +56,7 @@ export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: 
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
   const soFar = ruleSoFar(ownWords(chat));
   const guides = guidesFor(skills);
-  const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
+  const taught = lessons.length ? ` The user's standing rules and earlier corrections on reading requests, to follow: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
     { role: "system", content: system },
