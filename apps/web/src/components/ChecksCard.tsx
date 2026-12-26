@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 import { EquityCharts, Months } from "./ResultCharts";
 import { Verdict } from "./ui";
 
-const REGIMES: Record<string, string> = {
+export const REGIMES: Record<string, string> = {
   low_vol: "Calm", mid_vol: "Medium volatility", high_vol: "Volatile", trend_up: "Rising trend", trend_down: "Falling trend",
 };
 
@@ -58,7 +58,7 @@ function Mark({ tone }: { tone: Tone }) {
 }
 
 /** A titled pane: the heading on the left, a short reading on the right. */
-function Pane({ title, aside, children, className = "" }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Pane({ title, aside, children, className = "" }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={`min-w-0 rounded-[var(--r-pane)] border border-line bg-panel ${className}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3">
@@ -139,18 +139,57 @@ function stages(r: ChecksView, ready: boolean) {
     { name: "Final exam", sub: !exam ? "not run" : ready ? "your choice" : exam.status === "not_run" ? "locked" : STATUS_WORD[exam.status], tone: exam ? stepTone(exam, ready) : "mute", now: ready },
   ];
 }
-const STATUS_WORD: Record<CheckStep["status"], string> = { pass: "passed", fail: "failed", not_run: "not run", not_measured: "not measured", contaminated: "seen before" };
+export const STATUS_WORD: Record<CheckStep["status"], string> = { pass: "passed", fail: "failed", not_run: "not run", not_measured: "not measured", contaminated: "seen before" };
+
+/** The six checks as tiles, with the next button under the step where the run stopped. */
+export function CheckTiles({ r, action, label = true }: { r: ChecksView; action?: React.ReactNode; label?: boolean }) {
+  const ready = examReady(r), stoppedAt = ready ? r.steps.length - 1 : r.steps.findLastIndex((s) => s.status !== "not_run");
+  const passed = r.steps.filter((s) => s.status === "pass").length;
+  return (
+    <section className="rounded-[var(--r-pane)] border border-line bg-panel">
+      <div className="flex items-baseline justify-between gap-4 border-b border-line px-4 py-3">
+        <h3 className="text-title font-semibold">Checks</h3>
+        <span className="num text-label text-mute">{passed} of {r.steps.length} passed</span>
+      </div>
+      <ol className="-mb-px -mr-px grid @xl:grid-cols-2 @4xl:grid-cols-3">
+        {r.steps.map((s, i) => {
+          const tone = stepTone(s, ready), cs = tileChecks(s), quiet = (ready && s.key === "held_back") || s.status === "not_run";
+          return (
+            <li key={s.key} className="flex gap-3 border-b border-r border-line px-4 py-3">
+              <Mark tone={tone} />
+              <div className="min-w-0">
+                <b className={`block text-body font-semibold ${tone === "mute" ? "text-mute" : ""}`}><span className="sr-only">{i + 1}. </span>{STEP_NAMES[s.key]}</b>
+                {quiet || !cs.length ? (
+                  <span className="num block text-label text-dim">{ready && s.key === "held_back" ? "Your choice" : s.status === "not_run" ? "Not run" : STATUS_WORD[s.status]}</span>
+                ) : cs.map((c, k) => (
+                  <span key={c.name} className={`num block ${k ? "text-caption" : "text-label"} ${c.status === "fail" ? "text-loss" : k ? "text-mute" : "text-dim"}`}>{shortCheck(c)}</span>
+                ))}
+                {s.status === "fail" && r.go_past?.includes(s.key) && <span className="block text-caption text-caution">You went on</span>}
+                {s.note && !quiet && <span className="block text-caption text-mute">{s.note}</span>}
+                {r.exam && s.key === "held_back" && <span className="num block text-caption text-mute">{examLine(r.exam)}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {action && stoppedAt >= 0 && (
+        <div className="border-t border-line px-4 py-3">
+          {label && <p className="mb-2 text-label font-medium text-dim">{STEP_NAMES[r.steps[stoppedAt].key]}</p>}
+          {action}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** The tests in order, then every metric and the charts of one version. A stored run and the agent's answer both show this. */
 export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.ReactNode; sat?: "pass" | "fail" | null }) {
-  // The button sits under the last step that ran, which is where the run stopped. The final exam has its choices on its own step.
-  const ready = examReady(r), stoppedAt = ready ? r.steps.length - 1 : r.steps.findLastIndex((s) => s.status !== "not_run");
+  const ready = examReady(r);
   const m = r.report.metrics;
   const own = checksVerdict(r);
   // The exam is a run of its own, so the run it came from says how it went.
   const line = sat && ready ? { bad: own.bad || sat === "fail", text: `${own.text.replace(" The final exam has not been taken.", "")} It ${sat === "pass" ? "passed" : "failed"} its final exam.` } : own;
   const held = r.steps.at(-1)?.metrics, after = r.exam ? "Exam days" : "Held back";
-  const passed = r.steps.filter((s) => s.status === "pass").length;
   const signed = (v: number | null | undefined, dp = 2) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(dp)}%`);
   const money = (v: number | null | undefined) => (v == null ? "" : v > 0 ? "text-gain" : v < 0 ? "text-loss" : "");
   const strip: { label: string; value: string; tone?: string; foot?: string }[] = [
@@ -208,39 +247,7 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
         ))}
       </ol>
 
-      <section className="rounded-[var(--r-pane)] border border-line bg-panel">
-        <div className="flex items-baseline justify-between gap-4 border-b border-line px-4 py-3">
-          <h3 className="text-title font-semibold">Checks</h3>
-          <span className="num text-label text-mute">{passed} of {r.steps.length} passed</span>
-        </div>
-        <ol className="-mb-px -mr-px grid @xl:grid-cols-2 @4xl:grid-cols-3">
-          {r.steps.map((s, i) => {
-            const tone = stepTone(s, ready), cs = tileChecks(s), quiet = (ready && s.key === "held_back") || s.status === "not_run";
-            return (
-              <li key={s.key} className="flex gap-3 border-b border-r border-line px-4 py-3">
-                <Mark tone={tone} />
-                <div className="min-w-0">
-                  <b className={`block text-body font-semibold ${tone === "mute" ? "text-mute" : ""}`}><span className="sr-only">{i + 1}. </span>{STEP_NAMES[s.key]}</b>
-                  {quiet || !cs.length ? (
-                    <span className="num block text-label text-dim">{ready && s.key === "held_back" ? "Your choice" : s.status === "not_run" ? "Not run" : STATUS_WORD[s.status]}</span>
-                  ) : cs.map((c, k) => (
-                    <span key={c.name} className={`num block ${k ? "text-caption" : "text-label"} ${c.status === "fail" ? "text-loss" : k ? "text-mute" : "text-dim"}`}>{shortCheck(c)}</span>
-                  ))}
-                  {s.status === "fail" && r.go_past?.includes(s.key) && <span className="block text-caption text-caution">You went on</span>}
-                  {s.note && !quiet && <span className="block text-caption text-mute">{s.note}</span>}
-                  {r.exam && s.key === "held_back" && <span className="num block text-caption text-mute">{examLine(r.exam)}</span>}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        {action && stoppedAt >= 0 && (
-          <div className="border-t border-line px-4 py-3">
-            <p className="mb-2 text-label font-medium text-dim">{STEP_NAMES[r.steps[stoppedAt].key]}</p>
-            {action}
-          </div>
-        )}
-      </section>
+      <CheckTiles r={r} action={action} />
 
       <dl className="grid grid-cols-2 overflow-hidden rounded-[var(--r-pane)] border border-line bg-panel @xl:grid-cols-3 @5xl:grid-cols-6">
         {strip.map((x, i) => (

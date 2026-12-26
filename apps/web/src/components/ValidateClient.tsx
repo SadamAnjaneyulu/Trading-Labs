@@ -7,17 +7,15 @@ import { num, pct, pct01, pf } from "@/lib/format";
 import { useOutput } from "./Output";
 import { ErrorNote, Kpi } from "./ui";
 
-function Section({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
+function Section({ title, children, shown }: { title: string; children: React.ReactNode; shown: boolean }) {
   return (
-    <section className="panel space-y-4">
-      <div>
-        <h2 className="panel-title mb-1">{title}</h2>
-        <p className="max-w-3xl text-body leading-relaxed text-dim">{intro}</p>
-      </div>
+    <section className="space-y-4 p-5" hidden={!shown} aria-label={title}>
       {children}
     </section>
   );
 }
+
+const TABS = ["Overfitting and luck", "Walk forward", "Cost stress"] as const;
 
 const MATRIX_HINT = "One row per period (for example per day), one column per parameter combination, same rows for every column. An optional first column of dates is ignored.";
 
@@ -51,6 +49,7 @@ function SaveCheck({ strategies, label, pending, onSave }: { strategies: { id: s
 export function ValidateClient({ strategies, all }: { strategies: { id: string; name: string }[]; all: { id: string; name: string }[] }) {
   const { log } = useOutput();
   const [pending, start] = useTransition();
+  const [tab, setTab] = useState(0);
 
   // search matrix (shared by PBO and Reality Check)
   const [matrix, setMatrix] = useState("");
@@ -77,11 +76,14 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
   const [cErr, setCErr] = useState<string | null>(null);
 
   return (
-    <div className="space-y-5">
-      <Section
-        title="Probability of Backtest Overfitting"
-        intro="Combinatorially symmetric cross validation (Bailey, Borwein, Lopez de Prado and Zhu). The history is cut into blocks; for every half used in sample, the best combination is found and ranked out of sample. PBO is how often that winner lands in the bottom half out of sample. Near 0.5 means picking the best backtest is no better than picking at random."
-      >
+    <div className="rounded-[var(--r-pane)] border border-line bg-panel">
+      <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-line px-3">
+        {TABS.map((t, i) => (
+          <button key={t} role="tab" type="button" aria-selected={tab === i} onClick={() => setTab(i)}
+            className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-body font-medium ${tab === i ? "border-accent text-text" : "border-transparent text-dim hover:text-text"}`}>{t}</button>
+        ))}
+      </div>
+      <Section title="Probability of Backtest Overfitting" shown={tab === 0}>
         <label className="field">
           {MATRIX_HINT}
           <textarea className="input num h-40 text-label" value={matrix} onChange={(e) => { setMatrix(e.target.value); setPbo(null); setRc(null); }} placeholder={"2025-01-02,0.0012,-0.0004,0.0021\n2025-01-03,-0.0008,0.0011,-0.0002"} />
@@ -133,11 +135,6 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
           />
         )}
         <h3 className="pt-2 text-body font-semibold">White&apos;s Reality Check on the same search</h3>
-        <p className="max-w-3xl text-body leading-relaxed text-dim">
-          Tests whether the best combination beats zero after accounting for every combination searched. Each column is demeaned so all have
-          zero true return, then whole rows are resampled in stationary bootstrap blocks to keep the dependence between days and between
-          combinations.
-        </p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="field">
             Bootstrap samples
@@ -193,10 +190,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
         {mErr && <ErrorNote>{mErr}</ErrorNote>}
       </Section>
 
-      <Section
-        title="Walk forward efficiency"
-        intro="The average annualised out of sample return divided by the average annualised in sample return, across your folds. Each fold is annualised by its own days, so windows of different length compare. It is undefined when the in sample average is not positive."
-      >
+      <Section title="Walk forward efficiency" shown={tab === 1}>
         <label className="field">
           One fold per line: in sample return, in sample days, out of sample return, out of sample days. Returns as decimals (0.12 = 12%).
           <textarea className="input num h-28 text-label" value={folds} onChange={(e) => setFolds(e.target.value)} placeholder={"0.18,504,0.05,126\n0.22,504,0.09,126"} />
@@ -234,10 +228,7 @@ export function ValidateClient({ strategies, all }: { strategies: { id: string; 
         {wErr && <ErrorNote>{wErr}</ErrorNote>}
       </Section>
 
-      <Section
-        title="Cost and slippage stress"
-        intro="Recomputes the desk metrics after charging an extra cost on every trade of a stored trade list. An edge that disappears after a small extra cost is a different thing from one that holds."
-      >
+      <Section title="Cost and slippage stress" shown={tab === 2}>
         {strategies.length === 0 ? (
           <p className="text-dim">No strategy has a stored trade list yet. Save one in Import trades.</p>
         ) : (
