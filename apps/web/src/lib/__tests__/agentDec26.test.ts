@@ -205,6 +205,8 @@ describe("a pasted card's rows", () => {
     expect(optionSettings(trail).missing).toContain("the stop at the other side of the range");
     const v = (await runTool(chat(vwap), "test_option_idea", {})).data as Card;
     expect(v.notTested?.join(" ")).toMatch(/vwap/i);
+    const lots = (await runTool(chat(PASTED_CARD.replace("nearest expiry, one lot", "nearest expiry, one lot, use two lots instead")), "test_option_idea", {})).data as Card;
+    expect(lots.notTested?.join(" ")).toMatch(/use two lots instead/);
     const plain = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;
     expect(plain.notTested?.join(" ") ?? "").not.toMatch(/Your words ask for/);
   });

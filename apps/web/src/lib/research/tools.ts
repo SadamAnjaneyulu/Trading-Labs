@@ -865,7 +865,9 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
     // A pasted card's own labels, such as Gap and On an expiry day, are not conditions the user asked for.
-    notTested: [...notTested(`${withoutCard(words)}\n${tradeEdit(words)}`, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    // Words typed into the pasted Trade or Stop row are never read as settings, so each is named as not tested.
+    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }),
+      ...(tradeEdit(words) ? tradeEdit(words).split("\n").map((e) => `Not tested, from the card's Trade or Stop row: "${e}". The test buys one lot of the at the money option and stops at the other side of the range.`) : []), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };
