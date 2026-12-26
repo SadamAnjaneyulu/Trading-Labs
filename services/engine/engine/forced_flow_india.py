@@ -64,12 +64,15 @@ def _table(lake: Lake, key: str, columns: list[str], filters: list) -> pa.Table 
     return pq.read_table(io.BytesIO(data), columns=columns, filters=filters)
 
 
-def equity(lake: Lake, symbols: set[str]) -> dict[str, tuple[list[date], np.ndarray]]:
-    """symbol -> (sessions, chained daily gross return close / prev close). EQ wins over BE on the same day."""
+def equity(lake: Lake, symbols: set[str], first: date = date(2019, 1, 1), last: date = CUT
+           ) -> dict[str, tuple[list[date], np.ndarray]]:
+    """symbol -> (sessions, chained daily gross return close / prev close). EQ wins over BE on the same day.
+    Rows from `first` up to but not including `last`."""
     rows: dict[str, dict[date, tuple[str, float]]] = {}
-    for year in range(2019, CUT.year + 1):
+    for year in range(first.year, last.year + 1):
         t = _table(lake, f"nse/equity/year={year}/data.parquet", ["session_date", "symbol", "series", "close", "prev_close"],
-                   [("session_date", "<", CUT), ("symbol", "in", sorted(symbols)), ("series", "in", ["EQ", "BE"])])
+                   [("session_date", ">=", first), ("session_date", "<", last), ("symbol", "in", sorted(symbols)),
+                    ("series", "in", ["EQ", "BE"])])
         if t is None:
             continue
         for r in t.to_pylist():
@@ -194,14 +197,14 @@ def _window(days: list[date], g: np.ndarray, i: int, j: int) -> float:
     return float(np.prod(g[i + 1:j + 1]) - 1)
 
 
-def f1(eq: dict, evs: list[dict], rng: np.random.Generator) -> dict:
+def f1(eq: dict, evs: list[dict], rng: np.random.Generator, groups: dict = GROUPS, rules=("R1", "R2")) -> dict:
     cal, bees = eq["NIFTYBEES"]
     pos = {d: k for k, d in enumerate(cal)}
     cost = 2 * (STOCK_FILL + SLIP_FILL) + 2 * INDEX_FILL
     review_dates = sorted({date.fromisoformat(e["close_of"]) for e in evs})
     out, skipped = {}, []
-    for rule in ("R1", "R2"):
-        for group, sign in GROUPS.items():
+    for rule in rules:
+        for group, sign in groups.items():
             sign = sign if rule == "R1" else -sign
             trades, null_windows = [], []
             for e in (x for x in evs if x["group"] == group):
@@ -393,6 +396,40 @@ def f3_one(md: dict[date, dict[str, float]], name: str, close_of: list[date], rn
     return res
 
 
+# ------------------------------------------------------------------ held back exam (one try, asked for on 26 Dec 2026)
+EXAM = Path(__file__).with_name("data") / "forced_flow_exam_events.json"
+
+
+def exam_events() -> list[dict]:
+    """The one lead from the built on days, fixed before the held back days were read: buy what the funds sold.
+    Nifty 50 exits plus Nifty Next 50 exits that did not move into Nifty 50, pooled, rule R2."""
+    out = []
+    for rel in json.loads(EXAM.read_text())["releases"]:
+        n50_in = set(rel["N50"]["included"])
+        syms = list(rel["N50"]["excluded"]) + [s for s in rel["NN50"]["excluded"] if s not in n50_in]
+        for s in syms:
+            if s not in rel.get("skip", []):
+                out.append({"group": "OUT", "symbol": s, "announced": rel["announced"], "close_of": rel["close_of"]})
+    return out
+
+
+def exam(lake: Lake) -> dict:
+    rng = np.random.default_rng(SEED)
+    evs = exam_events()
+    eq = equity(lake, {e["symbol"] for e in evs} | {"NIFTYBEES"}, first=CUT, last=date(2100, 1, 1))
+    res = f1(eq, evs, rng, groups={"OUT": -1}, rules=("R2",))
+    skipped = res.pop("skipped")
+    r = res["F1 R2 OUT"]
+    r["pass"] = bool(r.get("p", 1) < 0.05 and r.get("mean_net_trade", -1) > 0)
+    cal = eq["NIFTYBEES"][0]
+    by = {}
+    for t in r.get("trades", []):
+        by.setdefault(t["review"], []).append(t["net"])
+    return {"tries": 1, "first": cal[0].isoformat(), "last": cal[-1].isoformat(), "events": len(evs),
+            "skipped": skipped, "by_review": {k: [len(v), float(np.mean(v))] for k, v in by.items()},
+            "results": {"EXAM R2 OUT": r}}
+
+
 # ------------------------------------------------------------------ run
 def coverage(lake: Lake) -> dict:
     out = {}
@@ -466,6 +503,13 @@ def table(res: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     lake = Lake.from_env()
+    if argv and argv[0] == "exam":
+        res = _clean(exam(lake))
+        r = res["results"]["EXAM R2 OUT"]
+        res["results"]["EXAM R2 OUT"]["holm_p"] = r.get("p", 1.0)
+        print(table(res))
+        print("EXAM " + json.dumps(res))
+        return 0
     if argv and argv[0] == "coverage":
         print(json.dumps(coverage(lake), indent=1))
         return 0

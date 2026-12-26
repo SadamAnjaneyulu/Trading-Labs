@@ -35,6 +35,9 @@ jobs:
           if [ "$stage" = "events" ]; then
             python -m engine.forced_flow_events
             python -m engine.forced_flow_india coverage
+          elif [ "$stage" = "exam" ]; then
+            python -m engine.forced_flow_events exam
+            python -m engine.forced_flow_india exam
           else
             python -m engine.forced_flow_india study forced_flow.json
           fi

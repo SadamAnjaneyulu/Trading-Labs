@@ -109,3 +109,17 @@ What the numbers say:
 
 What was not tested: physical settlement unwinds in stock F&O (no stock F&O stored), anchor lock in ends (no allotment
 dates), expiry day margin and settlement rules (only on held back days or too new).
+
+## Held back exam (asked for by the owner on 26 Dec 2026, one try)
+
+Fixed before any held back day was read. The rule is the lead from the built on days, unchanged:
+
+- Stocks: Nifty 50 exits, plus Nifty Next 50 exits that did not move into Nifty 50, pooled
+  (`engine/data/forced_flow_exam_events.json`: the reviews effective 28 Mar 2025, 30 Sep 2025, 30 Mar 2026 and
+  30 Sep 2026; 24 stocks).
+- Trade: buy at the close of the last session before the effective date, sell 5 sessions later; stock minus NIFTYBEES;
+  the same costs.
+- Chance: 2000 placebo draws with the same stocks and length, at random dates in the held back period at least 30
+  sessions from any of the four reviews.
+- Pass: placebo p below 0.05 and mean net return a trade above 0. One try, so no Holm step.
+- Note: from 3 Aug 2026 F&O stocks close by an auction, so the Sep 2026 review closes under a new mechanism.

@@ -22,6 +22,7 @@ RELEASES = ["ind_prs25022019.pdf", "ind_prs28082019.pdf", "ind_prs18022020.pdf",
             "ind_prs20082020.pdf", "ind_prs23022021.pdf", "ind_prs23082021.pdf", "ind_prs24022022_1.pdf",
             "ind_prs01092022.pdf", "ind_prs17022023_1.pdf", "ind_prs17082023.pdf", "ind_prs28022024.pdf",
             "ind_prs23082024.pdf"]
+EXAM_RELEASES = ["ind_prs21022025.pdf", "ind_prs22082025.pdf", "ind_prs23022026.pdf", "ind_prs10082026.pdf"]
 DATES = re.compile(r"effective\s+from\s+([A-Z][a-z]+\s+\d{1,2},\s*\d{4})\s*\(\s*close\s+of\s+([A-Z][a-z]+\s+\d{1,2},\s*\d{4})",
                    re.S)
 HEAD = re.compile(r"(?:^|\n)\s*(?:\*\*)?\s*(?:\d+\)|[a-z]\))\s*(?:\*\*)?\s*(NIFTY\s*50|NIFTY\s*Next\s*50)\b(?!\s*(?:Equal|Value|Arbitrage))",
@@ -65,7 +66,7 @@ def fetch(name: str) -> bytes:
 def main() -> int:
     from pypdf import PdfReader
     results = {}
-    for name in RELEASES:
+    for name in (EXAM_RELEASES if sys.argv[1:] == ["exam"] else RELEASES):
         try:
             pdf = PdfReader(io.BytesIO(fetch(name)))
             text = "\n".join((p.extract_text() or "") for p in pdf.pages[:12])
