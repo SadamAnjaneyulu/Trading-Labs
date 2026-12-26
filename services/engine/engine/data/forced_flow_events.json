@@ -1,0 +1,420 @@
+{
+ "read": "2026-12-26, NSE Indices press releases read in Actions run 51954290259 and checked by hand",
+ "releases": [
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs25022019.pdf",
+   "announced": "2019-02-25",
+   "effective": "2019-03-29",
+   "close_of": "2019-03-28",
+   "N50": {
+    "excluded": [
+     "HINDPETRO"
+    ],
+    "included": [
+     "BRITANNIA"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "ABCAPITAL",
+     "BEL",
+     "BRITANNIA",
+     "LICHSGFIN",
+     "OIL",
+     "SUNTV"
+    ],
+    "included": [
+     "BAJAJHLDNG",
+     "DIVISLAB",
+     "HDFCAMC",
+     "HINDPETRO",
+     "PAGEIND",
+     "UBL"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs28082019.pdf",
+   "announced": "2019-08-28",
+   "effective": "2019-09-27",
+   "close_of": "2019-09-26",
+   "N50": {
+    "excluded": [
+     "IBULHSGFIN"
+    ],
+    "included": [
+     "NESTLEIND"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "ABB",
+     "BHEL",
+     "MRF",
+     "SAIL"
+    ],
+    "included": [
+     "BERGEPAINT",
+     "IBULHSGFIN",
+     "PFC",
+     "PNB"
+    ]
+   },
+   "skip": [
+    "ABB"
+   ],
+   "note": "ABB marked: on account of proposed scheme of arrangement for demerger"
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs18022020.pdf",
+   "announced": "2020-02-18",
+   "effective": "2020-03-27",
+   "close_of": "2020-03-26",
+   "N50": {
+    "excluded": [
+     "YESBANK"
+    ],
+    "included": [
+     "SHREECEM"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "ASHOKLEY",
+     "IBULHSGFIN",
+     "L&TFH",
+     "SHREECEM",
+     "IDEA"
+    ],
+    "included": [
+     "ADANITRANS",
+     "IDBI",
+     "NAUKRI",
+     "LTI",
+     "TORNTPHARM"
+    ]
+   },
+   "skip": [],
+   "use": false,
+   "note": "date moved after the announcement: Nifty 50 brought forward to close of 18 Mar 2020, the rest made void (press releases 16 Mar, 23 Mar, 13 May 2020)"
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs10062020.pdf",
+   "announced": "2020-06-10",
+   "effective": "2020-06-26",
+   "close_of": "2020-06-25",
+   "N50": {
+    "excluded": [],
+    "included": []
+   },
+   "NN50": {
+    "excluded": [
+     "ASHOKLEY",
+     "IBULHSGFIN",
+     "L&TFH",
+     "NIACL",
+     "IDEA"
+    ],
+    "included": [
+     "ABBOTINDIA",
+     "IGL",
+     "NAUKRI",
+     "MUTHOOTFIN",
+     "TORNTPHARM"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs20082020.pdf",
+   "announced": "2020-08-20",
+   "effective": "2020-09-25",
+   "close_of": "2020-09-24",
+   "N50": {
+    "excluded": [
+     "INFRATEL",
+     "ZEEL"
+    ],
+    "included": [
+     "DIVISLAB",
+     "SBILIFE"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "DIVISLAB",
+     "NHPC",
+     "PAGEIND",
+     "SBILIFE",
+     "SRTRANSFIN"
+    ],
+    "included": [
+     "ADANIGREEN",
+     "ALKEM",
+     "INFRATEL",
+     "LTI",
+     "TATACONSUM"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs23022021.pdf",
+   "announced": "2021-02-23",
+   "effective": "2021-03-31",
+   "close_of": "2021-03-30",
+   "N50": {
+    "excluded": [
+     "GAIL"
+    ],
+    "included": [
+     "TATACONSUM"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "BANKBARODA",
+     "CONCOR",
+     "GICRE",
+     "HINDZINC",
+     "OFSS",
+     "PFC",
+     "TATACONSUM"
+    ],
+    "included": [
+     "ADANIENT",
+     "APOLLOHOSP",
+     "GAIL",
+     "JUBLFOOD",
+     "MRF",
+     "VEDL",
+     "YESBANK"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs23082021.pdf",
+   "announced": "2021-08-23",
+   "effective": "2021-09-30",
+   "close_of": "2021-09-29",
+   "N50": {
+    "excluded": [],
+    "included": []
+   },
+   "NN50": {
+    "excluded": [
+     "ABBOTINDIA",
+     "ALKEM",
+     "MRF",
+     "PETRONET",
+     "UBL"
+    ],
+    "included": [
+     "BANKBARODA",
+     "CHOLAFIN",
+     "JINDALSTEL",
+     "PIIND",
+     "SAIL"
+    ]
+   },
+   "skip": [],
+   "note": "scanned release: dates from its text, Nifty Next 50 lists from Business Standard and Zee Business of 24 to 25 Aug 2021; no Nifty 50 change"
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs24022022_1.pdf",
+   "announced": "2022-02-24",
+   "effective": "2022-03-31",
+   "close_of": "2022-03-30",
+   "N50": {
+    "excluded": [
+     "IOC"
+    ],
+    "included": [
+     "APOLLOHOSP"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "APOLLOHOSP",
+     "AUROPHARMA",
+     "HINDPETRO",
+     "IGL",
+     "JINDALSTEL",
+     "YESBANK"
+    ],
+    "included": [
+     "NYKAA",
+     "IOC",
+     "MINDTREE",
+     "PAYTM",
+     "SRF",
+     "ZOMATO"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs01092022.pdf",
+   "announced": "2022-09-01",
+   "effective": "2022-09-30",
+   "close_of": "2022-09-29",
+   "N50": {
+    "excluded": [
+     "SHREECEM"
+    ],
+    "included": [
+     "ADANIENT"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "ADANIENT",
+     "JUBLFOOD",
+     "LUPIN",
+     "MINDTREE",
+     "PNB",
+     "SAIL",
+     "ZYDUSLIFE"
+    ],
+    "included": [
+     "ATGL",
+     "BEL",
+     "HAL",
+     "IRCTC",
+     "MPHASIS",
+     "MOTHERSON",
+     "SHREECEM"
+    ]
+   },
+   "skip": [
+    "MINDTREE"
+   ],
+   "note": "MINDTREE marked: on account of proposed scheme of arrangement for amalgamation"
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs17022023_1.pdf",
+   "announced": "2023-02-17",
+   "effective": "2023-03-31",
+   "close_of": "2023-03-29",
+   "N50": {
+    "excluded": [],
+    "included": []
+   },
+   "NN50": {
+    "excluded": [
+     "BANDHANBNK",
+     "BIOCON",
+     "GLAND",
+     "MPHASIS",
+     "PAYTM"
+    ],
+    "included": [
+     "ABB",
+     "AWL",
+     "CANBK",
+     "PAGEIND",
+     "VBL"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs17082023.pdf",
+   "announced": "2023-08-17",
+   "effective": "2023-09-29",
+   "close_of": "2023-09-28",
+   "N50": {
+    "excluded": [],
+    "included": []
+   },
+   "NN50": {
+    "excluded": [
+     "ACC",
+     "NYKAA",
+     "HDFCAMC",
+     "INDUSTOWER",
+     "PAGEIND"
+    ],
+    "included": [
+     "PNB",
+     "SHRIRAMFIN",
+     "TRENT",
+     "TVSMOTOR",
+     "ZYDUSLIFE"
+    ]
+   },
+   "skip": [],
+   "note": "No changes in Nifty 50"
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs28022024.pdf",
+   "announced": "2024-02-28",
+   "effective": "2024-03-28",
+   "close_of": "2024-03-27",
+   "N50": {
+    "excluded": [
+     "UPL"
+    ],
+    "included": [
+     "SHRIRAMFIN"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "AWL",
+     "MUTHOOTFIN",
+     "PIIND",
+     "PGHH",
+     "SHRIRAMFIN"
+    ],
+    "included": [
+     "ADANIPOWER",
+     "IRFC",
+     "JIOFIN",
+     "PFC",
+     "RECLTD"
+    ]
+   },
+   "skip": []
+  },
+  {
+   "source": "https://www.niftyindices.com/Press_Release/ind_prs23082024.pdf",
+   "announced": "2024-08-23",
+   "effective": "2024-09-30",
+   "close_of": "2024-09-27",
+   "N50": {
+    "excluded": [
+     "DIVISLAB",
+     "LTIM"
+    ],
+    "included": [
+     "BEL",
+     "TRENT"
+    ]
+   },
+   "NN50": {
+    "excluded": [
+     "BERGEPAINT",
+     "BEL",
+     "COLPAL",
+     "MARICO",
+     "SBICARD",
+     "SRF",
+     "TRENT"
+    ],
+    "included": [
+     "BHEL",
+     "DIVISLAB",
+     "JSWENERGY",
+     "LTIM",
+     "LODHA",
+     "NHPC",
+     "UNIONBANK"
+    ]
+   },
+   "skip": []
+  }
+ ]
+}

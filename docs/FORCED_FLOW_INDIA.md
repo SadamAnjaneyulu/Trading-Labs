@@ -55,6 +55,15 @@ Days: everything before 18 Nov 2024. Days from then on are held back and not rea
 What this cannot show: F1 shorts need stock futures or borrowing; Sensex runs use the index, not BSE futures, and
 start in 2023; MSCI days are taken as the last NSE session of those months; no intraday fill timing is modelled for F1.
 
+## Data found before the study ran (Actions run 51954290259, coverage only)
+
+- 13 releases read; 12 used (Feb 2020 left out as above). The Aug 2021 release is a scanned image: its dates come
+  from its text, its Nifty Next 50 lists from Business Standard and Zee Business (24 and 25 Aug 2021).
+- The daily equity file starts in Oct 2019 (62 NIFTYBEES sessions in 2019), so the Feb and Aug 2019 reviews have no
+  prices and drop out. Nifty futures: 2,445 sessions, 2 Jan 2015 to 14 Nov 2024. Nifty 1 minute: 1,205 full sessions
+  from 1 Jan 2020. Sensex 1 minute: 535 full sessions from 1 Sep 2022.
+- 135 stock events on the list (Nifty 50: 10 in, 10 out; Nifty Next 50: 59 in, 56 out), before the 2019 drop.
+
 ## Results
 
 Not run yet.
