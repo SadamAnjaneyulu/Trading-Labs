@@ -14,7 +14,7 @@ export const TOOL_GROUPS = {
   validate: ["validate_strategy", "run_checks"],
   code: ["check_strategy_code", "run_python_strategy", "get_example_code"],
   code_files: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
-  study: ["study_condition", "order_book_study", "series_stats", "list_templates"],
+  study: ["study_condition", "series_stats", "list_templates"],
   results: ["list_research_runs", "get_research_run", "get_run_trades", "score_trades", "rerun_research_run"],
   strategies: ["list_strategies", "get_strategy", "save_strategy"],
   compare: ["compare_series"],

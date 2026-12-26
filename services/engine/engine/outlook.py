@@ -14,7 +14,7 @@ from pydantic import Field
 from . import implied_realized, nextday
 from .api import Strict, app
 from .funded import wilson
-from .lake import ON_DEMAND, Lake
+from .lake import CRYPTO, Lake
 from .recent import MOST, Bars, topped
 from .options import MIN_GARCH_RETURNS, fit_garch
 
@@ -84,13 +84,13 @@ class Sessions:
 
 def load(market: str, symbol: str, before: date, recent: Bars | None = None) -> tuple[Sessions, int]:
     lake = Lake.from_env()
-    crypto = market in ON_DEMAND
+    crypto = market in CRYPTO
     step = 15 if crypto else 5
     start = datetime.combine(before - timedelta(days=CRYPTO_DAYS if crypto else EXCHANGE_DAYS), datetime.min.time(), timezone.utc)
     end = datetime.combine(before + timedelta(days=1), datetime.min.time(), timezone.utc)
     hours = HOURS.get(market) or (US_CASH_HOURS if market in US_CASH else None)
     if crypto:
-        table = lake.read_bars(market, symbol, f"{step}m", start.isoformat(), end.isoformat())
+        table = lake.resample_bars(market, symbol, "1m", step, start.isoformat(), end.isoformat())
     else:
         table = lake.read_bars(market, symbol, "1m", start.isoformat(), end.isoformat(), hours=hours)
     if market in ("nse", "bse"):
@@ -551,7 +551,7 @@ class TradeMonteCarloIn(Strict):
 
 
 def _known(market: str) -> None:
-    if market not in ON_DEMAND and market not in HOURS and market not in US_CASH and market not in US_FUTURES:
+    if market not in CRYPTO and market not in HOURS and market not in US_CASH and market not in US_FUTURES:
         raise ValueError("This market is not one the outlook reads.")
 
 
@@ -561,7 +561,7 @@ def markets_outlook(body: OutlookIn):
         _known(body.market)
         s, step = load(body.market, body.symbol, body.before, body.recent)
         vix = india_vix(body.market, body.symbol, s, body.recent_vix)
-        return outlook(s, body.days, body.market in ON_DEMAND, step, vix) | {"bar_minutes": step}
+        return outlook(s, body.days, body.market in CRYPTO, step, vix) | {"bar_minutes": step}
     except (ValueError, OverflowError) as err:
         raise HTTPException(422, str(err))
 

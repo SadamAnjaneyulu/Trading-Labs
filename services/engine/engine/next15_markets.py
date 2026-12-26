@@ -216,7 +216,10 @@ def load(lake: Lake, spec: Spec) -> Grid:
         dates, second, o, h, l, c, v = _columns(raw)
         shift = np.asarray(joined["close"].to_numpy(zero_copy_only=False), dtype=float) - c
     elif spec.market == "binance-perp":
-        dates, second, o, h, l, c, v = _columns(read(spec.symbol, "5m"))
+        # The BTC exam was planned on Binance's perpetual, so it keeps reading Binance's archive (binance.py).
+        from . import binance
+        t = binance.read_bars(spec.market, spec.symbol, "5m", f"{spec.first}T00:00:00+00:00", f"{spec.end}T00:00:00+00:00")
+        dates, second, o, h, l, c, v = _columns(t)
         shift = None
     else:
         t = lake.read_bars(spec.market, spec.symbol, "1m", spec.first, spec.end, hours="09:15-15:30 Asia/Kolkata")

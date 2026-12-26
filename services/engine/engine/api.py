@@ -39,7 +39,6 @@ from .deepstats import day_stats, deep_backtest, series_stats
 from .relationship import relationship
 from .research import MAX_CODE_COMBOS, score_code_sets, score_trades, time_of_day_profile, validate_code_sets, validate_grid
 from .codecheck import MAX_CODE_CHARS, check_code
-from .orderbook import order_book_study
 from .fingerprint import ENGINE_COMMIT, run_fingerprint
 
 MAX_CSV_CHARS = 2_000_000
@@ -1192,20 +1191,6 @@ def research_events(body: EventsIn):
     except BacktestError as err:
         raise HTTPException(422, str(err))
     return {**r, "fingerprint": run_fingerprint(t)}
-
-
-class OrderBookIn(Strict):
-    symbol: str = Field(min_length=1, max_length=64)
-    start: date
-    end: date
-
-
-@app.post("/research/order-book")
-def research_order_book(body: OrderBookIn):
-    try:
-        return order_book_study(body.symbol, body.start, body.end)
-    except LakeError as err:
-        raise HTTPException(422, str(err))
 
 
 class ScoreIn(Strict):

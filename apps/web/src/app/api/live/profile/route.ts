@@ -8,7 +8,7 @@ import { sessionDay } from "@/lib/live/session";
 
 export const maxDuration = 120;
 const query = z.object({
-  market: z.enum(["nse", "bse", "binance", "binance-perp"]),
+  market: z.enum(["nse", "bse", "coinbase"]),
   symbol: z.string().regex(/^[A-Z0-9._-]{1,64}$/),
   // The day being shown. Only sessions before it are read, so its own levels never use its prices.
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),

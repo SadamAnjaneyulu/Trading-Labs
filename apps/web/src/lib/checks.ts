@@ -186,7 +186,6 @@ export function ideaLines(i: IdeaInfo): string[] {
     `Data: ${w.available.first} to ${w.available.last}, ${w.available.sessions} sessions of ${i.instrument}, ${i.bars} bars${i.hours ? `, ${i.hours}` : ""}.${used < w.available.sessions ? ` ${used} of them are used, the most this test can read around the split.` : ""}`,
     `Split: built on ${w.in_sample.first} to ${w.in_sample.last} (${w.in_sample.sessions} sessions). Held back ${w.held_back.first} to ${w.held_back.last} (${w.held_back.sessions}). ${i.own_split ? `A split given for this test only; other ideas on ${i.instrument} are held back from ${i.own_split}.` : `${i.new_split ? "This split now stays for every idea" : "The same split as every idea"} on ${i.instrument}.`}`,
     ...(noCommission(i) ? [`No commission or fee is on file for ${i.instrument}, so none was charged: every result here is before commissions.`] : []),
-    ...(i.instrument.startsWith("binance-perp/") ? ["Perpetual funding payments are not charged in these results."] : []),
     ...(isSpotIndex(i.instrument) ? ["This tests the index itself, which cannot be bought or sold. No futures basis or roll is in it, and no option is priced."] : []),
     `Try ${i.tries} on ${i.instrument}, counting every bar size. The deflated Sharpe gets stricter with each try.`,
   ];

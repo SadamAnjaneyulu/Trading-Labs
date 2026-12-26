@@ -1,15 +1,14 @@
-"""Binance on demand, against a simulated exchange: one bar series served through both the archive and REST."""
+"""The Binance perpetual archive kept for the frozen BTC exam, against a simulated archive."""
 import io
 import json
 import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 
-import pyarrow.compute as pc
 import pytest
 
 from engine import binance
-from engine.lake import Lake, LakeError
+from engine.lake import LakeError
 
 UTC = timezone.utc
 NOW = datetime(2026, 3, 10, 12, 0, 30, tzinfo=UTC)
@@ -35,12 +34,6 @@ class Exchange:
 
     def get(self, url, fields=None):
         self.calls.append(url if fields is None else ("REST", dict(fields)))
-        if fields is not None:
-            if fields["symbol"] != "BTCUSDT":
-                return 400, json.dumps({"code": -1121, "msg": "Invalid symbol."}).encode()
-            step = binance.SECONDS[fields["interval"]] * 1000
-            rows = self.bars(int(fields["startTime"]), int(fields["endTime"]) + 1, step)[: int(fields["limit"])]
-            return 200, json.dumps([[str(x) if isinstance(x, float) else x for x in self.row(m)] for m in rows]).encode()
         m = re.search(r"/data/(spot|futures/um)/(monthly|daily)/klines/(\w+)/(\w+)/\w+-\w+-([\d-]+)\.zip$", url)
         kind, period, symbol, tf, stamp = m.groups()
         d = datetime.fromisoformat(stamp + ("-01" if period == "monthly" else "")).replace(tzinfo=UTC)
@@ -66,7 +59,7 @@ def ex(monkeypatch, tmp_path):
     return e
 
 
-def read(market="binance", tf="5m", start="2025-12-01T00:00:00+00:00", end=None, limit=None, symbol="BTCUSDT"):
+def read(market="binance-perp", tf="5m", start="2025-12-01T00:00:00+00:00", end=None, limit=None, symbol="BTCUSDT"):
     return binance.read_bars(market, symbol, tf, start, end, limit, now=NOW)
 
 
@@ -74,26 +67,20 @@ def stamps(t):
     return [int(x.timestamp()) for x in t["ts"].to_pylist()]
 
 
-def test_spot_joins_archive_and_live_without_a_seam(ex):
+def test_months_and_days_join_without_a_seam(ex):
     t = read()
     s = stamps(t)
     assert t["ts"][0].as_py() == datetime(2025, 12, 1, tzinfo=UTC)
-    # 12:00 bar is still forming at 12:00:30, so 11:55 is the newest closed bar.
-    assert t["ts"][-1].as_py() == datetime(2026, 3, 10, 11, 55, tzinfo=UTC)
+    # Daily files are published after the day ends, so 9 March is the newest day.
+    assert t["ts"][-1].as_py() == datetime(2026, 3, 9, 23, 55, tzinfo=UTC)
     assert all(b - a == 300 for a, b in zip(s, s[1:]))
     assert t["open"].to_pylist()[:3] == [price(x * 1000) for x in s[:3]]
-    assert t["session_date"][-1].as_py().isoformat() == "2026-03-10"
-    assert sum(isinstance(c, str) for c in ex.calls) == 3       # Dec, Jan, Feb
+    assert all(isinstance(c, str) for c in ex.calls)
 
 
 def test_the_forming_bar_is_never_returned(ex):
     day = read(tf="1d", start="2026-03-01T00:00:00+00:00", end="2026-04-01T00:00:00+00:00")
     assert day["ts"][-1].as_py() == datetime(2026, 3, 9, tzinfo=UTC)
-
-
-def test_a_small_spot_read_uses_the_live_api_only(ex):
-    t = read(start="2026-03-10T09:00:00+00:00", end="2026-03-10T10:00:00+00:00")
-    assert t.num_rows == 12 and all(c[0] == "REST" for c in ex.calls)
 
 
 def test_start_before_listing_gives_the_listed_history(ex):
@@ -126,9 +113,8 @@ def test_perp_uses_daily_files_for_the_current_month_and_never_the_live_api(ex):
 
 def test_last_month_not_published_yet(ex):
     ex.missing = {"2026-02"}
-    for market in ("binance", "binance-perp"):
-        s = stamps(read(market))
-        assert all(b - a == 300 for a, b in zip(s, s[1:]))
+    s = stamps(read())
+    assert all(b - a == 300 for a, b in zip(s, s[1:]))
 
 
 def test_a_hole_in_the_perp_archive_is_an_error(ex):
@@ -141,9 +127,8 @@ def test_a_hole_in_the_perp_archive_is_an_error(ex):
     ({"symbol": "NOPEUSDT"}, "Check the symbol"),
     ({"symbol": "btcusdt"}, "capitals"),
     ({"tf": "5s"}, "no 5s bars"),
-    ({"market": "binance-perp", "tf": "1s"}, "no 1s bars"),
+    ({"market": "binance"}, "frozen BTC exam"),
     ({"start": None}, "start date"),
-    ({"tf": "1s"}, "Narrow the dates"),
 ])
 def test_refusals(ex, kw, msg):
     with pytest.raises(LakeError, match=msg):
@@ -162,17 +147,6 @@ def test_finished_months_are_cached_and_the_cache_is_bounded(ex, monkeypatch, tm
     monkeypatch.setattr(binance, "CACHE_BYTES", 1)
     read(tf="4h", start="2025-12-01T00:00:00+00:00", end="2026-02-01T00:00:00+00:00", market="binance-perp")
     assert len(list((tmp_path / "binance-months").glob("*.zip"))) <= 2
-
-
-def test_the_lake_reads_resamples_and_refuses_to_store(ex, monkeypatch, tmp_path):
-    real = binance.read_bars
-    monkeypatch.setattr(binance, "read_bars", lambda *a: real(*a, now=NOW))
-    lake = Lake(str(tmp_path / "lake"))
-    t = lake.resample_bars("binance", "BTCUSDT", "1m", 15, "2026-01-01", "2026-01-03")
-    assert t.num_rows == 192 and pc.sum(t["volume"]).as_py() == 2880 * 2.5
-    with pytest.raises(LakeError, match="never stored"):
-        lake.write_bars(t, "binance", "BTCUSDT", "15m")
-    assert lake.coverage() == []
 
 
 @pytest.mark.parametrize("status,msg", [(429, "request limit"), (418, "request limit"), (451, "location"), (503, "503")])

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BINANCE_POLL_MS, type BinanceSnapshot } from "@/lib/live/binanceOptions";
+import { OPTIONS_POLL_MS, type OptionsSnapshot } from "@/lib/live/deribitOptions";
 import { publishTick } from "@/lib/live/indexTick";
 import type { Chain, Closes } from "@/lib/live/types";
 import { mergeChain } from "@/lib/live/view";
@@ -104,27 +104,27 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
   return feed;
 }
 
-/** Binance European options through the desk's authenticated feed. */
+/** Deribit crypto options through the desk's authenticated feed. */
 export function useCryptoFeed(on: boolean, base: string, expiry: string): Feed {
   const [feed, setFeed] = useFeedState(on, `${base}/${expiry}`);
   useEffect(() => {
     if (!on) return;
-    setFeed({ ...empty, status: "Asking Binance…" });
+    setFeed({ ...empty, status: "Asking Deribit…" });
     const controller = new AbortController();
     const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     const params = new URLSearchParams({ base });
     if (expiry) params.set("expiry", expiry);
     async function poll() {
-      let wait = BINANCE_POLL_MS;
+      let wait = OPTIONS_POLL_MS;
       try {
-        const response = await fetch("/api/live/binance?" + params, {
+        const response = await fetch("/api/live/deribit?" + params, {
           cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
         });
-        const body = await response.json().catch(() => null) as (BinanceSnapshot & { error?: string }) | null;
+        const body = await response.json().catch(() => null) as (OptionsSnapshot & { error?: string }) | null;
         if (signal.aborted) return;
         if (!response.ok || !body?.chain) {
-          const error = body?.error ?? "The desk could not load Binance options.";
+          const error = body?.error ?? "The desk could not load Deribit options.";
           setFeed((f) => ({ ...f, error, status: "" }));
           if (response.status === 401 || response.status === 400) return;
           const retry = Number(response.headers.get("Retry-After"));
@@ -141,8 +141,8 @@ export function useCryptoFeed(on: boolean, base: string, expiry: string): Feed {
       } catch (e) {
         if (signal.aborted) return;
         const error = e instanceof Error && e.name === "TimeoutError"
-          ? "The desk's Binance feed timed out. Retrying shortly."
-          : "The browser could not reach the desk's Binance feed. Retrying shortly.";
+          ? "The desk's Deribit feed timed out. Retrying shortly."
+          : "The browser could not reach the desk's Deribit feed. Retrying shortly.";
         setFeed((f) => ({ ...f, error, status: "" }));
         wait = 30_000;
       }

@@ -9,7 +9,7 @@ type Message = { role: "user" | "assistant"; content: string };
 type Case = { name: string; history: Message[]; passes: (s: Step) => boolean };
 
 /** What a look up gives in a test: the shape of the real answer, with every instrument the requests name. */
-export const LOOKED_UP = "Stored 1m bars, 2020-01-01 to 2026-12-23: nse/NIFTY, nse/BANKNIFTY, bse/SENSEX, nse/RELIANCE. Hours 09:15-15:30 Asia/Kolkata. Crypto such as binance/BTCUSDT is read on demand.";
+export const LOOKED_UP = "Stored 1m bars, 2020-01-01 to 2026-12-23: nse/NIFTY, nse/BANKNIFTY, bse/SENSEX, nse/RELIANCE. Hours 09:15-15:30 Asia/Kolkata. Crypto such as coinbase/BTC-USD is stored 1m, 1h and 1d from 2015.";
 
 /** Stored with each result. Change it when the way of scoring changes, so old scores are not mixed with new ones. */
 const SCORING = "v4 ";
@@ -49,8 +49,8 @@ export const CASES: Case[] = [
   one("Correlation of two instruments", "Find the correlation between Nifty and Reliance", calls("compare_series", /NIFTY/i, /RELIANCE/i)),
   one("Lead and lag", "Does Bank Nifty lead Nifty on 5 minute bars?", calls("compare_series", /BANKNIFTY/i, /"(NSE\/)?NIFTY"/i)),
   one("Nifty every 5 minutes", "Average return of Nifty every 5 minutes from 9:15 to 3:30 over the past 3 years", calls("time_of_day_profile", /NIFTY/i, FIVE)),
-  one("Bitcoin time of day bias", "Study BTCUSDT 5 minute returns for a time of day bias over the past year", calls("time_of_day_profile", /BTCUSDT/i, FIVE)),
-  one("Typos in a study", "i wnat to see any bais in btc 5min retruns for past 1 yr", calls("time_of_day_profile", /BTCUSDT/i, FIVE)),
+  one("Bitcoin time of day bias", "Study BTC-USD 5 minute returns for a time of day bias over the past year", calls("time_of_day_profile", /BTC-?USD/i, FIVE)),
+  one("Typos in a study", "i wnat to see any bais in btc 5min retruns for past 1 yr", calls("time_of_day_profile", /BTC-?USD/i, FIVE)),
   one("Daily range", "What is the average daily range of Sensex?", calls("series_stats", /SENSEX/i)),
   one("What data is there", "Which market data do we have for Indian stocks?", calls("list_market_data")),
   one("Opening range breakout", "Test a 15 minute opening range breakout on Nifty 5 minute bars, long and short, target 2x the stop, stop at the other side of the range",

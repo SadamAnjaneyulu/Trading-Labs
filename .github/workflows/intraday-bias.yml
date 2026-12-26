@@ -1,7 +1,8 @@
 name: Intraday bias study
 run-name: "Intraday bias: ${{ inputs.symbol }}"
 
-# Tests every 5 minute slot of the day for a repeatable bias on public Binance spot data. No keys, nothing is stored.
+# Tests every 5 minute slot of the day for a repeatable bias on Coinbase spot bars in the lake (see Coinbase history).
+# Reads the bucket, writes nothing. Needs the repository secrets HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY.
 permissions:
   contents: read
 
@@ -9,8 +10,8 @@ on:
   workflow_dispatch:
     inputs:
       symbol:
-        description: "Binance spot pair"
-        default: BTCUSDT
+        description: "Coinbase pair"
+        default: BTC-USD
       last:
         description: "Last UTC day of the study year, YYYY-MM-DD (must be over)"
         required: true
@@ -20,6 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
       PYTHONPATH: services/engine
       SYMBOL: ${{ inputs.symbol }}
       LAST: ${{ inputs.last }}

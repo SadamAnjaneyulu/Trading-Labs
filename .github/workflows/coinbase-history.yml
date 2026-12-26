@@ -1,0 +1,59 @@
+name: Coinbase history
+run-name: "Coinbase history: ${{ inputs.products || 'daily update' }}"
+
+# Adds Coinbase spot bars (1m, 1h, 1d) to the lake from Coinbase Exchange's public candles. No Coinbase key.
+# The first run loads each pair from its listing, which takes a few hours for BTC-USD; later runs only add the bars
+# that closed since the newest stored one. See services/engine/engine/coinbase.py and docs/COINBASE.md.
+# Logs are public: they print dates and counts, never prices.
+# Needs the repository secrets HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "20 0 * * *"        # 00:20 UTC, once the UTC day has closed
+  workflow_dispatch:
+    inputs:
+      products:
+        description: "Coinbase pairs, comma separated (empty: BTC-USD, ETH-USD, SOL-USD, XRP-USD, DOGE-USD; check: read and compare only)"
+        default: ""
+
+# Two runs writing the same series at once could lose rows, so they wait for each other.
+concurrency:
+  group: coinbase-history
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: inputs.products != 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+      PRODUCTS: ${{ inputs.products }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - run: python -m engine.coinbase update "$PRODUCTS"
+
+  check:
+    # A quick look at real data, by hand only: python -m engine.coinbase check reads, compares and stores nothing.
+    if: github.event_name == 'workflow_dispatch' && inputs.products == 'check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { PYTHONPATH: services/engine }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - run: python -m engine.coinbase check

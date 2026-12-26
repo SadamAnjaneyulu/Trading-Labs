@@ -293,13 +293,6 @@ export type TimeProfileResult = {
   buckets: { bucket: string; in_sample: BucketStats; out_of_sample: BucketStats | null; flagged: boolean; small_sample: boolean; held_out_of_sample?: boolean }[];
   fingerprint?: EngineFingerprint;
 };
-export type BookCell = {
-  band_pct: number; horizon_minutes: number; n: number; independent: number; corr: number | null; t: number | null;
-  first_half: number | null; second_half: number | null; fifths_bps: (number | null)[] | null; passes: boolean;
-};
-export type OrderBookStudy = {
-  market: string; symbol: string; start: string; end: string; days: number; missing_days: string[]; samples: number; tests: number; strict_t: number | null; rows: BookCell[];
-};
 export type ScoreSegment = Seven & { psr?: number | null; dsr?: number | null; top5_share?: number | null; longest_loss_streak?: number; cost_stress?: (Seven & { extra_cost_per_trade: number })[] };
 export type ScoreResult = {
   all: ScoreSegment; in_sample?: ScoreSegment; out_of_sample?: ScoreSegment; monte_carlo?: MonteCarlo;
@@ -541,7 +534,6 @@ export const engine = {
   storeStockExam: (id: string, b: unknown) => post<{ stored: true }>(`/research/stock-exam/${encodeURIComponent(id)}`, b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
-  orderBook: (b: unknown) => post<OrderBookStudy>("/research/order-book", b),
   events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),

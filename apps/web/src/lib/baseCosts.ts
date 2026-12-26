@@ -111,10 +111,12 @@ export function lotWarning(symbol: unknown, execution: unknown): string | null {
 
 /**
  * Crypto exchanges charge a percentage of the value of each fill, which a fixed amount per contract cannot
- * express. Binance fee pages, regular user, no BNB discount, read 22 Dec 2026. The backtest fills at market,
- * so these are the taker rates. Funding on perpetuals is not included.
+ * express. The backtest fills at market, so this is the taker rate. Coinbase Advanced spot, lowest tier, India and
+ * other international markets: 0.10% taker (0.90% in the US), effective 16 Sep 2026, as
+ * reported by CryptoDaily and read 26 Dec 2026; Coinbase's own fee page could not be read from here. Check it against
+ * the fee page of your own account and save the instrument with your rate if it differs.
  */
-export const EXCHANGE_FEE_PCT: Record<string, number> = { binance: 0.1, "binance-perp": 0.05 };
+export const EXCHANGE_FEE_PCT: Record<string, number> = { coinbase: 0.1 };
 
 /**
  * Indian charges as a percentage of each fill, for series with no fixed cost of their own. Read 22 Dec 2026 from the

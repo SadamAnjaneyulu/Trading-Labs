@@ -11,7 +11,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Desk | Status, Live and paper | Counts by stage and market; forward results against the backtest with Sharpe retention |
 | Trade | [Brokers](docs/BROKERS.md) | Each user connects Zerodha, Upstox, Dhan, Groww or ICICI Direct and sees holdings, positions and funds; read only |
 | Trade | [Paper trading](docs/PAPER_RESEARCH.md) | Simulated fills, daily stops and quote adapters for Groww, Zerodha, ICICI Direct and ProjectX |
-| Research | [Markets](docs/LIVE_MARKET.md) | Live option chains for India (ICICI Breeze) and crypto (Binance): five level book imbalance, IV smile and surface, Greeks, Heston, GARCH and HAR |
+| Research | [Markets](docs/LIVE_MARKET.md) | Live option chains for India (ICICI Breeze) and crypto (Deribit): five level book imbalance, IV smile and surface, Greeks, Heston, GARCH and HAR |
 | Research | [Data charts](docs/PAPER_RESEARCH.md) | Strategy diagnostics, factor tests, market regimes, IV surfaces, visible depth and prop rule comparisons |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
 | Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
@@ -22,7 +22,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Prop firm | [Prop desk](docs/PROP_DESK.md) | Forward trade imports, historical replay, drawdown alerts, portfolio sizing and payout milestones |
 | Prop firm | Funded lab | Monte Carlo of an evaluation you define (end of day, intraday or static drawdown, daily loss limit, consistency) and of the funded account after it: pass rate, failure reasons, cost per funded account, payouts and net per funded account |
 | Data | Market data | Parquet market data lake: coverage, bar viewer with resampling, CSV ingest, contract specs |
-| Data | [Crypto](docs/BINANCE.md) | Live Binance chart; spot and perpetual history read on demand for backtests, never stored |
+| Data | [Crypto](docs/COINBASE.md) | Coinbase spot history stored in the lake every day (1m, 1h, 1d), live level 2 order book in the browser |
 
 To run it in the cloud for free from any device, follow [docs/DEPLOY.md](docs/DEPLOY.md).
 

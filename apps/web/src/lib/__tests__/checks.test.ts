@@ -81,13 +81,13 @@ describe("what the gated tests say", () => {
 describe("the published exchange fee", () => {
   const req = (market: string, execution: Record<string, unknown> = {}) => ({ market, execution });
   it("is added to a crypto request that gives none, and only then", () => {
-    expect(withExchangeFee(req("binance")).args.execution).toEqual({ fee_pct: 0.1 });
-    expect(withExchangeFee(req("binance-perp")).args.execution).toEqual({ fee_pct: 0.05 });
-    expect(withExchangeFee(req("binance", { fee_pct: 0 }))).toEqual({ args: req("binance", { fee_pct: 0 }), added: false });
+    expect(withExchangeFee(req("coinbase")).args.execution).toEqual({ fee_pct: 0.1 });
+    expect(withExchangeFee(req("binance")).added).toBe(false);
+    expect(withExchangeFee(req("coinbase", { fee_pct: 0 }))).toEqual({ args: req("coinbase", { fee_pct: 0 }), added: false });
     expect(withExchangeFee(req("nse")).added).toBe(false);
   });
   it("reaches every idea of a bulk request", () => {
-    const r = withExchangeFee({ ideas: [req("nse"), req("binance")] });
+    const r = withExchangeFee({ ideas: [req("nse"), req("coinbase")] });
     expect(r.added).toBe(true);
     expect(r.args.ideas.map((i) => i.execution)).toEqual([{}, { fee_pct: 0.1 }]);
   });

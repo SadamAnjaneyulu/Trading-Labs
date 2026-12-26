@@ -73,7 +73,7 @@ def test_low_and_high_quantiles_and_past_only_joint_coverage():
     assert result["points"][-1]["coverage"] == 1
 
 
-@pytest.mark.parametrize("market", ["binance", "binance-perp"])
+@pytest.mark.parametrize("market", ["coinbase"])
 def test_crypto_covers_utc_day_and_keeps_latest_sixty_complete_sessions(market):
     days = [DAY + timedelta(days=i) for i in range(62)]
     result = session_profile(bars(days, india=False), market, days[-1])

@@ -425,7 +425,7 @@ const STEP_NAMES: Record<string, string> = {
 
 export const STARTERS = [
   "What market data is in the lake right now?",
-  "Is there an intraday bias on BTCUSDT? Take the 5 minute return for every 5 minute slot over the past year.",
+  "Is there an intraday bias on BTC-USD? Take the 5 minute return for every 5 minute slot over the past year.",
   "Test a 15 minute opening range breakout on NIFTY 5 minute bars, stop at the other side of the range, target 2 times the risk.",
 ];
 

@@ -12,14 +12,18 @@ describe("the series behind an idea", () => {
     // The market written twice, as nse/nse/NIFTY, is read once.
     expect(resolveSeries({ market: "cme", symbol: "cme/MNQ", timeframe: "5m" }, stored)).toEqual({ market: "cme", symbol: "MNQ", timeframe: "5m" });
     expect(resolveSeries({ market: "cme", symbol: "MNQ", timeframe: "2m" }, stored)).toHaveProperty("error");
-    expect(resolveSeries({ market: "binance", symbol: "btc/usdt", timeframe: "10m" }, [])).toEqual({ market: "binance", symbol: "BTCUSDT", timeframe: "5m", resample_minutes: 10 });
-    expect(resolveSeries({ market: "binance", symbol: "BTCUSDT", timeframe: "1h" }, [])).toEqual({ market: "binance", symbol: "BTCUSDT", timeframe: "1h" });
+    // Crypto is stored as Coinbase names it; any way of writing the pair finds it.
+    const coins = ["1m", "1h", "1d"].map((timeframe) => ({ market: "coinbase", symbol: "BTC-USD", timeframe }));
+    expect(resolveSeries({ market: "coinbase", symbol: "btc/usdt", timeframe: "10m" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1m", resample_minutes: 10 });
+    expect(resolveSeries({ market: "coinbase", symbol: "BTCUSD", timeframe: "4h" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1h", resample_minutes: 240 });
+    expect(resolveSeries({ market: "coinbase", symbol: "BTC", timeframe: "1h" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1h" });
+    expect(resolveSeries({ market: "coinbase", symbol: "BNB", timeframe: "1h" }, coins)).toHaveProperty("error");
   });
   it("reads bar sizes the way people write them", () => {
     expect(["15m", "15min", "2h", "1d", "1w", "0m"].map(barMinutes)).toEqual([15, 15, 120, 1440, null, null]);
   });
   it("downloads no more crypto than the test can use, on both sides of a fixed split", () => {
-    const now = Date.parse("2026-12-22T00:00:00Z"), s = { market: "binance", symbol: "BTCUSDT", timeframe: "5m" };
+    const now = Date.parse("2026-12-22T00:00:00Z"), s = { market: "coinbase", symbol: "BTC-USD", timeframe: "5m" };
     expect(defaultDates(s, 288 * 100, null, now)).toEqual({ start: "2026-09-13" });
     expect(defaultDates(s, 288 * 100, "2026-06-01", now)).toEqual({ start: "2026-03-23", end: "2026-07-02" });
     expect(defaultDates({ market: "nse", symbol: "NIFTY", timeframe: "1m" }, 1000, null, now)).toEqual({});
@@ -34,7 +38,7 @@ describe("settings nobody gave", () => {
     expect(sources).toMatchObject({ point_value: "published base cost", contracts: "saved instrument", cost_per_contract: "saved instrument", slippage_points: "given in the request", capital: "default" });
   });
   it("charges crypto and Indian shares the published percentage, and says when no cost is known", () => {
-    expect(fillExecution("binance", "BTCUSDT", {}, null, 50_000)).toMatchObject({ execution: { fee_pct: 0.1, days_per_year: 365, capital: 50_000, slippage_points: 5 }, sources: { fee_pct: "published exchange fee" } });
+    expect(fillExecution("coinbase", "BTC-USD", {}, null, 50_000)).toMatchObject({ execution: { fee_pct: 0.1, days_per_year: 365, capital: 50_000, slippage_points: 5 }, sources: { fee_pct: "published exchange fee" } });
     expect(fillExecution("nse", "RELIANCE", {}, null, 1400, true).execution.fee_pct).toBe(0.111);
     expect(fillExecution("nse", "RELIANCE", {}, null, 1400, false).execution.fee_pct).toBe(0.053);
     expect(fillExecution("nse", "FINNIFTY", {}, null, 50_000).execution).toMatchObject({ fee_pct: 0.03, cost_per_contract: 0 });
