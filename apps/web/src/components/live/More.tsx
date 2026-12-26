@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BINANCE_ASSETS } from "@/lib/live/binanceOptions";
+import { OPTION_COINS } from "@/lib/live/deribitOptions";
 import { indices } from "@/lib/live/session";
 
 /** Folded away until asked for, and only then loaded. */
@@ -16,6 +16,6 @@ export function More({ label, children }: { label: string; children: React.React
 }
 
 /** Whether this stored series also has a live options reading on its tab. Stocks and US markets do not. */
-export const hasLive = (market: string, symbol: string) => market.startsWith("binance")
-  ? BINANCE_ASSETS.some((a) => symbol === `${a}USDT`)
+export const hasLive = (market: string, symbol: string) => market === "coinbase"
+  ? OPTION_COINS.some((a) => symbol === `${a}-USD`)
   : (market === "nse" || market === "bse") && indices.some(([, , s]) => s === symbol);

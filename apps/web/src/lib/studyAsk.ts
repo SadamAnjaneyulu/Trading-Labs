@@ -9,7 +9,7 @@ export const COMPARES = /\b(correlat\w*|co-?integrat\w*|beta|relationship betwee
 /** What a normal day looks like. */
 export const DAY_SHAPE = /\b(daily range|average (daily )?(range|move)|gap (fill|stat)\w*|how often|hurst|mean[ -]revert\w*|random walk)/i;
 const BY_CLOCK = /\btime[ -]of[ -]day\b|\bseasonal\w*|\b(bias|bais)\b|\b(returns?|retruns?|moves?)\b.{0,30}\bevery \d+\s*-?\s*m(in|ins|inutes?)?\b/i;
-const NAMED_MARKET = /\b(nifty|sensex|bank ?nifty|btc\w*|bitcoin|eth\w*|ethereum|solusdt)\b/i;
+const NAMED_MARKET = /\b(nifty|sensex|bank ?nifty|btc\w*|bitcoin|eth\w*|ethereum|sol-?usd\w*|dogecoin)\b/i;
 const CAPITALS = /\b(?!SMA|EMA|RSI|ORB|USD|NSE|BSE)[A-Z][A-Z&-]{2,}\b/;
 
 const START = "[App note, not from the user. This is a study of a market, so it is in scope, and nothing is missing.";

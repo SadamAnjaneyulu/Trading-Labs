@@ -1,4 +1,5 @@
-import { BINANCE_ASSETS } from "./binanceOptions";
+import { COIN_NAMES, COINS } from "../crypto";
+import { OPTION_COINS } from "./deribitOptions";
 import type { SessionBar } from "./sessionBars";
 import type { AnalyzedSlice } from "./types";
 
@@ -41,7 +42,7 @@ export const isUsLive = (product: string | null | undefined): product is UsLive 
 export const usTicker = /^[A-Z]{1,5}(\.[A-Z]{1,2})?$/;
 export const products = {
   india: [["options", "Index options"], ["cash", "Index"], ["future", "Index futures"], ["stock", "Stocks"]],
-  crypto: [["options", "Options"], ["spot", "Spot"], ["perp", "Perpetuals"], ["future", "Dated futures"]],
+  crypto: [["options", "Options"], ["spot", "Spot"]],
   us: [["future", "Futures"], ["cash", "Equities"]],
 };
 /** ICICI short code, name and the exchange symbol the stored bars use. */
@@ -49,11 +50,10 @@ export const stocks = [
   ["RELIND", "Reliance", "RELIANCE"], ["TCS", "TCS", "TCS"], ["HDFBAN", "HDFC Bank", "HDFCBANK"],
   ["INFTEC", "Infosys", "INFY"], ["ICIBAN", "ICICI Bank", "ICICIBANK"], ["STABAN", "SBI", "SBIN"],
 ] as const;
-const cryptoNames = ["Bitcoin", "Ethereum", "Solana", "BNB", "XRP", "Dogecoin"];
 
 /** The instruments offered for a market and product, as [code, label]. */
 export function instruments(venue: Venue, product: string): (readonly [string, string])[] {
-  if (venue === "crypto") return BINANCE_ASSETS.map((s, i) => [s, `${s} · ${cryptoNames[i]}`] as const);
+  if (venue === "crypto") return (product === "options" ? OPTION_COINS : COINS).map((s) => [s, `${s} · ${COIN_NAMES[s]}`] as const);
   return (product === "stock" ? stocks : indices).map((row) => [row[0], row[1]] as const);
 }
 
@@ -67,8 +67,8 @@ export function sessionInput(venue: "india" | "crypto", product: string, symbol:
   const profile = product === "future" ? "" : stock
     ? cashSymbol ? new URLSearchParams({ market: "nse", symbol: cashSymbol }).toString() : ""
     : india ? index ? new URLSearchParams({ market: bseCodes.has(symbol) ? "bse" : "nse", symbol: index[2] }).toString() : ""
-    : new URLSearchParams({ market: product === "perp" ? "binance-perp" : "binance", symbol: symbol + "USDT" }).toString();
-  const unit = india ? "" : product === "future" ? " · USD" : product === "perp" ? " · USDT perp" : " · USDT spot";
+    : new URLSearchParams({ market: "coinbase", symbol: `${symbol}-USD` }).toString();
+  const unit = india ? "" : " · USD spot";
   const name = (instruments(venue, product).find(([v]) => v === symbol)?.[1] ?? symbol) + unit;
   return { query: query.toString(), profile, name };
 }

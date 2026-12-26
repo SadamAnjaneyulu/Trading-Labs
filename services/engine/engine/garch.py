@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from .api import Strict, app
-from .lake import ON_DEMAND
+from .lake import CRYPTO
 from .nextday import har_forecast
 from .options import MIN_GARCH_RETURNS, fit_garch, garch_variances
 from .outlook import HOURS, Sessions, _known, load
@@ -147,7 +147,7 @@ def markets_garch(body: GarchIn):
     try:
         _known(body.market)
         s, step = load(body.market, body.symbol, body.before, body.recent)
-        crypto = body.market in ON_DEMAND
+        crypto = body.market in CRYPTO
         zone = timezone.utc if crypto else timezone(timedelta(minutes=330)) if body.market in HOURS else ZoneInfo("America/New_York")
         return garch_view(s, step, crypto, zone, body.ahead)
     except (ValueError, OverflowError) as err:

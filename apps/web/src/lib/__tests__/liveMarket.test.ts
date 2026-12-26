@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 
 import { applyMessage, isoDay, liveCentre, market, movedPast, nearStrikes, openExpiries, readCloses, readContracts, readShares, searchShares, streamName, unzip } from "../live/breeze";
 import { openStream, streamAuth } from "../live/breezeStream";
-import { buildSlices, nearest, parseSymbol, readDepth, readKlines, readTicker } from "../live/binanceOptions";
+import { buildSlices, nearest, parseSymbol, readCandles, readDepth, readSummary } from "../live/deribitOptions";
 import { atTheMoney, curveTrust, hestonTrust, mergeChain, mispricings, sideImbalance, surface, withQuotes } from "../live/view";
 import type { Analysis, AnalyzedSlice, Quote, Row } from "../live/types";
 
@@ -190,35 +190,40 @@ describe("ICICI Breeze stream messages", () => {
   });
 });
 
-describe("Binance options", () => {
-  it("reads symbols and drops expired ones", () => {
-    expect(parseSymbol("BTC-261225-90000-C")).toMatchObject({ base: "BTC", expiry: "2026-12-25T08:00:00Z", strike: 90000, right: "C" });
-    expect(parseSymbol("BTCUSDT")).toBeNull();
-    const quotes = readTicker([
-      { symbol: "BTC-261225-90000-C", bidPrice: "10", askPrice: "0", lastPrice: "11", volume: "2" },
-      { symbol: "BTC-260101-90000-C", bidPrice: "10" },
-    ], Date.parse("2026-12-22T00:00:00Z"));
+describe("Deribit options", () => {
+  it("reads both kinds of name and drops expired ones", () => {
+    expect(parseSymbol("BTC-25DEC26-90000-C")).toMatchObject({ base: "BTC", expiry: "2026-12-25T08:00:00Z", strike: 90000, right: "C" });
+    expect(parseSymbol("XRP_USDC-5JAN27-2d5-P")).toMatchObject({ base: "XRP", expiry: "2027-01-05T08:00:00Z", strike: 2.5, right: "P" });
+    expect(parseSymbol("BTC-PERPETUAL")).toBeNull();
+    expect(parseSymbol("BTC-31FEB27-100-C")).toBeNull();
+    const quotes = readSummary([
+      { instrument_name: "BTC-25DEC26-90000-C", bid_price: 0.01, ask_price: null, last: 0.011, volume: 2, open_interest: 9 },
+      { instrument_name: "BTC-1JAN26-90000-C", bid_price: 0.01 },
+      { instrument_name: "ETH-25DEC26-3000-C", bid_price: 0.01 },
+    ], "BTC", 100_000, Date.parse("2026-12-22T00:00:00Z"));
     expect(quotes).toHaveLength(1);
-    expect(quotes[0]).toMatchObject({ bid: 10, ask: undefined, ltp: 11, volume: 2 });
+    // Quoted in BTC, shown in US dollars at the index price.
+    expect(quotes[0]).toMatchObject({ bid: 1000, ask: undefined, ltp: 1100, volume: 2, oi: 9 });
   });
 
-  it("pairs the two sides of a book, best first", () => {
-    expect(readDepth({ bids: [["9", "1"], ["10", "2"]], asks: [["11", "3"]] })).toEqual([[10, 2, 11, 3], [9, 1, 0, 0]]);
+  it("pairs the two sides of a book, best first, in dollars", () => {
+    expect(readDepth({ bids: [[9, 1], [10, 2]], asks: [[11, 3]] })).toEqual([[10, 2, 11, 3], [9, 1, 0, 0]]);
+    expect(readDepth({ bids: [[0.5, 1]], asks: [] }, 10)).toEqual([[5, 1, 0, 0]]);
     expect(readDepth({})).toEqual([]);
   });
 
   it("builds slices with books where they were read", () => {
-    const quotes = readTicker([50, 90, 100, 110, 200].map((k) => ({ symbol: `BTC-261225-${k}-C`, bidPrice: "1", askPrice: "2" })), 0);
+    const quotes = readSummary([50, 90, 100, 110, 200].map((k) => ({ instrument_name: `BTC-25DEC26-${k}-C`, bid_price: 1, ask_price: 2 })), "BTC", 1, 0);
     expect(nearest(quotes, "2026-12-25T08:00:00Z", 100, 1).map((q) => q.strike)).toEqual([90, 100, 110]);
-    const [slice] = buildSlices(quotes, ["2026-12-25T08:00:00Z"], new Map([["BTC-261225-100-C", [[1.5, 4, 1.7, 6]]]]), new Map(), 100);
+    const [slice] = buildSlices(quotes, ["2026-12-25T08:00:00Z"], new Map([["BTC-25DEC26-100-C", [[1.5, 4, 1.7, 6]]]]), 100);
     expect(slice.quotes.map((q) => q.strike)).toEqual([90, 100, 110]);
     expect(slice.quotes[1]).toMatchObject({ bid: 1.5, ask: 1.7, bid_size: 4, ask_size: 6 });
   });
 
-  it("uses only finished daily bars", () => {
-    const bar = (day: string, close: string) => [Date.parse(day), "0", "0", "0", close, "0", Date.parse(day) + 86_399_999];
-    expect(readKlines([bar("2026-12-20", "5"), bar("2026-12-21", "6"), bar("2026-12-22", "7")], Date.parse("2026-12-22T12:00:00Z")))
-      .toMatchObject({ closes: [5, 6], first: "2026-12-20", last: "2026-12-21" });
+  it("uses only finished daily bars, each day once", () => {
+    const bar = (day: string, close: number) => [Date.parse(day) / 1000, 0, 0, 0, close, 0];
+    expect(readCandles([bar("2026-12-22", 7), bar("2026-12-21", 6), bar("2026-12-20", 5), bar("2026-12-20", 5)], Date.parse("2026-12-22T12:00:00Z")))
+      .toMatchObject({ closes: [5, 6], first: "2026-12-20", last: "2026-12-21", source: "Coinbase daily bars" });
   });
 });
 

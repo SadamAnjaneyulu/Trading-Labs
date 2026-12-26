@@ -105,7 +105,7 @@ function Levels({ rows }: { rows: LevelRow[] }) {
 /** The quantitative read of the next session, counted from stored sessions. */
 export function NextSession({ market, symbol, name, india }: { market: string; symbol: string; name: string; india: boolean }) {
   const [days, setDays] = useState<number>(5);
-  const crypto = market.startsWith("binance");
+  const crypto = market === "coinbase";
   const venue: ChartVenue = india ? "india" : crypto ? "crypto" : "us";
   const allowed = crypto ? [15, 30, 60, 240, 1440] : [5, 15, 30, 60, 240, 1440];
   const choice = useChartChoice("tl-chart-next", 15, allowed);

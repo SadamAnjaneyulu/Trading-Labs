@@ -11,20 +11,20 @@ import { db } from "@/lib/db";
 import { BASE_COSTS, baseCostFor, withExchangeFee } from "@/lib/baseCosts";
 import { theirCosts } from "@/lib/theirCosts";
 import { AI_WRITTEN, aiRows, instrumentFrom, notTested, ruleRows, sourceOf, YOU_SET, type Card, type CardRow, type CardTool } from "@/lib/card";
-import { cardFields, sessionFrom, SESSIONS, DATES_SAID, draftRule, draftSent, instrumentOf } from "@/lib/draft";
+import { cardFields, sessionFrom, SESSIONS, datesSaid, heldBackAsked, draftRule, draftSent, instrumentOf } from "@/lib/draft";
 import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
-import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/binance";
-import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type OrderBookStudy, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
+import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/crypto";
+import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCondition, runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
-import { bulkRunState, dispatchBulk } from "@/lib/bulk";
+import { bulkRunState, dispatchBulk, dispatchIdeaRun, ideaRunState } from "@/lib/bulk";
 import { withEngineSlot } from "@/lib/slots";
 import { inTurn } from "@/lib/turns";
 import { executionSchema, isToolName, TOOL_SPECS, type ToolName } from "./specs";
 import {
   summariseFunded,
-  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseOrderBook, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseRelationship, summariseValidation,
+  pageStoredRows, summariseBacktest, summariseCodeCheck, summariseDeep, summariseProfile, summariseRerun, summariseScore, summariseSeriesStats, summariseRelationship, summariseValidation,
   type CodeCheckSummary, type OosLookInfo,
 } from "./format";
 import { diffPaths, makeFingerprint, sha256Hex, type RunFingerprint } from "./fingerprint";
@@ -43,6 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
+import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, type OptionSettings } from "./optionIdea";
 import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
@@ -79,7 +80,7 @@ const ASKING = "Not run yet: a rule was still missing.";
 const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
 /** Tools whose result the user would read as their own trade. An option trade run on the index is another trade. */
 const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
-const NO_OPTIONS = 'Nothing ran. The user asked about an option trade, and no tool can price or backtest options yet. Say so. If their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
+const NO_OPTIONS = 'Nothing ran. The user asked about an option trade. Buying the at the money call or put on a NIFTY or BANKNIFTY opening range break is tested with test_option_idea: call it. Other option trades (selling, spreads, straddles, strikes away from the money) cannot be backtested yet: say so, and if their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
   constructor(readonly run: { id: string; label: string }) {
@@ -589,16 +590,7 @@ export async function runTool(ctx: ToolContext, name: string, args: unknown): Pr
   const on = args as { market?: unknown; symbol?: unknown } | null;
   const run = () => runNamed(ctx, slot, name, args);
   const out = await (TURN_TOOLS.has(name) && typeof on?.market === "string" && typeof on.symbol === "string" ? takeTurn(ctx, { market: on.market, symbol: on.symbol }, run) : run());
-  return on?.market === "binance-perp" && ["run_backtest", "validate_strategy", "train_ml_model", "run_python_strategy"].includes(name) ? withFundingNote(out) : out;
-}
-
-/** Funding is not in any backtest yet, so every perpetual result says so. */
-function withFundingNote(r: ToolResult): ToolResult {
-  const data = r.data as { execution?: object } | undefined;
-  return {
-    ...r, summary: `${r.summary}\nPerpetual funding payments are not charged in these results.`,
-    ...(data?.execution ? { data: { ...data, execution: { ...data.execution, funding_excluded: true } } } : {}),
-  };
+  return out;
 }
 
 /** A reason is the user's or none: it must be a passage of what they wrote. One the model wrote would make a pattern look explained. */
@@ -617,7 +609,7 @@ function holdToWords(words: string, a: z.infer<(typeof TOOL_SPECS)["test_idea"][
   const { template } = a;
   if (!words) return;
   // Models fill in dates, a lot size or costs nobody gave, and the test then fails or runs on them. The desk works these out.
-  if (!DATES_SAID.test(words)) { delete a.start; delete a.end; delete a.is_end; }
+  if (!datesSaid(words)) { delete a.start; delete a.end; delete a.is_end; }
   if (!SETTINGS_SAID.test(words)) delete a.execution;
   if (a.because && !theirReason(a.because, words)) delete a.because;
   // Across all stocks an opening range breakout is judged on 5 minute closes unless the user named a candle size.
@@ -674,10 +666,9 @@ async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
   const words = ctx.words ?? "";
   if (a.template === "band_fade" && wantsMidTarget(words) && (a.params as { target_type?: unknown } | undefined)?.target_type !== "mid")
     throw new ToolInputError("Nothing ran. The user's target is the middle of the band: set target_type to mid and target_value to 0, or ask them before changing it.");
-  if (words && !DATES_SAID.test(words)) { delete a.start; delete a.end; }
+  if (words && !datesSaid(words)) { delete a.start; delete a.end; }
   if (words && !SETTINGS_SAID.test(words)) delete a.execution;
-  const crypto = isCryptoMarket(a.market.toLowerCase());
-  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, crypto ? [] : (await engine.lakeHoldings()).series);
+  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
   if ("error" in found) throw new ToolInputError(found.error);
   missingFacts(found, await savedInstrument(ctx.userId, found.market, found.symbol), a.execution as { point_value?: number } | undefined);
   const lock = await lockStart(ctx.userId, found);
@@ -725,9 +716,29 @@ function card(ctx: ToolContext, tool: CardTool, a: object, template: Template, p
       row("Slippage, points", execution.slippage_points ? money(execution.slippage_points) : "0.01% of price", "slippage_points"),
       { label: "Held back", value: "the newest 30% of days", from: "desk rule" },
     ],
-    notTested: [...notTested(words, template), ...warnings],
+    notTested: [...notTested(words, template, params), ...warnings],
   };
   return { summary: "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
+/** The first day of the month `months` before a day, as YYYY-MM-DD. */
+export function monthsBefore(day: string, months: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The held back days as they will be: the instrument's split when it has one, else the user's own months, else the newest
+ * 30%. When the user asked for a length the split does not have, the note says so, with the reason.
+ */
+export function heldBackRow(lock: string | null, asked: number | null, today = new Date().toISOString().slice(0, 10)): { row: CardRow; note?: string } {
+  const length = (m: number) => (m >= 12 ? `${Math.round((m / 12) * 10) / 10} years` : `${m} months`);
+  if (!lock) return asked ? { row: { label: "Held back", value: `the newest ${length(asked)} of days`, from: "your words" } } : { row: { label: "Held back", value: "the newest 30% of days", from: "desk rule" } };
+  const have = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${lock}T00:00:00Z`)) / (30.44 * 86_400_000));
+  const row = { label: "Held back", value: `${lock} to the newest day, about ${length(have)}`, from: "desk rule: one split for each instrument" };
+  if (!asked || Math.abs(have - asked) <= 2) return { row };
+  return { row, note: `You asked to hold back the newest ${length(asked)}. This instrument's held back days were fixed from ${lock} by its first test (about ${length(have)}), and every idea on it uses that split, so the desk kept it.` };
 }
 
 const SHOWN_SETTINGS = [["point_value", "Point value"], ["cost_per_contract", "Cost a round trip"], ["fee_pct", "Fee each fill"], ["slippage_points", "Slippage, points"]] as const;
@@ -760,7 +771,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   let found: Facts & { timeframe: string; resample_minutes?: number } | null = null;
   if (!broken().some((p) => p.field === "instrument" || p.field === "timeframe")) {
     const at = a as unknown as { market: string; symbol: string; timeframe: string; hours?: string };
-    const r = resolveSeries(at, isCryptoMarket(at.market) ? [] : (await engine.lakeHoldings()).series);
+    const r = resolveSeries(at, isCryptoMarket(at.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
     if ("error" in r) problems.push({ field: /bar size|cannot be built/.test(r.error) ? "timeframe" : "instrument", text: plainError(r.error) });
     else {
       found = r;
@@ -792,6 +803,8 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   }
 
   const from = { pasted, edited };
+  // Only what the card shows: a run checks the lock itself.
+  const held = heldBackRow(found ? await lockStart(ctx.userId, found).catch(() => null) : null, heldBackAsked(`${words}\n${pasted ?? ""}`));
   const bars = found ? barSize(found) : String(a.timeframe);
   const said = `${words}\n${pasted ?? ""}`;
   // "A 15 minute range" on 5 minute bars is 3 bars: worked out from the words, so it is theirs.
@@ -806,15 +819,58 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
       label, value: k === "slippage_points" && !costs[k] && sources[k] === "default" ? "0.01% of price" : `${money(costs[k]!)}${k === "fee_pct" ? "%" : ""}`, from: sources[k] ?? "worked out by the desk" })),
     ...(cardFields(a).some((f) => f.key === "hours") ? [{ label: "Session", value: SESSIONS.find(([v]) => v === String(a.hours ?? ""))?.[1] ?? String(a.hours), from: edited.includes("hours") ? YOU_SET : sessionFrom(String(a.hours ?? ""), said) }] : []),
     { label: "Days", value: a.start || a.end ? `${a.start ?? "the first stored day"} to ${a.end ?? "the newest"}` : "all stored days", from: a.start || a.end ? "worked out from your words" : "desk rule" },
-    { label: "Held back", value: "the newest 30% of days", from: "desk rule" },
+    held.row,
   ];
+  if (held.note) warnings.push(held.note);
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_idea", args: a, words, rows,
-    notTested: [...(template ? notTested(said, template) : []), ...warnings], fields: cardFields(a, costs as Record<string, unknown>), problems, edited, changes,
+    notTested: [...(template ? notTested(said, template, a.params) : []), ...warnings], fields: cardFields(a, costs as Record<string, unknown>), problems, edited, changes,
     ...(pasted ? { pasted } : {}), ...(code ? { code } : {}),
   };
   return { summary: problems.length ? "A test card with blanks is on the page for the user to fill. Nothing has run." : "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
 }
+
+/** The option settings the model sent, flat or as a card keeps them under params. Only a hand edit of the card is kept from them. */
+const optionArgs = (args: unknown) => {
+  const a = (args ?? {}) as Record<string, unknown>;
+  // A card keeps every setting under params, where a hand edit lands, so those win over the copy beside them.
+  return { ...Object.fromEntries(Object.entries(a).filter(([k]) => k !== "params")), ...((a.params ?? {}) as Record<string, unknown>) };
+};
+
+/** An option buy as a card. Its settings come from the user's words and hand edits; the rest are desk defaults, named so. */
+async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
+  const words = plainWords(`${ctx.pasted ?? ""}\n${ctx.words ?? ""}`);
+  const given = optionArgs(sent), edited = new Set(ctx.edited ?? []);
+  const hand = Object.fromEntries(OPTION_KEYS.filter((k) => edited.has(`params.${k}`)).map((k) => [k, given[k]]));
+  if (edited.has("params.underlying")) Object.assign(hand, { underlying: given.underlying });
+  const { settings, from, missing } = optionSettings(words, hand);
+  const lock = await lockStart(ctx.userId, { market: "nse", symbol: settings.underlying });
+  const held = heldBackRow(lock, heldBackAsked(words));
+  const problems = missing.filter((m) => !(m === "the target" && edited.has("params.target_r")) && !(m === "how long the opening range is" && edited.has("params.range_minutes")))
+    .map((m) => ({ field: m === "the target" ? "params.target_r" : m === "how long the opening range is" ? "params.range_minutes" : "params.range_minutes", text: `Your words do not give ${m}.` }));
+  if (settings.range_minutes && settings.signal_minutes && settings.range_minutes % settings.signal_minutes)
+    problems.push({ field: "params.signal_minutes", text: "The break bars must divide the opening range." });
+  const unasked = Object.entries(from).filter(([, f]) => f.startsWith("filled")).map(([k]) => k.replaceAll("_", " "));
+  const data: Card = {
+    kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
+    rows: [...optionRows(settings, from), held.row],
+    notTested: [...notTested(words, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    fields: optionFields(settings), problems, edited: [...edited], changes: [],
+    ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
+  };
+  return { summary: problems.length ? "A test card with blanks is on the page for the user to fill. Nothing has run." : "A test card is on the page. Nothing has run and nothing was counted. Say that, give no numbers, and do not call the tool again.", data };
+}
+
+const part = (p: { first?: string; last?: string; sessions: number; metrics: Record<string, number | null | boolean | undefined> | null; exit_reasons?: Record<string, number>; skipped?: Record<string, number> }) => {
+  const n = (v: unknown, d = 2) => (typeof v === "number" ? v.toFixed(d) : "n/a");
+  const m = p.metrics ?? {};
+  return [
+    `${p.first ?? "?"} to ${p.last ?? "?"}, ${p.sessions} sessions.`,
+    "| Trades | Win rate | Profit factor | Sharpe | Return | Max drawdown | Trades a day |", "|---|---|---|---|---|---|---|",
+    `| ${m.total_trades ?? 0} | ${n(m.win_rate, 1)}% | ${m.profit_factor_infinite ? "no losses" : n(m.profit_factor)} | ${n(m.sharpe)} | ${n(m.return_pct)}% | ${n(m.max_drawdown_pct)}% | ${n(m.trades_per_day, 3)} |`,
+    `Exits: ${Object.entries(p.exit_reasons ?? {}).map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`).join(", ") || "none"}.${Object.keys(p.skipped ?? {}).length ? ` Days skipped: ${Object.entries(p.skipped ?? {}).map(([k, v]) => `${k} ${v}`).join(", ")}.` : ""}`,
+  ].join("\n");
+};
 
 /** Tools whose rule or search is the model's own making. */
 const AI_MADE = new Set<ToolName>(["run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
@@ -826,7 +882,9 @@ function aiCard(ctx: ToolContext, tool: CardTool, args: object, warnings: string
 
 async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unknown): Promise<ToolResult> {
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
-  if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? "")) throw new ToolInputError(NO_OPTIONS, "Not run: options cannot be backtested yet.");
+  if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? ""))
+    throw new ToolInputError(NO_OPTIONS, optionBuyAsked(ctx.words ?? "") ? "Not run yet: this is an option buy, which the option test runs." : "Not run: only buying the at the money call or put on an opening range break can be backtested on options so far.");
+  if (ctx.draft && name === "test_option_idea") return optionCard(ctx, args);
   if (ctx.draft && name === "test_idea" && !ALL_STOCKS.test(String((args as { symbol?: unknown } | null)?.symbol ?? ""))) return ideaCard(ctx, args);
   if (ctx.draft && AI_MADE.has(name)) return aiCard(ctx, name as CardTool, parse(name, args));
   switch (name) {
@@ -932,7 +990,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       }
       if (ALL_STOCKS.test(a.symbol)) {
         const p = params as Record<string, unknown>, bar = barMinutes(a.timeframe);
-        if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180)
+        if (a.market.toLowerCase() !== "nse" || template !== "opening_range_breakout" || p.stop_type !== "range" || p.target_type !== "r" || p.intraday !== true || !bar || bar > 60 || typeof p.range_bars !== "number" || p.range_bars * bar > 180 || (p.gap_filter ?? "none") !== "none")
           throw new ToolInputError("Testing all stocks works for one rule so far: the opening range breakout on NSE, stop at the other side of the range, target a multiple of that risk, closed the same day. Other rules run on one instrument.");
         // Dates, code and cost settings are not carried to the runners, so they are refused rather than dropped.
         const dropped = [a.start && "a start date", a.end && "an end date", a.is_end && "your own in sample split", code && "code", a.execution && Object.keys(a.execution).length > 0 && "your own cost or size settings", a.hours && a.hours !== INDIA_HOURS && "other trading hours"].filter(Boolean);
@@ -954,6 +1012,13 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         missingFacts(found, saved, a.execution);
       }
       return takeTurn(ctx, found, async () => {
+        // "Keep the newest 2 years for out of sample" sets the split when the instrument has none yet. One that is set stays,
+        // so every idea on the instrument is judged on the same unseen days; the card says so.
+        const months = words && !a.is_end ? heldBackAsked(words) : null;
+        if (months && !(await lockStart(ctx.userId, found))) {
+          const last = (await engine.lakeHoldings()).series.find((x) => x.market === found.market && x.symbol === found.symbol && x.timeframe === found.timeframe)?.last;
+          if (last) a.is_end = dayBefore(monthsBefore(last.slice(0, 10), months));
+        }
         if (a.is_end) await enforceLock(ctx.userId, { ...found, is_end: a.is_end });
         const maxBars = barLimit(found, code ? CODE_BARS : TEMPLATE_BARS);
         const windowFor = async (from: string | null) => {
@@ -1156,21 +1221,6 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if ("error" in found) throw new ToolInputError(found.error);
       return takeTurn(ctx, found, () => studyCondition(ctx, slot, a, found));
     }
-    case "order_book_study": {
-      const a = parse(name, args);
-      // The study reads returns, so the earliest lock on this perpetual or its spot pair applies.
-      const series = `binance-perp/${a.symbol}`;
-      // A crypto session is one UTC day and the study reads nothing after its last day.
-      const locked = await lockStart(ctx.userId, { market: "binance-perp", symbol: a.symbol });
-      if (locked && a.end >= locked) throw new ToolInputError(`${series} has its out of sample window locked from ${locked}. Set the last day before ${locked}.`);
-      const r: OrderBookStudy = await slot(() => engine.orderBook(a));
-      const runId = await ledger(ctx, {
-        label: `Order book study: ${a.symbol}`, grid: { bands: [...new Set(r.rows.map((x) => x.band_pct))], horizons: [...new Set(r.rows.map((x) => x.horizon_minutes))] },
-        combinations: r.tests, dataset: dataset({ market: "binance-perp", symbol: a.symbol, timeframe: "5m", start: a.start, end: a.end }, { request: a }),
-        summary: { kind: "order_book", ...r },
-      });
-      return { summary: summariseOrderBook(r, runId), data: r, runId };
-    }
     case "check_strategy_code": {
       const a = needCode(parse(name, args));
       await enforceLock(ctx.userId, a);
@@ -1244,6 +1294,77 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         summary: `Bulk run ${row.id} started on GitHub Actions: ${combos} combinations across ${a.ideas.length} ideas, ${priorTrials} earlier tries counted: every bulk run, and all other tests on these instruments. Days after ${a.is_end} stay closed. Check it with get_bulk_backtest.`,
         data: { id: row.id, combinations: combos, prior_trials: priorTrials, status: "queued" },
         runId: row.id,
+      };
+    }
+    case "test_option_idea": {
+      const a = parse(name, optionArgs(args)) as OptionSettings;
+      if (a.range_minutes % a.signal_minutes) throw new ToolInputError("The break bars must divide the opening range.", "Not run: the bars that judge the break must divide the opening range.");
+      const inst = { market: "nse", symbol: a.underlying };
+      const words = ctx.via === "agent" ? (ctx.words ?? "") : "";
+      // One test at a time per instrument, as for test_idea, so two chats never set two splits.
+      return takeTurn(ctx, inst, async () => {
+      let lock = await lockStart(ctx.userId, inst);
+      if (!lock) {
+        const found = resolveSeries({ ...inst, timeframe: "1m" }, (await engine.lakeHoldings()).series);
+        if ("error" in found) throw new ToolInputError(found.error);
+        const stored = (await engine.lakeHoldings()).series.find((x) => x.market === "nse" && x.symbol === a.underlying && x.timeframe === "1m");
+        if (!stored?.first || !stored.last) throw new ToolInputError(`The stored days of nse/${a.underlying} are not counted yet. Try again in a minute.`);
+        const months = heldBackAsked(words);
+        const first = Date.parse(stored.first.slice(0, 10)), last = Date.parse(stored.last.slice(0, 10));
+        // The newest 30% of the calendar, or the months the user asked for. Every later idea on the index uses it too.
+        lock = months ? monthsBefore(stored.last.slice(0, 10), months) : new Date(first + 0.7 * (last - first)).toISOString().slice(0, 10);
+        await db.oosLock.create({ data: { userId: ctx.userId, series: lockSeries(found), oosStart: new Date(`${lock}T00:00:00Z`), reason: months ? "Split given with the first idea" : "Set by the first idea: the newest 30% of the days" } }).catch(() => null);
+        // Only a split that is stored may be used: another write may have set an earlier one.
+        lock = await lockStart(ctx.userId, inst);
+        if (!lock) throw new ToolInputError("The held back days could not be set, so nothing ran. Ask again.");
+      }
+      const before = await searchSize(ctx.userId, inst);
+      const rule = { ...a, lot: OPTION_LOT[a.underlying], held_back_from: lock, read_held_back: false };
+      const label = `Option test: buy the ATM call or put on a ${a.range_minutes} minute range break of ${a.underlying}`;
+      const runId = await ledger(ctx, {
+        label, grid: rule, combinations: 1,
+        dataset: { market: "nse", symbol: a.underlying, timeframe: "1m", options: true, held_back_from: lock },
+        summary: { kind: "option_test", is_idea: true, status: "starting", tries: before.combinations + 1 },
+      });
+      try {
+        await dispatchIdeaRun(runId, { jobs: [{ name: label, kind: "option_orb", rule }] });
+      } catch (e) {
+        await db.searchRun.update({ where: { id: runId }, data: { summary: { kind: "option_test", is_idea: true, status: "failed_to_start", error: String((e as Error).message) } } });
+        throw new ToolInputError((e as Error).message);
+      }
+      await db.searchRun.update({ where: { id: runId }, data: { summary: { kind: "option_test", is_idea: true, status: "queued", tries: before.combinations + 1 } } });
+      return {
+        summary: `Started the option test on GitHub Actions (run ${runId}), try ${before.combinations + 1} on nse/${a.underlying}. It reads the days before ${lock}; the held back days stay closed. It takes about 10 to 30 minutes. Read it with get_option_idea. No result yet: give no numbers.`,
+        data: { kind: "option_test", id: runId, status: "queued", held_back_from: lock },
+        runId,
+      };
+      });
+    }
+    case "get_option_idea": {
+      const a = parse(name, args);
+      const run = await db.searchRun.findFirst({ where: { id: a.id, userId: ctx.userId, label: { startsWith: "Option test: " } } });
+      if (!run) throw new ToolInputError("No option test with that id.");
+      const r = await slot(() => engine.ideaRunResult(run.id));
+      if (!r) {
+        const st = await ideaRunState(run.id).catch(() => null);
+        const state = st ? `${st.status}${st.conclusion ? ` (${st.conclusion})` : ""}` : "not found on GitHub yet";
+        return { summary: `Option test ${run.id} is ${state}. No result yet.`, data: { id: run.id, finished: false, github: st } };
+      }
+      const job = r.jobs[0];
+      if (!job || !job.ok) return { summary: `Option test ${run.id} failed: ${job && !job.ok ? job.error : "no result"}.`, data: r, runId: run.id };
+      const rule = run.grid as Record<string, unknown>;
+      const stored = (run.summary ?? {}) as Record<string, unknown>;
+      if (stored.status !== "done") await db.searchRun.update({ where: { id: run.id }, data: { summary: storable({ ...stored, status: "done", built_on: { ...job.built_on, trades: undefined } }) as object } });
+      return {
+        summary: [
+          `${run.label}. Run ${run.id}, try ${stored.tries ?? "?"} on nse/${String(rule.underlying)}.`,
+          `Built on days, after charges and ${String(rule.slippage_points)} points of slippage a fill, one lot of ${String(rule.lot)}, capital ${String(rule.capital)}:`,
+          part(job.built_on),
+          `Held back days from ${String(rule.held_back_from)} were not read.`,
+          "Fills are minute prices: the option's open in the minute after the signal. Charges are Dec 2026 rates on every day; older days paid less STT. A backtest is not proof of an edge.",
+        ].join("\n"),
+        data: r,
+        runId: run.id,
       };
     }
     case "get_bulk_backtest": {
@@ -1437,8 +1558,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const req = a.tool === "run_python_strategy" ? needCode(parse(a.tool, await resolveCode(ctx.userId, a.args))) : parse(a.tool, a.args);
       const grid = (a.tool === "run_python_strategy" ? (req as PythonArgs).params : (req as { params: Record<string, unknown> }).params) ?? {};
       const combos = Object.values(grid).reduce<number>((n, v) => n * (Array.isArray(v) ? v.length : 1), 1);
-      const crypto = isCryptoMarket(req.market) ? expectedBars({ ...req, market: req.market }) : null;
-      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Binance data needs a start date and a timeframe of 1s (spot), 1m, 3m, 5m, 15m, 30m, 1h, 4h or 1d.");
+      const crypto = isCryptoMarket(req.market) ? expectedBars(req) : null;
+      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Coinbase data needs a start date and a timeframe of 1m, 5m, 15m, 30m, 1h, 4h or 1d.");
       const storedBars = async () => {
         const { series } = await engine.lakeHoldings();
         const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);

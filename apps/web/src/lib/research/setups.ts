@@ -6,7 +6,9 @@
 export type Template = "opening_range_breakout" | "gap" | "ma_cross" | "rsi_reversion" | "time_slot" | "band_fade";
 
 // "Ranege", "rnage" and "rage" are how it gets typed.
-const ORB = /opening[\s-]+(?:range|ranege|rangee|rnage|ragne|rage)|\bORB\b/i;
+const ORB = /opening[\s-]+(?:range|ranege|rangee|rnage|ragne|rage)|\bORB\b|\b\d+\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:range|ranege|rnage)[\s-]+break|\bfirst[\s-]+\d+\s*-?\s*(?:m|min|mins|minute|minutes)[\s-]+(?:range|ranege|rnage|candle|bar)\b/i;
+/** "In the same direction of the gap", "with the gap", "gap up we look for longs and vice versa": only the gap's side. */
+export const WITH_GAP = /\b(?:same|in\s+the)\s+direction\s+(?:of|as)\s+(?:the\s+)?(?:market'?s?\s+)?(?:opening\s+)?gap\b|\b(?:with|follow(?:ing)?)\s+the\s+gap(?:'?s)?\s+(?:direction|side)\b|\bgap[\s-]+up\b[^.\n]{0,60}\b(?:long|buy|calls?)\b[^.\n]{0,80}\b(?:vice[\s-]+versa|gap[\s-]+down\b[^.\n]{0,40}\b(?:short|sell|puts?))/i;
 /** "2SD", "2 standard deviations", "Bollinger bands". */
 const BAND = /bollinger|\d(\.\d+)?\s*-?\s*(sd\b|std\b|sigma|standard[\s-]+dev)|standard[\s-]+deviation[\s-]+bands?/i;
 const FADE = /\bfad(e|ing)\b|revers|revert|opposite|mean[\s-]?revers/i;
@@ -48,7 +50,7 @@ export function rangeBars(words: string, barMin: number): { bars: number; minute
 }
 
 const ENTRY: Record<Template, (p: Record<string, unknown>) => string> = {
-  opening_range_breakout: (p) => `a bar closes outside the first ${p.range_bars} bars' range (first break of the day, ${p.direction === "both" ? "either way" : `${p.direction} only`}), filled at the next open`,
+  opening_range_breakout: (p) => `a bar closes outside the first ${p.range_bars} bar${p.range_bars === 1 ? "" : "s"}' range (first break of the day, ${p.gap_filter === "with_gap" ? `only on the side of the opening gap${p.direction === "both" ? "" : `, ${p.direction} only`}` : p.direction === "both" ? "either way" : `${p.direction} only`}), filled at the next open`,
   gap: (p) => `the session opens with a gap of at least ${p.gap_pct}%, traded to ${p.mode === "follow" ? "follow" : "fade"} it`,
   ma_cross: (p) => `the ${p.fast} bar average crosses the ${p.slow} bar average, filled at the next open`,
   rsi_reversion: (p) => `RSI(${p.period}) crosses below ${p.lower} or above ${p.upper}, filled at the next open`,
@@ -132,7 +134,7 @@ export function statedSettings(words: string): { direction?: "long" | "short" | 
 type Size = { type: "points" | "pct" | "r" | "range"; value?: number };
 const unit = (u: string): Size["type"] => (/^(%|percent)/i.test(u) ? "pct" : /^(points?|pts?)$/i.test(u) ? "points" : "r");
 const SIZE = {
-  stop: /(?:\bstop(?:[\s-]*loss)?|\bsl\b)\s*(?:is\s|at\s|of\s|to\s|=|:)?\s*(\d+(?:\.\d+)?)\s*(%|percent\b|points?\b|pts?\b)|\b(\d+(?:\.\d+)?)[\s-]*(%|percent|points?|pts?)[\s-]*(?:stop(?:[\s-]*loss)?|sl)\b(?!\s*(?:is|at|of|to|=|:)?\s*\d)|((?:other|opposite) side of (?:the )?(?:opening )?range|\bstop(?:[\s-]*loss)?\s*(?:is\s|at\s|=|:)?\s*(?:the\s+)?(?:other|opposite) side\b(?!\s+of\b)|\brange[\s-]stop\b|\bstop[^.,;\n]{0,15}\brange (?:low|high)\b)/gi,
+  stop: /(?:\bstop(?:[\s-]*loss)?|\bsl\b)\s*(?:is\s|at\s|of\s|to\s|=|:)?\s*(\d+(?:\.\d+)?)\s*(%|percent\b|points?\b|pts?\b)|\b(\d+(?:\.\d+)?)[\s-]*(%|percent|points?|pts?)[\s-]*(?:stop(?:[\s-]*loss)?|sl)\b(?!\s*(?:is|at|of|to|=|:)?\s*\d)|((?:other|opposite) side of (?:the )?(?:first\s+)?(?:\d+\s*-?\s*(?:m|min|mins|minutes?)\s+)?(?:opening )?range|\bstop(?:[\s-]*loss)?\s*(?:is\s|at\s|=|:)?\s*(?:the\s+)?(?:other|opposite) side\b(?!\s+of\b)|\brange[\s-]stop\b|\bstop[^.,;\n]{0,15}\brange (?:low|high)\b)/gi,
   target: /(?:\btarget|\btake[\s-]*profit|\btp\b)\s*(?:is\s|at\s|of\s|to\s|=|:)?\s*(\d+(?:\.\d+)?)\s*(%|percent\b|points?\b|pts?\b|r\b|x\b|times\b)|\b(\d+(?:\.\d+)?)[\s-]*(%|percent|points?|pts?|r)[\s-]*(?:target|tp)\b(?!\s*(?:is|at|of|to|=|:)?\s*\d)|\b(\d+(?:\.\d+)?)\s*(?:x|times)\s+(?:the\s+)?(?:risk|stop)\b|(?:risk[\s:-]*(?:to[\s-]*)?reward|\brr\b)[^\d\n]{0,8}\b1\s*:\s*(\d+(?:\.\d+)?)/gi,
 };
 
@@ -190,6 +192,7 @@ export function statedParams(template: Template, words: string, barMin: number):
     if (mult) params.mult = Number(mult);
     if (length) params.length = Number(length);
   }
+  if (template === "opening_range_breakout" && WITH_GAP.test(words)) params.gap_filter = "with_gap";
   if (template === "opening_range_breakout" && barMin) {
     const range = rangeBars(words, barMin);
     if (range && "error" in range) error = range.error;
@@ -291,7 +294,7 @@ export function optionsAsked(words: string): boolean {
   return false;
 }
 
-const RULE_KEYS = ["direction", "range_bars", "stop_type", "stop_value", "target_type", "target_value", "intraday", "length", "mult"];
+const RULE_KEYS = ["direction", "range_bars", "gap_filter", "stop_type", "stop_value", "target_type", "target_value", "intraday", "length", "mult"];
 const plain = (v: unknown) => (typeof v !== "string" ? v : /^(true|false)$/i.test(v) ? v.toLowerCase() === "true" : /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v);
 
 /**

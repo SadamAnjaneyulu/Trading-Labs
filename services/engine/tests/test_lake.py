@@ -110,7 +110,7 @@ def test_hours_keep_only_the_exchange_session(lake):
         with pytest.raises(LakeError):
             lake.read_bars("nse", "NIFTY", "1m", hours=bad)
     with pytest.raises(LakeError, match="around the clock"):
-        lake.read_bars("binance", "BTCUSDT", "1m", hours=h)
+        lake.read_bars("coinbase", "BTC-USD", "1m", hours=h)
 
 
 def test_hours_reach_the_research_routes(lake):

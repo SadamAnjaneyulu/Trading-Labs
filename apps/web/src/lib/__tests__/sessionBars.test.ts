@@ -125,44 +125,31 @@ describe("stored US session bars", () => {
   });
 });
 
-describe("Binance session bars", () => {
+describe("Coinbase session bars", () => {
   const start = Date.parse(`${day}T00:00:00Z`);
   const now = Date.parse(`${day}T23:59:45Z`);
   const minute = 60_000;
-  const row = (at: number) => [at, "100", "103", "99", "102"];
+  const candle = (at: number) => ({ start: String(at / 1000), open: "100", high: "103", low: "99", close: "102", volume: "1.5" });
 
-  it("paginates spot bars across the 1,000-row limit and excludes the open candle", async () => {
-    const boundary = start + 1000 * minute;
+  it("asks for the day in pages of 350, side by side, and leaves out the bar still forming", async () => {
     const current = start + 1439 * minute;
-    const fetch = vi.fn()
-      .mockResolvedValueOnce(Response.json([row(start), row(boundary - minute)]))
-      .mockResolvedValueOnce(Response.json([row(boundary), row(current - minute), row(current)]));
+    const fetch = vi.fn(async (url: string) => {
+      const q = new URL(url).searchParams, a = Number(q.get("start")) * 1000, b = Number(q.get("end")) * 1000;
+      return Response.json({ candles: [start, start + 700 * minute, current - minute, current].filter((t) => t >= a && t <= b).map(candle).reverse() });
+    });
     vi.stubGlobal("fetch", fetch);
     const result = await sessionBars(crypto("spot", "BTC"), undefined, now);
-    expect(result.bars.map((bar) => bar.at)).toEqual([start, boundary - minute, boundary, current - minute]);
-    expect(fetch.mock.calls.map(([url]) => {
-      const parsed = new URL(url);
-      return [parsed.origin, ...["symbol", "startTime", "endTime", "limit"].map((key) => parsed.searchParams.get(key))];
-    })).toEqual([
-      ["https://data-api.binance.vision", "BTCUSDT", String(start), String(boundary - 1), "1000"],
-      ["https://data-api.binance.vision", "BTCUSDT", String(boundary), String(current - 1), "439"],
-    ]);
+    expect(result.source).toBe("Coinbase");
+    expect(result.bars.map((bar) => bar.at)).toEqual([start, start + 700 * minute, current - minute]);
+    expect(result.bars[0]).toMatchObject({ open: 100, high: 103, low: 99, close: 102, volume: 1.5 });
+    expect(fetch).toHaveBeenCalledTimes(5);
+    const first = new URL(fetch.mock.calls[0][0]);
+    expect(first.origin + first.pathname).toBe("https://api.coinbase.com/api/v3/brokerage/market/products/BTC-USD/candles");
+    expect(Object.fromEntries(first.searchParams)).toMatchObject({ start: String(start / 1000), granularity: "ONE_MINUTE", limit: "350" });
   });
 
-  it.each([
-    ["perp", "ETH", undefined, "https://fapi.binance.com/fapi/v1/klines", "ETHUSDT"],
-    ["future", "BTC", day, "https://dapi.binance.com/dapi/v1/klines", "BTCUSD_260626"],
-    ["future", "BTCUSDT", day, "https://fapi.binance.com/fapi/v1/klines", "BTCUSDT_260626"],
-  ])("selects the %s endpoint for %s and fits a day in one request", async (product, symbol, expiry, endpoint, pair) => {
-    const fetch = vi.fn().mockResolvedValue(Response.json([row(start)]));
-    vi.stubGlobal("fetch", fetch);
-    const result = await sessionBars(crypto(product, symbol, expiry), undefined, now);
-    expect(result.bars).toHaveLength(1);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const url = new URL(fetch.mock.calls[0][0]);
-    expect(url.origin + url.pathname).toBe(endpoint);
-    expect(url.searchParams.get("symbol")).toBe(pair);
-    expect(url.searchParams.get("limit")).toBe("1439");
+  it("offers spot only", () => {
+    for (const product of ["perp", "future"]) expect(sessionInstrument(new URLSearchParams({ venue: "crypto", product, symbol: "BTC", expiry: day }))).toBeNull();
   });
 });
 
@@ -189,14 +176,22 @@ describe("when today has no bars", () => {
 });
 
 describe("past bars for the chart", () => {
-  it("asks Binance for the chosen timeframe and keeps the bar still forming", async () => {
-    const at = Date.parse(`${day}T00:00:00Z`);
-    const fetch = vi.fn().mockResolvedValue(Response.json([[at, "100", "103", "99", "102"]]));
+  it("asks Coinbase for the chosen timeframe, keeps the bar still forming, and joins days into weeks", async () => {
+    const monday = Date.parse("2026-06-22T00:00:00Z");
+    const fetch = vi.fn(async (url: string) => {
+      const q = new URL(url).searchParams;
+      const days = q.get("granularity") === "ONE_DAY" ? [0, 1, 2].map((d) => monday + d * 86_400_000) : [];
+      return Response.json({ candles: days.map((at, i) => ({ start: String(at / 1000), open: String(100 + i), high: "110", low: "90", close: String(101 + i) })) });
+    });
     vi.stubGlobal("fetch", fetch);
-    const result = await historyBars(crypto("spot", "BTC"), 10080, undefined, 3);
-    expect(result.bars).toEqual([{ at, open: 100, high: 103, low: 99, close: 102 }]);
-    expect(Object.fromEntries(new URL(fetch.mock.calls[0][0]).searchParams)).toEqual({ symbol: "BTCUSDT", interval: "1w", limit: "3" });
+    const result = await historyBars(crypto("spot", "BTC"), 10080, undefined, 3, Date.parse("2026-06-24T12:00:00Z"));
+    expect(result.bars).toEqual([{ at: monday, open: 100, high: 110, low: 90, close: 103 }]);
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get("granularity")).toBe("ONE_DAY");
+    fetch.mockClear();
+    await historyBars(crypto("spot", "BTC"), 3, undefined, 3, Date.parse("2026-06-24T12:00:00Z"));
+    expect(new URL(fetch.mock.calls[0][0]).searchParams.get("granularity")).toBe("ONE_MINUTE");
   });
+
 
   it("splits Breeze minute bars into calls under 1,000 candles and dates daily bars in India", async () => {
     const fetch = vi.fn().mockImplementation(async () => Response.json({ Status: 200, Success: [candle(`${day} 00:00:00`), candle(`${day} 09:15:00`)] }));

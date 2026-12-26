@@ -7,7 +7,12 @@ import { INDICES, parseFuture } from "@/lib/holdings";
 type Inst = { market: string; symbol: string };
 
 /** Markets that are the same venue: Breeze's bars are kept apart from the exchange's own; CBOT is CME's exchange. */
-const VENUES = [["nse", "nse_breeze"], ["bse", "bse_breeze"], ["binance", "binance-perp"], ["cme", "cbot"]];
+const VENUES = [["nse", "nse_breeze"], ["bse", "bse_breeze"], ["binance", "binance-perp", "coinbase"], ["cme", "cbot"]];
+
+/** One coin's name on each crypto market: earlier tries and held back days on Binance's BTCUSDT count for Coinbase's BTC-USD. */
+const CRYPTO = new Set(VENUES[2]);
+const coin = (symbol: string) => symbol.toUpperCase().replace(/[-/_]?(USDT|USDC|USD)$/, "");
+const cryptoName = (market: string, c: string) => (market === "coinbase" ? `${c}-USD` : `${c}USDT`);
 
 /** Every name one US index trades under: the stitched series, the prices as traded and the micro contract. */
 const US_INDEX = [["ES", "MES"], ["NQ", "MNQ"], ["YM", "MYM"], ["RTY", "M2K"]]
@@ -16,13 +21,15 @@ const US_INDEX = [["ES", "MES"], ["NQ", "MNQ"], ["YM", "MYM"], ["RTY", "M2K"]]
 const markets = (market: string) => VENUES.find((v) => v.includes(market)) ?? [market];
 const family = (market: string, symbol: string) =>
   markets(market)[0] === "cme" ? US_INDEX.find((f) => f.includes(symbol)) : undefined;
-const base = (market: string, symbol: string) => family(market, symbol)?.[0] ?? parseFuture(symbol)?.underlying ?? symbol;
+const base = (market: string, symbol: string) =>
+  CRYPTO.has(market) ? cryptoName("binance", coin(symbol)) : family(market, symbol)?.[0] ?? parseFuture(symbol)?.underlying ?? symbol;
 
 export const underlying = (a: Inst) => `${markets(a.market)[0]}/${base(a.market, a.symbol)}`;
 
 /** Every market and symbol the same prices can be stored under. `dated` stands for any expiry. */
 export function twins(a: Inst) {
   const symbol = base(a.market, a.symbol), names = family(a.market, symbol);
+  if (CRYPTO.has(a.market)) return markets(a.market).map((market) => ({ market, symbol: cryptoName(market, coin(symbol)), dated: false }));
   if (names) return markets(a.market).flatMap((market) => names.map((name) => ({ market, symbol: name, dated: false })));
   return markets(a.market).flatMap((market) => [
     { market, symbol, dated: false },

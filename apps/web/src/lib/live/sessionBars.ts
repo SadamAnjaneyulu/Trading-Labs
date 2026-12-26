@@ -1,6 +1,7 @@
 import { indices, isUsLive, usEquities, usFutures } from "./session";
 import { usInstrument, type UsInstrument } from "./usLive";
 import { market } from "./breeze";
+import { group } from "./candles";
 import type { BarsResult } from "../engine";
 
 /** `volume` is left out where nothing is traded, as on an index. */
@@ -9,8 +10,7 @@ export type SessionBar = { at: number; open: number; high: number; low: number; 
 type ProviderInstrument =
   | { venue: "india"; product: "cash"; symbol: string }
   | { venue: "india"; product: "future"; symbol: string; expiry: string }
-  | { venue: "crypto"; product: "spot" | "perp"; symbol: string }
-  | { venue: "crypto"; product: "future"; symbol: string; expiry: string };
+  | { venue: "crypto"; product: "spot"; symbol: string };
 
 type StoredInstrument = { venue: "us"; product: "cash" | "future"; symbol: string; market: string; date: string };
 type Instrument = ProviderInstrument | StoredInstrument | UsInstrument;
@@ -28,9 +28,9 @@ const MINUTE = 60_000;
 const DAY_MS = 86_400_000;
 const IST_OFFSET = 330 * MINUTE;
 const BREEZE_HISTORY = "https://breezeapi.icicidirect.com/api/v2/historicalcharts";
-const BINANCE_SPOT = "https://data-api.binance.vision/api/v3/klines";
-const BINANCE_USD_M = "https://fapi.binance.com/fapi/v1/klines";
-const BINANCE_COIN_M = "https://dapi.binance.com/dapi/v1/klines";
+// Coinbase Advanced Trade's public candles, no key: at most 350 a call (Coinbase docs, read 26 Dec 2026).
+const COINBASE_CANDLES = "https://api.coinbase.com/api/v3/brokerage/market/products/";
+const COINBASE_PAGE = 350;
 const INDIA_INDICES = new Set<string>(indices.map(([code]) => code));
 const NEW_YORK = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", timeZoneName: "longOffset" });
 
@@ -58,10 +58,7 @@ export function sessionInstrument(query: URLSearchParams): Instrument | null {
     if (product === "cash") return { venue, product, symbol };
     if (product === "future" && expiry && INDIA_INDICES.has(symbol)) return { venue, product, symbol, expiry };
   }
-  if (venue === "crypto" && /^[A-Z0-9]{1,20}$/.test(symbol)) {
-    if (product === "spot" || product === "perp") return { venue, product, symbol };
-    if (product === "future" && expiry) return { venue, product, symbol, expiry };
-  }
+  if (venue === "crypto" && /^[A-Z0-9]{1,20}$/.test(symbol) && product === "spot" && expiry === null) return { venue, product, symbol };
   return null;
 }
 
@@ -175,45 +172,38 @@ async function indiaBars(instrument: India, login: BreezeLogin, now: number): Pr
   return { bars: [], source };
 }
 
-function binanceContract(instrument: Extract<Instrument, { venue: "crypto" }>) {
-  const { symbol, product } = instrument;
-  if (product !== "future") {
-    const pair = symbol.endsWith("USDT") ? symbol : `${symbol}USDT`;
-    return product === "spot"
-      ? { pair, endpoint: BINANCE_SPOT, limit: 1000, source: "Binance Spot" }
-      : { pair, endpoint: BINANCE_USD_M, limit: 1500, source: "Binance USD-M Futures" };
-  }
-  const usdM = symbol.endsWith("USDT");
-  const pair = usdM || symbol.endsWith("USD") ? symbol : `${symbol}USD`;
-  const expiry = instrument.expiry.slice(2).replaceAll("-", "");
-  return {
-    pair: `${pair}_${expiry}`, endpoint: usdM ? BINANCE_USD_M : BINANCE_COIN_M, limit: 1500,
-    source: usdM ? "Binance USD-M Futures" : "Binance COIN-M Futures",
-  };
+/** Coinbase's sizes, in minutes, with their names. */
+const GRANULARITY: [number, string][] = [[1, "ONE_MINUTE"], [5, "FIVE_MINUTE"], [15, "FIFTEEN_MINUTE"], [30, "THIRTY_MINUTE"],
+  [60, "ONE_HOUR"], [240, "FOUR_HOUR"], [1440, "ONE_DAY"]];
+
+/** Coinbase bars of `minutes` that open in [from, to), the newest still forming. Pages are asked for side by side. */
+async function coinbaseBars(symbol: string, minutes: number, from: number, to: number, error: string): Promise<SessionBar[]> {
+  const name = GRANULARITY.find(([m]) => m === minutes)?.[1];
+  if (!name) throw new SessionBarsError(error);
+  const step = minutes * MINUTE, pages: [number, number][] = [];
+  for (let a = Math.floor(from / step) * step; a < to; a += COINBASE_PAGE * step) pages.push([a, Math.min(to, a + COINBASE_PAGE * step)]);
+  const product = encodeURIComponent(`${symbol}-USD`);
+  const got = await Promise.all(pages.map(async ([a, b]) => {
+    const params = new URLSearchParams({ start: String(a / 1000), end: String(Math.floor((b - 1) / 1000)), granularity: name, limit: String(COINBASE_PAGE) });
+    const { status, body } = await json(`${COINBASE_CANDLES}${product}/candles?${params}`, error);
+    if (status === 429) throw new SessionBarsError("Coinbase's request limit was reached. Try again in a minute.");
+    if (status === 404 || status === 400) throw new SessionBarsError(`Coinbase has no pair called ${symbol}-USD.`);
+    const candles = (body as { candles?: unknown } | null)?.candles;
+    if (status !== 200 || !Array.isArray(candles)) throw new SessionBarsError(error);
+    return candles.flatMap((c: Record<string, unknown>) => {
+      const at = number(c?.start) * 1000;
+      const parsed = at >= a && at < b ? priced(at, [c.open, c.high, c.low, c.close], c.volume) : null;
+      return parsed ? [parsed] : [];
+    });
+  }));
+  return sortedBars(got.flat());
 }
 
 async function cryptoBars(instrument: Extract<Instrument, { venue: "crypto" }>, now: number): Promise<Bars> {
-  const { pair, endpoint, limit, source } = binanceContract(instrument);
   const start = Date.parse(new Date(now).toISOString().slice(0, 10));
   const end = now - now % MINUTE;
-  const rows: SessionBar[] = [];
-  for (let from = start; from < end; from += limit * MINUTE) {
-    const until = Math.min(end, from + limit * MINUTE);
-    const params = new URLSearchParams({
-      symbol: pair, interval: "1m", startTime: String(from), endTime: String(until - 1), limit: String((until - from) / MINUTE),
-    });
-    const error = "Binance could not load the session bars for this instrument.";
-    const { status, body } = await json(`${endpoint}?${params}`, error);
-    if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
-    if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
-    if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
-    for (const row of body) {
-      if (!Array.isArray(row)) continue;
-      const parsed = bar(number(row[0]), row.slice(1, 5), from, until, row[5]);
-      if (parsed) rows.push(parsed);
-    }
-  }
-  return { bars: sortedBars(rows), source };
+  const bars = await coinbaseBars(instrument.symbol, 1, start, end, "Coinbase could not load the session bars for this pair.");
+  return { bars: bars.filter((b) => b.at + MINUTE <= end), source: "Coinbase" };
 }
 
 export async function sessionBars(instrument: ProviderInstrument, login?: BreezeLogin, now = Date.now()): Promise<Bars> {
@@ -223,7 +213,6 @@ export async function sessionBars(instrument: ProviderInstrument, login?: Breeze
 }
 
 // ---------------------------------------------------------------- past bars for the chart
-const BINANCE_INTERVAL: Record<number, string> = { 1: "1m", 3: "3m", 5: "5m", 15: "15m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d", 10080: "1w" };
 
 /** Calls to Breeze for one timeframe. Each stays under its 1,000 candles: a session is 375 one-minute bars. */
 function breezePlan(tf: number, now: number): { interval: string; ranges: [string, string][] } {
@@ -243,19 +232,12 @@ function breezePlan(tf: number, now: number): { interval: string; ranges: [strin
  */
 export async function historyBars(instrument: ProviderInstrument, tf: number, login?: BreezeLogin, limit = 1000, now = Date.now()): Promise<Bars> {
   if (instrument.venue === "crypto") {
-    const { pair, endpoint, source } = binanceContract(instrument);
-    const error = "Binance could not load past bars for this instrument.";
-    const { status, body } = await json(`${endpoint}?${new URLSearchParams({ symbol: pair, interval: BINANCE_INTERVAL[tf], limit: String(limit) })}`, error);
-    if (status === 451 || status === 403) throw new SessionBarsError("Binance denied access from the desk server for this product.");
-    if (status === 418 || status === 429) throw new SessionBarsError("Binance rate limit reached. Try again in a few minutes.");
-    if (status !== 200 || !Array.isArray(body)) throw new SessionBarsError(error);
-    const rows: SessionBar[] = [];
-    for (const row of body) {
-      if (!Array.isArray(row)) continue;
-      const parsed = priced(number(row[0]), row.slice(1, 5), row[5]);
-      if (parsed) rows.push(parsed);
-    }
-    return { bars: sortedBars(rows), source };
+    // Coinbase has no 3 minute or weekly bars, so those are joined from 1 minute and daily ones.
+    const base = [...GRANULARITY].reverse().find(([m]) => m <= tf && tf % m === 0)?.[0] ?? 1;
+    const span = Math.min(limit, tf >= 10080 ? 300 : limit) * tf * MINUTE;
+    const end = now - now % MINUTE + MINUTE;
+    const bars = await coinbaseBars(instrument.symbol, base, end - span, end, "Coinbase could not load past bars for this pair.");
+    return { bars: base === tf ? bars : group(bars, tf, "crypto"), source: "Coinbase" };
   }
   if (!login) throw new SessionBarsError("Log in to ICICI on the Brokers page to load session bars.", true);
   const { interval, ranges } = breezePlan(tf, now);

@@ -53,3 +53,22 @@ export async function bulkRunState(runId: string): Promise<BulkRunState | null> 
   const minutes = r.run_started_at && r.updated_at ? (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 60_000 : undefined;
   return { status: r.status, conclusion: r.conclusion, url: r.html_url, minutes };
 }
+
+const IDEA_WORKFLOW = "idea-runs.yml";
+
+/** Starts a rule test that needs the whole lake, such as an option buy (.github/workflows/idea-runs.yml). */
+export async function dispatchIdeaRun(runId: string, spec: unknown): Promise<void> {
+  const body = JSON.stringify({ ref: "main", inputs: { run_id: runId, spec: JSON.stringify(spec) } });
+  if (body.length > 60_000) throw new BulkSetupError("The job spec is too large for one run.");
+  const res = await gh(`/actions/workflows/${IDEA_WORKFLOW}/dispatches`, { method: "POST", body, headers: { "content-type": "application/json" } });
+  if (res.status === 404) throw new BulkSetupError("GitHub has no idea-runs workflow on main yet. Merge the change that adds it, then try again.");
+  if (res.status !== 204) throw new BulkSetupError(`GitHub refused to start the run (HTTP ${res.status}). Check the token's Actions permission.`);
+}
+
+export async function ideaRunState(runId: string): Promise<BulkRunState | null> {
+  const res = await gh(`/actions/workflows/${IDEA_WORKFLOW}/runs?event=workflow_dispatch&per_page=50`);
+  if (!res.ok) return null;
+  const j = (await res.json()) as { workflow_runs: { display_title: string; status: string; conclusion: string | null; html_url: string }[] };
+  const r = j.workflow_runs.find((w) => w.display_title === `Idea run ${runId}`);
+  return r ? { status: r.status, conclusion: r.conclusion, url: r.html_url } : null;
+}

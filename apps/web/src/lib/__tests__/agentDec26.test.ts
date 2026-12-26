@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ engine: {} as Record<string, unknown>, db: {} as Record<string, unknown> }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ db: h.db }));
+vi.mock("@/lib/engine", () => ({ engine: h.engine, EngineError: class extends Error {} }));
+vi.mock("@/lib/slots", () => ({ withEngineSlot: (_u: string, fn: () => unknown) => fn() }));
+vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn: () => unknown) => fn() }));
+
+import type { Card } from "../card";
+import { datesSaid, heldBackAsked } from "../draft";
+import { chatAccess } from "../runAccess";
+import { optionBuyAsked, optionSettings } from "../research/optionIdea";
+import { rangeBars, setupsNamed, statedParams } from "../research/setups";
+import { heldBackRow, monthsBefore, runTool, type ToolContext } from "../research/tools";
+
+/**
+ * The failures of 26 December, with the settings the free models really sent. The user's words are reworded, since
+ * the repository may be shared.
+ */
+const GAP_ORB = "test the 15min range breakout on nifty and banknifty, only in the direction of the opening gap: on a gap up look for the long break and vice versa. entry on the 15min range break, sl is the opposite side of the range";
+const HOLD = "Use the oldest data we have and keep the 2 newest years for out of sample. Treat as intraday";
+const OPTION = "When nifty breaks the first 5min range in the next 1hr buy the ATM call if it breaks above and the ATM put if it breaks below. stoploss is the opposite side of the 5min range and target is 1.5x of the stop. Test on nifty";
+
+const chat = (...texts: string[]) => {
+  const a = chatAccess(texts.map((content) => ({ role: "user", content, note: "" })));
+  return { userId: "u", via: "agent", draft: true, words: a.asked, pasted: a.pasted, latest: a.latest } satisfies ToolContext;
+};
+const params = (c: Card) => c.args.params as Record<string, unknown>;
+
+beforeEach(() => {
+  h.db.instrument = { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) };
+  h.db.oosLock = { findFirst: vi.fn(async () => ({ oosStart: new Date("2024-11-18T00:00:00Z") })) };
+  h.engine.lakeHoldings = vi.fn(async () => ({ series: [["nse", "NIFTY"], ["nse", "BANKNIFTY"]].map(([market, symbol]) => ({ market, symbol, timeframe: "1m" })), options: [] }));
+  h.engine.codeCheck = vi.fn(async () => ({ ok: true, errors: [], warnings: [], params: {}, code_sha256: "" }));
+});
+
+describe("the words of a range breakout with the gap", () => {
+  it("names a 15 minute range breakout without the word opening", () => {
+    expect(setupsNamed(GAP_ORB)).toContain("opening_range_breakout");
+    expect(rangeBars(GAP_ORB, 15)).toEqual({ bars: 1, minutes: 15 });
+  });
+  it("reads the gap's side, the stop and the range", () => {
+    expect(statedParams("opening_range_breakout", GAP_ORB, 15).params).toMatchObject({ range_bars: 1, gap_filter: "with_gap", stop_type: "range" });
+    expect(statedParams("opening_range_breakout", "test a 15min range breakout on nifty", 15).params).not.toHaveProperty("gap_filter");
+  });
+  it("puts the user's range on the card over the model's 40 bars, and leaves nothing untested", async () => {
+    const sent = { market: "nse", symbol: "NIFTY", timeframe: "15m", template: "opening_range_breakout", params: { range_bars: 40, direction: "both", stop_type: "none" }, execution: { cost_per_contract: 60, slippage_points: 0.3 }, end: "2024-12-26" };
+    const c = (await runTool(chat(GAP_ORB, HOLD), "test_idea", sent)).data as Card;
+    expect(params(c)).toMatchObject({ range_bars: 1, gap_filter: "with_gap", stop_type: "range", intraday: true });
+    expect(c.notTested).not.toContain("gap");
+    expect(c.args.end).toBeUndefined();
+    expect(c.args.execution).toBeUndefined();
+    expect(c.rows.find((r) => r.label === "Held back")).toMatchObject({ value: expect.stringMatching(/^2024-11-18 to the newest day/) });
+  });
+});
+
+describe("a held back length is not an end date", () => {
+  it("reads 2 years out of sample as held back days, and real dates as dates", () => {
+    expect(datesSaid(HOLD)).toBe(false);
+    expect(heldBackAsked(HOLD)).toBe(24);
+    expect(heldBackAsked("Keep the newest 1.5 years for out of sample.")).toBe(18);
+    expect(datesSaid("test from 2021 and keep 2 years for out of sample")).toBe(true);
+    expect(datesSaid("out of sample from Jan 2024")).toBe(true);
+  });
+  it("shows the instrument's split, and says when it is not the length asked for", () => {
+    expect(heldBackRow("2024-11-18", 24, "2026-12-26").note).toBeUndefined();
+    expect(heldBackRow("2025-06-01", 24, "2026-12-26").note).toMatch(/fixed from 2025-06-01/);
+    expect(heldBackRow(null, 24).row).toMatchObject({ value: "the newest 2 years of days", from: "your words" });
+    expect(monthsBefore("2026-12-22", 24)).toBe("2024-12-22");
+  });
+});
+
+describe("an option buy", () => {
+  it("is the option trade the option test runs, and a sale is not", () => {
+    expect(optionBuyAsked(OPTION)).toBe(true);
+    expect(optionBuyAsked("sell a straddle on nifty")).toBe(false);
+  });
+  it("takes its settings from the words and names every default", () => {
+    const { settings, from, missing } = optionSettings(OPTION);
+    expect(settings).toMatchObject({ underlying: "NIFTY", range_minutes: 5, window_minutes: 60, target_r: 1.5, direction: "both", gap_filter: "none" });
+    expect(missing).toEqual([]);
+    expect(from.window_minutes).toBe("your words");
+    for (const k of ["signal_minutes", "expiry_day", "exit_time", "slippage_points", "capital"]) expect(from[k]).toMatch(/^filled in/);
+  });
+  it("is refused as a test of the index and drafted as an option card", async () => {
+    await expect(runTool(chat(OPTION), "test_idea", { market: "nse", symbol: "NIFTY", timeframe: "5m", template: "opening_range_breakout", params: {} })).rejects.toMatchObject({ say: expect.stringMatching(/option test runs/) });
+    const c = (await runTool(chat(OPTION, HOLD), "test_option_idea", { underlying: "BANKNIFTY", range_minutes: 15, target_r: 3 })).data as Card;
+    expect(c.tool).toBe("test_option_idea");
+    expect(params(c)).toMatchObject({ underlying: "NIFTY", range_minutes: 5, target_r: 1.5 });
+    expect(c.problems).toEqual([]);
+    expect(c.notTested.join(" ")).toMatch(/filled in: signal minutes/);
+  });
+  it("names a condition the option test cannot hold", async () => {
+    const c = (await runTool(chat(`${OPTION} Only when above VWAP.`), "test_option_idea", {})).data as Card;
+    expect(c.notTested.join(" ")).toMatch(/vwap/i);
+  });
+  it("keeps the index changed by hand on the card", async () => {
+    const ctx = { ...chat(OPTION), edited: ["params.underlying"], cardId: "c1" };
+    const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { underlying: "BANKNIFTY" } })).data as Card;
+    expect(params(c).underlying).toBe("BANKNIFTY");
+  });
+});

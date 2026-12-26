@@ -12,7 +12,7 @@ const SHORT: Partial<Record<ToolName, string>> = {
   list_instruments: "Saved point value, time zone, execution settings and base costs.",
   test_idea:
     "Tests one strategy, stops at the first fail. Finds data, holds back new days, fills costs, counts tries. Give a template with params, or code. A gap shows on a card. " +
-    "Templates: opening_range_breakout (range_bars, direction long|short|both), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
+    "Templates: opening_range_breakout (range_bars, direction long|short|both, gap_filter with_gap), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time HH:MM, hold_bars, direction), band_fade (length, mult; fades an SD band, target mid). " +
     "Each needs stop_type (none|points|pct|range), stop_value, target_type (none|points|pct|r), target_value, intraday (true closes at session end). " +
     "Code: PARAMS = {...} and strategy(bars, ex). bars: DataFrame with ts (UTC), session_date, open, high, low, close, volume. Decide on earlier bars, enter at next open. " +
     "Use numpy, not row loops. Return [{entry_time, exit_time, pnl}], times = ts of the fill bars, with pnl = (exit - entry) * side * m - ex['cost_per_contract'] * ex['contracts'] - ex['fee_pct'] / 100 * m * (entry + exit), " +
@@ -22,7 +22,6 @@ const SHORT: Partial<Record<ToolName, string>> = {
   run_checks: "Gated tests on one version of a stored backtest, a bulk run or a stopped idea, stopping at the first fail: backtest, look ahead, overfitting, walk forward, doubled costs. The final exam after it is the user's own press on the run page.",
   time_of_day_profile: "Study, not a strategy: average return per time slot or weekday, with t stats and false discovery control. Time zone and hours are filled in.",
   study_condition: "Study, not a strategy: what followed a condition, against normal. In sample only. condition(bars) gives True or False per bar from that bar and earlier ones.",
-  order_book_study: "Study, not a strategy: does order book lean on a Binance perpetual predict the next 5 to 240 minutes? Before costs.",
   check_strategy_code:
     "Needed first: static check, smoke run, look ahead test. Code as in test_idea; ex['intrabar'] settles a bar touching stop and target. Only numpy and pandas.",
   run_python_strategy: "Runs checked code over its grid; give check_id, not code. Without is_end: seven metrics per combination. With is_end: full validation.",
@@ -33,6 +32,8 @@ const SHORT: Partial<Record<ToolName, string>> = {
   train_ml_model: "Purged walk forward test of a simple ML model, as an entry signal or a filter on a template. Counts as an out of sample look.",
   start_bulk_backtest: "A large search run on GitHub Actions. In sample days only: kill gates, then more checks on the survivors. Returns a run id.",
   get_bulk_backtest: "Status and results of a bulk run.",
+  test_option_idea: "Buys the ATM call on a NIFTY or BANKNIFTY opening range break up, the put on a break down. Stop and target on the index. Returns a run id.",
+  get_option_idea: "Status and results of an option test.",
   rerun_research_run: "Run a ledger entry again and check it reproduces.",
   set_oos_lock: "Lock a series' out of sample window from a date the user gave.",
   save_strategy: "Create a registry strategy (needs name and market) or change the one with this id. Only given fields change. No performance numbers.",
@@ -44,8 +45,8 @@ const SHORT: Partial<Record<ToolName, string>> = {
 const SHORT_FIELD: [string, string][] = [
   ["Bar size of the idea", "Bar size, for example 5m, 15m or 1h"],
   ["Python for a rule no template has", "A rule no template has"],
-  ["Lake market key", "nse, bse, cme, binance (spot) or binance-perp"],
-  ["Lake symbol key", "For example MNQ, NIFTY or BTCUSDT"],
+  ["Lake market key", "nse, bse, cme or coinbase"],
+  ["Lake symbol key", "For example MNQ, NIFTY or BTC-USD"],
   ["Keep only bars that open inside these exchange hours", "Exchange hours, for example 09:15-15:30 Asia/Kolkata"],
   ["The exact Python you will pass", "The exact Python to check"],
   ["Python defining strategy(bars, ex)", "Give check_id instead"],

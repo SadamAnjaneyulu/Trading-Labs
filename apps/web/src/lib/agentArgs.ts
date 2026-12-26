@@ -13,7 +13,7 @@ const isBag = (x: unknown): x is Bag => typeof x === "object" && x !== null && !
 /** Null is a value here: it turns a gate off. */
 const NULL_MEANS = new Set(["set_gates"]);
 /** Names people and models use that the desk stores under another one. */
-const NICKNAME = /^((nse|bse)[\s/]+)?(nifty[\s_-]*50|nifty[\s_-]*bank|bank[\s_-]+nifty|(nifty|banknifty|sensex)|bse[\s_-]*sensex)$|^(btc|eth|sol|bnb|xrp)$/i;
+const NICKNAME = /^((nse|bse)[\s/]+)?(nifty[\s_-]*50|nifty[\s_-]*bank|bank[\s_-]+nifty|(nifty|banknifty|sensex)|bse[\s_-]*sensex)$|^(btc|eth|sol|xrp|doge)$/i;
 
 const withoutNulls = (x: unknown): unknown => (isBag(x) ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null).map(([k, v]) => [k, withoutNulls(v)])) : x);
 
@@ -21,8 +21,7 @@ function storedName(a: Bag, market: string, symbol: string): Bag {
   const name = a[symbol];
   if (typeof name !== "string" || !NICKNAME.test(name.trim())) return a;
   const on = instrumentOf(name)!;
-  // A perpetual keeps its own market.
-  return { ...a, [symbol]: on.symbol, [market]: on.market === "binance" && /^binance/i.test(String(a[market])) ? a[market] : on.market };
+  return { ...a, [symbol]: on.symbol, [market]: on.market };
 }
 
 export function cleanArgs(name: string, args: unknown, latest: string): unknown {

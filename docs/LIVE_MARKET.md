@@ -16,6 +16,8 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 Code: `apps/web/src/lib/live/usLive.ts`, routes `/api/live/bars`, `/api/live/history` and `/api/live/usquote`. Everything comes from Yahoo Finance's chart endpoint, the one yfinance reads, and needs no key. Regular hours only (09:30 to 16:00 New York time). Yahoo is unofficial and can limit or change without notice; it answered from Vercel's Mumbai and Singapore servers on 26 December 2026. Its free data is for personal use, so the routes serve it to `ADMIN_EMAILS` only.
 
 CME futures have no free real-time API, so the US futures group is late by design. Real time needs a broker or prop account plus a paid API or data fee (for example Tradovate, tastytrade or TopstepX).
+| Crypto | BTC, ETH, SOL, XRP and DOGE against USD, spot only. Options for BTC, ETH, SOL and XRP. | Spot from Coinbase, options from Deribit, both public with no key, through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |
+| US · stored | Imported one-minute futures such as NQ, ES and YM, or equities such as Nasdaq and NYSE listings | Choose a stored series and date. The chart uses 09:30–16:00 New York time, including for futures. Overnight trading is excluded. No US live feed is connected. |
 
 ## What to check at the open
 
@@ -26,7 +28,7 @@ CME futures have no free real-time API, so the US futures group is late by desig
 
 The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute: from the open for today's levels, and from the latest close for the update. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
-The engine needs matching one-minute history for the selected index, stock shortcut, spot pair or perpetual. It uses the configured lake or Binance archive. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
+The engine needs matching one-minute history for the selected index, stock shortcut or spot pair. It uses the configured lake, or Coinbase on demand for crypto. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
 
 ## Live and stored data
 
@@ -46,7 +48,7 @@ An index has no traded volume. Index charts take volume from the future that exp
 
 Under the chart, **Full forecast** opens the 9:15 card, the next 15 minutes, the rest of the day, the next session or the past forecasts. The first three and the past forecasts are Nifty only, because they were tested on Nifty only.
 
-Earlier bars come from `/api/live/history`: Binance for crypto, Breeze for India, the stored lake for US series. Breeze returns at most about 1,000 candles a call, so intraday timeframes reach back a limited number of sessions (about 6 for 1 minute, 36 for 5 minutes, 70 for 30 minutes and up).
+Earlier bars come from `/api/live/history`: Coinbase for crypto, Breeze for India, the stored lake for US series. Breeze returns at most about 1,000 candles a call, so intraday timeframes reach back a limited number of sessions (about 6 for 1 minute, 36 for 5 minutes, 70 for 30 minutes and up).
 
 When the market is shut, or today has no bars yet, India shows the last session that has them.
 
@@ -127,6 +129,6 @@ The volatility surface keeps to expiries within 45 days, or the two nearest wher
 ## Operating notes
 
 - Deploy the engine with `/options/session-profile` alongside the web app. This change needs no database migration.
-- Binance access depends on the server region. Binance refuses US addresses, so `apps/web/vercel.json` runs the live routes that call it (`binance`, `futures`, `bars`, `history`) in Mumbai (`bom1`); everything else runs in Singapore (`sin1`) next to the database. A refusal is written to the runtime logs with the region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
+- Deribit does not serve US addresses, so `apps/web/vercel.json` runs the options route (`deribit`) and the ICICI routes (`futures`, `bars`, `history`) in Mumbai (`bom1`); everything else runs in Singapore (`sin1`) next to the database. A refusal is written to the runtime logs with the region. Requests share a per-process cache and rate budget. A blocked region or cooldown is shown explicitly. Depth is optional and limited to five nearby strikes on the selected expiry. The snapshot clock uses receipt time and the index timestamp where available.
 - Breeze requires a current daily login and market-data access. Live ICICI quotes and account balances still need a check against a real logged-in session. Compare a liquid strike and its timestamp with the broker terminal first. Exchange holidays are excluded only when the source supplies no session.
 - Press **Pause** when idle. The India options stream holds a server function open and reconnects about every five minutes. The last picture remains visible while paused.

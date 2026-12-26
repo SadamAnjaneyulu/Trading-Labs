@@ -2,7 +2,7 @@
  * Plain text summaries of research results, for the in app agent's context and for MCP and API clients.
  * Pure functions, unit tested. Every combination keeps its row; long tables are paged, never ranked.
  */
-import type { BacktestResult, DeepStatsResult, FundedRun, OrderBookStudy, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, RelationshipResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
+import type { BacktestResult, DeepStatsResult, FundedRun, ScoreResult, ScoreSegment, Seven, SeriesStatsResult, RelationshipResult, TimeProfileResult, ValidateResult } from "@/lib/engine";
 import { withinDay, type CutComparison } from "./lookahead";
 import type { FutureTest } from "@/lib/codeRunner";
 
@@ -107,20 +107,6 @@ export function summariseProfile(r: TimeProfileResult, page: Page = { offset: 0,
     return `${b.bucket}${b.flagged ? "*" : ""} | ${i.n} | ${na(i.mean_bps)} | ${na(i.t_stat)} | ${na(i.q_value)} | ${na(i.hit_rate)} | ${o ? na(o.mean_bps) : "-"} | ${o ? na(o.t_stat) : "-"}`;
   });
   return `${head.join("\n")}\n${lines.join("\n")}${top ? "" : pageNote(r.buckets.length, page, runId)}`;
-}
-
-export function summariseOrderBook(r: OrderBookStudy, runId?: string): string {
-  const c = (v: number | null) => (v == null ? "n/a" : v.toFixed(3));
-  const passed = r.rows.filter((x) => x.passes);
-  return [
-    `Order book lean on ${r.symbol} perpetual, ${r.start} to ${r.end}, sampled every 5 minutes (${r.samples} samples), ${r.tests} tests.${runId ? ` Run id ${runId}.` : ""}`,
-    r.missing_days.length ? `Days Binance does not have: ${r.missing_days.join(", ")}.` : "No missing days.",
-    passed.length
-      ? `${passed.length} of ${r.tests} pass |t| ${r.strict_t?.toFixed(2)}, the level that allows for ${r.tests} tests. This is a statistical link before spread, fees and funding, not a tested strategy.`
-      : `None passes |t| ${r.strict_t?.toFixed(2) ?? "n/a"}, the level that allows for ${r.tests} tests: nothing here beyond what luck can produce.`,
-    "band | next minutes | n | separate samples | rank corr | t | first half | second half | mean bps by fifth, most asks to most bids",
-    ...r.rows.map((x) => `within ${x.band_pct}%${x.passes ? "*" : ""} | ${x.horizon_minutes} | ${x.n} | ${x.independent} | ${c(x.corr)} | ${na(x.t)} | ${c(x.first_half)} | ${c(x.second_half)} | ${x.fifths_bps?.map((v) => na(v)).join(", ") ?? "n/a"}`),
-  ].join("\n");
 }
 
 function segment(name: string, s: ScoreSegment | undefined): string {

@@ -7,9 +7,9 @@ const config = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")) as {
   functions: Record<string, { regions?: string[] }>;
 };
 
-describe("routes that call Binance", () => {
-  // Binance refuses US addresses, and the project default region is in the US.
-  for (const route of ["binance", "futures", "bars"]) {
+describe("routes that run in Mumbai", () => {
+  // Deribit does not serve US addresses, and ICICI's routes are kept beside it in India.
+  for (const route of ["deribit", "futures", "bars"]) {
     const path = `src/app/api/live/${route}/route.ts`;
     it(`runs ${route} in Mumbai`, () => {
       expect(existsSync(join(root, path))).toBe(true);

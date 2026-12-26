@@ -6,7 +6,6 @@ import { MarketDesk } from "@/components/MarketDesk";
 const where = vi.hoisted(() => ({ path: "/app/markets", query: "" }));
 vi.mock("next/navigation", () => ({ usePathname: () => where.path, useSearchParams: () => new URLSearchParams(where.query), useRouter: () => ({ push() {} }) }));
 vi.mock("@/app/actions", () => ({ marketCoverage: vi.fn() }));
-vi.mock("@/app/cryptoActions", () => ({ studyOrderBook: vi.fn() }));
 
 class SilentSource {
   static CLOSED = 2;

@@ -8,7 +8,6 @@ import type { View } from "@/lib/live/view";
 import { kinds, noOptions, parseInstrument, WATCH, type Instrument } from "@/lib/markets";
 import { usTicker } from "@/lib/live/session";
 import { SECTIONS } from "@/lib/nav";
-import { BookStudy } from "./BookStudy";
 import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
 import { GarchPanel } from "./live/GarchPanel";
@@ -202,7 +201,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                   {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-label ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
                 </div>
               )}
-              {book && coin && <><OrderBook key={at.symbol} coin={at.symbol} /><BookStudy /></>}
+              {book && coin && <OrderBook key={at.symbol} coin={at.symbol} />}
               {none ? path !== HOME && !study && <p className="text-lead text-dim">{none}{path === "/app/markets/book" && <> Books you recorded are under <Link className="underline" href={`${PAST}?show=book`}>Past days</Link>.</>}</p>
                 : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
             </>

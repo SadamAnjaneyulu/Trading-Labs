@@ -367,8 +367,8 @@ describe("edge research by time of day", () => {
     await runTool(ctx, "time_of_day_profile", { ...ask, bucket_minutes: 30 });
     expect(h.engine.timeProfile.mock.calls[0][0]).toMatchObject({ timeframe: "1m", bucket_minutes: 30 });
     expect(h.engine.timeProfile.mock.calls[0][0].resample_minutes).toBeUndefined();
-    await runTool(ctx, "time_of_day_profile", { ...ask, market: "binance", symbol: "btcusdt", timeframe: "1m", bucket_minutes: 60 });
-    expect(h.engine.timeProfile.mock.calls[1][0]).toMatchObject({ symbol: "BTCUSDT", timeframe: "1h", tz: "UTC" });
+    await runTool(ctx, "time_of_day_profile", { ...ask, market: "coinbase", symbol: "btcusdt", timeframe: "1m", bucket_minutes: 60 });
+    expect(h.engine.timeProfile.mock.calls[1][0]).toMatchObject({ symbol: "BTC-USD", timeframe: "1h", tz: "UTC" });
   });
 });
 
@@ -701,14 +701,14 @@ describe("the user's own opening range message", () => {
   });
 
   it("never runs an option trade as if it were the index", async () => {
-    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY when the range breaks" }, "test_idea", sent)).rejects.toMatchObject({ say: "Not run: options cannot be backtested yet." });
+    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY when the range breaks" }, "test_idea", sent)).rejects.toMatchObject({ say: "Not run: only buying the at the money call or put on an opening range break can be backtested on options so far." });
     expect(h.engine.window).not.toHaveBeenCalled();
   });
 
   it("holds a queued test to the words too, since the job runs without them", async () => {
     h.db.job = { count: vi.fn(async () => 0), create: vi.fn(async () => ({ id: "job1" })) };
     const queued = { tool: "test_idea", args: sent };
-    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY" }, "submit_job", queued)).rejects.toMatchObject({ say: "Not run: options cannot be backtested yet." });
+    await expect(runTool({ ...ctx, words: "sell a straddle on NIFTY" }, "submit_job", queued)).rejects.toMatchObject({ say: "Not run: only buying the at the money call or put on an opening range break can be backtested on options so far." });
     await expect(runTool({ ...ctx, words: `${words} Long only.` }, "submit_job", { tool: "test_idea", args: { ...sent, params: { ...sent.params, direction: "both" } } })).rejects.toThrow(/long only/);
     expect(h.db.job.create).not.toHaveBeenCalled();
     await runTool({ ...ctx, words: `${words} Long only.` }, "submit_job", queued);

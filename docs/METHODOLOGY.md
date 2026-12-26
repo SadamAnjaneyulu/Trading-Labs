@@ -216,8 +216,10 @@ before 24 Dec 2026 keep their results.
 
 The Seen days page lists, per instrument, the unseen stretches and who saw the rest.
 
-**Exchange fee.** A backtest on `binance` or `binance-perp` that gives no `fee_pct` is charged the published regular
-user taker fee on each fill: spot 0.1%, USDⓈ-M futures 0.05% (read 22 Dec 2026). Funding is not included. Code run with
+**Exchange fee.** A backtest on `coinbase` that gives no `fee_pct` is charged 0.10% on each fill: Coinbase Advanced's
+lowest spot tier taker fee for India and other international markets, effective 16 Sep 2026, as reported by CryptoDaily
+(read 26 Dec 2026). Coinbase's own fee page could not be read when this was written; the US rate is 0.90%. Save the
+instrument with your own account's rate if it differs. Code run with
 run_python_strategy pays `fee_pct` only if the code subtracts it, as every worked example does.
 
 ## Two checks for the daily edge search (engine.robustness)

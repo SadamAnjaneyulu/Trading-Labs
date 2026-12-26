@@ -12,6 +12,8 @@ export const WATCH: { venue: Venue; title: string; source: string; items: Instru
   { venue: "us", title: "US stocks", source: "Yahoo Finance", items: usStocks.map(([symbol, label]) => ({ venue: "us", symbol, label, us: "stock" })) },
   { venue: "us", title: "US futures", source: "Yahoo · CME, 10 min late", items: usFuturesLive.map(([symbol, label]) => ({ venue: "us", symbol, label, us: "futures" })) },
   { venue: "us", title: "US stored", source: "Stored data", items: [{ venue: "us", symbol: "future", label: "Index futures" }, { venue: "us", symbol: "cash", label: "Equities" }] },
+  { venue: "crypto", title: "Crypto", source: "Coinbase", items: instruments("crypto", "spot").map(([symbol, label]) => ({ venue: "crypto", symbol, label: label.split(" · ").reverse().join(", ") })) },
+  { venue: "us", title: "US markets", source: "Stored data", items: [{ venue: "us", symbol: "future", label: "Index futures" }, { venue: "us", symbol: "cash", label: "Equities" }] },
 ];
 
 const ALL = WATCH.flatMap((g) => g.items);

@@ -1,6 +1,6 @@
 """Does the time of day move the price? Tests every 5 minute slot of the UTC day for a repeatable bias.
 
-    python -m engine.intraday_bias BTCUSDT 2026-12-21
+    python -m engine.intraday_bias BTC-USD 2026-12-21
 
 The plan is fixed here, before any result is seen:
 
@@ -151,12 +151,14 @@ def study(o: np.ndarray, first: date, old: np.ndarray, old_first: date, draws: i
 
 
 def main(symbol: str, last: str) -> None:
-    from .binance import read_bars
+    from .lake import Lake
+    lake = Lake.from_env()
     end = date.fromisoformat(last) + timedelta(days=1)
     first, old_first = end - timedelta(days=DAYS), end - timedelta(days=DAYS + EARLIER)
 
     def load(a: date, b: date, tf: str = "5m"):
-        t = read_bars("binance", symbol, tf, f"{a}T00:00:00+00:00", f"{b}T00:00:00+00:00")
+        # Coinbase spot bars, read on demand (coinbase.py). Coinbase's 5 minute bars open on the UTC clock.
+        t = lake.read_bars("coinbase", symbol, tf, f"{a}T00:00:00+00:00", f"{b}T00:00:00+00:00")
         return t["ts"].cast("int64").to_numpy(), t["open"].to_numpy(), t["close"].to_numpy()
 
     ts, op, cl = load(old_first, end + timedelta(days=1))       # windows that start late on the last day end on the next

@@ -1,99 +1,97 @@
 /**
- * Binance level 2 order book, kept in the browser: one snapshot plus every change, checked for gaps.
- * Also the once a second samples and the test of what each signal said about the next move. Pure.
+ * Coinbase level 2 order book, kept in the browser from Coinbase's public Advanced Trade feed: the feed sends the
+ * whole book first, then every change. Every message on a connection is numbered, so a missed one is seen and the
+ * book is rebuilt from a fresh subscription instead of being shown wrong. Also the once a second samples and the test
+ * of what each signal said about the next move. Pure.
  */
-import { CRYPTO_MARKETS, type CryptoMarket } from "./binance";
+import { COINBASE_FEED } from "./crypto";
 
 export type Level = [price: number, qty: number];
-type Change = { U: number; u: number; pu?: number; E: number; b: [string, string][]; a: [string, string][] };
-export type Snapshot = { lastUpdateId: number; bids: [string, string][]; asks: [string, string][] };
+type Row = { side: "bid" | "offer"; price_level: string; new_quantity: string };
+export type BookEvent = { type: "snapshot" | "update"; updates: Row[] };
+/** One message of a connection: its number and time, and what it carried for this pair. */
+export type FeedMessage = { seq: number; at: number; book: BookEvent[]; trades: Trade[] };
 
-export const depthUrl = (m: CryptoMarket, symbol: string) => `${CRYPTO_MARKETS[m].depth}?${new URLSearchParams({ symbol, limit: String(CRYPTO_MARKETS[m].levels) })}`;
-export const bookStream = (m: CryptoMarket, symbol: string) => `${CRYPTO_MARKETS[m].book}/${symbol.toLowerCase()}@depth@100ms`;
-export const tradeStream = (m: CryptoMarket, symbol: string) => `${CRYPTO_MARKETS[m].trades}/${symbol.toLowerCase()}@aggTrade`;
+export const FEED = COINBASE_FEED;
+/** Subscribe messages for one connection. Heartbeats keep a quiet connection open. */
+export const subscribe = (channel: "level2" | "market_trades", symbol: string) => [
+  JSON.stringify({ type: "subscribe", channel, product_ids: [symbol] }),
+  JSON.stringify({ type: "subscribe", channel: "heartbeats" }),
+];
 
-export function parseChange(raw: string, symbol: string): Change | null {
-  try {
-    const m = JSON.parse(raw);
-    return m?.e === "depthUpdate" && m.s === symbol && Array.isArray(m.b) && Array.isArray(m.a) ? m : null;
-  } catch {
-    return null;
-  }
-}
+/** RFC 3339 with up to nine decimals, in milliseconds. */
+const millis = (t: unknown) => (typeof t === "string" ? Date.parse(t.replace(/(\.\d{3})\d+/, "$1")) : NaN);
 
 export type Trade = { at: number; qty: number; buy: boolean };
-/** One trade, from the side that crossed the spread. */
-export function parseTrade(raw: string, symbol: string): Trade | null {
+
+export function parseFeed(raw: string, symbol: string): FeedMessage | null {
   try {
-    const m = JSON.parse(raw), qty = Number(m?.q);
-    return m?.e === "aggTrade" && m.s === symbol && qty > 0 ? { at: m.T, qty, buy: !m.m } : null;
+    const m = JSON.parse(raw), seq = Number(m?.sequence_num), at = millis(m?.timestamp);
+    if (!Number.isInteger(seq) || !Array.isArray(m.events)) return null;
+    const out: FeedMessage = { seq, at, book: [], trades: [] };
+    if (m.channel === "l2_data")
+      for (const e of m.events)
+        if (e?.product_id === symbol && (e.type === "snapshot" || e.type === "update") && Array.isArray(e.updates)) out.book.push({ type: e.type, updates: e.updates });
+    if (m.channel === "market_trades")
+      for (const e of m.events) {
+        if (e?.type !== "update" || !Array.isArray(e.trades)) continue;      // the first message repeats past trades
+        for (const t of e.trades) {
+          const qty = Number(t?.size), when = millis(t?.time);
+          // Coinbase gives the maker's side, so a SELL maker means a buyer crossed the spread.
+          if (t?.product_id === symbol && qty > 0 && Number.isFinite(when)) out.trades.push({ at: when, qty, buy: t.side === "SELL" });
+        }
+      }
+    return out;
   } catch {
     return null;
   }
 }
 
-const RECENT = 600;      // a minute of changes, so a snapshot that arrives late can catch up
+/** Numbers each connection's messages must follow without a hole. */
+export class Sequence {
+  private last: number | null = null;
+  reset() { this.last = null; }
+  /** False when a message was missed or came out of order. */
+  next(seq: number): boolean {
+    const ok = this.last === null || seq === this.last + 1;
+    this.last = seq;
+    return ok;
+  }
+}
 
 export class LocalBook {
   readonly bids = new Map<number, number>();
   readonly asks = new Map<number, number>();
-  /** Prices between which every level is known. Binance's snapshot stops at a number of levels. */
+  /** Prices between which every level is known. Coinbase sends the whole book, so all of them. */
   low = 0;
   high = Infinity;
   decimals = 2;
   synced = false;
-  private last = 0;
-  private started = false;
-  private recent: Change[] = [];
 
-  constructor(readonly market: CryptoMarket) {}
-
-  /** Forget the stream so far, for a new connection. */
+  /** Forget the book, for a new connection. */
   reset() {
-    this.recent = [];
+    this.bids.clear();
+    this.asks.clear();
     this.synced = false;
   }
 
-  /** Start from a snapshot and replay the changes after it. False when they do not join up. */
-  load(s: Snapshot): boolean {
-    for (const [side, rows] of [[this.bids, s.bids], [this.asks, s.asks]] as const) {
-      side.clear();
-      for (const [p, q] of rows) side.set(Number(p), Number(q));
+  /** Take one event. A snapshot replaces the book; changes before the first snapshot are ignored. */
+  apply(e: BookEvent) {
+    if (e.type === "snapshot") {
+      this.bids.clear();
+      this.asks.clear();
+      this.decimals = Math.max(0, ...e.updates.map((u) => u.price_level.replace(/\.?0+$/, "").split(".")[1]?.length ?? 0));
+      this.synced = true;
+    } else if (!this.synced) return;
+    for (const u of e.updates) {
+      const side = u.side === "bid" ? this.bids : u.side === "offer" ? this.asks : null, p = Number(u.price_level), q = Number(u.new_quantity);
+      if (!side || !Number.isFinite(p) || !Number.isFinite(q)) continue;
+      if (q === 0) side.delete(p);
+      else side.set(p, q);                                          // sizes are totals, not differences
     }
-    const full = CRYPTO_MARKETS[this.market].levels;
-    this.low = s.bids.length < full ? 0 : Math.min(...this.bids.keys());
-    this.high = s.asks.length < full ? Infinity : Math.max(...this.asks.keys());
-    this.decimals = Math.max(0, ...[...s.bids, ...s.asks].map(([p]) => p.replace(/\.?0+$/, "").split(".")[1]?.length ?? 0));
-    this.last = s.lastUpdateId;
-    this.started = false;
-    this.synced = true;
-    return this.recent.every((c) => this.step(c));
   }
 
-  /** Take one change. False when something was missed, so a new snapshot is needed. */
-  apply(c: Change): boolean {
-    this.recent.push(c);
-    if (this.recent.length > 2 * RECENT) this.recent = this.recent.slice(-RECENT);
-    return this.synced && this.step(c);
-  }
-
-  private step(c: Change): boolean {
-    const perp = this.market === "binance-perp";
-    if (!this.started && c.u <= this.last) return true;           // already in the snapshot
-    // Futures name the change before (pu); spot numbers changes without holes.
-    const joins = perp ? (this.started ? c.pu === this.last : (c.pu ?? Infinity) <= this.last) : this.started ? c.U === this.last + 1 : c.U <= this.last + 1;
-    if (!joins) return (this.synced = false);
-    for (const [side, rows] of [[this.bids, c.b], [this.asks, c.a]] as const)
-      for (const [p, q] of rows) {
-        if (Number(q) === 0) side.delete(Number(p));
-        else side.set(Number(p), Number(q));                      // sizes are totals, not differences
-      }
-    this.last = c.u;
-    this.started = true;
-    return true;
-  }
-
-  /** Best first, inside the known range. */
+/** Best first, inside the known range. */
   side(which: "bids" | "asks", within = Infinity): Level[] {
     const bid = which === "bids", rows = [...this[which]].filter(([p]) => p >= this.low && p <= this.high);
     rows.sort((a, b) => (bid ? b[0] - a[0] : a[0] - b[0]));
@@ -125,7 +123,7 @@ export type Sample = {
   band: number | null;
   buy: number;
   sell: number;
-  /** Size per price row from `row0` upwards. NaN where Binance's snapshot does not reach. */
+  /** Size per price row from `row0` upwards. NaN where the known book does not reach. */
   row0: number;
   heat: Float32Array;
   levels: [number, number, number, number][];

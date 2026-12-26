@@ -19,13 +19,13 @@ export const executionSchema = z
     intrabar: z.enum(["stop_first", "target_first", "skip"]).describe("When one bar touches both stop and target"),
     capital: z.number().positive().describe("Starting capital for returns, Sharpe and drawdown"),
     days_per_year: z.union([z.literal(252), z.literal(365)]).optional().describe("252 for exchange calendars (default), 365 for crypto"),
-    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on binance markets, the published taker fee is used"),
+    fee_pct: z.number().min(0).max(5).optional().describe("Exchange fee, % of value per fill. Left out on coinbase, the published taker fee is used"),
   })
   .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
 
 const series = {
-  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. binance (spot) and binance-perp are read from Binance on demand"),
-  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTCUSDT"),
+  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. coinbase (crypto spot) is read from Coinbase on demand"),
+  symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTC-USD"),
   timeframe: z.string().min(1).max(16).describe("Stored bar timeframe, for example 1m or 5m"),
   start: z.string().max(40).optional().describe("ISO date or datetime, optional"),
   end: z.string().max(40).optional().describe("ISO date or datetime, optional"),
@@ -124,12 +124,6 @@ export const conditionSchema = z.object({
   condition: z.string().min(3).max(400).describe("The condition in the user's words"),
   code: z.string().min(20).max(20_000).describe("Python: condition(bars) returns True or False for every bar"),
   horizons: z.array(z.number().int().min(1).max(500)).min(1).max(6).optional().describe("Bars ahead to measure, only when the user named them"),
-});
-
-export const orderBookSchema = z.object({
-  symbol: z.string().regex(/^[A-Z0-9]{2,30}$/, "Capitals, for example BTCUSDT").describe("Binance USD-M perpetual, for example BTCUSDT"),
-  start: day.describe("First day (UTC), 2023-01-01 at the earliest"),
-  end: day.describe("Last day, included. Yesterday (UTC) at the latest. At most 120 days in one call"),
 });
 
 export const pythonSchema = z.object({
@@ -283,7 +277,7 @@ export type ToolSpec = { title: string; description: string; input: z.ZodObject;
 export const TOOL_SPECS = {
   list_market_data: {
     title: "List market data",
-    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus the crypto markets read from Binance on demand. Call before any test. A large lake is grouped; use search for exact names.",
+    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus Coinbase crypto read on demand. Call before any test. A large lake is grouped; use search for exact names.",
     input: z.object({
       search: z.string().max(80).optional().describe("Words the market, symbol or timeframe must contain, for example 'NIFTY FUT' or 'RELIANCE'"),
     }),
@@ -316,7 +310,7 @@ export const TOOL_SPECS = {
     title: "Run a backtest grid (discovery)",
     description:
       "Discovery stage. Runs a template on lake bars over a parameter grid and returns the seven desk metrics for every combination. " +
-      "Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
+      "Templates: opening_range_breakout (range_bars, direction, optional gap_filter none|with_gap: only the side of the opening gap), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
       "rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time, tz, hold_bars, direction long|short), band_fade (length, mult, direction; fades a touch of the standard deviation band, stop measured from the band, target_type may be mid). Every template also needs stop_type (none|points|pct|range), stop_value, " +
       "target_type (none|points|pct|r), target_value, intraday (true closes at session end). Entries fill at the next bar open. " +
       "For discovery, set end to the in sample end so the out of sample window stays unseen.",
@@ -369,16 +363,6 @@ export const TOOL_SPECS = {
     input: conditionSchema,
     readOnly: false,
   },
-  order_book_study: {
-    title: "Order book lean against the next move",
-    description:
-      "Statistical study on crypto perpetuals, not a strategy: does the lean of the order book, (bids - asks) / (bids + asks) within 0.2% to 5% of the price, " +
-      "say anything about the return over the next 5, 15, 60 and 240 minutes? Sampled every 5 minutes from Binance's free depth history. Returns rank correlations, " +
-      "t from non overlapping samples, both halves of the period, and mean returns by fifth of the lean, before any cost. This history has totals per band about every 30 seconds, " +
-      "not single price levels; live level 2 data is on the Crypto order book page.",
-    input: orderBookSchema,
-    readOnly: true,
-  },
   check_strategy_code: {
     title: "Check AI written strategy code before running it",
     description:
@@ -427,6 +411,34 @@ export const TOOL_SPECS = {
       "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
     input: bulkSchema,
     readOnly: false,
+  },
+  test_option_idea: {
+    title: "Test buying the at the money call or put on an opening range break",
+    description:
+      "Buys the at the money call when NIFTY or BANKNIFTY closes above its opening range, the put when it closes below, priced from stored 1 minute option prices of every strike (NSE, from 2020). " +
+      "Stop at the other side of the range and target target_r times that risk, both on the index; otherwise sold at exit_time. One trade a day. Runs on GitHub Actions and returns a run id; read it with get_option_idea. " +
+      "Only the days before the instrument's held back days are read. Charges are Zerodha's published option charges; slippage is in premium points a fill. " +
+      "Other option trades (selling, spreads, straddles, strikes away from the money) cannot be backtested yet.",
+    input: z.object({
+      underlying: z.enum(["NIFTY", "BANKNIFTY"]),
+      range_minutes: z.number().int().min(1).max(180).describe("Minutes from 09:15"),
+      signal_minutes: z.number().int().min(1).max(60).describe("Bars judging the break, minutes"),
+      window_minutes: z.number().int().min(1).max(375).describe("Break must close within, minutes"),
+      direction: z.enum(["both", "long", "short"]).describe("long: calls only"),
+      gap_filter: z.enum(["none", "with_gap"]).describe("with_gap: the gap's side only"),
+      target_r: z.number().positive().max(20).describe("Times the risk"),
+      expiry_day: z.enum(["same", "next"]).describe("Expiry day contract"),
+      exit_time: z.string().regex(/^(09|1[0-5]):[0-5]\d$/, "Use HH:MM").describe("Sold by"),
+      slippage_points: z.number().min(0).max(50).describe("Premium points a fill"),
+      capital: z.number().positive().describe("Rupees"),
+    }),
+    readOnly: false,
+  },
+  get_option_idea: {
+    title: "Get an option test",
+    description: "Status of an option test, and when finished the seven metrics of the built on days, the exits and the days skipped.",
+    input: z.object({ id: z.string().min(1).max(40) }),
+    readOnly: true,
   },
   get_bulk_backtest: {
     title: "Get a bulk backtest",

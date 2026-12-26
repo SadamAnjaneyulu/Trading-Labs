@@ -201,7 +201,7 @@ export function StrategyForm({ init, created = false, agent = false }: { init: I
           </label>
           <label className="field">
             Instruments
-            <input className="input" placeholder="NIFTY weekly options, MNQ, BTCUSDT" value={s.instrument ?? ""} onChange={(e) => set("instrument", e.target.value)} />
+            <input className="input" placeholder="NIFTY weekly options, MNQ, BTC-USD" value={s.instrument ?? ""} onChange={(e) => set("instrument", e.target.value)} />
           </label>
           <label className="field">
             Execution timeframe
