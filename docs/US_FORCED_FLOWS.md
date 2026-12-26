@@ -113,7 +113,7 @@ Metrics are after costs. Sharpe uses every weekday in the window, flat days incl
 | Stocks up | minus 8.9 bps (158 months) | 8.2 bps (19 months) |
 | Stocks down | minus 22.4 bps (10 months) | 119.5 bps (87 months) |
 
-The signal and a plain "stocks fell this month" move together. When they disagree, months are few (10 and 19). On MNQ, underweight months with stocks up still gained 78.5 bps (30 months, chance of luck 0.027 alone, 0.95 after 35 tries). So the bond leg may add something, but I can't separate rebalancing from month end reversal with this data. Harvey and coauthors control for reversal and still find it; their sample (1997 to 2023) overlaps these built on days, so this is a replication, not new evidence.
+The signal and a plain "stocks fell this month" move together. When they disagree, months are few (10 and 19). On MNQ, underweight months with stocks up still gained 78.5 bps (30 months, chance of luck 0.027 alone, 0.95 after 35 tries). So the bond leg may add something, but this data can't separate rebalancing from month end reversal. Harvey and coauthors control for reversal and still find it; their sample (1997 to 2023) overlaps these built on days, so this is a replication, not new evidence.
 
 **H3 cash cycle.** Average 4 day MES return by the day the window ends, against T: T-10 30 bps, T-6 minus 11, T-5 minus 18, T-4 minus 16, T-1 29, T+1 29, T+4 34. That is the selling then buying shape Etula and coauthors describe. But the mechanism also predicts the window moves later when settlement got faster (T+2 from Sep 2017, T+1 from May 2024). It did not: since Sep 2017 the fixed T-4 entry made 33 bps and the settlement aware entry 20 bps on MES (93 months each). Gold, the placebo, showed 19 bps over T-1 to T+3, not significant, about its normal drift.
 
@@ -124,7 +124,7 @@ The signal and a plain "stocks fell this month" move together. When they disagre
 - **Luck.** No version passes 35 tries. The deflated Sharpe of every daily version is near 0 against the best of 35 tries. Earlier desk tries on ES and NQ are not counted, so the true bar is higher still.
 - **Selection.** H2 and H3c pick mostly the same months. They are one idea, not two.
 - **Concentration.** On H2 MES every month, the best 5 of 274 trades give 48% of net profit and the best 10 give 73%.
-- **Decay.** H2's per trade gain halves from the first to the second half of the days. H1 fades to a loss by 2025.
+- **Decay.** H2's per trade gain falls by two thirds from the first to the second half of the days. H1 fades to a loss by 2025.
 - **Data.** Daily results use ETF total returns minus bills, not traded futures prices. Gold has no minute data, so the gold fix reason could not be tested.
 
 ## Research ledger
