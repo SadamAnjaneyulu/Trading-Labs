@@ -81,7 +81,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
     <>
       <PageHeader title={runTitle(run.label)}
         actions={<><RowActions kind="run" id={run.id} name={runTitle(run.label)} deleted={run.deletedAt !== null} /><Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link></>}>
-        {run.deletedAt ? "You deleted this run. It is out of your lists and still counts as a try." : "Saved by the server when the test ran. The model cannot write or change it."}
+        {run.deletedAt ? "You deleted this run. It is out of your lists and still counts as a try." : null}
       </PageHeader>
       <RunNote runId={run.id} note={run.note} />
       {before && (
@@ -131,8 +131,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
       {summary.kind === "checks" && templateVersion(dataset.request) && <div className="my-6 space-y-6"><TradeList runId={run.id} combination={1} /><TradeSimulation runId={run.id} combination={1} /></div>}
       {perCombination && <RunEvidence runId={run.id} combinations={combinations} checks={checks} noCharts={noCharts} />}
       <section className="panel my-6">
-        <h2 className="panel-title">Proof this really ran</h2>
-        <p className="mb-3 max-w-[72ch] text-body text-dim">The server saved this when the test ran. The agent cannot write or change it. The fingerprint is worked out from the exact prices used, so the same prices give the same one.</p>
+        <h2 className="panel-title">Proof this ran</h2>
         <dl className="grid gap-x-6 gap-y-1 text-label sm:grid-cols-[max-content_1fr]">
           {facts.map(([k, v]) => (
             <div key={k} className="contents"><dt className="text-mute">{k}</dt><dd className="num break-all">{v}</dd></div>
