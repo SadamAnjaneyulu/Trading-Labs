@@ -93,9 +93,10 @@ describe("verify: the card review", () => {
     expect(foundGaps(reply, c)).toEqual(["after 10:30"]);
   });
 
-  it("adds nothing for a reply that is not the JSON asked for", () => {
-    expect(foundGaps("Looks fine to me.", card(words))).toEqual([]);
-    expect(foundGaps('{"missing": "after 10:30"}', card(words))).toEqual([]);
+  it("counts a reply that is not the JSON asked for as no review, and an empty list as nothing missing", () => {
+    expect(foundGaps("Looks fine to me.", card(words))).toBeNull();
+    expect(foundGaps('{"missing": "after 10:30"}', card(words))).toBeNull();
+    expect(foundGaps('{"missing": []}', card(words))).toEqual([]);
   });
 
   it("reads a quote with its words in another order only when nearly all of them are the user's", () => {

@@ -48,17 +48,20 @@ export function reviewText(card: Card): string {
   return `The trader's words:\n${words}\n\nThe card:\n${rows}${left}${code}`;
 }
 
-/** The quotes the review found, kept only when they are the user's words and not already on the card's list. Pure. */
-export function foundGaps(reply: string, card: Card): string[] {
+/**
+ * The quotes the review found, kept only when they are the user's words and not already on the card's list. Null for
+ * a reply that is not the JSON asked for: that is no review, not a review that found nothing. Pure.
+ */
+export function foundGaps(reply: string, card: Card): string[] | null {
   const m = /\{[\s\S]*\}/.exec(reply);
-  if (!m) return [];
+  if (!m) return null;
   let missing: unknown;
   try {
     missing = (JSON.parse(m[0]) as { missing?: unknown }).missing;
   } catch {
-    return [];
+    return null;
   }
-  if (!Array.isArray(missing)) return [];
+  if (!Array.isArray(missing)) return null;
   const words = [card.words, card.pasted].filter(Boolean).join("\n");
   // Long notes, such as the AI written warning, are not quotes and cannot hold one.
   const listed = card.notTested.filter((l) => l.length <= 60).map(norm);
