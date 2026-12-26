@@ -59,7 +59,6 @@ export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: 
   const soFar = facts ?? ruleSoFar(ownWords(chat));
   const guides = guidesFor(skills);
   const notes = skillNotes(skills);
-  const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   const taught = lessons.length ? ` The user's standing rules and earlier corrections on reading requests, to follow: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
