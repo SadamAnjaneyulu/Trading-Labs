@@ -76,8 +76,6 @@ type Chat = Live & {
 };
 
 const Ctx = createContext<Chat | null>(null);
-/** Same number as AI_SETTINGS.maxSteps, which lives with the server code. */
-const AGENT_MAX_STEPS = 10;
 
 /** Sent when the agent has changed a saved strategy, so an open editor does not save its old copy over it. */
 export const STRATEGY_CHANGED = "tl:strategy-changed";
@@ -482,6 +480,13 @@ function PaperTests({ result, busy, onTest }: { result: unknown; busy: boolean; 
   );
 }
 
+/** Follow up questions on the last answer, put in the box for the user to send or change. */
+const QUICK: [string, string][] = [
+  ["Beyond luck?", "Is this result beyond what luck gives, counting every try?"],
+  ["What could be fake?", "What could make this result fake? Check costs, a few trades, the days picked and the held back days."],
+  ["Make it a test", "Turn this into a test with a full grid of its settings."],
+];
+
 /** The conversation and the message box. compact fits the side panel. */
 export function ChatThread({ compact = false, ideaExample }: { compact?: boolean; ideaExample?: string }) {
   const { chatId, msgs, busy, opening, err, more, send, editCard, stop, newChat, loadEarlier, setErr, setStrategyIdea, setDockOpen, draft: text, setDraft: setText } = useAgentChat();
@@ -668,7 +673,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           {busy && (
             <p role="status" className="flex items-center gap-2 text-label text-mute">
               <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
-              Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.
+              Working on it. You can leave this page; the answer is saved here.
             </p>
           )}
           {err && <ErrorNote>{err}</ErrorNote>}
@@ -682,6 +687,13 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           submitTyped();
         }}
       >
+        {!busy && !opening && msgs.at(-1)?.role === "assistant" && !text && !paper && (
+          <div className="flex flex-wrap gap-1.5" aria-label="Quick questions about the last answer">
+            {QUICK.map(([label, q]) => (
+              <button key={label} type="button" onClick={() => setText(q)} className="rounded-full border border-line bg-desk px-3 py-1 text-label text-dim hover:border-mute hover:text-text">{label}</button>
+            ))}
+          </div>
+        )}
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -728,7 +740,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </button>
           )}
           {!compact && (
-            <span className="hint">Ctrl or Cmd and Enter sends. Every chat is saved. A new chat starts fresh: the model sees nothing from your other chats. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.</span>
+            <span className="hint">Ctrl or Cmd and Enter sends.</span>
           )}
         </div>
       </form>
