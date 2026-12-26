@@ -20,7 +20,7 @@ import { NextSession } from "./NextSession";
 import { useOverlays, type Overlay } from "./overlays";
 import { useIndicators } from "./chartMenus";
 import { withVolume } from "@/lib/live/indicators";
-import { indices } from "@/lib/live/session";
+import { indices, isUsLive, usLate } from "@/lib/live/session";
 import { useReading } from "./useReading";
 import { useSeries } from "./useSeries";
 import { Note } from "../ui";
@@ -70,6 +70,33 @@ function useShare(code: string, paused: boolean) {
   return state;
 }
 
+/** The newest US price, asked every 5 seconds while the page is open. */
+function useUsQuote(product: string, symbol: string, paused: boolean) {
+  const [tick, set] = useState<{price: number; at: number}>();
+  useEffect(() => {
+    set(undefined);
+    if (!product || paused) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function ask() {
+      try {
+        const response = await fetch("/api/live/usquote?" + new URLSearchParams({product, symbol}), {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])});
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.ok) set({price: body.price, at: body.at});
+        else if (response.status < 500) return;
+      } catch { if (controller.signal.aborted) return; }
+      timer = setTimeout(ask, 5000);
+    }
+    void ask();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [product, symbol, paused]);
+  return tick;
+}
+
+/** Regular hours of an exchange session as "HH:MM" clock times, or null for crypto's all day session. */
+const HOURS: Record<Venue, [string, string] | null> = {india: ["09:15", "15:30"], us: ["09:30", "16:00"], crypto: null};
+
 const count = (n?: number) => (n == null ? "—" : n.toLocaleString("en-IN"));
 
 function Book({quote, error}: {quote?: ShareQuote; error?: string}) {
@@ -116,18 +143,23 @@ function Forecasts({ views, view, show, children }: { views: [View, string][]; v
 }
 
 /** `share` is the ICICI code of a stock, which has a live price and book of its own. */
-/** Time left to the 15:30 close on an Indian session, as hours and minutes. */
+/** Time left to the close of an India or US session, as hours and minutes. */
 function closeIn(now: number, venue: Venue): string {
   const [h, m] = clock(now, venue).split(":").map(Number);
-  const left = Math.max(0, 15 * 60 + 30 - (h * 60 + m));
+  const [ch, cm] = (HOURS[venue]?.[1] ?? "24:00").split(":").map(Number);
+  const left = Math.max(0, ch * 60 + cm - (h * 60 + m));
   return left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min` : `${left} min`;
 }
 
 export function SessionPanel({venue, query, profile, name, paused, share = ""}: {
   venue: Venue; query: string; profile: string; name: string; paused: boolean; share?: string;
 }) {
-  const stored = venue === "us";
   const asked = new URLSearchParams(query);
+  const usLive = venue === "us" && isUsLive(asked.get("product")) ? asked.get("product")! : "";
+  const stored = venue === "us" && !usLive;
+  const hours = stored ? null : HOURS[venue];
+  /** How late this feed is by design, as Yahoo shows CME futures. */
+  const late = usLate(usLive, asked.get("symbol") ?? "") * minute;
   const series = Object.fromEntries(new URLSearchParams(profile)) as {market?: string; symbol?: string};
   const nifty = venue === "india" && asked.get("product") === "cash" && profile === "market=nse&symbol=NIFTY";
   const ranged = venue === "india" && asked.get("product") === "cash" && RANGED.includes(profile);
@@ -151,7 +183,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const history = useMarketData<Result>(`/api/live/history?${query}&tf=${choice.tf}`, 0, paused);
   const tail = useMarketData<Result>(venue === "crypto" ? `/api/live/history?${query}&tf=${choice.tf}&tail=1` : "", 3000, paused);
   const live = useShare(share, paused);
-  const tick = useIndexTick(venue === "india" && asked.get("product") === "cash" && !share ? asked.get("symbol") ?? "" : "");
+  const indiaTick = useIndexTick(venue === "india" && asked.get("product") === "cash" && !share ? asked.get("symbol") ?? "" : "");
+  const usTick = useUsQuote(usLive, asked.get("symbol") ?? "", paused);
+  const tick = usLive ? usTick : indiaTick;
   const profiled = useMarketData<Profile>(profile && day ? `/api/live/profile?${profile}&day=${day}` : "", 0, paused, day ?? undefined);
 
   // An index has no traded volume of its own, so its volume comes from the future that expires next.
@@ -198,9 +232,9 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const streamed = share ? live.quote?.ltp ? {price: live.quote.ltp, at: live.quote.at} : undefined : paused ? undefined : tick;
   let ticking = false;
   // A price that stopped arriving is not live: after a minute the one minute bars are trusted instead.
-  if (streamed && now - streamed.at < minute && dayOf(streamed.at, venue) === dayOf(now, venue)) {
+  if (streamed && now - streamed.at < minute + late && dayOf(streamed.at, venue) === dayOf(now, venue)) {
     const at = new Date(streamed.at + offsetMs(streamed.at, venue)).toISOString().slice(11, 16);
-    if (at >= "09:15" && at < "15:30") { drawn = withPrice(drawn, streamed.price, streamed.at, choice.tf, venue); ticking = true; }
+    if (hours && at >= hours[0] && at < hours[1]) { drawn = withPrice(drawn, streamed.price, streamed.at, choice.tf, venue); ticking = true; }
   }
 
   const views: [View, string][] = [
@@ -230,13 +264,14 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const {last, gap, regime, explanation, efficiency, rv, hi, lo} = read;
   const newest = drawn.at(-1)?.close ?? last.close;
   const today = dayOf(now || last.at, venue);
-  const past = !stored && venue === "india" && now > 0 && day !== today;
-  const ended = venue === "india" && (past || clock(last.at, venue) === "15:29");
-  const shut = venue === "india" && now > 0 && (ended || clock(now, venue) >= "15:30" || clock(now, venue) < "09:15");
-  const delayed = !stored && !shut && !ticking && now - last.at > 180_000;
+  const lastMinute = hours ? clock(Date.parse(`2000-01-01T${hours[1]}:00Z`) - minute, "crypto") : "";
+  const past = !!hours && now > 0 && day !== today;
+  const ended = !!hours && (past || clock(last.at, venue) === lastMinute);
+  const shut = !!hours && now > 0 && (ended || clock(now, venue) >= hours[1] || clock(now, venue) < hours[0]);
+  const delayed = !stored && !shut && !ticking && now - last.at > 180_000 + late;
   const sample = !paused && !gap && !delayed && !shut ? profiled.data?.points[bars.length] : null;
   const counted = profiled.data;
-  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : ticking ? "Live" : "Live, once a minute";
+  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : late ? `${late / minute} min late` : ticking ? "Live" : "Live, once a minute";
   const change = newest / bars[0].open - 1;
   const previous = older.filter((b) => dayOf(b.at, venue) < dayOf(bars[0].at, venue)).at(-1);
 
@@ -360,7 +395,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
         </div>
         <dl className="num divide-y divide-line-soft text-body">
           {([
-            ["Session", shut ? "closed" : venue === "india" ? `${closeIn(now, venue)} to the close` : state],
+            ["Session", shut ? "closed" : hours ? `${closeIn(now, venue)} to the close` : state],
             ["Price", price(newest)],
             ["From the open", gap ? "n/a" : `${change > 0 ? "+" : ""}${pct01(change, 2)}`],
             ["To upper level", upper ? `${pct01(upper / newest - 1, 2)} (${price(upper)})` : "off"],

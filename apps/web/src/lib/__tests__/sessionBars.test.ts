@@ -90,7 +90,7 @@ describe("Breeze session bars", () => {
 describe("stored US session bars", () => {
   const instrument = (date: string) => {
     const stored = fromQuery(`venue=us&product=future&symbol=ES&date=${date}`);
-    if (stored?.venue !== "us") throw new Error("Expected a stored US instrument");
+    if (stored?.venue !== "us" || !("market" in stored)) throw new Error("Expected a stored US instrument");
     return stored;
   };
 

@@ -1,4 +1,5 @@
-import { indices, usEquities, usFutures } from "./session";
+import { indices, isUsLive, usEquities, usFutures } from "./session";
+import { usInstrument, type UsInstrument } from "./usLive";
 import { market } from "./breeze";
 import { group } from "./candles";
 import type { BarsResult } from "../engine";
@@ -12,7 +13,7 @@ type ProviderInstrument =
   | { venue: "crypto"; product: "spot"; symbol: string };
 
 type StoredInstrument = { venue: "us"; product: "cash" | "future"; symbol: string; market: string; date: string };
-type Instrument = ProviderInstrument | StoredInstrument;
+type Instrument = ProviderInstrument | StoredInstrument | UsInstrument;
 
 export type BreezeLogin = { appKey: string; sessionToken: string };
 type Bars = { bars: SessionBar[]; source: string };
@@ -43,6 +44,9 @@ export function sessionInstrument(query: URLSearchParams): Instrument | null {
   if (["venue", "product", "symbol", "expiry", "date", "market"].some((key) => query.getAll(key).length > 1)) return null;
   const venue = query.get("venue"), product = query.get("product"), symbol = query.get("symbol") ?? "";
   const expiry = query.get("expiry"), date = query.get("date"), storedMarket = query.get("market");
+  if (venue === "us" && isUsLive(product)) {
+    return expiry === null && date === null && storedMarket === null ? usInstrument(product, symbol) : null;
+  }
   if (venue === "us") {
     if ((product !== "future" && product !== "cash") || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(symbol) || expiry !== null || !validDay(date)) return null;
     const market = storedMarket ?? (product === "future" ? "cme" : "nyse");

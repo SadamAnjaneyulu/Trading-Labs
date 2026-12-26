@@ -15,6 +15,31 @@ export const usFutures = ["cme","cbot","comex","nymex","ice_us","cfe"];
 export const usEquities = ["nyse","nasdaq","amex","arca","iex","us","us_equities","cboe"];
 
 export const venues = [["india", "India"], ["crypto", "Crypto"], ["us", "US · stored"]] as const;
+/** Live US indices: desk code, name, Yahoo Finance symbol. */
+export const usIndices = [
+  ["SPX", "S&P 500", "^GSPC"], ["NDX", "Nasdaq 100", "^NDX"], ["DJI", "Dow Jones", "^DJI"],
+  ["RUT", "Russell 2000", "^RUT"], ["VIX", "Cboe VIX", "^VIX"],
+] as const;
+/** Live US shares and ETFs shown by default; any listed ticker can be typed. */
+export const usStocks = [
+  ["SPY", "SPY · S&P 500 ETF"], ["QQQ", "QQQ · Nasdaq 100 ETF"], ["DIA", "DIA · Dow ETF"], ["IWM", "IWM · Russell 2000 ETF"],
+  ["GLD", "GLD · Gold ETF"], ["AAPL", "Apple"], ["MSFT", "Microsoft"], ["NVDA", "Nvidia"], ["AMZN", "Amazon"], ["TSLA", "Tesla"],
+] as const;
+/** CME Group futures from Yahoo: desk code, name, Yahoo symbol, minutes late. CME and CBOT are 10 minutes late on Yahoo, COMEX 30. */
+export const usFuturesLive = [
+  ["ES", "ES · E-mini S&P 500", "ES=F", 10], ["MES", "MES · Micro S&P 500", "MES=F", 10],
+  ["NQ", "NQ · E-mini Nasdaq 100", "NQ=F", 10], ["MNQ", "MNQ · Micro Nasdaq 100", "MNQ=F", 10],
+  ["YM", "YM · E-mini Dow", "YM=F", 10], ["MYM", "MYM · Micro Dow", "MYM=F", 10],
+  ["RTY", "RTY · E-mini Russell 2000", "RTY=F", 10], ["M2K", "M2K · Micro Russell 2000", "M2K=F", 10],
+  ["GC", "GC · Gold", "GC=F", 30], ["MGC", "MGC · Micro Gold", "MGC=F", 30],
+] as const;
+/** Minutes a live US price is late by design: the futures' exchange delay on Yahoo, else none. */
+export const usLate = (product: string, symbol: string): number => product === "futures" ? usFuturesLive.find(([c]) => c === symbol)?.[3] ?? 0 : 0;
+/** The three live US products. Anything else under venue "us" is a stored series. */
+export const usLive = ["index", "stock", "futures"] as const;
+export type UsLive = typeof usLive[number];
+export const isUsLive = (product: string | null | undefined): product is UsLive => usLive.includes(product as UsLive);
+export const usTicker = /^[A-Z]{1,5}(\.[A-Z]{1,2})?$/;
 export const products = {
   india: [["options", "Index options"], ["cash", "Index"], ["future", "Index futures"], ["stock", "Stocks"]],
   crypto: [["options", "Options"], ["spot", "Spot"]],

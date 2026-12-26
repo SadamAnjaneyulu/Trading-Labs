@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { sessionInput } from "@/lib/live/session";
 import type { View } from "@/lib/live/view";
 import { kinds, noOptions, parseInstrument, WATCH, type Instrument } from "@/lib/markets";
+import { usTicker } from "@/lib/live/session";
 import { SECTIONS } from "@/lib/nav";
 import { StockSearch, useShare } from "./StockSearch";
 import { LiveOptions } from "./live/LiveOptions";
@@ -50,7 +51,8 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
     window.history.pushState(null, "", e.currentTarget.getAttribute("href"));
   };
   // One group is open at a time, so the whole list fits without scrolling. It starts on the chosen instrument's group.
-  const home = WATCH.find((g) => (g.items.some((i) => id(i) === id(at)) || (at.stock && g.title === "Indian stocks")))?.title ?? "";
+  const typed = (g: { title: string }) => (at.stock && g.title === "Indian stocks") || (at.us === "stock" && g.title === "US stocks");
+  const home = WATCH.find((g) => g.items.some((i) => id(i) === id(at)) || typed(g))?.title ?? "";
   const [open, setOpen] = useState(home);
   useEffect(() => { setOpen(home); }, [home]);
   return (
@@ -58,7 +60,7 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
       <StockSearch go={go} />
       <div className="mt-3 border-t border-line">
         {WATCH.map((g) => {
-          const items = [...g.items, ...(g.title === "Indian stocks" && at.stock && !g.items.some((i) => i.symbol === at.symbol) ? [at] : [])];
+          const items = [...g.items, ...(typed(g) && !g.items.some((i) => i.symbol === at.symbol) ? [at] : [])];
           const shown = open === g.title, here = g.title === home;
           return (
             <section key={g.title} aria-label={g.title} className="border-b border-line">
@@ -79,7 +81,8 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
                       </li>
                     );
                   })}
-                  {g.venue === "us" && <li className="px-5 pl-[42px] pt-1 text-label leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
+                  {g.title === "US stocks" && <li className="px-5 pl-[42px] pt-1"><TickerBox go={go} /></li>}
+                  {g.title === "US stored" && <li className="px-5 pl-[42px] pt-1 text-label leading-snug text-mute">Prices imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
                 </ul>
               )}
             </section>
@@ -87,6 +90,19 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
         })}
       </div>
     </>
+  );
+}
+
+/** Type any US ticker, such as AMD or BRK.B, to open it from Yahoo Finance. */
+function TickerBox({ go }: { go: (i: Instrument) => string }) {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const symbol = text.trim().toUpperCase(), ok = usTicker.test(symbol);
+  return (
+    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (ok) { router.push(go({ venue: "us", symbol, label: symbol, us: "stock" })); setText(""); } }}>
+      <input className="input h-8 !w-28 uppercase" aria-label="US ticker" placeholder="Ticker" value={text} maxLength={8} onChange={(e) => setText(e.target.value)} />
+      <button type="submit" className="btn btn-sm" disabled={!ok}>Open</button>
+    </form>
   );
 }
 
@@ -163,7 +179,7 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
               <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && (at.venue !== "us" || at.us) && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
           <summary className="flex min-h-11 cursor-pointer items-center px-4 text-body font-medium">Change instrument</summary>
@@ -175,7 +191,9 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
           {children}
           {ready && view && (
             <>
-              {path === HOME && (at.venue === "us" ? <><StoredUS key={at.symbol} product={at.symbol} /><StoredNext key={`next:${at.symbol}`} product={at.symbol} /></>
+              {path === HOME && (at.us ? <SessionPanel key={`us:${at.us}:${at.symbol}`} venue="us" paused={paused} profile="" name={label}
+                  query={new URLSearchParams({ venue: "us", product: at.us, symbol: at.symbol }).toString()} />
+                : at.venue === "us" ? <><StoredUS key={at.symbol} product={at.symbol} /><StoredNext key={`next:${at.symbol}`} product={at.symbol} /></>
                 : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
                 : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
@@ -188,7 +206,8 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 : !(book && coin) && <LiveOptions key={key} where={at.venue as "india" | "crypto"} symbol={at.symbol} paused={paused} view={view} />}
             </>
           )}
-          {ready && study && (at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
+          {ready && study && (at.us ? <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>
+            : at.venue === "us" ? <StoredSeries key={at.symbol} product={at.symbol}>{(row) => study(row)}</StoredSeries>
             : sessions ? study(sessions)
             : <p className="hint">No stored series is matched to {label}. Import its daily prices under Data.</p>)}
           {ready && path === "/app/markets/volatility" && sessions?.market === "nse" && sessions.symbol === "NIFTY" && <VixRealised />}
