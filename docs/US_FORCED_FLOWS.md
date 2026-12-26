@@ -4,6 +4,8 @@
 
 I tested 5 reasons for forced trading in US markets, 35 versions in all, on built on days only. **None clears the luck bar for 35 tries.** One reason shows the footprint its mechanism predicts: month end 60/40 rebalancing on MES. It is a candidate for the held back exam, not a strategy yet.
 
+**Held back exam, run once on your yes (26 Dec):** all 3 month end versions on MES kept a profit on 1 Jul 2025 to 30 Nov 2026, but on 7 to 17 trades, so none is proven. The next evidence has to come from forward paper trades.
+
 - **Month end rebalancing (H2), MES:** when stocks lagged bonds into the last week, the last 4 days rose 99.6 bps on average (106 months); when stocks led, they fell 9.7 bps (168 months). Every month version: 274 trades, PF 1.66, net 36 bps a trade. Most of it sits in months where stocks fell, so a plain month end reversal explains much of it.
 - **Close hedging (H1):** the famous last half hour momentum from leveraged ETFs and option dealers did not show up in ES or NQ futures from Jan 2022 to Jun 2025. The best looking version (MNQ, 15:00 entry) made nearly all its money in the first half of the days: 12.5 bps a trade, then 0.6.
 - **Turn of month cash (H3):** the shape is there (4 day windows ending T-6 to T-4 lose 11 to 18 bps, windows ending T-1 to T+4 gain 22 to 34 bps on MES), but the edge over a plain long is about 10 bps, and the settlement timing the mechanism predicts failed.
@@ -102,6 +104,24 @@ Metrics are after costs. Sharpe uses every weekday in the window, flat days incl
 | H1 MNQ, 15:00 entry, move at least 0.5 sd | 5.3 bps | 1.00 | 12.5 and 0.6 bps gross | Prettiest backtest here, and fake by its own checks |
 | H4 MES, 12 month trend | 56 bps a month | 0.65 | 81 and 49 bps | Below always long (72 bps a month) |
 
+### Held back exam (1 Jul 2025 to 30 Nov 2026)
+
+Run once on your yes (Actions run 51955998417). The pass rule was committed before the run (e3ed7e4): a version holds if its mean net return per trade is above zero and its profit factor above 1, and is proven only if its one sided p is also below 0.05 / 3. Same rules and costs as the built on days. December 2026 is not complete, so it is left out.
+
+| Version | Total trades | Win rate | Profit factor | Sharpe | Return | Max drawdown | Trades per day |
+|---|---|---|---|---|---|---|---|
+| H2 MES, month end rebalancing, every month | 17 | 52.9% | 1.59 | 0.12 | 3.9% | 3.0% | 0.002 |
+| H2 MES, month end rebalancing, bigger half of signals | 8 | 75.0% | 4.29 | 0.24 | 6.7% | 1.9% | 0.001 |
+| H3 MES, reversal days, only after a falling week | 7 | 57.1% | 5.01 | 0.24 | 4.0% | 0.6% | 0.001 |
+
+| Version | Net per trade, built on | Net per trade, held back | One sided p | Verdict |
+|---|---|---|---|---|
+| H2 MES, every month | 36 bps | 23 bps | 0.22 | Held, weaker |
+| H2 MES, bigger half | 68 bps | 83 bps | 0.039 | Held, not proven |
+| H3 MES, after a falling week | 48 bps | 58 bps | 0.004 | Held; passes the written bar, but see below |
+
+The H3 p of 0.004 uses the normal approximation the rule named. With only 7 trades, a Student t with 6 degrees of freedom gives about 0.02, just over the 0.0167 bar, so I don't count it as proven. These days are now used for these 3 versions. Any change to the rules would need new data, and these days count as contaminated for it.
+
 ## Mechanism checks
 
 **H1 close hedging.** At 15:30 the last half hour moved 0.2 bps (MES) and minus 0.5 bps (MNQ) in the day's direction, gross. Bigger moves should mean bigger hedging, but the top third of moves beat the bottom third by only 1.4 to 1.5 bps. By year (MES, 15:30): 3.5, 1.1, minus 2.4, minus 2.8 bps for 2022 to 2025. The next day did reverse, as the papers predict: MES fell 8 bps from 16:00 to the next 15:30 after up closes (t minus 2.4), not enough to pass 35 tries. Mechanism not supported in this period.
@@ -134,11 +154,11 @@ The signal and a plain "stocks fell this month" move together. When they disagre
 | 1 | Rules for H1 to H5 written and committed (db86c33) | none read | 35 | |
 | 2 | Run 1 (Actions run 51954097900) | built on days | | H1 bug found: a holiday session reset the 20 day sd, dropping half the days (399 of about 826). Daily results seen. |
 | 3 | Fix the reset only, no rule change; add checks: the 2 by 2 split for H2 and always long for H4 (added after seeing run 1, so they are labelled) | built on days | 0 new | Run 2 (51954542401): the results above |
-| 4 | Held back days | not read | | Waiting for your yes |
+| 4 | Held back exam of 3 versions | 1 Jul 2025 to 30 Nov 2026 | 0 new | Run once on your yes (51955998417): all 3 held on 7 to 17 trades, none proven |
 
 ## What remains unknown, and what to test next
 
-- **Held back exam:** H2 MES (both versions) and H3c MES, once, on 1 Jul 2025 to 23 Dec 2026. That is about 18 month ends, so only a large failure would show. It needs your yes.
+- **Held back exam:** done on 26 Dec, all 3 held. The next evidence is forward: one MES paper trade a month under the fixed rules.
 - **Separating rebalancing from reversal:** needs Treasury futures (ZN) daily and the 2 by 2 split on more years.
 - **Dealer gamma sign:** close hedging should return when dealers are short gamma. That needs option open interest history, which the desk does not have for US indices.
 - **Untestable reasons:** gold fix (needs gold minutes), Russell reconstitution (needs RTY), commodity roll (needs spread prices).
