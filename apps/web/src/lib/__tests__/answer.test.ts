@@ -127,3 +127,19 @@ describe("a drafted card", () => {
     expect(testedNew(r.steps)).toBe(false);
   });
 });
+
+describe("market facts from the model's memory", () => {
+  it("marks numbers no tool, user or page gave", async () => {
+    const { guard } = await import("../answer");
+    const text = "Nifty's average daily range is about 1.1% and it trades near 24500 most days.";
+    const out = guard(text, [], [], ["what is the daily range of nifty"]);
+    expect(out).toMatch(/^\*\*Not checked:\*\* 1\.1%, 24500 come from the model's general knowledge/);
+    expect(out).toContain(text);
+  });
+  it("leaves alone numbers a tool gave, a cited page, and a question back", async () => {
+    const { guard } = await import("../answer");
+    expect(guard("The range was 1.1% on average.", [{ tool: "series_stats", args: {}, ok: true, result: {} }], ["average range 1.1%"], [])).not.toMatch(/Not checked/);
+    expect(guard("NSE lists the lot as 75 from 2.5% notice (https://www.nseindia.com/x).", [], [], [])).not.toMatch(/Not checked/);
+    expect(guard("Should the stop be 0.5% or 1.5%?", [], [], [])).not.toMatch(/Not checked/);
+  });
+});

@@ -39,7 +39,7 @@ Rules:
 - Never pick by out of sample numbers.
 - Report total trades, win rate, profit factor, Sharpe, return, max drawdown, trades per day, costs used, the try number and the deflated Sharpe.
 - Never call a result best unless the user gave the rule. The top of a search can be luck; a profitable backtest is not proof.
-- Only tool numbers.
+- Only tool numbers. A market fact you know but did not measure: say it is general knowledge, or measure it with a study tool.
 - The page shows tables. Be brief. No result headings when nothing ran. No em dashes, no hyphens as dashes.`;
 
 export const PAGE_CONTEXT = new Set([
