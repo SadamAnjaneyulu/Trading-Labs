@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { it, vi } from "vitest";
 import { agentEnv } from "@/lib/agentEnv";
 import type { Provider } from "@/lib/agentProviders";
-import { AI_SETTINGS, SYSTEM_PROMPT, configured, firstDecision } from "@/lib/ai";
+import { AI_SETTINGS, SYSTEM_PROMPT, configured, firstDecision } from "@/lib/agent";
 import { CASES, LOOKED_UP } from "@/lib/modelCases";
 
 vi.mock("server-only", () => ({}));

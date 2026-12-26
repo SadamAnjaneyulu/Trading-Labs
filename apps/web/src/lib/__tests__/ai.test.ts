@@ -302,7 +302,7 @@ describe("request size", () => {
       const tools = offeredTools(["test", skill], true);
       expect(tools.map((t) => t.function.name)).toEqual(expect.arrayContaining([...SKILLS[skill].tools, "use_skill"]));
       const fixed = estimateTokens(SYSTEM_PROMPT) + estimateTokens(guidesFor(["test", skill])) + estimateTokens(JSON.stringify(tools)) + AI_SETTINGS.maxOutputTokens;
-      expect(AI_SETTINGS.requestTokens - fixed).toBeGreaterThan(2_000);
+      expect(AI_SETTINGS.requestTokens - fixed, skill).toBeGreaterThan(2_000);
     }
   });
 

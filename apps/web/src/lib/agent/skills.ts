@@ -13,7 +13,7 @@ import { COMPARES, DAY_SHAPE } from "../studyAsk";
 export const BASE_TOOLS = ["list_market_data", "test_idea"] as const satisfies readonly ToolName[];
 
 type Skill = {
-  /** What the skill is for, in a few words, for the model choosing one. */
+  /** What the skill is for, in a few words, told to a model that asked for a skill that does not exist. */
   purpose: string;
   tools: readonly ToolName[];
   /** How to use these tools. Sent only while the skill is loaded. */
@@ -24,84 +24,89 @@ type Skill = {
 
 export const SKILLS = {
   test: {
-    purpose: "search a range of settings, bias by time of day, instrument lists",
+    purpose: "setting searches, time of day bias",
     tools: ["run_backtest", "time_of_day_profile", "list_instruments"],
     guide: "A range of values to search: run_backtest, then the user picks a version for run_checks. A range for coded rules: skill code. Bias, seasonality or \"returns every N minutes\": time_of_day_profile. Report average returns, hit rates and which slots pass.",
   },
   checks: {
-    purpose: "out of sample validation, the check chain, the held back lock",
-    tools: ["validate_strategy", "run_checks", "set_oos_lock"],
-    guide: "The user asks to go past a failed step: run_checks with the run id and go_past. validate_strategy and set_oos_lock only when the user asked for them.",
-    asks: /\b(validat\w*|walk[\s-]?forward|out[\s-]?of[\s-]?sample|oos|go past|next step|run (the )?checks?|lock)\b/i,
+    purpose: "out of sample checks",
+    tools: ["validate_strategy", "run_checks"],
+    guide: "To go past a failed step: run_checks with the run id and go_past. validate_strategy only when asked.",
+    asks: /\b(validat\w*|walk[\s-]?forward|out[\s-]?of[\s-]?sample|oos|go past|next step|run (the )?checks?)\b/i,
+  },
+  lock: {
+    purpose: "the held back days lock",
+    tools: ["set_oos_lock"],
+    guide: "Move the lock only when the user asked.",
+    asks: /\block\b/i,
   },
   code: {
-    purpose: "check and run Python strategy code",
+    purpose: "Python strategy code",
     tools: ["check_strategy_code", "run_python_strategy", "get_example_code"],
-    guide: "Check code with check_strategy_code before run_python_strategy. If a check fails, fix the code and check again.",
     asks: /\b(python|code|script|def\s+\w+\()/i,
   },
   code_files: {
-    purpose: "save, read and edit stored strategy code",
+    purpose: "stored code files",
     tools: ["save_strategy_code", "read_strategy_code", "edit_strategy_code"],
     asks: /\b(save|edit|open|read)\b.{0,20}\bcode\b/i,
   },
   study: {
-    purpose: "how a market behaves after a condition, series statistics, study templates",
+    purpose: "market behaviour studies",
     tools: ["study_condition", "series_stats", "list_templates"],
     guide: "A study measures behaviour and has no entry or exit. After a setup: study_condition.",
     asks: DAY_SHAPE,
   },
   results: {
-    purpose: "earlier runs, their trades and scores",
+    purpose: "earlier runs and their trades",
     tools: ["list_research_runs", "get_research_run", "get_run_trades", "score_trades", "rerun_research_run"],
     asks: /\b(run id|last run|earlier run|my runs|trades? (of|from|in) (the|that|my)|rerun|re-run)\b/i,
   },
   strategies: {
-    purpose: "the saved strategy registry",
+    purpose: "saved strategies",
     tools: ["list_strategies", "get_strategy", "save_strategy"],
     asks: /\b(saved|my) strateg(y|ies)\b|\bsave (this|it|the strategy)\b|\bregistry\b/i,
   },
   compare: {
-    purpose: "correlation, lead and lag between two series",
+    purpose: "correlation, lead and lag",
     tools: ["compare_series"],
     asks: COMPARES,
   },
   ml: {
-    purpose: "train a classic ML model, such as linear or gradient boosted",
+    purpose: "classic ML models",
     tools: ["train_ml_model"],
     guide: "Only classic models: linear, logistic, tree based, gradient boosted. Never a deep or transformer model.",
     asks: /\b(ml|machine learning|regression|xgboost|gradient boost\w*|random forest|train (a )?model)\b/i,
   },
   bulk: {
-    purpose: "thousands of combinations at once on GitHub Actions",
+    purpose: "thousands of tests at once",
     tools: ["start_bulk_backtest", "get_bulk_backtest"],
     asks: /\b(bulk|thousands?|every combination|all combinations|mass test)\b/i,
   },
   options: {
-    purpose: "ATM call or put buy backtests on an index range break",
+    purpose: "ATM option buy tests",
     tools: ["test_option_idea", "get_option_idea"],
     guide: "ATM call or put buys on an index range break: test_option_idea.",
     asks: /\b(atm|calls?|puts?|options?|ce|pe|premium|strike)\b/i,
   },
   jobs: {
-    purpose: "long runs in the queue: cost estimate, start, status, cancel",
+    purpose: "queued long runs",
     tools: ["estimate_run", "submit_job", "get_job", "cancel_job"],
     asks: /\b(job|queue|cancel)\b/i,
   },
   paper: {
-    purpose: "paper trading books and orders",
+    purpose: "paper trading",
     tools: ["list_paper_books", "create_paper_book", "paper_order"],
     guide: "Ask before any paper order.",
     asks: /\bpaper\b/i,
   },
   gates: {
-    purpose: "the desk's pass and fail gates",
+    purpose: "the desk's gates",
     tools: ["get_gates", "set_gates"],
     guide: "Ask before a gate change.",
     asks: /\bgates?\b/i,
   },
   prop: {
-    purpose: "prop firm rule sets and the funded evaluation lab",
+    purpose: "prop firm rules",
     tools: ["list_rule_sets", "run_funded_lab"],
     asks: /\b(prop|funded|evaluation|challenge|topstep|apex|ftmo)\b/i,
   },
@@ -126,7 +131,7 @@ const useSkill = (missing: SkillId[]) => ({
   type: "function" as const,
   function: {
     name: "use_skill",
-    description: `Get the tools for a kind of work not in this list. Never for a tool already here. Skills: ${missing.map((s) => `${s} (${SKILLS[s].purpose}: ${SKILLS[s].tools.join(", ")})`).join("; ")}.`,
+    description: `Load tools not in this list. Never for one already here. Skills: ${missing.map((s) => `${s} (${SKILLS[s].tools.join(", ")})`).join("; ")}.`,
     parameters: { type: "object", properties: { skill: { type: "string" } }, required: ["skill"] } as Record<string, unknown>,
   },
 });
@@ -178,7 +183,7 @@ export function startingSkills(lastAnswer: string, asked = ""): SkillId[] {
 export function loadSkill(loaded: SkillId[], args: unknown): string {
   const a = args as { skill?: unknown; group?: unknown } | null;
   const skill = a?.skill ?? a?.group;
-  if (!isSkill(skill)) return `Error: there is no such skill. Skills: ${SKILL_IDS.join(", ")}.`;
+  if (!isSkill(skill)) return `Error: there is no such skill. Skills: ${SKILL_IDS.map((s) => `${s} (${SKILLS[s].purpose})`).join("; ")}.`;
   useLoaded(loaded, skill);
   return `Loaded: ${SKILLS[skill].tools.join(", ")}. Call them now.`;
 }

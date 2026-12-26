@@ -19,7 +19,7 @@ const RULE_TESTS = new Set(["test_idea", "run_backtest", "validate_strategy", "r
 
 /** Why nothing ran, when the last thing tried was a test and it was refused. */
 export function refused(steps: AgentStep[]): string | null {
-  const last = steps.findLast((s) => s.tool !== "load_tools" && s.tool !== "list_market_data" && s.tool !== "list_instruments");
+  const last = steps.findLast((s) => s.tool !== "use_skill" && s.tool !== "load_tools" && s.tool !== "list_market_data" && s.tool !== "list_instruments");
   if (!last || last.ok || last.closed || !RULE_TESTS.has(last.tool) || steps.some((s) => s.ok && RULE_TESTS.has(s.tool))) return null;
   return `**Nothing ran.** ${last.say ?? plainError(last.error ?? "")}`;
 }
