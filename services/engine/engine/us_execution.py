@@ -33,7 +33,7 @@ def candidates(full,nh,nl,prior):
     signgap=np.sign(o[:,0]-prior[0])
     for label,gate,mask in (("prior_high_active",ythird,regime>=1),("gap_narrow_active",signgap,~wide)):
         direct,k=armed(signal*(signal==gate[:,None]))
-        busy=highvolume[np.arange(len(days)),(k+16)//15-1]
+        busy=highvolume[np.arange(len(o)),(k+16)//15-1]
         out[label]=(direct*mask*busy,k+16,k+75)
     return valid,out
 
