@@ -17,7 +17,7 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 
 The range uses the latest 20–60 complete prior sessions from a 100-calendar-day window ending before today or an earlier out-of-sample lock. It applies the 10th percentile of remaining lows and the 90th percentile of remaining highs, as returns from the same minute: from the open for today's levels, and from the latest close for the update. The coverage test starts with 20 days, adds one session at a time, and needs at least 10 test days. Realized volatility is the square root of summed squared log returns from the open, compared with the historical median. No overnight jump is included.
 
-The engine needs matching one-minute history for the selected index, stock shortcut or spot pair. It reads the configured lake, where the Coinbase history job stores crypto. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
+The engine needs matching one-minute history for the selected index, stock shortcut or spot pair. It uses the configured lake, or Coinbase on demand for crypto. Dated futures, US series and stocks that are not stored have no remaining-session estimate. The chart still works without the range.
 
 ## Live and stored data
 

@@ -15,7 +15,7 @@ import { cardFields, sessionFrom, SESSIONS, datesSaid, heldBackAsked, draftRule,
 import { plainError } from "@/lib/plainError";
 import { CLOSED } from "@/lib/runAccess";
 import { BACKTEST_RULE, sawAfter, summariseChecks, summariseIdea, type IdeaInfo } from "@/lib/checks";
-import { CRYPTO_NOTE, isCryptoMarket } from "@/lib/crypto";
+import { CRYPTO_NOTE, expectedBars, isCryptoMarket } from "@/lib/crypto";
 import { engine, EngineError, type BacktestRequest, type BacktestResult, type BulkRow, type ChecksResult, type EngineFingerprint, type MlResult, type ScoreResult, type TimeProfileResult, type ValidateResult } from "@/lib/engine";
 import { runPythonCondition, runPythonCheck, runPythonGrid, runPythonStrategy } from "@/lib/codeRunner";
 import { bulkRunState, dispatchBulk, dispatchIdeaRun, ideaRunState } from "@/lib/bulk";
@@ -668,7 +668,7 @@ async function agentGrid(ctx: ToolContext, args: unknown): Promise<unknown> {
     throw new ToolInputError("Nothing ran. The user's target is the middle of the band: set target_type to mid and target_value to 0, or ask them before changing it.");
   if (words && !datesSaid(words)) { delete a.start; delete a.end; }
   if (words && !SETTINGS_SAID.test(words)) delete a.execution;
-  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, (await engine.lakeHoldings()).series);
+  const found = resolveSeries(a as { market: string; symbol: string; timeframe: string }, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
   if ("error" in found) throw new ToolInputError(found.error);
   missingFacts(found, await savedInstrument(ctx.userId, found.market, found.symbol), a.execution as { point_value?: number } | undefined);
   const lock = await lockStart(ctx.userId, found);
@@ -771,7 +771,7 @@ async function ideaCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> {
   let found: Facts & { timeframe: string; resample_minutes?: number } | null = null;
   if (!broken().some((p) => p.field === "instrument" || p.field === "timeframe")) {
     const at = a as unknown as { market: string; symbol: string; timeframe: string; hours?: string };
-    const r = resolveSeries(at, (await engine.lakeHoldings()).series);
+    const r = resolveSeries(at, isCryptoMarket(at.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
     if ("error" in r) problems.push({ field: /bar size|cannot be built/.test(r.error) ? "timeframe" : "instrument", text: plainError(r.error) });
     else {
       found = r;
@@ -1004,7 +1004,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
           runId: run.id,
         };
       }
-      const found = resolveSeries(a, (await engine.lakeHoldings()).series);
+      const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
       if ("error" in found) throw new ToolInputError(found.error);
       if (ctx.via === "agent") {
         const saved = await savedInstrument(ctx.userId, found.market, found.symbol);
@@ -1190,7 +1190,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (ctx.via === "agent") {
         args = withSlots((args ?? {}) as Record<string, unknown>);
         const given = studySeries(args as Record<string, unknown>);
-        const found = resolveSeries(given, (await engine.lakeHoldings()).series);
+        const found = resolveSeries(given, isCryptoMarket(given.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
         if ("error" in found) throw new ToolInputError(found.error);
         const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
         const whole = fillStudy((args ?? {}) as Record<string, unknown>, found, await lockStart(ctx.userId, found), saved?.timezone);
@@ -1216,7 +1216,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "study_condition": {
       const a = parse(name, args);
-      const found = resolveSeries(a, (await engine.lakeHoldings()).series);
+      const found = resolveSeries(a, isCryptoMarket(a.market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
       if ("error" in found) throw new ToolInputError(found.error);
       return takeTurn(ctx, found, () => studyCondition(ctx, slot, a, found));
     }
@@ -1492,7 +1492,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       if (ctx.via === "agent") {
         const given = { ...STATS_DEFAULTS, timeframe: "1d", ...((args ?? {}) as { market?: string; symbol?: string; timeframe?: string }) };
         const market = String(given.market ?? "");
-        const found = resolveSeries({ ...given, market, symbol: String(given.symbol ?? "") }, (await engine.lakeHoldings()).series);
+        const found = resolveSeries({ ...given, market, symbol: String(given.symbol ?? "") }, isCryptoMarket(market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series);
         if ("error" in found) throw new ToolInputError(found.error);
         const saved = await db.instrument.findFirst({ where: { userId: ctx.userId, market: found.market, symbol: found.symbol }, select: { timezone: true } });
         const whole = fillStudy(given, found, await lockStart(ctx.userId, found), saved?.timezone);
@@ -1509,9 +1509,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
     }
     case "compare_series": {
       const a = parse(name, args);
-      const stored = (await engine.lakeHoldings()).series;
+      const stored = isCryptoMarket(a.market.toLowerCase()) && isCryptoMarket(a.other_market.toLowerCase()) ? [] : (await engine.lakeHoldings()).series;
       const find = (market: string, symbol: string, held = stored) => {
-        const found = resolveSeries({ market, symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes, hours: a.hours }, held);
+        const found = resolveSeries({ market, symbol, timeframe: a.timeframe, resample_minutes: a.resample_minutes, hours: a.hours }, isCryptoMarket(market.toLowerCase()) ? [] : held);
         if ("error" in found) throw new ToolInputError(found.error);
         return found;
       };
@@ -1551,6 +1551,8 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
       const req = a.tool === "run_python_strategy" ? needCode(parse(a.tool, await resolveCode(ctx.userId, a.args))) : parse(a.tool, a.args);
       const grid = (a.tool === "run_python_strategy" ? (req as PythonArgs).params : (req as { params: Record<string, unknown> }).params) ?? {};
       const combos = Object.values(grid).reduce<number>((n, v) => n * (Array.isArray(v) ? v.length : 1), 1);
+      const crypto = isCryptoMarket(req.market) ? expectedBars(req) : null;
+      if (isCryptoMarket(req.market) && crypto === null) throw new ToolInputError("Coinbase data needs a start date and a timeframe of 1m, 5m, 15m, 30m, 1h, 4h or 1d.");
       const storedBars = async () => {
         const { series } = await engine.lakeHoldings();
         const s = series.find((x) => x.market === req.market && x.symbol === req.symbol && x.timeframe === req.timeframe);
@@ -1562,7 +1564,7 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
         const span = t(s.last) - t(s.first);
         return Math.round(span > 0 ? (total * Math.max(0, hi - lo)) / span : total);
       };
-      const bars = await storedBars();
+      const bars = crypto ?? (await storedBars());
       const limits: string[] = [];
       if (a.tool === "run_python_strategy") {
         if (combos > 200) limits.push(`${combos} combinations is above the code limit of 200`);

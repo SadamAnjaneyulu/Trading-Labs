@@ -1,8 +1,8 @@
 name: Intraday bias study
 run-name: "Intraday bias: ${{ inputs.symbol }}"
 
-# Tests every 5 minute slot of the day for a repeatable bias on Coinbase spot bars in the lake (see Coinbase history).
-# Reads the bucket, writes nothing. Needs the repository secrets HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY.
+# Tests every 5 minute slot of the day for a repeatable bias on Coinbase spot bars, read on demand. Nothing is stored.
+# Optional repository secrets COINBASE_API_KEY_NAME and COINBASE_API_SECRET make the reads about three times faster.
 permissions:
   contents: read
 
@@ -21,11 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
-      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
-      S3_REGION: us-east-1
-      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
-      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      COINBASE_API_KEY_NAME: ${{ secrets.COINBASE_API_KEY_NAME }}
+      COINBASE_API_SECRET: ${{ secrets.COINBASE_API_SECRET }}
       PYTHONPATH: services/engine
       SYMBOL: ${{ inputs.symbol }}
       LAST: ${{ inputs.last }}

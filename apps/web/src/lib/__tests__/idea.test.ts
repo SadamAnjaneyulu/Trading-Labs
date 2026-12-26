@@ -12,12 +12,10 @@ describe("the series behind an idea", () => {
     // The market written twice, as nse/nse/NIFTY, is read once.
     expect(resolveSeries({ market: "cme", symbol: "cme/MNQ", timeframe: "5m" }, stored)).toEqual({ market: "cme", symbol: "MNQ", timeframe: "5m" });
     expect(resolveSeries({ market: "cme", symbol: "MNQ", timeframe: "2m" }, stored)).toHaveProperty("error");
-    // Crypto is stored as Coinbase names it; any way of writing the pair finds it.
-    const coins = ["1m", "1h", "1d"].map((timeframe) => ({ market: "coinbase", symbol: "BTC-USD", timeframe }));
-    expect(resolveSeries({ market: "coinbase", symbol: "btc/usdt", timeframe: "10m" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1m", resample_minutes: 10 });
-    expect(resolveSeries({ market: "coinbase", symbol: "BTCUSD", timeframe: "4h" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1h", resample_minutes: 240 });
-    expect(resolveSeries({ market: "coinbase", symbol: "BTC", timeframe: "1h" }, coins)).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1h" });
-    expect(resolveSeries({ market: "coinbase", symbol: "BNB", timeframe: "1h" }, coins)).toHaveProperty("error");
+    // Crypto is read from Coinbase on demand under its name for the pair, in the sizes Coinbase sends.
+    expect(resolveSeries({ market: "coinbase", symbol: "btc/usdt", timeframe: "10m" }, [])).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "5m", resample_minutes: 10 });
+    expect(resolveSeries({ market: "coinbase", symbol: "BTCUSD", timeframe: "3m" }, [])).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "1m", resample_minutes: 3 });
+    expect(resolveSeries({ market: "coinbase", symbol: "BTC", timeframe: "4h" }, [])).toEqual({ market: "coinbase", symbol: "BTC-USD", timeframe: "4h" });
   });
   it("reads bar sizes the way people write them", () => {
     expect(["15m", "15min", "2h", "1d", "1w", "0m"].map(barMinutes)).toEqual([15, 15, 120, 1440, null, null]);

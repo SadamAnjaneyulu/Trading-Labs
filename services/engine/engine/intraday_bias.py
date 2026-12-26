@@ -150,24 +150,6 @@ def study(o: np.ndarray, first: date, old: np.ndarray, old_first: date, draws: i
             "mean_abs_5m": float(np.nanmean(np.abs(now["slot"][1])))}
 
 
-def _five(lake, symbol: str, a: date, b: date):
-    """5 minute bars on the UTC clock (00:00, 00:05, ...) from the stored minutes, read a year at a time. A slot whose
-    first minute had no trade still opens on the clock, at its first traded minute's open."""
-    import pyarrow as pa
-    parts, at = [], a
-    while at < b:
-        nxt = min(date(at.year + 1, 1, 1), b)
-        m = lake.read_bars("coinbase", symbol, "1m", f"{at}T00:00:00+00:00", f"{nxt}T00:00:00+00:00")
-        con = lake._con()
-        con.register("m", m)
-        parts.append(con.execute("""
-            SELECT time_bucket(INTERVAL 5 MINUTE, ts) AS ts, arg_min(open, ts) AS open, max(high) AS high,
-                   min(low) AS low, arg_max(close, ts) AS close
-            FROM m GROUP BY 1 ORDER BY 1""").to_arrow_table())
-        at = nxt
-    return pa.concat_tables(parts)
-
-
 def main(symbol: str, last: str) -> None:
     from .lake import Lake
     lake = Lake.from_env()
@@ -175,9 +157,8 @@ def main(symbol: str, last: str) -> None:
     first, old_first = end - timedelta(days=DAYS), end - timedelta(days=DAYS + EARLIER)
 
     def load(a: date, b: date, tf: str = "5m"):
-        # Coinbase spot bars stored by coinbase.py. 5 minute bars are built from the stored minutes.
-        lo, hi = f"{a}T00:00:00+00:00", f"{b}T00:00:00+00:00"
-        t = lake.read_bars("coinbase", symbol, "1m", lo, hi) if tf == "1m" else _five(lake, symbol, a, b)
+        # Coinbase spot bars, read on demand (coinbase.py). Coinbase's 5 minute bars open on the UTC clock.
+        t = lake.read_bars("coinbase", symbol, tf, f"{a}T00:00:00+00:00", f"{b}T00:00:00+00:00")
         return t["ts"].cast("int64").to_numpy(), t["open"].to_numpy(), t["close"].to_numpy()
 
     ts, op, cl = load(old_first, end + timedelta(days=1))       # windows that start late on the last day end on the next

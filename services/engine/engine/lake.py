@@ -43,7 +43,8 @@ import pyarrow.parquet as pq
 warnings.filterwarnings("ignore", message="Arrow output on a DB-API result")
 
 SAFE = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
-CRYPTO = ("coinbase",)      # trades around the clock: a session is one UTC day, a year has 365 days (see coinbase.py)
+ON_DEMAND = ("coinbase",)      # not stored: read from Coinbase on every request, see coinbase.py
+CRYPTO = ON_DEMAND             # trades around the clock: a session is one UTC day, a year has 365 days
 TIMEFRAMES = ("1s", "5s", "1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d")
 
 BARS_SCHEMA = pa.schema([
@@ -149,6 +150,8 @@ class Lake:
         On a local root writes take a file lock. On a bucket there is no lock: the web app lets one
         ingest per series run at a time, which is what keeps a read, merge and write from losing rows.
         """
+        if market in ON_DEMAND:
+            raise LakeError(f"{market} is read live from Coinbase and is never stored; use another market key")
         t = validate_bars(conform(table, BARS_SCHEMA))
         years = pc.year(t["session_date"])
         if not self.is_remote:
@@ -167,6 +170,8 @@ class Lake:
 
     def replace_bars_in_parts(self, parts: Iterable[pa.Table], market: str, symbol: str, timeframe: str) -> None:
         """replace_bars for a series too big to hold at once. Each part holds whole session years, each year once."""
+        if market in ON_DEMAND:
+            raise LakeError(f"{market} is read live from Coinbase and is never stored; use another market key")
         kept: set[int] = set()
         for table in parts:
             t = _dedupe_sort(validate_bars(conform(table, BARS_SCHEMA)), ["ts"])
@@ -220,6 +225,9 @@ class Lake:
         if window and market in CRYPTO:
             raise LakeError("hours is for stored exchange data; crypto trades around the clock")
         s, e = (_utc_bound(start) if start else None), (_utc_bound(end) if end else None)
+        if market in ON_DEMAND:
+            from . import coinbase
+            return coinbase.read_bars(market, symbol, timeframe, s, e, limit)
         lo = int(s[:4]) - 1 if s else None      # a session year can differ from the UTC year by one
         hi = int(e[:4]) + 1 if e else None
         tables, have, full_at = [], 0, None
@@ -263,8 +271,8 @@ class Lake:
         return t
 
     def years(self, market: str, symbol: str, timeframe: str) -> list[int]:
-        """Years stored for a series."""
-        return [y for y, _ in self._year_keys(market, symbol, timeframe)]
+        """Years stored for a series. Empty for markets that are read on demand."""
+        return [] if market in ON_DEMAND else [y for y, _ in self._year_keys(market, symbol, timeframe)]
 
     def resample_bars(self, market: str, symbol: str, source_tf: str, minutes: int,
                       start: str | None = None, end: str | None = None, hours: str | None = None,

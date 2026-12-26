@@ -24,7 +24,7 @@ export const executionSchema = z
   .describe("Execution settings. Every one changes the result: never fill one in that the user did not give.");
 
 const series = {
-  market: z.string().min(1).max(64).describe("Lake market key, for example cme, nse or coinbase (crypto spot)"),
+  market: z.string().min(1).max(64).describe("Lake market key, for example cme or nse. coinbase (crypto spot) is read from Coinbase on demand"),
   symbol: z.string().min(1).max(64).describe("Lake symbol key, for example MNQ, NIFTY or BTC-USD"),
   timeframe: z.string().min(1).max(16).describe("Stored bar timeframe, for example 1m or 5m"),
   start: z.string().max(40).optional().describe("ISO date or datetime, optional"),
@@ -277,7 +277,7 @@ export type ToolSpec = { title: string; description: string; input: z.ZodObject;
 export const TOOL_SPECS = {
   list_market_data: {
     title: "List market data",
-    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, crypto included (coinbase). Call before any test. A large lake is grouped; use search for exact names.",
+    description: "Bar series in the data lake: market, symbol, timeframe, bars, first and last date, plus Coinbase crypto read on demand. Call before any test. A large lake is grouped; use search for exact names.",
     input: z.object({
       search: z.string().max(80).optional().describe("Words the market, symbol or timeframe must contain, for example 'NIFTY FUT' or 'RELIANCE'"),
     }),

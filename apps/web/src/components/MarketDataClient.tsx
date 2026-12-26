@@ -57,7 +57,7 @@ export function MarketDataClient({ holdings, instruments, isAdmin, directUpload 
       <section id="bars" className="panel scroll-mt-6 space-y-4">
         <h2 className="panel-title">Look at bars</h2>
         <p className="hint">
-          Crypto is market <span className="num">coinbase</span>, a pair such as <span className="num">BTC-USD</span>, added every day by the Coinbase history job.
+          Crypto needs no loading: use market <span className="num">coinbase</span>, a pair such as <span className="num">BTC-USD</span> and a From date.
           The live order book is on the <Link className="underline" href="/app/markets/book?at=crypto:BTC">Markets, Order book</Link> page.
         </p>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-6">

@@ -90,7 +90,7 @@ def load(market: str, symbol: str, before: date, recent: Bars | None = None) -> 
     end = datetime.combine(before + timedelta(days=1), datetime.min.time(), timezone.utc)
     hours = HOURS.get(market) or (US_CASH_HOURS if market in US_CASH else None)
     if crypto:
-        table = lake.resample_bars(market, symbol, "1m", step, start.isoformat(), end.isoformat())
+        table = lake.read_bars(market, symbol, f"{step}m", start.isoformat(), end.isoformat())
     else:
         table = lake.read_bars(market, symbol, "1m", start.isoformat(), end.isoformat(), hours=hours)
     if market in ("nse", "bse"):
