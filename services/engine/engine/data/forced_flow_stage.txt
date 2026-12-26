@@ -1,1 +1,1 @@
-study rerun 1 (same rules, fixes the JSON print)
+exam
