@@ -373,7 +373,29 @@ def study(lake: Lake) -> dict:
     return out
 
 
+def coverage(lake: Lake) -> dict:
+    """Counts only: for each family and input, the dev days from 2019 on where it is missing. Scores nothing."""
+    dates, fams, T, info = build(lake, (DEV,))
+    d = np.array(dates)
+    late = d >= LATE
+    out = {"days from Jun 2019": int(late.sum())}
+    names = {"O": O_NAMES, "I": I_NAMES}
+    for name, fam in fams.items():
+        out[name] = {}
+        for f, X in fam.items():
+            miss = ~np.isfinite(X[late])
+            cols = names.get(f, [str(j) for j in range(X.shape[1])])
+            out[name][f] = {"rows missing any": int(miss.any(axis=1).sum()),
+                            "by input": {c: int(m) for c, m in zip(cols, miss.sum(axis=0)) if m},
+                            "by year": {str(y): int(miss.any(axis=1)[np.array([x.year for x in d[late]]) == y].sum())
+                                        for y in range(2019, 2025)}}
+    return out
+
+
 def main(argv: list[str]) -> None:
+    if argv and argv[0] == "coverage":
+        print(json.dumps(clean(coverage(Lake.from_env())), indent=1))
+        return
     result = clean(study(Lake.from_env()))
     with open(argv[0], "w") as f:
         json.dump(result, f, indent=1)
