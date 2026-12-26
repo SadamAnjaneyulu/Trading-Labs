@@ -55,7 +55,55 @@ _CACHE_LOCK = threading.Lock()
 
 def _key() -> tuple[str, str] | None:
     name, secret = os.environ.get("COINBASE_API_KEY_NAME", "").strip(), os.environ.get("COINBASE_API_SECRET", "")
-    return (name, secret.replace("\\n", "\n").strip()) if name and secret.strip() else None
+    return (_unquote(name), secret) if name and secret.strip() else None
+
+
+def _unquote(text: str) -> str:
+    text = text.strip()
+    while len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    return text
+
+
+_PEM = re.compile(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", re.S)
+_KEY_ERROR = ("COINBASE_API_SECRET is not a readable EC private key. Paste the privateKey from the key file Coinbase "
+              "gave you, BEGIN and END lines included, for a key made with ECDSA (not Ed25519).")
+
+
+def private_key(secret: str):
+    """The EC private key in COINBASE_API_SECRET, read the way people paste it into Vercel: the PEM with real or
+    written out line breaks, line breaks turned into spaces, wrapped in quotes, the whole JSON key file, or the
+    base64 body alone. An Ed25519 secret gets its own message, because Advanced Trade takes only ECDSA keys."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    text = _unquote(secret)
+    if text.startswith("{"):                       # the whole key file Coinbase downloads
+        try:
+            data = json.loads(text, strict=False)
+        except ValueError:
+            data = {}
+        text = _unquote(str(data.get("privateKey") or data.get("private_key") or data.get("secret") or ""))
+    text = _unquote(text.replace("\\r", "").replace("\\n", "\n").replace("\r", ""))
+    blocks = _PEM.search(text)
+    body = blocks.group(2) if blocks else text
+    raw = re.sub(r"\s+", "", body)
+    try:
+        der = base64.b64decode(raw + "=" * (-len(raw) % 4), validate=True)
+    except ValueError:
+        raise LakeError(_KEY_ERROR) from None
+    if not blocks and len(der) in (32, 64):
+        raise LakeError("COINBASE_API_SECRET is an Ed25519 secret, and Coinbase's Advanced Trade takes only ECDSA "
+                        "keys. Make a new key in the Coinbase Developer Platform with ECDSA as the signature "
+                        "algorithm, then paste its privateKey.")
+    try:
+        private = serialization.load_der_private_key(der, password=None)     # SEC1 (EC PRIVATE KEY) or PKCS8
+    except (ValueError, TypeError):
+        raise LakeError(_KEY_ERROR) from None
+    if not isinstance(private, ec.EllipticCurvePrivateKey) or private.curve.name != "secp256r1":
+        raise LakeError("COINBASE_API_SECRET is a key of another kind, and Coinbase's Advanced Trade takes only "
+                        "ECDSA keys. Make a new key with ECDSA as the signature algorithm, then paste its privateKey.")
+    return private
 
 
 def per_second() -> int:
@@ -73,16 +121,12 @@ def _b64(data: bytes) -> str:
 
 def _jwt(path: str, key: tuple[str, str]) -> str:
     """A CDP JWT for one request: ES256, two minutes, as Coinbase's API key docs describe."""
-    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
-    name, pem = key
-    try:
-        private = serialization.load_pem_private_key(pem.encode(), password=None)
-    except ValueError as e:
-        raise LakeError("COINBASE_API_SECRET is not a readable EC private key. Paste the whole key, "
-                        "BEGIN and END lines included, from an ES256 (not Ed25519) Advanced Trade key.") from e
+    name, secret = key
+    private = private_key(secret)
     now = int(time.time())
     head = {"alg": "ES256", "kid": name, "nonce": secrets.token_hex(16), "typ": "JWT"}
     body = {"sub": name, "iss": "cdp", "nbf": now, "exp": now + 120, "uri": f"GET {HOST}{path}"}
