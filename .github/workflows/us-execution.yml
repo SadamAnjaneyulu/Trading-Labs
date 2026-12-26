@@ -1,4 +1,4 @@
-name: US selective execution sensitivity
+name: US execution sensitivity including exploratory high-win screens
 on:
   workflow_dispatch:
   push:

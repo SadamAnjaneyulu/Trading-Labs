@@ -8,8 +8,8 @@ def process(archive,root):
     base=json.loads((root/"results.json").read_text())
     with zipfile.ZipFile(archive) as z:
         records=[json.loads(line.split(" SENSITIVITY ",1)[1]) for line in z.read("0_study.txt").decode("utf-8-sig").splitlines() if " SENSITIVITY " in line]
-    assert len(records)==112
-    keys={"third":"armed_third/all","third_active":"armed_third/active_open","third_high":"armed_third/vol_high",
+    assert len(records) in (112,144)
+    keys={"prior_high_active":"armed_prior_third/high_active","gap_narrow_active":"armed_gap/narrow_active","third":"armed_third/all","third_active":"armed_third/active_open","third_high":"armed_third/vol_high",
           "orb_active":"orb/active_open","wick_wide_active":"wick_reversal_reverse/wide_active"}
     checks=0
     totals=[]
