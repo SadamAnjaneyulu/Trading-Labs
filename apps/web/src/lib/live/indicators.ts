@@ -110,11 +110,3 @@ export function bollinger(closes: number[], length = 20, k = 2): { mid?: number;
     return { mid, up: mid + k * sd, down: mid - k * sd };
   });
 }
-
-/** The high and low of a session's first `minutes`, once that time has passed. */
-export function openingRange(today: SessionBar[], minutes = 15): { high: number; low: number } | null {
-  if (!today.length) return null;
-  const end = today[0].at + minutes * 60_000, inside = today.filter((b) => b.at < end);
-  if (!inside.length || today.at(-1)!.at < end - 60_000) return null;
-  return { high: Math.max(...inside.map((b) => b.high)), low: Math.min(...inside.map((b) => b.low)) };
-}

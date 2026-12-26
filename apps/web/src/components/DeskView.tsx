@@ -22,9 +22,9 @@ const when = (d: Date) => {
 /** Things only the user can settle, from the runs and strategies as stored. */
 export function decisions(rows: StrategyRow[], week: Week): Decision[] {
   return [
-    ...week.stoppedRuns.map((r) => ({ tone: "loss" as const, title: `${r.title} stopped at ${STEP_NAMES[r.step as keyof typeof STEP_NAMES] ?? r.step}`, line: "Go on to the next test, or drop it.", href: `/app/runs/${r.id}`, act: "Open" })),
     ...week.examWaiting.map((r) => ({ tone: "caution" as const, title: `${r.title} passed steps 1 to 5`, line: "The final exam is yours to start.", href: `/app/runs/${r.id}`, act: "Open" })),
     ...rows.filter((r) => r.stage === "idea" && !r.rules.trim()).map((s) => ({ tone: "caution" as const, title: `${s.name} has no rules`, line: "It cannot be tested until they are written.", href: `/app/strategies/${s.id}`, act: "Write" })),
+    ...week.stoppedRuns.map((r) => ({ tone: "loss" as const, title: `${r.title} stopped at ${STEP_NAMES[r.step as keyof typeof STEP_NAMES] ?? r.step}`, line: "Go on to the next test, or drop it.", href: `/app/runs/${r.id}`, act: "Open" })),
   ].slice(0, 6);
 }
 
@@ -74,7 +74,7 @@ export function DeskView({ rows, week, ledger, now, tape, sessions, idea }: {
       </dl>
 
       <div className="grid gap-4 @4xl:grid-cols-2">
-        <Pane title="Decisions waiting" aside={waiting.length ? "newest first" : undefined}>
+        <Pane title="Decisions waiting" aside={waiting.length ? "final exams first" : undefined}>
           {waiting.length ? (
             <ul className="-my-1 divide-y divide-line-soft">
               {waiting.map((d) => (

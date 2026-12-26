@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layout, LayoutData } from "@/lib/live/layouts";
 
-export type Indicator = "volume" | "vwap" | "bands" | "profile" | "previous" | "ema" | "bollinger" | "opening" | "rsi" | "atr";
+export type Indicator = "volume" | "vwap" | "bands" | "profile" | "previous" | "ema" | "bollinger" | "rsi" | "atr";
 export type Indicators = Record<Indicator, boolean>;
 export const INDICATORS: readonly (readonly [Indicator, string])[] = [
   ["volume", "Volume"], ["vwap", "VWAP"], ["bands", "VWAP bands (1 and 2 deviations)"], ["profile", "Volume profile, this session"],
   ["previous", "Previous session’s levels"], ["ema", "Moving averages (EMA 9 and 21)"],
-  ["bollinger", "Bollinger bands (20, 2)"], ["opening", "Opening range, first 15 minutes"], ["rsi", "RSI (14), own pane"], ["atr", "ATR (14), own pane"],
+  ["bollinger", "Bollinger bands (20, 2)"], ["rsi", "RSI (14), own pane"], ["atr", "ATR (14), own pane"],
 ];
-const FIRST: Indicators = { volume: true, vwap: true, bands: false, profile: true, previous: false, ema: false, bollinger: false, opening: false, rsi: false, atr: false };
+const FIRST: Indicators = { volume: true, vwap: true, bands: false, profile: true, previous: false, ema: false, bollinger: false, rsi: false, atr: false };
 const KEY = "tl-indicators";
 
 /** Which indicators are on, kept in this browser. */
