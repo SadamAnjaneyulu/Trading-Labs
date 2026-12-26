@@ -175,3 +175,34 @@ Best model of the four for each family alone and for all four together (picked a
 What adds value: the mean AUC of the tries holding a family against those without it was 0.499 against 0.493 for
 participants, 0.497 against 0.496 for options, 0.495 against 0.498 for the index path, and 0.499 against 0.494 for
 heavy stocks. Combining families added nothing on these days. After correction every chance is 100%.
+
+## The combined run, repaired (26 December 2026)
+
+The owner said "Repair and rerun". Two fixes, committed before the run: the option chain change reads the same
+expiry on the day before when the weekly expiry switches, and a participant holding nothing in a pair has a net share
+of 0. Run 51961937097. Same 240 tries, counted again: 403 earlier tries in the correction. **No try passed.**
+
+- Rows with every input: 1,208 (Nifty) and 1,186 (Bank Nifty), against about 800 before. Scored 705 days,
+  7 Dec 2021 to 13 Nov 2024.
+- Mean AUC over the 240 tries 0.510, 71% above 0.5. The tries share inputs and days, so they are not 240 separate
+  checks. The best ones were stronger in the first half of the scored days and gone in the second.
+- What adds value (mean AUC with the family against without): participants 0.513 against 0.506, index path 0.511
+  against 0.508, options 0.510 against 0.510, heavy stocks 0.509 against 0.511.
+
+Best model of the four for each family alone and for all four together (picked after the run, so it flatters):
+
+| Index, target | Family | Accuracy | Always up | Previous day | F1 | AUC | Z | Chance raw |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| NIFTY open to close | P | 53.3% | 52.1% | 47.9% | 0.58 | 0.517 | 0.6 | 16% |
+| NIFTY open to close | O | 52.0% | 52.1% | 47.9% | 0.66 | 0.523 | -0.1 | 15% |
+| NIFTY open to close | I | 54.1% | 52.1% | 47.9% | 0.63 | 0.520 | 1.1 | 19% |
+| NIFTY open to close | S | 52.5% | 52.1% | 47.9% | 0.59 | 0.529 | 0.2 | 4.1% |
+| NIFTY open to close | all four | 52.5% | 52.1% | 47.9% | 0.57 | 0.536 | 0.2 | 5.0% |
+| NIFTY close to close | P | 54.3% | 53.0% | 53.8% | 0.60 | 0.544 | 0.7 | 2.7% |
+| NIFTY close to close | all four | 56.0% | 53.0% | 53.8% | 0.62 | 0.549 | 1.6 | 1.8% |
+| BANKNIFTY open to close | P | 51.5% | 50.9% | 46.2% | 0.47 | 0.530 | 0.3 | 4.2% |
+| BANKNIFTY open to close | all four | 52.9% | 50.9% | 46.2% | 0.50 | 0.541 | 1.1 | 1.5% |
+| BANKNIFTY close to close | all four | 54.4% | 53.2% | 51.0% | 0.63 | 0.520 | 0.6 | 20% |
+
+Best single try: Nifty close to close, participants plus index path, boosted trees: 56.2% right against 53.0% always
+up, AUC 0.552 (0.590 first half, 0.497 second half), raw chance 1.3%, 100% after correction.
