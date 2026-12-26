@@ -443,6 +443,8 @@ def _clean(x):
         return x.isoformat()
     if isinstance(x, float) and not math.isfinite(x):
         return None
+    if isinstance(x, np.bool_):
+        return bool(x)
     if isinstance(x, (np.floating, np.integer)):
         return _clean(x.item())
     return x
@@ -469,6 +471,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     res = _clean(run(lake))
     print(table(res))
+    print("SKIPPED " + json.dumps(res["skipped"]))
     print("RESULT " + json.dumps({k: {x: y for x, y in v.items() if x != "trades"} for k, v in res["results"].items()}))
     if len(argv) > 1:
         Path(argv[1]).write_text(json.dumps(res, indent=1))
