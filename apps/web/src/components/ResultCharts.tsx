@@ -29,12 +29,12 @@ export function EquityCharts({ trades, capital, total }: { trades?: Trade[] | nu
 }
 
 /** One bar per month, gains up and losses down. */
-export function Months({ data }: { data: { month: string; pct: number }[] }) {
+export function Months({ data, title = "Monthly returns (%)" }: { data: { month: string; pct: number }[]; title?: string | null }) {
   const top = Math.max(...data.map((d) => Math.abs(d.pct)), 1e-9);
   const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${(Math.abs(d.pct) / top) * 100}%` : "0");
   return (
     <figure className="space-y-1.5">
-      <figcaption className="text-title font-semibold">Monthly returns (%)</figcaption>
+      {title ? <figcaption className="text-title font-semibold">{title}</figcaption> : <figcaption className="sr-only">Monthly returns (%)</figcaption>}
       <div className="flex gap-px overflow-x-auto">
         {data.map((d) => (
           <div key={d.month} className="min-w-11 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>

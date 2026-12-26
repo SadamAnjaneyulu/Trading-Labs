@@ -172,3 +172,13 @@ export async function listSearchRuns(page: number, deleted = false) {
   ]);
   return { total, removed, rows: rows.map(({ summary, dataset, ...r }) => ({ ...r, title: runTitle(r.label), rules: rulesOf({ summary, dataset }), via: (summary as { via?: string } | null)?.via ?? "unknown", outcome: verdict(summary), glance: glance(summary) })) };
 }
+
+/** Runs that went through the six checks, newest first, for the Robustness page's picker. */
+export async function listCheckedRuns() {
+  const userId = await requireUserId();
+  const rows = await db.searchRun.findMany({
+    where: { userId, deletedAt: null, summary: { path: ["kind"], equals: "checks" } },
+    orderBy: { createdAt: "desc" }, take: 30, select: { id: true, label: true, createdAt: true },
+  });
+  return rows.map((r) => ({ id: r.id, title: runTitle(r.label), at: r.createdAt.toISOString().slice(0, 10) }));
+}
