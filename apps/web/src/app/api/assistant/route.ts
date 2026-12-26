@@ -6,7 +6,7 @@ import { agentEnv } from "@/lib/agentEnv";
 import { dbMeter } from "@/lib/meterDb";
 import { lessonsFor } from "@/lib/lessonsDb";
 import { runCard, runOpenCards } from "@/lib/runCard";
-import { readImage, readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/ai";
+import { cardReviewer, readImage, readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/agent";
 import { makeToolRunner } from "@/lib/agentTools";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
       ? readImage({ name: paper.name, image: paper.image }, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : paper
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
-      : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons));
+      : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId, cardReviewer(agentEnv(), fetch, dbMeter())), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons));
     const reply = await work.catch((e): AgentReply => {
       console.error("agent failed", e);
       return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };

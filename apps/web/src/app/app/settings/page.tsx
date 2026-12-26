@@ -8,7 +8,7 @@ import { ConventionsPanel } from "@/components/ConventionsPanel";
 import { conventionsFile } from "@/lib/research/conventions";
 import { ModelPanel } from "@/components/ModelPanel";
 import { agentEnv } from "@/lib/agentEnv";
-import { configured, needsNoModel } from "@/lib/ai";
+import { configured, needsNoModel } from "@/lib/agent";
 import { usedToday } from "@/lib/meter";
 import { db } from "@/lib/db";
 import { CASES, summarise } from "@/lib/modelCases";

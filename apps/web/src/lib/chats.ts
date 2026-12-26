@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import type { AgentReply, AgentStep, ChatMessage, Provider } from "@/lib/ai";
+import type { AgentReply, AgentStep, ChatMessage, Provider } from "@/lib/agent/types";
 import { freshHistory, modelView, stepsNote, testedNew } from "@/lib/agentHistory";
 import { chatAccess, type ChatAccess } from "@/lib/runAccess";
 import { fitSteps, pickPage, STOPPED, UNFINISHED, type ChatListItem, type OpenChat } from "@/lib/chatView";

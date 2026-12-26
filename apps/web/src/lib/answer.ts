@@ -3,7 +3,7 @@
  * so after a test its words are dropped and the desk writes the answer, and words that quote numbers nothing
  * produced are removed. Pure.
  */
-import type { AgentStep } from "./ai";
+import type { AgentStep } from "./agent/types";
 import { carriesResult } from "./blind";
 import { checksVerdict, whyFailed } from "./checks";
 import { evidence } from "./evidence";

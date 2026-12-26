@@ -1,5 +1,6 @@
 import "server-only";
-import type { ToolOutput, ToolRunner } from "@/lib/ai";
+import type { ToolOutput, ToolRunner } from "@/lib/agent/types";
+import { withGaps, type CardReviewer } from "@/lib/agent/review";
 import { db } from "@/lib/db";
 import { ClosedRunError, runTool, type ToolContext } from "@/lib/research/tools";
 import { isCard } from "@/lib/card";
@@ -11,8 +12,23 @@ import { mayOpen, named, readsRuns, type ChatAccess } from "@/lib/runAccess";
 /** Tools that test a rule: queued or not, they are drafted as a card first. */
 const DRAFTED = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model"]);
 
-/** The in app agent uses the same research tools as the API and MCP server, but only the results its own chat may see. */
-export function makeToolRunner(userId: string, access: ChatAccess, chatId?: string): ToolRunner {
+/**
+ * The in app agent uses the same research tools as the API and MCP server, but only the results its own chat may see.
+ * With `review`, every card drafted is read again against the user's words before it is shown.
+ */
+export function makeToolRunner(userId: string, access: ChatAccess, chatId?: string, review?: CardReviewer): ToolRunner {
+  const run = toolRunner(userId, access, chatId);
+  return review ? async (name, args) => reviewed(await run(name, args), review) : run;
+}
+
+/** Each card in a tool's output, with what the review found missing from it. A review never fails the tool. */
+async function reviewed(out: ToolOutput, review: CardReviewer): Promise<ToolOutput> {
+  const one = async (o: ToolOutput): Promise<ToolOutput> => (isCard(o.forUser) ? { ...o, forUser: withGaps(o.forUser, await review(o.forUser).catch(() => [])) } : o);
+  const [first, ...more] = await Promise.all([out, ...(out.more ?? [])].map(one));
+  return out.more ? { ...first, more } : first;
+}
+
+function toolRunner(userId: string, access: ChatAccess, chatId?: string): ToolRunner {
   return async (name, args): Promise<ToolOutput> => {
     for (const id of readsRuns(name, args)) {
       if (mayOpen(access, id)) continue;

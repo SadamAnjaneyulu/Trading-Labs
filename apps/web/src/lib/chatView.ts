@@ -1,4 +1,4 @@
-import type { AgentStep, Provider } from "@/lib/ai";
+import type { AgentStep, Provider } from "@/lib/agent/types";
 
 /** Shapes of a saved chat, shared by the server that stores it and the page that shows it. Pure. */
 export type Msg = { id?: number; role: "user" | "assistant"; content: string; provider?: Provider; steps?: AgentStep[]; error?: string };

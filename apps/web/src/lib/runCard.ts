@@ -1,5 +1,5 @@
 import "server-only";
-import type { AgentReply, AgentStep } from "@/lib/ai";
+import type { AgentReply, AgentStep } from "@/lib/agent/types";
 import { codeAnswer } from "@/lib/answer";
 import { notTested, isCard, type Card } from "@/lib/card";
 import { stepsNote } from "@/lib/agentHistory";

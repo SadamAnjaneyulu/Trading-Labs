@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstDecision, runAgent } from "../ai";
+import { firstDecision, runAgent } from "../agent";
 import { neurons, OVERLOADED, restFor, TEST_SHARE, TOO_LATE, usedToday, waitFor, type CallRow, type Meter } from "../meter";
 import { CASES, LOOKED_UP, storedName, summarise, type StatRow } from "../modelCases";
 
@@ -115,9 +115,9 @@ describe("metered calls", () => {
     const { passed, bodies } = await decide("Moving average cross", look(), look(), look());
     expect([passed, bodies.length]).toEqual([false, 3]);
   });
-  it("gives a loaded group to the next request and no longer offers it", async () => {
-    const { bodies } = await decide("Moving average cross", tool("load_tools", { group: "ml" }), reply("done"));
-    const offer = (n: number) => bodies[n].tools.find((t) => t.function.name === "load_tools")!.function.description;
+  it("gives a loaded skill to the next request and no longer offers it", async () => {
+    const { bodies } = await decide("Moving average cross", tool("use_skill", { skill: "ml" }), reply("done"));
+    const offer = (n: number) => bodies[n].tools.find((t) => t.function.name === "use_skill")!.function.description;
     expect(bodies[1].tools.map((t) => t.function.name)).toContain("train_ml_model");
     expect([offer(0).includes("train_ml_model"), offer(1).includes("train_ml_model")]).toEqual([true, false]);
     expect(offer(0)).not.toContain("time_of_day_profile");

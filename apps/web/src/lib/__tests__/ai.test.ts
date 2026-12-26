@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SCOPE_REPLY } from "../agentScope";
-import { offeredTools, startingGroups, TOOL_GROUPS, type ToolGroup } from "../agentGroups";
-import { runAgent, trimHistory, AGENT_TOOLS, AI_SETTINGS, NOTHING_RAN, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../ai";
+import { offeredTools, startingSkills, SKILLS, guidesFor, type SkillId } from "../agent/skills";
+import { runAgent, trimHistory, AGENT_TOOLS, AI_SETTINGS, NOTHING_RAN, SYSTEM_PROMPT, TOOLS, type ChatMessage, type ToolRunner } from "../agent";
 import { estimateTokens, fitMessages, messagesTokens } from "../agentTokens";
 import { toolJsonSchema, TOOL_NAMES } from "../research/specs";
 
@@ -298,10 +298,10 @@ describe("request size", () => {
   });
 
   it("leaves room for a real conversation next to the prompt and the tools", () => {
-    for (const group of Object.keys(TOOL_GROUPS) as ToolGroup[]) {
-      const tools = offeredTools(["backtest", group], true);
-      expect(tools.map((t) => t.function.name)).toEqual(expect.arrayContaining([...TOOL_GROUPS[group], "load_tools"]));
-      const fixed = estimateTokens(SYSTEM_PROMPT) + estimateTokens(JSON.stringify(tools)) + AI_SETTINGS.maxOutputTokens;
+    for (const skill of Object.keys(SKILLS) as SkillId[]) {
+      const tools = offeredTools(["test", skill], true);
+      expect(tools.map((t) => t.function.name)).toEqual(expect.arrayContaining([...SKILLS[skill].tools, "use_skill"]));
+      const fixed = estimateTokens(SYSTEM_PROMPT) + estimateTokens(guidesFor(["test", skill])) + estimateTokens(JSON.stringify(tools)) + AI_SETTINGS.maxOutputTokens;
       expect(AI_SETTINGS.requestTokens - fixed).toBeGreaterThan(2_000);
     }
   });
@@ -319,14 +319,14 @@ describe("request size", () => {
   });
 });
 
-describe("loading tools", () => {
+describe("skills", () => {
   const call = (name: string, args: object) => reply({ tool_calls: [{ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
 
-  it("adds the asked group to the next request without showing a step", async () => {
+  it("adds the asked skill to the next request without showing a step", async () => {
     const offered: string[][] = [];
     const f: typeof fetch = async (_u, init) => {
       offered.push(JSON.parse(String(init?.body)).tools.map((t: { function: { name: string } }) => t.function.name));
-      return offered.length === 1 ? call("load_tools", { group: "strategies" }) : reply({ content: "ok" });
+      return offered.length === 1 ? call("use_skill", { skill: "strategies" }) : reply({ content: "ok" });
     };
     const r = await runAgent(q, GROQ, noTools, f);
     expect(offered[0]).not.toContain("save_strategy");
@@ -334,9 +334,9 @@ describe("loading tools", () => {
     expect(r).toMatchObject({ ok: true, steps: [] });
   });
 
-  it("starts a follow up with the group the last answer used", () => {
-    expect(startingGroups("Saved.\n\n[App note, not shown to the user. Tools used for this answer:\nsave_strategy {}]")).toEqual(["backtest", "strategies"]);
-    expect(startingGroups("")).toEqual(["backtest"]);
+  it("starts a follow up with the skill the last answer used", () => {
+    expect(startingSkills("Saved.\n\n[App note, not shown to the user. Tools used for this answer:\nsave_strategy {}]")).toEqual(["test", "strategies"]);
+    expect(startingSkills("")).toEqual(["test"]);
   });
 
   it("answers straight after queueing a job, since the job cannot start until then", async () => {

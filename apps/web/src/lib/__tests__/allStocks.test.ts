@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { runAgent } from "../ai";
+import { runAgent } from "../agent";
 import { allStocksCall, wantsAllStocks } from "../research/setups";
 
 // Word for word what the user typed, typos and all.

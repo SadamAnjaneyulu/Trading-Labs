@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readImage, readPaper } from "@/lib/ai";
+import { readImage, readPaper } from "@/lib/agent";
 import { excerpt, parseReading, testRequest } from "@/lib/researchPaper";
 
 const version = { name: "Last half hour", paper_says: "The first half hour predicts the last.", market: "NIFTY", bar: "30m", entry: "buy at 15:00 if the first half hour rose", exit: "session close", my_choices: "", testable: true, why_not: "" };

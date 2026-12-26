@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { isAdminEmail } from "@/lib/admin";
 import { agentEnv } from "@/lib/agentEnv";
-import { configured, firstDecision } from "@/lib/ai";
+import { configured, firstDecision } from "@/lib/agent";
 import { db } from "@/lib/db";
 import { lessonsFor } from "@/lib/lessonsDb";
 import { dbMeter } from "@/lib/meterDb";
