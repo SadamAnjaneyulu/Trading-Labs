@@ -155,5 +155,14 @@ export function guard(text: string, steps: AgentStep[], outputs: string[], said:
   const looked = evidence(steps).kind === "tested" || steps.some((s) => s.ok && /research_run|run_trades|get_job|strateg|bulk/.test(s.tool));
   const bad = unmatched(text, [...outputs, ...said]);
   if (looked) return bad.length ? UNCHECKED : text;
-  return claimsResult(text) && bad.length ? NO_RUN : text;
+  if (claimsResult(text) && bad.length) return NO_RUN;
+  // A market number the model wrote from memory (a percentage, a decimal or a price level) is marked as such, unless
+  // the answer cites a page for it. A question back to the user offers choices, not facts.
+  const facts = bad.filter((n) => n.endsWith("%") || n.includes(".") || Number.parseFloat(n) >= 1000);
+  if (facts.length && !text.includes("?") && !/https?:\/\//.test(text)) return `${notChecked(facts)}\n\n${text}`;
+  return text;
 }
+
+/** Shown above an answer whose numbers came from the model's memory, not from a tool, the user or a cited page. */
+export const notChecked = (nums: string[]) =>
+  `**Not checked:** ${[...new Set(nums)].slice(0, 5).join(", ")} ${nums.length === 1 ? "comes" : "come"} from the model's general knowledge, not from the desk's data or a cited page.`;
