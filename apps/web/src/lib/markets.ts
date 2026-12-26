@@ -7,13 +7,11 @@ export type Instrument = { venue: Venue; symbol: string; label: string; stock?: 
 export const WATCH: { venue: Venue; title: string; source: string; items: Instrument[] }[] = [
   { venue: "india", title: "Indian indices", source: "ICICI Direct", items: instruments("india", "cash").map(([symbol, label]) => ({ venue: "india", symbol, label })) },
   { venue: "india", title: "Indian stocks", source: "ICICI Direct", items: instruments("india", "stock").map(([symbol, label]) => ({ venue: "india", symbol, label, stock: true })) },
-  { venue: "crypto", title: "Crypto", source: "Binance", items: instruments("crypto", "spot").map(([symbol, label]) => ({ venue: "crypto", symbol, label: label.split(" · ").reverse().join(", ") })) },
+  { venue: "crypto", title: "Crypto", source: "Coinbase", items: instruments("crypto", "spot").map(([symbol, label]) => ({ venue: "crypto", symbol, label: label.split(" · ").reverse().join(", ") })) },
   { venue: "us", title: "US indices", source: "Yahoo Finance", items: usIndices.map(([symbol, label]) => ({ venue: "us", symbol, label, us: "index" })) },
   { venue: "us", title: "US stocks", source: "Yahoo Finance", items: usStocks.map(([symbol, label]) => ({ venue: "us", symbol, label, us: "stock" })) },
   { venue: "us", title: "US futures", source: "Yahoo · CME, 10 min late", items: usFuturesLive.map(([symbol, label]) => ({ venue: "us", symbol, label, us: "futures" })) },
   { venue: "us", title: "US stored", source: "Stored data", items: [{ venue: "us", symbol: "future", label: "Index futures" }, { venue: "us", symbol: "cash", label: "Equities" }] },
-  { venue: "crypto", title: "Crypto", source: "Coinbase", items: instruments("crypto", "spot").map(([symbol, label]) => ({ venue: "crypto", symbol, label: label.split(" · ").reverse().join(", ") })) },
-  { venue: "us", title: "US markets", source: "Stored data", items: [{ venue: "us", symbol: "future", label: "Index futures" }, { venue: "us", symbol: "cash", label: "Equities" }] },
 ];
 
 const ALL = WATCH.flatMap((g) => g.items);
