@@ -43,7 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, withoutCard, type OptionSettings } from "./optionIdea";
+import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, withoutCard, tradeEdit, OTHER_INDEX, type OptionSettings } from "./optionIdea";
 import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
@@ -847,7 +847,8 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
   const lock = await lockStart(ctx.userId, { market: "nse", symbol: settings.underlying });
   const held = heldBackRow(lock, heldBackAsked(words));
   const problems = missing.filter((m) => !(m === "the target" && edited.has("params.target_r")) && !(m === "how long the opening range is" && edited.has("params.range_minutes")))
-    .map((m) => ({ field: m === "the target" ? "params.target_r" : m === "how long the opening range is" ? "params.range_minutes" : "params.range_minutes", text: `Your words do not give ${m}.` }));
+    .map((m) => m === OTHER_INDEX ? { field: "params.underlying", text: `The Index must be ${OTHER_INDEX}.` }
+      : { field: m === "the target" ? "params.target_r" : "params.range_minutes", text: `Your words do not give ${m}.` });
   if (settings.range_minutes && settings.signal_minutes && settings.range_minutes % settings.signal_minutes)
     problems.push({ field: "params.signal_minutes", text: "The break bars must divide the opening range." });
   // Every setting must be one the test can read, or the card would show Run and then fail.
@@ -864,7 +865,7 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
     // A pasted card's own labels, such as Gap and On an expiry day, are not conditions the user asked for.
-    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    notTested: [...notTested(`${withoutCard(words)}\n${tradeEdit(words)}`, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };

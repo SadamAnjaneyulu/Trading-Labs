@@ -10,7 +10,7 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 import type { Card } from "../card";
 import { datesSaid, heldBackAsked } from "../draft";
 import { chatAccess } from "../runAccess";
-import { cardSettings, FROM_CARD, optionBuyAsked, optionRows, optionSettings, withoutCard, type OptionSettings } from "../research/optionIdea";
+import { cardSettings, FROM_CARD, optionBuyAsked, optionRows, optionSettings, withoutCard, tradeEdit, type OptionSettings } from "../research/optionIdea";
 import { notTested } from "../card";
 import { rangeBars, setupsNamed, statedParams } from "../research/setups";
 import { heldBackRow, monthsBefore, runTool, type ToolContext } from "../research/tools";
@@ -192,6 +192,18 @@ describe("a pasted card's rows", () => {
     const zero = PASTED_CARD.replace("(your words)\n60", "(your words)\n0");
     const c = (await runTool(chat(zero), "test_option_idea", {})).data as Card;
     expect(c.problems?.map((p) => p.field)).toContain("params.window_minutes");
+  });
+  it("block an index the test has no prices for, and check words typed into the Trade row", async () => {
+    const sensex = PASTED_CARD.replace("(your words)\nNifty 50", "(your words)\nSENSEX");
+    const s = await runTool(chat(sensex), "test_option_idea", {});
+    expect((s.data as Card).problems?.map((p) => p.field)).toContain("params.underlying");
+    const vwap = PASTED_CARD.replace("nearest expiry, one lot", "nearest expiry, one lot, only when above VWAP");
+    expect(tradeEdit(vwap)).toMatch(/vwap/i);
+    expect(tradeEdit(PASTED_CARD)).toBe("");
+    const v = (await runTool(chat(vwap), "test_option_idea", {})).data as Card;
+    expect(v.notTested?.join(" ")).toMatch(/vwap/i);
+    const plain = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;
+    expect(plain.notTested?.join(" ") ?? "").not.toMatch(/Your words ask for/);
   });
   it("hold only what the words outside them do not ask to change", () => {
     expect(optionSettings(`${PASTED_CARD}\nUse a stop of 10 points instead`).missing).toContain("the stop at the other side of the range");

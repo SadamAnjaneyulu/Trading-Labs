@@ -63,6 +63,21 @@ export function cardSettings(raw: string): Partial<OptionSettings> {
   return out as Partial<OptionSettings>;
 }
 
+/** The Trade row the card writes. The only trade this tool tests. */
+export const TRADE = "buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot";
+
+/** Said when the index is one the option test has no prices for. */
+export const OTHER_INDEX = "an index the option test has prices for (Nifty 50 or Nifty Bank)";
+
+/**
+ * Whatever the newest pasted card's Trade row says beyond the trade the card writes, such as a condition the user
+ * typed into it, so it can be checked like the user's other words. Pure.
+ */
+export function tradeEdit(raw: string): string {
+  const row = [...raw.matchAll(/^\s*Trade\s*\([^)\n]*\)\s*\n\s*([^\n]+?)\s*$/gim)].at(-1)?.[1];
+  return row ? row.replace(TRADE, "").trim() : "";
+}
+
 /** The labels of an option card's rows, as optionRows writes them. */
 const CARD_LABELS = () => [...Object.values(OPTION_SHOWN), "Trade", "Stop", "Charges", "Held back"];
 
@@ -90,7 +105,9 @@ export function readOption(raw: string): Read {
   const stopRow = card ? [...raw.matchAll(/^\s*Stop\s*\([^)\n]*\)\s*\n\s*([^\n]+)$/gim)].at(-1)?.[1] : undefined;
   const otherStop = stopRow !== undefined && !/\bother side of the range\b/i.test(stopRow);
   const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
-  const on = namedIndices(words).find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY");
+  const named = namedIndices(words);
+  const on = named.find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY") ?? named[0];
+  // Another index is kept as named, so the card says the test has no prices for it rather than testing Nifty.
   if (on) mine("underlying", on.symbol);
   const range = rangeBars(words, 1);
   if (range && !("error" in range)) mine("range_minutes", range.minutes);
@@ -130,6 +147,8 @@ export function optionSettings(words: string, edited: Partial<Record<string, unk
   const out: Record<string, unknown> = { ...read.settings };
   for (const [k, v] of Object.entries(edited)) if (v !== undefined && v !== "") { out[k] = v; from[k] = "you set this"; }
   const underlying = (out.underlying === "BANKNIFTY" ? "BANKNIFTY" : "NIFTY") as OptionSettings["underlying"];
+  const missing = [...read.missing];
+  if (out.underlying !== undefined && out.underlying !== "NIFTY" && out.underlying !== "BANKNIFTY") missing.push(OTHER_INDEX);
   if (!from.underlying) from.underlying = "filled in: Nifty";
   const range = Number(out.range_minutes) || 0;
   const fill = (k: keyof OptionSettings, v: unknown, why: string) => { if (out[k] === undefined) { out[k] = v; from[k] = `filled in: ${why}`; } };
@@ -141,7 +160,7 @@ export function optionSettings(words: string, edited: Partial<Record<string, unk
   fill("exit_time", DEFAULTS.exit_time, "before the 15:25 square off");
   fill("slippage_points", SLIPPAGE[underlying], "an assumption");
   fill("capital", DEFAULTS.capital, "for return and drawdown");
-  return { settings: { ...(out as OptionSettings), underlying, range_minutes: range }, from, missing: read.missing };
+  return { settings: { ...(out as OptionSettings), underlying, range_minutes: range }, from, missing };
 }
 
 /** The card label of each setting. */
@@ -160,7 +179,7 @@ const shown = (k: keyof OptionSettings, v: unknown) => (v === undefined || v ===
 
 export function optionRows(s: OptionSettings, from: Record<string, string>): CardRow[] {
   return [
-    { label: "Trade", value: "buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot", from: "your words" },
+    { label: "Trade", value: TRADE, from: "your words" },
     ...(Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: OPTION_SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
     { label: "Stop", value: "the other side of the range, on the index", from: "your words" },
     { label: "Charges", value: "Zerodha's published option charges, Dec 2026 rates", from: "published charges" },
