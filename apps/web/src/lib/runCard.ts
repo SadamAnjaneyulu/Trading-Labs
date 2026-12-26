@@ -6,6 +6,7 @@ import { stepsNote } from "@/lib/agentHistory";
 import { applyEdits } from "@/lib/draft";
 import { plainError } from "@/lib/plainError";
 import { STOPPED } from "@/lib/chatView";
+import { NOT_ON_CARD, reviewed } from "@/lib/agent/review";
 import { db } from "@/lib/db";
 import { runTool } from "@/lib/research/tools";
 import type { Template } from "@/lib/research/setups";
@@ -49,7 +50,8 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
   const blank = cards.flatMap((c) => c.problems!.map((p) => (cards.length > 1 ? `${String(c.args.symbol)}: ${p.text}` : p.text)));
   if (blank.length) return { ok: true, text: `**Nothing ran.** The card above is not complete. ${blank.join(" ")}`, providers: [], steps: [] };
   // Typing "run it" is not agreeing to a smaller idea than the one asked for. Only the button on the card says that.
-  const asked = [...new Set(cards.flatMap((c) => (c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template, (c.args.params ?? {}) as Record<string, unknown>) : [])))];
+  // What the card review found counts too: it is on the card, and typing is not agreeing to drop it.
+  const asked = [...new Set(cards.flatMap((c) => [...(c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template, (c.args.params ?? {}) as Record<string, unknown>) : []), ...reviewed(c).map((x) => x.slice(NOT_ON_CARD.length).trim())]))];
   if (asked.length) return { ok: true, text: `**Nothing ran.** This test cannot hold part of your idea: ${asked.join("; ")}. Running without it would test a different idea. Press "Run without these" on the card if you want that, or change the rule.`, providers: [], steps: [] };
   const steps: AgentStep[] = [], failed: string[] = [], started: string[] = [];
   for (const c of cards) {
@@ -108,7 +110,9 @@ export async function editCard(userId: string, chatId: string, id: string, edits
     try {
       const { args, edited } = applyEdits(old, edits);
       const out = await runTool({ userId, via: "agent", draft: true, words: old.words, pasted: old.pasted, cardId: id, edited }, old.tool, args);
-      const card = out.data as Card;
+      // A change by hand does not make what the review found any less missing.
+      const fresh = out.data as Card;
+      const card = { ...fresh, notTested: [...fresh.notTested, ...reviewed(old).filter((x) => !fresh.notTested.includes(x))] };
       const next = steps.map((s, i) => (i === at ? { ...s, args: card.args, result: card } : s));
       await db.chatMessage.update({ where: { id: r.id }, data: { steps: JSON.parse(JSON.stringify(next)) as object, note: stepsNote(next) } });
       return { ok: true, card };

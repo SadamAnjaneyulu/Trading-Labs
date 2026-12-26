@@ -90,6 +90,9 @@ export function cardReviewer(env: Env, fetcher: typeof fetch = fetch, meter?: Me
   };
 }
 
+/** The lines the review added to a card. */
+export const reviewed = (card: Card) => card.notTested.filter((x) => x.startsWith(NOT_ON_CARD));
+
 /** The card with the review's finds added to what it says was not tested. */
 export const withGaps = (card: Card, gaps: string[]): Card =>
   gaps.length ? { ...card, notTested: [...card.notTested, ...gaps.map((g) => `${NOT_ON_CARD} "${g}"`)] } : card;
