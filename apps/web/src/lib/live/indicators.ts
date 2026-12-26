@@ -69,3 +69,52 @@ export function withVolume(bars: SessionBar[], future: SessionBar[]): SessionBar
   const at = new Map(future.map((b) => [b.at, b.volume ?? 0]));
   return bars.map((b) => (at.get(b.at) ? { ...b, volume: at.get(b.at) } : b));
 }
+
+/** Wilder's RSI over `length` closes. Undefined until `length` changes have been seen. */
+export function rsi(closes: number[], length = 14): (number | undefined)[] {
+  const out: (number | undefined)[] = new Array(closes.length).fill(undefined);
+  let gain = 0, loss = 0;
+  for (let i = 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1], up = Math.max(d, 0), down = Math.max(-d, 0);
+    if (i <= length) {
+      gain += up / length; loss += down / length;
+      if (i < length) continue;
+    } else {
+      gain = (gain * (length - 1) + up) / length; loss = (loss * (length - 1) + down) / length;
+    }
+    out[i] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  }
+  return out;
+}
+
+/** Wilder's average true range over `length` bars. Undefined until `length` bars have been seen. */
+export function atr(bars: { high: number; low: number; close: number }[], length = 14): (number | undefined)[] {
+  const out: (number | undefined)[] = new Array(bars.length).fill(undefined);
+  let avg = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i], prev = bars[i - 1]?.close;
+    const tr = prev == null ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - prev), Math.abs(b.low - prev));
+    if (i < length) { avg += tr / length; if (i === length - 1) out[i] = avg; continue; }
+    avg = (avg * (length - 1) + tr) / length;
+    out[i] = avg;
+  }
+  return out;
+}
+
+/** Bollinger bands: the `length` close average and `k` population deviations either side. */
+export function bollinger(closes: number[], length = 20, k = 2): { mid?: number; up?: number; down?: number }[] {
+  return closes.map((_, i) => {
+    if (i < length - 1) return {};
+    const w = closes.slice(i - length + 1, i + 1), mid = w.reduce((a, b) => a + b, 0) / length;
+    const sd = Math.sqrt(w.reduce((a, b) => a + (b - mid) ** 2, 0) / length);
+    return { mid, up: mid + k * sd, down: mid - k * sd };
+  });
+}
+
+/** The high and low of a session's first `minutes`, once that time has passed. */
+export function openingRange(today: SessionBar[], minutes = 15): { high: number; low: number } | null {
+  if (!today.length) return null;
+  const end = today[0].at + minutes * 60_000, inside = today.filter((b) => b.at < end);
+  if (!inside.length || today.at(-1)!.at < end - 60_000) return null;
+  return { high: Math.max(...inside.map((b) => b.high)), low: Math.min(...inside.map((b) => b.low)) };
+}

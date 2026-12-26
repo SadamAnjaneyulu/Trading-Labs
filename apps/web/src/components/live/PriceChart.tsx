@@ -9,7 +9,7 @@ import {
   atOf, clicksNeeded, COLOURS, distance, dragPoint, finish, loadDrawings, logicalOf, saveDrawings, snap,
   type Drawing, type Point, type Shape, type Tool,
 } from "@/lib/live/drawings";
-import { ema, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
+import { atr, bollinger, ema, openingRange, rsi, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
 import type { LayoutData } from "@/lib/live/layouts";
 import { Boxes, type Box, Countdown, Drawings, scaleX, VolumeProfile } from "./chartPrimitives";
 import { ChartSidebar } from "./chartSidebar";
@@ -107,9 +107,11 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 const shares = (n: number) => (n >= 1e7 ? `${(n / 1e7).toFixed(2)} Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)} L` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : n.toFixed(n < 10 ? 3 : 0));
 const dayOfBar = (at: number, venue: ChartVenue) => new Date(at + offsetMs(at, venue)).toISOString().slice(0, 10);
 
-type Lines = "vwap" | "up1" | "down1" | "up2" | "down2" | "fast" | "slow";
+type Lines = "vwap" | "up1" | "down1" | "up2" | "down2" | "fast" | "slow" | "bbUp" | "bbMid" | "bbDown";
 type Held = {
   chart: IChartApi; series: ISeriesApi<"Candlestick"> | ISeriesApi<"Line">; volume: ISeriesApi<"Histogram">; lines: Record<Lines, ISeriesApi<"Line">>;
+  /** Studies drawn in a pane of their own under the prices, made when switched on. */
+  panes: Partial<Record<"rsi" | "atr", ISeriesApi<"Line">>>;
 };
 type Drag = { id: string; index: number | null; logical: number; price: number; original: Drawing; before: Drawing[]; after: Drawing[] | null };
 
@@ -118,7 +120,7 @@ function study(fine: SessionBar[], venue: ChartVenue) {
   const days = [...new Set(fine.map((b) => dayOfBar(b.at, venue)))];
   const of = (day: string | undefined) => (day ? fine.filter((b) => dayOfBar(b.at, venue) === day) : []);
   const today = of(days.at(-1)), before = of(days.at(-2));
-  return { points: vwap(fine, (at) => dayOfBar(at, venue)), profile: volumeProfile(today), before, earlier: volumeProfile(before) };
+  return { points: vwap(fine, (at) => dayOfBar(at, venue)), profile: volumeProfile(today), today, before, earlier: volumeProfile(before) };
 }
 
 /** The levels the session before left behind. They are finished, so they do not move. */
@@ -328,6 +330,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     const lines = {
       vwap: line(gold, 2, false, "VWAP"), up1: line(band, 1), down1: line(band, 1), up2: line(band, 1, true), down2: line(band, 1, true),
       fast: line(calm, 1), slow: line(storm, 1),
+      bbUp: line(band, 1), bbMid: line(calm, 1, true), bbDown: line(band, 1),
     };
     made.subscribeCrosshairMove((e) => setHover(typeof e.time === "number" ? e.time : null));
     const layers = { drawings: new Drawings(), countdown: new Countdown(), profile: new VolumeProfile(), boxes: new Boxes() };
@@ -336,7 +339,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     series.attachPrimitive?.(layers.drawings);
     series.attachPrimitive?.(layers.countdown);
     marks.current = layers;
-    chart.current = { chart: made, series, volume, lines };
+    chart.current = { chart: made, series, volume, lines, panes: {} };
     shown.current = "";
     return () => { chart.current = null; marks.current = null; made.remove(); };
   }, [style, theme]);
@@ -389,6 +392,25 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     for (const [name, length] of [["fast", 9], ["slow", 21]] as const) {
       held.lines[name].setData(indicators?.ema ? ema(closes, length).map((value, i) => ({ time: times[i], value })) : []);
     }
+    const bands = indicators?.bollinger ? bollinger(closes, 20, 2) : [];
+    for (const [name, part] of [["bbUp", "up"], ["bbMid", "mid"], ["bbDown", "down"]] as const) {
+      held.lines[name].setData(bands.flatMap((b, i) => (b[part] == null ? [] : [{ time: times[i], value: b[part]! }])));
+    }
+    // RSI and ATR each get a pane under the prices while they are on; an emptied pane is taken away.
+    const paned = Object.keys(held.panes).length > 0 || !!indicators?.rsi || !!indicators?.atr;
+    const study = (name: "rsi" | "atr", values: (number | undefined)[] | null, color: string) => {
+      const have = held.panes[name];
+      if (!values) {
+        if (have) { held.chart.removeSeries(have); delete held.panes[name]; }
+        return;
+      }
+      const s = have ?? held.chart.addSeries(LineSeries, { color, lineWidth: 1, title: name.toUpperCase(), priceLineVisible: false, crosshairMarkerVisible: false }, held.chart.panes().length);
+      held.panes[name] = s;
+      s.setData(values.flatMap((v, i) => (v == null ? [] : [{ time: times[i], value: v }])));
+    };
+    study("rsi", indicators?.rsi ? rsi(closes, 14) : null, token("second", "#9e5406"));
+    study("atr", indicators?.atr ? atr(bars, 14) : null, token("calm", "#8b8e94"));
+    if (paned) for (const pane of [...held.chart.panes()].reverse()) if (pane.paneIndex() > 0 && !pane.getSeries().length) held.chart.removePane(pane.paneIndex());
     marks.current?.profile.set(indicators?.profile && studied?.profile ? {
       profile: studied.profile, inArea: token("accent", "#141518"), outside: token("mute", "#5a6c76"), busiest: token("second", "#9e5406"),
     } : null);
@@ -425,7 +447,11 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     } : null);
   }, [left, last.close, last.open, style, theme]);
 
-  const behind = indicators?.previous && studied ? previousLevels(studied.before, studied.earlier) : [];
+  const opened = indicators?.opening && studied ? openingRange(studied.today, 15) : null;
+  const behind = [
+    ...(indicators?.previous && studied ? previousLevels(studied.before, studied.earlier) : []),
+    ...(opened ? [{ label: "Range high", price: opened.high }, { label: "Range low", price: opened.low }] : []),
+  ];
   const key = [...levels, ...behind].map((l) => `${l.label}:${l.price}`).join("|");
   useEffect(() => {
     const held = chart.current;
