@@ -320,6 +320,26 @@ export type BulkResult = {
 };
 
 /** A finished bulk run's result, or null while it is still running (the engine answers 404). */
+/** The result of an idea run on GitHub Actions, or null while it has not finished. */
+async function ideaRunResult(id: string): Promise<IdeaRunResult | null> {
+  const res = await fetch(`${ENGINE}/idea_runs/result/${encodeURIComponent(id)}`, {
+    headers: process.env.ENGINE_TOKEN ? { authorization: `Bearer ${process.env.ENGINE_TOKEN}` } : {},
+    cache: "no-store",
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`The engine could not read the run (HTTP ${res.status}).`);
+  return (await res.json()) as IdeaRunResult;
+}
+
+export type OptionPart = {
+  first?: string; last?: string; sessions: number; read?: false;
+  metrics: Record<"total_trades" | "win_rate" | "profit_factor" | "sharpe" | "return_pct" | "max_drawdown_pct" | "trades_per_day", number | null> & { net_pnl?: number; profit_factor_infinite?: boolean } | null;
+  exit_reasons?: Record<string, number>; skipped?: Record<string, number>; calls?: number; puts?: number; average_premium_paid?: number | null;
+  trades?: Record<string, unknown>[];
+};
+export type IdeaRunResult = { jobs: ({ name: string | null; kind: string; ok: true; rule?: Record<string, unknown>; built_on: OptionPart; held_back: OptionPart | { read: false }; option_data?: Record<string, unknown> } | { name: string | null; kind: string; ok: false; error: string })[] };
+
 async function bulkResult(id: string, offset: number, limit: number, only: "all" | "survivors"): Promise<BulkResult | null> {
   let res: Response;
   try {
@@ -508,6 +528,7 @@ export const engine = {
   allocate: (b: { lists: { trades_csv: string; weight: number }[]; cutoff: string; budget: number; days_per_year: number }) =>
     post<Allocation>("/desk/allocate", b),
   bulkResult,
+  ideaRunResult,
   templates: () => get<{ templates: Record<string, { doc: string; params: Record<string, string> }> }>("/backtest/templates"),
   validate: (b: unknown) => post<ValidateResult>("/research/validate", b),
   checks: (b: unknown) => post<ChecksResult>("/research/checks", b),

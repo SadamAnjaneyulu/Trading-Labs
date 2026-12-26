@@ -316,7 +316,7 @@ export const TOOL_SPECS = {
     title: "Run a backtest grid (discovery)",
     description:
       "Discovery stage. Runs a template on lake bars over a parameter grid and returns the seven desk metrics for every combination. " +
-      "Templates: opening_range_breakout (range_bars, direction), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
+      "Templates: opening_range_breakout (range_bars, direction, optional gap_filter none|with_gap: only the side of the opening gap), gap (gap_pct, mode follow|fade, direction), ma_cross (fast, slow, direction), " +
       "rsi_reversion (period, lower, upper, exit_level, direction), time_slot (entry_time, tz, hold_bars, direction long|short), band_fade (length, mult, direction; fades a touch of the standard deviation band, stop measured from the band, target_type may be mid). Every template also needs stop_type (none|points|pct|range), stop_value, " +
       "target_type (none|points|pct|r), target_value, intraday (true closes at session end). Entries fill at the next bar open. " +
       "For discovery, set end to the in sample end so the out of sample window stays unseen.",
@@ -427,6 +427,34 @@ export const TOOL_SPECS = {
       "Returns a run id at once; check it with get_bulk_backtest. Ask the user for every setting, gates and max_minutes included.",
     input: bulkSchema,
     readOnly: false,
+  },
+  test_option_idea: {
+    title: "Test buying the at the money call or put on an opening range break",
+    description:
+      "Buys the at the money call when NIFTY or BANKNIFTY closes above its opening range, the put when it closes below, priced from stored 1 minute option prices of every strike (NSE, from 2020). " +
+      "Stop at the other side of the range and target target_r times that risk, both on the index; otherwise sold at exit_time. One trade a day. Runs on GitHub Actions and returns a run id; read it with get_option_idea. " +
+      "Only the days before the instrument's held back days are read. Charges are Zerodha's published option charges; slippage is in premium points a fill. " +
+      "Other option trades (selling, spreads, straddles, strikes away from the money) cannot be backtested yet.",
+    input: z.object({
+      underlying: z.enum(["NIFTY", "BANKNIFTY"]),
+      range_minutes: z.number().int().min(1).max(180).describe("Minutes from 09:15"),
+      signal_minutes: z.number().int().min(1).max(60).describe("Bars judging the break, minutes"),
+      window_minutes: z.number().int().min(1).max(375).describe("Break must close within, minutes"),
+      direction: z.enum(["both", "long", "short"]).describe("long: calls only"),
+      gap_filter: z.enum(["none", "with_gap"]).describe("with_gap: the gap's side only"),
+      target_r: z.number().positive().max(20).describe("Times the risk"),
+      expiry_day: z.enum(["same", "next"]).describe("Expiry day contract"),
+      exit_time: z.string().regex(/^(09|1[0-5]):[0-5]\d$/, "Use HH:MM").describe("Sold by"),
+      slippage_points: z.number().min(0).max(50).describe("Premium points a fill"),
+      capital: z.number().positive().describe("Rupees"),
+    }),
+    readOnly: false,
+  },
+  get_option_idea: {
+    title: "Get an option test",
+    description: "Status of an option test, and when finished the seven metrics of the built on days, the exits and the days skipped.",
+    input: z.object({ id: z.string().min(1).max(40) }),
+    readOnly: true,
   },
   get_bulk_backtest: {
     title: "Get a bulk backtest",

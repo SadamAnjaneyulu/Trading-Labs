@@ -7,7 +7,7 @@ import { isCard } from "./card";
 /** Tools whose answer carries test results. Market studies have no entry or exit and are not among them. */
 export const RESULT_TOOLS = new Set([
   "test_idea", "run_checks", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "get_research_run",
-  "get_run_trades", "rerun_research_run", "get_bulk_backtest", "get_job", "score_trades", "run_funded_lab",
+  "get_run_trades", "rerun_research_run", "get_bulk_backtest", "get_job", "score_trades", "run_funded_lab", "get_option_idea",
 ]);
 
 /** A card has run nothing, and a job still waiting has no result. */

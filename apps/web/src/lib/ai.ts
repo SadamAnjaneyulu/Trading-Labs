@@ -253,6 +253,7 @@ Pick the tool:
 - A range of values to search: run_backtest, then the user picks a version for run_checks. A range for coded rules: group code.
 - Bias, seasonality or "returns every N minutes": time_of_day_profile. Report average returns, hit rates and which slots pass.
 - Order book: order_book_study (perpetuals), not backtests.
+- ATM call or put buys on an index range break: test_option_idea.
 
 Rules:
 - A run without costs is labelled BEFORE COSTS.

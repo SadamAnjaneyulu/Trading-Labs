@@ -32,7 +32,7 @@ export function chatAccess(rows: Row[]): ChatAccess {
   };
 }
 
-const READS_ONE = new Set(["get_research_run", "get_run_trades", "rerun_research_run", "run_checks", "get_bulk_backtest", "get_job"]);
+const READS_ONE = new Set(["get_research_run", "get_run_trades", "rerun_research_run", "run_checks", "get_bulk_backtest", "get_job", "get_option_idea"]);
 
 /** The stored runs and jobs a tool call would read, a queued call included. */
 export function readsRuns(name: string, args: unknown): string[] {

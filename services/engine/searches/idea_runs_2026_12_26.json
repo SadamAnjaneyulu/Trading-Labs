@@ -1,0 +1,24 @@
+{
+ "jobs": [
+  {
+   "name": "NIFTY ATM option buy on a 5 minute range break, 1 minute close",
+   "kind": "option_orb",
+   "rule": {
+    "underlying": "NIFTY",
+    "range_minutes": 5,
+    "signal_minutes": 1,
+    "window_minutes": 60,
+    "direction": "both",
+    "gap_filter": "none",
+    "target_r": 1.5,
+    "expiry_day": "same",
+    "exit_time": "15:20",
+    "slippage_points": 1.0,
+    "lot": 65,
+    "capital": 100000,
+    "held_back_from": "2024-11-18",
+    "read_held_back": false
+   }
+  }
+ ]
+}

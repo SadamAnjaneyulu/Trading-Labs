@@ -43,8 +43,11 @@ PAST_TARGET = 1e-9              # as a share of the price: closer than this to a
 
 TEMPLATES: dict[str, dict] = {
     "opening_range_breakout": {
-        "doc": "First close beyond the high or low of the session's first range_bars bars; enter next bar open. One trade per session.",
+        "doc": "First close beyond the high or low of the session's first range_bars bars; enter next bar open. One trade per session. "
+               "Optional: gap_filter with_gap trades only the side of the session's opening gap against the previous close (a gap up looks for "
+               "the long break only, no gap no trade); entry_window_bars counts only a break closing within that many bars after the range (0: any time).",
         "params": {"range_bars": int, "direction": str},
+        "optional": {"gap_filter": (str, "none"), "entry_window_bars": (int, 0)},
     },
     "gap": {
         "doc": "Session open vs previous session close. Gap of at least gap_pct percent: follow (trade with the gap) or fade (against it), entered at the session's first bar open. One trade per session.",
@@ -72,6 +75,7 @@ COMMON = {"stop_type": str, "stop_value": float, "target_type": str, "target_val
 STOP_TYPES = {"none", "points", "pct", "range"}
 TARGET_TYPES = {"none", "points", "pct", "r"}
 DIRECTIONS = {"long", "short", "both"}
+GAP_FILTERS = {"none", "with_gap"}
 
 
 class BacktestError(ValueError):
@@ -135,8 +139,10 @@ class Bars:
 def expand_grid(template: str, params: dict, max_combos: int = MAX_COMBOS) -> list[dict]:
     if template not in TEMPLATES:
         raise BacktestError(f"Unknown template {template}. Use one of: {', '.join(TEMPLATES)}")
-    spec = {**TEMPLATES[template]["params"], **COMMON}
-    unknown = set(params) - set(spec)
+    optional = TEMPLATES[template].get("optional", {})
+    # Optional settings join a combination only when given, so older requests and their results stay the same.
+    spec = {**TEMPLATES[template]["params"], **COMMON, **{k: t for k, (t, _) in optional.items() if k in params}}
+    unknown = set(params) - set(spec) - set(optional)
     if unknown:
         raise BacktestError(f"Unknown parameters for {template}: {', '.join(sorted(unknown))}")
     missing = set(spec) - set(params)
@@ -194,6 +200,10 @@ def _check(template: str, p: dict) -> None:
         raise BacktestError("target_value must be above 0")
     if template == "opening_range_breakout" and not 1 <= p["range_bars"] <= 500:
         raise BacktestError("range_bars must be 1 to 500")
+    if template == "opening_range_breakout" and p.get("gap_filter", "none") not in GAP_FILTERS:
+        raise BacktestError("gap_filter must be none or with_gap")
+    if template == "opening_range_breakout" and not 0 <= p.get("entry_window_bars", 0) <= 5000:
+        raise BacktestError("entry_window_bars must be 0 to 5000")
     if template == "gap":
         if p["mode"] not in ("follow", "fade"):
             raise BacktestError("mode must be follow or fade")
@@ -263,13 +273,23 @@ def signals(template: str, p: dict, b: Bars, first: np.ndarray, last: np.ndarray
 
     if template == "opening_range_breakout":
         k = p["range_bars"]
-        for a, z in zip(first, last):
+        with_gap, window = p.get("gap_filter", "none") == "with_gap", p.get("entry_window_bars", 0)
+        for s, (a, z) in enumerate(zip(first, last)):
             if z - a + 1 <= k:
                 continue
+            ok_up, ok_dn = _allow(1, d), _allow(-1, d)
+            if with_gap:
+                # The opening gap against the previous session's close sets the one side looked for. No earlier session, or no gap: no trade.
+                if s == 0 or b.c[last[s - 1]] <= 0 or b.o[a] == b.c[last[s - 1]]:
+                    continue
+                up_gap = b.o[a] > b.c[last[s - 1]]
+                ok_up, ok_dn = ok_up and up_gap, ok_dn and not up_gap
             rh, rl = b.h[a:a + k].max(), b.l[a:a + k].min()
             cl = b.c[a + k:z]               # breakout bar must leave room for an entry bar in the session
-            up = np.flatnonzero(cl > rh) if _allow(1, d) else np.array([], dtype=int)
-            dn = np.flatnonzero(cl < rl) if _allow(-1, d) else np.array([], dtype=int)
+            if window:
+                cl = cl[:window]
+            up = np.flatnonzero(cl > rh) if ok_up else np.array([], dtype=int)
+            dn = np.flatnonzero(cl < rl) if ok_dn else np.array([], dtype=int)
             iu = up[0] if len(up) else None
             idn = dn[0] if len(dn) else None
             if iu is None and idn is None:

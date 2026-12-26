@@ -25,17 +25,19 @@ export async function runCard(userId: string, chatId: string, id: string, live?:
   const card = await savedCard(userId, chatId, id);
   if (!card) return { ok: false, error: "That card is no longer in this chat. Ask for the test again.", steps: [] };
   if (card.problems?.length) return { ok: true, text: `**Nothing ran.** The card is not complete. ${card.problems.map((p) => p.text).join(" ")}`, providers: [], steps: [] };
-  let step: AgentStep;
+  let step: AgentStep, started: string | null = null;
   try {
     const out = await runTool({ userId, via: "agent", words: card.words, ...(card.problems ? { confirmed: true } : {}) }, card.tool, card.args);
     step = { tool: card.tool, args: card.args, ok: true, result: out.data, ...(out.runId ? { runId: out.runId } : {}) };
+    // A test that runs on GitHub Actions has no result yet: what started is the answer.
+    if (card.tool === "test_option_idea") started = `**Started, no result yet.** The option test runs on GitHub Actions${out.runId ? ` (run ${out.runId})` : ""} and takes about 10 to 30 minutes. Ask me for it then. Only the days before the held back ones are read.`;
   } catch (e) {
     const say = (e as { say?: string }).say;
     const error = e instanceof Error ? e.message : "it failed";
     step = { tool: card.tool, args: card.args, ok: false, error, ...(say ? { say } : {}) };
   }
   live?.(step);
-  const answer = codeAnswer([step]) ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
+  const answer = codeAnswer([step]) ?? started ?? `**Did not run.** ${step.say ?? plainError(step.error ?? "")}`;
   const text = step.ok ? leftOut(card.notTested) + answer : answer;
   return { ok: true, text, providers: [], steps: [step] };
 }
@@ -47,7 +49,7 @@ export async function runOpenCards(userId: string, chatId: string, live?: (s: Ag
   const blank = cards.flatMap((c) => c.problems!.map((p) => (cards.length > 1 ? `${String(c.args.symbol)}: ${p.text}` : p.text)));
   if (blank.length) return { ok: true, text: `**Nothing ran.** The card above is not complete. ${blank.join(" ")}`, providers: [], steps: [] };
   // Typing "run it" is not agreeing to a smaller idea than the one asked for. Only the button on the card says that.
-  const asked = [...new Set(cards.flatMap((c) => (c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template) : [])))];
+  const asked = [...new Set(cards.flatMap((c) => (c.args.template ? notTested(`${c.words}\n${c.pasted ?? ""}`, c.args.template as Template, (c.args.params ?? {}) as Record<string, unknown>) : [])))];
   if (asked.length) return { ok: true, text: `**Nothing ran.** This test cannot hold part of your idea: ${asked.join("; ")}. Running without it would test a different idea. Press "Run without these" on the card if you want that, or change the rule.`, providers: [], steps: [] };
   const steps: AgentStep[] = [], failed: string[] = [];
   for (const c of cards) {
@@ -69,6 +71,21 @@ export async function openCards(userId: string, chatId: string, lastOnly = false
   for (const r of rows) {
     if (r.tested) return [];
     const cards = ((r.steps as unknown as AgentStep[] | null) ?? []).flatMap((s) => (s.ok && isCard(s.result) && s.result.problems ? [s.result] : []));
+    if (cards.length) return cards;
+  }
+  return [];
+}
+
+/**
+ * The cards of the test that ran last, for a message about it ("remove the range setting"): the words since that test
+ * no longer name the rule, and the card still holds it.
+ */
+export async function ranCards(userId: string, chatId: string): Promise<Card[]> {
+  const rows = await db.chatMessage.findMany({ where: { chatId, chat: { userId }, role: "assistant" }, orderBy: { id: "desc" }, take: 10, select: { steps: true, tested: true } });
+  const at = rows.findIndex((r) => r.tested);
+  if (at < 0) return [];
+  for (const r of rows.slice(at)) {
+    const cards = ((r.steps as unknown as AgentStep[] | null) ?? []).flatMap((s) => (s.ok && isCard(s.result) && s.result.tool === "test_idea" ? [s.result] : []));
     if (cards.length) return cards;
   }
   return [];

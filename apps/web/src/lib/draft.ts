@@ -4,7 +4,7 @@
  */
 import { barMinutes, DAY_TRADES, fillTemplate } from "./research/idea";
 import { theirCosts } from "./theirCosts";
-import { bareSize, exitSaid, namedIndices, plainWords, setupsNamed, statedBars, statedParams, statedSettings, TEMPLATES, type Template } from "./research/setups";
+import { bareSize, exitSaid, namedIndices, namedSetup, plainWords, setupsNamed, statedBars, statedParams, statedSettings, TEMPLATES, type Template } from "./research/setups";
 import { wholeRule } from "./wholeRule";
 import { notTested, numbers, TEXTBOOK, type Card, type CardField, type CardProblem } from "./card";
 
@@ -29,7 +29,7 @@ type Kind = { label: string; unit?: string } & ({ kind: "number"; min: number; a
 const SIDES: [string, string][] = [["both", "Long and short"], ["long", "Long only"], ["short", "Short only"]];
 const bars = (label: string, min = 1): Kind => ({ label, unit: "bars", kind: "number", min, whole: true, max: 5000 });
 const RULES: Record<Template, { name: string; settings: Record<string, Kind> }> = {
-  opening_range_breakout: { name: "Opening range breakout", settings: { range_bars: { ...bars("Opening range"), max: 500 } as Kind } },
+  opening_range_breakout: { name: "Opening range breakout", settings: { range_bars: { ...bars("Opening range"), max: 500 } as Kind, gap_filter: { label: "Gap", kind: "choice", options: [["none", "Any day, either side"], ["with_gap", "Only the side of the opening gap"]] } } },
   gap: { name: "Gap", settings: { gap_pct: { label: "Smallest gap", unit: "%", kind: "number", min: 0 }, mode: { label: "Trade the gap", kind: "choice", options: [["fade", "Fade it"], ["follow", "Follow it"]] } } },
   ma_cross: { name: "Moving average cross", settings: { fast: bars("Fast average"), slow: bars("Slow average", 2) } },
   rsi_reversion: { name: "RSI reversal", settings: { period: bars("RSI length", 2), lower: { label: "Buy below", kind: "number", min: 0, max: 100 }, upper: { label: "Sell above", kind: "number", min: 0, max: 100 }, exit_level: { label: "Exit when RSI is back at", kind: "number", min: 0, max: 100 } } },
@@ -49,6 +49,8 @@ function settingsOf(t: Template): Record<string, Kind> {
     ...(t === "time_slot" ? {} : { intraday: { label: "Holding", kind: "choice", options: [["true", "Close the same day"], ["false", "May hold overnight"]] } as Kind }),
   };
 }
+/** Settings a rule runs without: left out, the engine reads them as off. */
+const OPTIONAL = new Set(["gap_filter"]);
 const sized = (k: string, p: Bag) => !(/_value$/.test(k) && ["none", "range", "mid"].includes(String(p[k.replace("_value", "_type")] ?? "none")));
 
 /** A setting as the engine wants it, or undefined when it is not one. */
@@ -63,6 +65,26 @@ function read(kind: Kind, value: unknown): unknown {
 const typed = (words: string) => new Set([...words.replace(/(\d),(?=\d)/g, "$1").matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].map((m) => Number(m[0])));
 
 export const DATES_SAID = /\b(19|20)\d\d\b|\b\d+\s*(years?|months?|weeks?|days?)\b|\b(last|past|previous|since|till|until|upto|up to)\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|\b(in[\s-]sample|out[\s-]of[\s-]sample|split|dates?|today|yesterday)\b|(?<![:\d])\d{1,2}[/-]\d{1,2}(?![:\d])/i;
+const HOLD_BACK = /out[\s-]of[\s-]sample|\boos\b|\bhel[dl]?[\s-]?back|\bhold(?:ing)?[\s-]?(?:back|out)|\bunseen\b|\bfor\s+(?:the\s+)?(?:testing|validation|test)\b/i;
+const CALENDAR = /\b(19|20)\d\d\b|\b(jan|feb|mar|apr|may|june?|july?|aug|sep|oct|nov|dec)[a-z]*\b|(?<![:\d])\d{1,2}[/-]\d{1,2}(?![:\d])/i;
+/** The parts of the words that say how many days to hold back, with no calendar date in them. */
+const holdBackClauses = (words: string) => words.split(/[.;,\n]+|\band\b/i).filter((c) => HOLD_BACK.test(c) && !CALENDAR.test(c));
+/**
+ * Whether the words give dates for the test. "Keep the newest 2 years for out of sample" asks for held back days, not
+ * an end date: read as one, it cut the test short and then held back the newest 30% of what was left.
+ */
+export function datesSaid(words: string): boolean {
+  const clauses = holdBackClauses(words);
+  return DATES_SAID.test(clauses.reduce((w, c) => w.replace(c, " "), words));
+}
+/** "Keep 2 new years for out of sample": the months the user asked to hold back, or null. */
+export function heldBackAsked(words: string): number | null {
+  for (const c of holdBackClauses(words).reverse()) {
+    const m = /(\d+(?:\.\d+)?)\s*(?:new|newest|latest|recent|last|most\s+recent)?\s*(years?|yrs?|months?)\b/i.exec(c);
+    if (m) return Math.round(Number(m[1]) * (/^y/i.test(m[2]) ? 12 : 1));
+  }
+  return null;
+}
 const HOLDS_ON = /over[\s-]?night|\bnext\b|\bdays?\b|\bhold\w*|\bcarry|\bswing|\bweek|\bsessions\b/i;
 const INTRABAR = /stop[\s_-]first|target[\s_-]first|intrabar/i;
 
@@ -100,7 +122,7 @@ function theirSettings(a: Bag, words: string, edited: Set<string>) {
   }
   if (Object.keys(kept).length) a.execution = kept;
   else delete a.execution;
-  if (!DATES_SAID.test(words)) { delete a.start; delete a.end; delete a.is_end; }
+  if (!datesSaid(words)) { delete a.start; delete a.end; delete a.is_end; }
 }
 
 const sameValue = (a: unknown, b: unknown) => String(a) === String(b);
@@ -130,10 +152,14 @@ export function draftRule(sent: unknown, d: Drafting): Drafted {
     template = prior ? TEMPLATES.find((t) => t === prior.args.template) : named.length === 1 ? named[0] : undefined;
     if (!template && prior && text(prior.args.code)) a.code = prior.args.code;
   }
+  // "Remove the range setting" after a breakout ran is about that breakout. A model that answers it with another rule the
+  // newest words do not name has misread it, so the card keeps the rule being changed.
+  const was = prior ? TEMPLATES.find((t) => t === prior.args.template) : undefined;
+  if (was && template && template !== was && !namedSetup(template, latest) && !(d.edited ?? []).includes("template")) template = was;
   if (template) { a.template = template; delete a.code; }
   else delete a.template;
   const same = prior && prior.args.template === template ? prior : undefined;
-  if (same) for (const k of ["overnight", "start", "end", "is_end", "hours"]) if (same.args[k] !== undefined && (k === "hours" || !DATES_SAID.test(latest))) a[k] = same.args[k];
+  if (same) for (const k of ["overnight", "start", "end", "is_end", "hours"]) if (same.args[k] !== undefined && (k === "hours" || !datesSaid(latest))) a[k] = same.args[k];
   if (same) a.execution = { ...bag(a.execution), ...bag(same.args.execution) };
 
   // Where.
@@ -225,7 +251,7 @@ function ruleProblems(t: Template, p: Bag, kinds: Record<string, Kind>): CardPro
   const out: CardProblem[] = [];
   for (const [k, kind] of Object.entries(kinds)) {
     const field = `params.${k}`, v = p[k];
-    if (!sized(k, p)) continue;
+    if (!sized(k, p) || (OPTIONAL.has(k) && v === undefined)) continue;
     if (v === undefined || (t === "time_slot" && k === "direction" && v === "both")) out.push({ field, text: `${kind.label} is blank.` });
     else if (kind.kind === "number") {
       const n = Number(v);
@@ -263,9 +289,11 @@ export function builtInFor(sent: unknown, d: Drafting): Template | null {
   if (!text(a.code)) return null;
   const whole = wholeRule(all, instrumentOf(text(a.symbol))?.symbol);
   if (whole) return whole;
-  if (more || (t !== "band_fade" && t !== "opening_range_breakout") || notTested(all, t).length) return null;
+  if (more || (t !== "band_fade" && t !== "opening_range_breakout")) return null;
   const said = statedParams(t, all, barMinutes(statedBars(all) ?? text(a.timeframe)) ?? 0);
-  return said.params.stop_type && said.params.target_type ? t : null;
+  if (notTested(all, t, said.params).length) return null;
+  // A stop and a close at the day's end is a whole way out too.
+  return said.params.stop_type && (said.params.target_type || said.params.intraday === true) ? t : null;
 }
 
 /** What a model sent, as the card shows it. */

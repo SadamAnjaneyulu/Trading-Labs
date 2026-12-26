@@ -5,7 +5,7 @@
  */
 import { describeRule, exitSaid, statedSettings, wantsMidTarget, type Template } from "./research/setups";
 
-export type CardTool = "test_idea" | "run_backtest" | "validate_strategy" | "run_python_strategy" | "train_ml_model" | "start_bulk_backtest";
+export type CardTool = "test_idea" | "run_backtest" | "validate_strategy" | "run_python_strategy" | "train_ml_model" | "start_bulk_backtest" | "test_option_idea";
 export type CardRow = { label: string; value: string; from: string };
 /** One setting the user can change on the card. Its value is always text, as typed. */
 export type CardField = { key: string; label: string; kind: "number" | "text" | "choice"; value: string; options?: [string, string][] };
@@ -53,7 +53,7 @@ export const CARD_TEXT = "**Nothing has run yet.** Check the card below. Every p
 export const isCard = (result: unknown): result is Card => (result as { kind?: unknown } | null | undefined)?.kind === "card";
 
 /** Phrases that ask for something a built in rule has no setting for. */
-const UNHELD: { re: RegExp; unless?: Template[] }[] = [
+const UNHELD: { re: RegExp; unless?: Template[]; covered?: (params: Record<string, unknown>) => boolean }[] = [
   { re: /\b(?:high|low)(?:er)?[\s-]*volati\w*(?:[\s-]+days?)?|\bvolatil\w*[\s-]+(?:days?|filter)/gi },
   { re: /\b(?:mon|tues|wednes|thurs|fri)days?\b|\bexpiry(?: day)?s?\b/gi },
   { re: /\b(?:between|after|before|from)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?(?:\s*(?:and|to|-|till|until)\s*\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm)?)?(?![\d%]| ?(?:points?|bars?|years?|months?|days?))/gi, unless: ["time_slot"] },
@@ -62,14 +62,14 @@ const UNHELD: { re: RegExp; unless?: Template[] }[] = [
   { re: /\b(?:only (?:if|when)|unless|except|skip (?:if|when)|filter)\b[^.,;\n]{0,40}/gi },
   { re: /\b(?:ema|vwap|atr|volume|supertrend|macd|adx|vix|open interest|pivots?|previous day'?s? (?:high|low)|pull[\s-]?back|sweeps?)\b/gi },
   { re: /\brsi\b/gi, unless: ["rsi_reversion"] },
-  { re: /\bgaps?\b/gi, unless: ["gap"] },
+  { re: /\bgaps?\b/gi, unless: ["gap"], covered: (p) => p.gap_filter === "with_gap" },
   { re: /\bopening[\s-]range\b/gi, unless: ["opening_range_breakout"] },
   { re: /\b(?:then|and)\s+(?:moves?|closes?|crosses|comes?|goes)\s+(?:back\s+)?(?:above|below|inside|over|under|into)\b[^.,;()\n]{0,20}/gi, unless: ["ma_cross", "rsi_reversion"] },
   { re: /\b(?:half|partial|scale (?:in|out)|pyramid\w*|re-?entry|second entry)\b/gi },
 ];
 
-export function notTested(words: string, template: Template): string[] {
-  const found = UNHELD.filter((u) => !u.unless?.includes(template)).flatMap((u) => [...words.matchAll(u.re)].map((m) => m[0].trim()));
+export function notTested(words: string, template: Template, params: Record<string, unknown> = {}): string[] {
+  const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params)).flatMap((u) => [...words.matchAll(u.re)].map((m) => m[0].trim()));
   return [...new Set(found.map((f) => f.toLowerCase()))].slice(0, 8);
 }
 

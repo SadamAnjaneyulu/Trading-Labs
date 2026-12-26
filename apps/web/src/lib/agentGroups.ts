@@ -20,6 +20,7 @@ export const TOOL_GROUPS = {
   compare: ["compare_series"],
   ml: ["train_ml_model"],
   bulk: ["start_bulk_backtest", "get_bulk_backtest"],
+  options: ["test_option_idea", "get_option_idea"],
   jobs: ["estimate_run", "submit_job", "get_job", "cancel_job"],
   lock: ["set_oos_lock"],
   paper: ["list_paper_books", "create_paper_book", "paper_order"],
