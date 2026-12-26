@@ -1,0 +1,31 @@
+name: US dollar target prediction
+on:
+  workflow_dispatch:
+  push:
+    branches: [study/us-overnight-selective]
+    paths: [.github/workflows/us-barriers.yml]
+permissions:
+  contents: read
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/engine/requirements.txt scikit-learn==1.7.2
+      - name: Compute aggregate statistics for NQ and ES
+        env:
+          LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+          S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+          PYTHONPATH: services/engine
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: python -m engine.us_barriers
