@@ -200,6 +200,9 @@ describe("a pasted card's rows", () => {
     const vwap = PASTED_CARD.replace("nearest expiry, one lot", "nearest expiry, one lot, only when above VWAP");
     expect(tradeEdit(vwap)).toMatch(/vwap/i);
     expect(tradeEdit(PASTED_CARD)).toBe("");
+    const trail = PASTED_CARD.replace("the other side of the range, on the index", "the other side of the range, on the index, then trail the stop");
+    expect(tradeEdit(trail)).toMatch(/trail/);
+    expect(optionSettings(trail).missing).toContain("the stop at the other side of the range");
     const v = (await runTool(chat(vwap), "test_option_idea", {})).data as Card;
     expect(v.notTested?.join(" ")).toMatch(/vwap/i);
     const plain = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;

@@ -69,13 +69,19 @@ export const TRADE = "buy the at the money call on a close above the range, the 
 /** Said when the index is one the option test has no prices for. */
 export const OTHER_INDEX = "an index the option test has prices for (Nifty 50 or Nifty Bank)";
 
+/** The Stop row the card writes. The only stop this tool tests. */
+export const STOP = "the other side of the range, on the index";
+
+const lastRow = (raw: string, label: string) => [...raw.matchAll(new RegExp(`^\\s*${label}\\s*\\([^)\\n]*\\)\\s*\\n\\s*([^\\n]+?)\\s*$`, "gim"))].at(-1)?.[1];
+
 /**
- * Whatever the newest pasted card's Trade row says beyond the trade the card writes, such as a condition the user
- * typed into it, so it can be checked like the user's other words. Pure.
+ * Whatever the newest pasted card's Trade and Stop rows say beyond what the card writes, such as a condition the
+ * user typed into one, so it can be checked like the user's other words. Pure.
  */
 export function tradeEdit(raw: string): string {
-  const row = [...raw.matchAll(/^\s*Trade\s*\([^)\n]*\)\s*\n\s*([^\n]+?)\s*$/gim)].at(-1)?.[1];
-  return row ? row.replace(TRADE, "").trim() : "";
+  const trade = lastRow(raw, "Trade")?.replace(TRADE, "").trim() ?? "";
+  const stop = lastRow(raw, "Stop")?.replace(STOP, "").trim() ?? "";
+  return [trade, stop].filter(Boolean).join("\n");
 }
 
 /** The labels of an option card's rows, as optionRows writes them. */
@@ -102,8 +108,9 @@ export function readOption(raw: string): Read {
   const after = rows.length ? raw.slice((rows.at(-1)!.index ?? 0) + rows.at(-1)![0].length) : raw;
   const words = card ? plainWords(withoutCard(after)) : said;
   // A pasted stop that is not the one the option test holds is a stop the test cannot run.
-  const stopRow = card ? [...raw.matchAll(/^\s*Stop\s*\([^)\n]*\)\s*\n\s*([^\n]+)$/gim)].at(-1)?.[1] : undefined;
-  const otherStop = stopRow !== undefined && !/\bother side of the range\b/i.test(stopRow);
+  // Only the card's own Stop row, word for word, is the stop the test holds: anything added, such as a trail, is not.
+  const stopRow = card ? lastRow(raw, "Stop") : undefined;
+  const otherStop = stopRow !== undefined && stopRow.trim().toLowerCase() !== STOP;
   const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
   const named = namedIndices(words);
   const on = named.find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY") ?? named[0];
@@ -181,7 +188,7 @@ export function optionRows(s: OptionSettings, from: Record<string, string>): Car
   return [
     { label: "Trade", value: TRADE, from: "your words" },
     ...(Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: OPTION_SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
-    { label: "Stop", value: "the other side of the range, on the index", from: "your words" },
+    { label: "Stop", value: STOP, from: "your words" },
     { label: "Charges", value: "Zerodha's published option charges, Dec 2026 rates", from: "published charges" },
   ];
 }
