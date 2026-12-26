@@ -13,7 +13,7 @@ Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, In
 
 ### Live US feed
 
-Code: `apps/web/src/lib/live/usLive.ts`, routes `/api/live/bars`, `/api/live/history` and `/api/live/usquote`. Everything comes from Yahoo Finance's chart endpoint, the one yfinance reads, and needs no key. Regular hours only (09:30 to 16:00 New York time). Yahoo is unofficial and can limit or change without notice; it answered from Vercel's Mumbai and Singapore servers on 26 December 2026. Its free data is for personal use, so the routes serve it to `ADMIN_EMAILS` only.
+Code: `apps/web/src/lib/live/usLive.ts`, routes `/api/live/bars` (with `quote=1` for the newest price) and `/api/live/history`. Everything comes from Yahoo Finance's chart endpoint, the one yfinance reads, and needs no key. Regular hours only (09:30 to 16:00 New York time). Yahoo is unofficial and can limit or change without notice; it answered from Vercel's Mumbai and Singapore servers on 26 December 2026. Its free data is for personal use, so the routes serve it to `ADMIN_EMAILS` only.
 
 CME futures have no free real-time API, so the US futures group is late by design. Real time needs a broker or prop account plus a paid API or data fee (for example Tradovate, tastytrade or TopstepX).
 | Crypto | BTC, ETH, SOL, XRP and DOGE against USD, spot only. Options for BTC, ETH, SOL and XRP. | Spot from Coinbase, options from Deribit, both public with no key, through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |

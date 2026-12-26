@@ -80,7 +80,7 @@ function useUsQuote(product: string, symbol: string, paused: boolean) {
     let timer: ReturnType<typeof setTimeout>;
     async function ask() {
       try {
-        const response = await fetch("/api/live/usquote?" + new URLSearchParams({product, symbol}), {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])});
+        const response = await fetch("/api/live/bars?" + new URLSearchParams({venue: "us", product, symbol, quote: "1"}), {signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])});
         const body = await response.json();
         if (controller.signal.aborted) return;
         if (response.ok) set({price: body.price, at: body.at});

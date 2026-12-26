@@ -4,7 +4,7 @@ import { breezeLive } from "@/lib/brokers/store";
 import { engine, EngineError } from "@/lib/engine";
 import { licensedRefusal, usLiveRefusal } from "@/lib/licensed";
 import { SessionBarsError, sessionBars, sessionInstrument, storedSessionBars } from "@/lib/live/sessionBars";
-import { UsFeedError, usSessionBars } from "@/lib/live/usLive";
+import { UsFeedError, usQuote, usSessionBars } from "@/lib/live/usLive";
 import { lockStart } from "@/lib/research/tools";
 import { withEngineSlot } from "@/lib/slots";
 
@@ -22,7 +22,8 @@ export async function GET(req: Request) {
     if (instrument.venue === "us" && !("market" in instrument)) {
       const refused = usLiveRefusal(session.user?.email);
       if (refused) return reply({ error: refused }, 403);
-      return reply(await usSessionBars(instrument));
+      // `quote=1` asks for the newest price only. It shares this route, as Hobby takes 12 functions a deployment.
+      return reply(new URL(req.url).searchParams.get("quote") === "1" ? await usQuote(instrument) : await usSessionBars(instrument));
     }
     if (instrument.venue === "us") {
       const refused = licensedRefusal(instrument.market, session.user?.email);
