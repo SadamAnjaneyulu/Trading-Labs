@@ -19,7 +19,7 @@ it in Vercel on the **trading-labs-engine** project, Production:
 | Setting | Value |
 | --- | --- |
 | `COINBASE_API_KEY_NAME` | the key name, `organizations/.../apiKeys/...` |
-| `COINBASE_API_SECRET` | the private key, the whole text from `-----BEGIN EC PRIVATE KEY-----` to the END line |
+| `COINBASE_API_SECRET` | the `privateKey` from the key file, the whole text from `-----BEGIN EC PRIVATE KEY-----` to the END line. Real or written out line breaks, quotes, or the whole JSON key file all work. An Ed25519 key does not: Advanced Trade takes ECDSA keys only |
 
 Redeploy the engine after adding them. Without a key the desk still works on Coinbase's public candles, more slowly.
 For the Intraday bias workflow, the same two names can be added as GitHub repository secrets. Never paste the key in chat.

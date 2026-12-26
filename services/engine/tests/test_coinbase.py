@@ -137,3 +137,43 @@ def test_a_public_read_has_no_key(api):
     read(tf="1h")
     url, _, headers = api.calls[-1]
     assert "/market/products/" in url and "Authorization" not in headers
+
+
+def _pems():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    private = ec.generate_private_key(ec.SECP256R1())
+    sec1 = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                 serialization.NoEncryption()).decode()
+    pkcs8 = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()).decode()
+    return private, sec1, pkcs8
+
+
+def test_key_read_however_it_was_pasted():
+    private, sec1, pkcs8 = _pems()
+    want = private.private_numbers().private_value
+    body = "".join(sec1.strip().splitlines()[1:-1])
+    pasted = [
+        sec1, pkcs8, sec1.replace("\n", "\\n"), sec1.replace("\n", " "), sec1.replace("\n", "\r\n"),
+        f'"{sec1.replace(chr(10), chr(92) + "n")}"', f"'{sec1}'", body,
+        json.dumps({"name": "organizations/o/apiKeys/k", "privateKey": sec1}),
+        json.dumps({"id": "k", "privateKey": sec1}).replace("\\n", "\n"),
+    ]
+    for text in pasted:
+        assert coinbase.private_key(text).private_numbers().private_value == want, text[:40]
+
+
+def test_key_messages_say_what_is_wrong():
+    import base64
+    with pytest.raises(LakeError, match="Ed25519 secret"):
+        coinbase.private_key(base64.b64encode(bytes(range(64))).decode())
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    ed = ed25519.Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    with pytest.raises(LakeError, match="another kind"):
+        coinbase.private_key(ed)
+    for junk in ("not a key", "-----BEGIN EC PRIVATE KEY-----\nAAAA\n-----END EC PRIVATE KEY-----"):
+        with pytest.raises(LakeError, match="not a readable EC private key"):
+            coinbase.private_key(junk)
