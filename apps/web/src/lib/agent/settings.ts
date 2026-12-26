@@ -10,6 +10,10 @@ export const AI_SETTINGS = {
   geminiRequestTokens: 24_000,
   geminiOutputTokens: 4_000,
   cloudflareModel: "@cf/openai/gpt-oss-120b",
+  /** The same model as Groq's main one, so a question that moves over is read the same way. */
+  sambanovaModel: "gpt-oss-120b",
+  /** OpenRouter's router over its free models: it picks one that takes the tools sent. */
+  openrouterModel: "openrouter/free",
   temperature: 0.2,
   reasoningEffort: "low" as const,
   maxOutputTokens: 2000,

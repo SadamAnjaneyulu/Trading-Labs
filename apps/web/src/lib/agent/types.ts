@@ -31,4 +31,4 @@ export type AgentReply =
   | { ok: true; text: string; providers: Provider[]; steps: AgentStep[] }
   | { ok: false; error: string; steps: AgentStep[] };
 
-export type Env = { GROQ_API_KEY?: string; GEMINI_API_KEY?: string; CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string };
+export type Env = { GROQ_API_KEY?: string; GEMINI_API_KEY?: string; CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_API_TOKEN?: string; SAMBANOVA_API_KEY?: string; OPENROUTER_API_KEY?: string };

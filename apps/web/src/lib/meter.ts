@@ -35,6 +35,10 @@ export const LIMITS: Record<Provider, Limit> = {
   gemini_lite: { running: 3, perMinute: 15, tokensPerMinute: 250_000, perDay: 500, dayZone: "America/Los_Angeles" },
   cloudflare: { running: 3, neuronsPerDay: 10_000, dayZone: "UTC" },
   groq_small: { running: 2, perMinute: 10, perDay: 100, tokensPerMinute: 8_000, tokensPerDay: 200_000 },
+  /** Free tier, no payment method linked: gpt-oss-120b, read on 2026-12-26 at docs.sambanova.ai/docs/en/models/rate-limits. */
+  sambanova: { running: 2, perMinute: 20, perDay: 20, tokensPerDay: 200_000, dayZone: "UTC" },
+  /** Models ending in :free and the openrouter/free router, with under 10 credits ever bought, read on 2026-12-26 at openrouter.ai/docs/api-reference/limits. */
+  openrouter: { running: 2, perMinute: 20, perDay: 50, dayZone: "UTC" },
   nvidia: { running: 1 },
 };
 

@@ -39,6 +39,9 @@ export function targets(env: Env): Target[] {
   const t: Target[] = [];
   if (env.GROQ_API_KEY)
     t.push({ provider: "groq", url: "https://api.groq.com/openai/v1/chat/completions", token: env.GROQ_API_KEY, model: AI_SETTINGS.groqModel, extra: { include_reasoning: false } });
+  // The same model as Groq's on a second free host, before the other models: it reads a question the same way.
+  if (env.SAMBANOVA_API_KEY)
+    t.push({ provider: "sambanova", url: "https://api.sambanova.ai/v1/chat/completions", token: env.SAMBANOVA_API_KEY, model: AI_SETTINGS.sambanovaModel, extra: {} });
   if (env.GEMINI_API_KEY) {
     const gemini = { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", token: env.GEMINI_API_KEY, extra: {} };
     t.push({ ...gemini, provider: "gemini", model: AI_SETTINGS.geminiModel }, { ...gemini, provider: "gemini_lite", model: AI_SETTINGS.geminiLiteModel });
@@ -49,7 +52,9 @@ export function targets(env: Env): Target[] {
       url: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`,
       token: env.CLOUDFLARE_API_TOKEN, model: AI_SETTINGS.cloudflareModel, extra: {},
     });
-  if (env.GROQ_API_KEY) t.push({ ...t[0], provider: "groq_small", model: AI_SETTINGS.groqSmallModel });
+  if (env.OPENROUTER_API_KEY)
+    t.push({ provider: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", token: env.OPENROUTER_API_KEY, model: AI_SETTINGS.openrouterModel, extra: {} });
+  if (env.GROQ_API_KEY) t.push({ ...t.find((x) => x.provider === "groq")!, provider: "groq_small", model: AI_SETTINGS.groqSmallModel });
   return t;
 }
 
@@ -175,7 +180,7 @@ async function callModel(t: Target, request: ReturnType<typeof prepare>, fetcher
         messages: forProvider(isGemini(t.provider) ? joinSystem(fitted) : fitted, t.provider),
         temperature: AI_SETTINGS.temperature,
         reasoning_effort: AI_SETTINGS.reasoningEffort,
-        [isGemini(t.provider) ? "max_tokens" : "max_completion_tokens"]: output,
+        [isGemini(t.provider) || t.provider === "sambanova" ? "max_tokens" : "max_completion_tokens"]: output,
         stream: Boolean(onText),
         ...(tools ? { tools, tool_choice: "auto" } : {}),
         ...t.extra,
@@ -316,7 +321,7 @@ export async function callAny(ts: Target[], h: Health, messages: WireMessage[], 
 /** A fresh record of how each provider is doing, for one question. */
 export const freshHealth = (): Health => ({ dead: new Set(), readyAt: new Map(), retried: new Set(), problems: new Map(), plain: new Set() });
 
-export const NO_KEY = "Set GROQ_API_KEY or GEMINI_API_KEY in the Vercel web project, then redeploy.";
+export const NO_KEY = "Set GROQ_API_KEY, GEMINI_API_KEY, SAMBANOVA_API_KEY or OPENROUTER_API_KEY in the Vercel web project, then redeploy.";
 
 /** The providers that have a key, in the order they are tried. */
 export const configured = (env: Env): Provider[] => targets(env).map((t) => t.provider);
