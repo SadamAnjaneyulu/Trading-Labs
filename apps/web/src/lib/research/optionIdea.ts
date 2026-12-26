@@ -117,7 +117,10 @@ export function readOption(raw: string): Read {
   // Another index is kept as named, so the card says the test has no prices for it rather than testing Nifty.
   if (on) mine("underlying", on.symbol);
   const range = rangeBars(words, 1);
+  // "The first 1 hour range" names a range in hours, which the minute reader does not see.
+  const hours = /\b(\d+(?:\.\d+)?)\s*-?\s*(?:hours?|hrs?|h)\s+(?:opening\s+)?range\b/i.exec(words);
   if (range && !("error" in range)) mine("range_minutes", range.minutes);
+  else if (!range && hours) mine("range_minutes", Math.round(Number(hours[1]) * 60));
   else missing.push("how long the opening range is");
   const window = [...words.matchAll(/\b(?:next|within|in\s+the\s+next)\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)\b/gi)].at(-1);
   if (window) mine("window_minutes", minutesOf(window[1], window[2]));
@@ -125,7 +128,10 @@ export function readOption(raw: string): Read {
   if (p.target_type === "r") mine("target_r", Number(p.target_value));
   else missing.push("the target");
   if (p.stop_type !== "range") missing.push("the stop at the other side of the range");
-  const side = statedSettings(words).direction;
+  // Option words name the side by the option: "calls only" is the long side, "puts only" the short.
+  const side = statedSettings(words).direction
+    ?? (/\b(?:calls?\s+only|only\s+(?:the\s+|buy\s+)?calls?|no\s+puts)\b/i.test(words) ? "long"
+      : /\b(?:puts?\s+only|only\s+(?:the\s+|buy\s+)?puts?|no\s+calls)\b/i.test(words) ? "short" : undefined);
   if (side) mine("direction", side);
   if (WITH_GAP.test(words)) mine("gap_filter", "with_gap");
   // "Remove the gap filter" asks for every day, also over a pasted card that had one. "Do not remove it" does not.

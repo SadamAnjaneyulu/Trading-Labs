@@ -10,6 +10,7 @@ import { codeAnswer } from "../answer";
 import { plainError } from "../plainError";
 import { ownMessages, pastedRule } from "../pasted";
 import { allStocksCall, bandPlan, namedSetup, onlyChanges, plainWords, readyToRun, saysRun, setupsNamed, type AllStocksCall, type BandPlan } from "../research/setups";
+import { cardSettings } from "../research/optionIdea";
 import { draftsAlone, FROM_WORDS, NO_VOLATILITY_FILTER, VOLATILITY_FILTER } from "./gates";
 import type { AgentReply, AgentStep, ChatMessage, ToolOutput, ToolRunner } from "./types";
 
@@ -23,17 +24,28 @@ export function keep(steps: AgentStep[], record: (s: AgentStep) => void, tool: s
 }
 
 /** A card filled from the user's words with no model, or null when that is not possible. */
-export async function cardFromWords(why: string, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[], args: object = {}): Promise<AgentReply | null> {
+export async function cardFromWords(why: string, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[], args: object = {}, tool = "test_idea"): Promise<AgentReply | null> {
   try {
-    const out = await runTool("test_idea", args);
+    const out = await runTool(tool, args);
     if (!isCard(out.forUser)) return null;
-    keep(steps, record, "test_idea", {}, out);
+    keep(steps, record, tool, {}, out);
     return { ok: true, text: `${why}\n\n${CARD_TEXT}`, providers: [], steps };
   } catch (e) {
     const say = (e as { say?: string } | null)?.say;
+    // An option buy is drafted on the option test's card, not left as a refusal the user has to get round.
+    if (tool === "test_idea" && say && OPTION_BUY.test(say)) return cardFromWords(why, runTool, record, steps, {}, "test_option_idea");
     return say ? { ok: true, text: `**Nothing ran.** ${say}`, providers: [], steps } : null;
   }
 }
+
+/** Shown when a pasted card was read without a model. */
+export const PASTED_CARD_READ = "I read the card you pasted, row by row, with your changes after it.";
+
+/** The refusal a rule test gives for an option buy, which the option test drafts instead. */
+const OPTION_BUY = /this is an option buy/i;
+
+/** A test card the user copied back from the page: its rows are the rule, so no model is needed to read it. */
+export const pastedOptionCard = (words: string) => /^\s*Trade\s*\([^)\n]*\)\s*$/im.test(words) && Object.keys(cardSettings(words)).length >= 3;
 
 /** The all stocks test started from the user's words, without a model. Its answer is written here, not by a model. */
 async function runAllStocks(call: AllStocksCall, runTool: ToolRunner, record: (s: AgentStep) => void, steps: AgentStep[]): Promise<AgentReply> {
@@ -109,6 +121,13 @@ export async function deskRoute(history: ChatMessage[], chat: ChatMessage[], run
   const asksFilter = history.at(-1)!.content;
   if (VOLATILITY_FILTER.test(asksFilter) && !setupsNamed(plainWords(asksFilter)).length && history.some((m) => m.role === "assistant" && /\(run id|card drafted, not run/.test(m.content)))
     return { reply: { ok: true, text: NO_VOLATILITY_FILTER, providers: [], steps } };
+
+  // A pasted option card is read row by row: asking a model to read it again only invites questions it already answers.
+  if (pastedOptionCard(history.at(-1)!.content)) {
+    if (await stopped()) return halted;
+    const card = await cardFromWords(PASTED_CARD_READ, runTool, record, steps, {}, "test_option_idea");
+    if (card) return { reply: card };
+  }
 
   const alone = draftsAlone(history);
   if (alone) {

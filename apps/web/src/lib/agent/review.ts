@@ -10,7 +10,11 @@
 import type { Card } from "../card";
 import type { WireMessage } from "../agentTokens";
 import type { Meter } from "../meter";
+import { withoutCard } from "../research/optionIdea";
 import { callAny, freshHealth, pause, targets } from "./providers";
+
+/** The user's own words on a card. A pasted card's rows are left out: they are the card, not a request. */
+const ownText = (card: Card) => withoutCard([card.words, card.pasted].filter(Boolean).join("\n"));
 import type { Env } from "./types";
 
 /** What the review found missing, or null when no model could do the review. */
@@ -44,7 +48,7 @@ export function reviewText(card: Card): string {
   const rows = card.rows.map((r) => `- ${r.label}: ${r.value}`).join("\n");
   const left = card.notTested.length ? `\nAlready listed as not tested: ${card.notTested.join("; ")}` : "";
   const code = card.code ? `\nThe card's rule as code:\n${card.code.slice(0, 1_500)}` : "";
-  const words = [card.words, card.pasted].filter(Boolean).join("\n").slice(-3_000);
+  const words = ownText(card).slice(-3_000);
   return `The trader's words:\n${words}\n\nThe card:\n${rows}${left}${code}`;
 }
 
@@ -62,7 +66,7 @@ export function foundGaps(reply: string, card: Card): string[] | null {
     return null;
   }
   if (!Array.isArray(missing)) return null;
-  const words = [card.words, card.pasted].filter(Boolean).join("\n");
+  const words = ownText(card);
   // Long notes, such as the AI written warning, are not quotes and cannot hold one.
   const listed = card.notTested.filter((l) => l.length <= 60).map(norm);
   const held = norm(card.rows.map((r) => r.value).join(" | "));

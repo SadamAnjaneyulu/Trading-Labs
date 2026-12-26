@@ -851,6 +851,11 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
       : { field: m === "the target" ? "params.target_r" : "params.range_minutes", text: `Your words do not give ${m}.` });
   if (settings.range_minutes && settings.signal_minutes && settings.range_minutes % settings.signal_minutes)
     problems.push({ field: "params.signal_minutes", text: "The break bars must divide the opening range." });
+  // The sale must come after the range is built and by the 15:25 square off, or no trade could be held.
+  const sold = /^(\d\d):(\d\d)$/.exec(String(settings.exit_time ?? ""));
+  const soldAt = sold ? Number(sold[1]) * 60 + Number(sold[2]) : NaN;
+  if (sold && (soldAt > 15 * 60 + 25 || soldAt <= 9 * 60 + 15 + (Number(settings.range_minutes) || 0)))
+    problems.push({ field: "params.exit_time", text: "The sale must be after the opening range ends and by the 15:25 square off." });
   // Every setting must be one the test can read, or the card would show Run and then fail.
   const checked = TOOL_SPECS.test_option_idea.input.safeParse(optionArgs({ underlying: settings.underlying, params: settings }));
   if (!checked.success)
