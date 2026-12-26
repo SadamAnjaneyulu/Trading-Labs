@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getGates, listStrategies } from "@/lib/data";
 import { MARKETS, STAGES } from "@/lib/constants";
-import { Empty, LiveLine, PageHeader } from "@/components/ui";
+import { Empty, PageHeader } from "@/components/ui";
 import { evaluateGates } from "@/lib/gates";
 import { StrategyTable } from "@/components/StrategyTable";
 import { Icon } from "@/components/Icon";
@@ -34,14 +34,13 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
   return (
     <>
       <PageHeader
-        title="Strategies"
+        title={all.length ? `${all.length} ${all.length === 1 ? "strategy" : "strategies"}, ${all.filter((r) => evaluateGates(r.validation, gates).kind === "pass").length} pass every gate` : "Strategies"}
         actions={
           <Link href="/app/strategies/new" className="btn-primary">
             <Icon name="plus" size={16} />
             Test an idea
           </Link>
         } />
-      {all.length > 0 && <div className="mb-4"><LiveLine>{`${all.length} strateg${all.length === 1 ? "y" : "ies"}; ${all.filter((r) => evaluateGates(r.validation, gates).kind === "pass").length} pass every gate you set, ${all.filter((r) => r.stage === "live").length} live, ${all.filter((r) => r.stage === "paper").length} on paper.`}</LiveLine></div>}
       <form className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filter strategies">
         <label className="field">
           Market
@@ -106,7 +105,6 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
           )}
         </div>
       )}
-      <p className="hint mt-3">Sorting by a metric ranks the best looking backtests. A high rank is not evidence of an edge until the strategy clears your gates.</p>
     </>
   );
 }

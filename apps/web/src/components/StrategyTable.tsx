@@ -33,7 +33,7 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
             <th className="text-right">Trades</th>
             <th className="text-right">Win rate</th>
             <th className="text-right">Profit factor</th>
-            <th className="text-right">Sharpe</th>
+            <th className="text-right">Sharpe, against luck</th>
             <th className="text-right">Return</th>
             <th className="text-right">Max DD</th>
             <th className="text-right">Trades/day</th>
@@ -62,7 +62,17 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
                 <td className="num">{num(b.trades, 0)}</td>
                 <td className="num">{pct(b.win)}</td>
                 <td className="num">{pf(b.pf, b.pfInfinite)}</td>
-                <td className="num">{num(b.sharpe)}</td>
+                <td className="num">
+                  {num(b.sharpe)}
+                  {typeof s.validation?.null === "number" && (
+                    <span className="mt-1 flex items-center justify-end gap-1.5 text-caption text-mute" title={`Beat ${s.validation.null.toFixed(0)}% of random strategies`}>
+                      <span aria-hidden className="relative h-1.5 w-12 rounded-full bg-raise">
+                        <span className={`absolute -top-0.5 h-2.5 w-0.5 ${gates.null == null ? "bg-mute" : s.validation.null >= gates.null ? "bg-gain" : "bg-caution"}`} style={{ left: `${Math.min(100, Math.max(0, s.validation.null))}%` }} />
+                      </span>
+                      {s.validation.null.toFixed(0)}%
+                    </span>
+                  )}
+                </td>
                 <td className={`num ${typeof b.ret === "number" ? (b.ret < 0 ? "text-loss" : b.ret > 0 ? "text-gain" : "") : ""}`}>{pct(b.ret)}</td>
                 <td className="num">{pct(b.dd)}</td>
                 <td className="num">{num(b.tpd)}</td>
