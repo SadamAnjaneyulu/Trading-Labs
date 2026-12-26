@@ -122,3 +122,16 @@ export function Metrics({ items }: { items: { label: string; value: React.ReactN
     </dl>
   );
 }
+
+/** A titled pane: the heading on the left, a short reading on the right. */
+export function Pane({ title, aside, children, className = "", flush }: { title: string; aside?: React.ReactNode; children: React.ReactNode; className?: string; flush?: boolean }) {
+  return (
+    <section className={`min-w-0 rounded-[var(--r-pane)] border border-line bg-panel ${className}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-3">
+        <h2 className="text-title font-semibold">{title}</h2>
+        {aside && <span className="num text-label text-mute">{aside}</span>}
+      </div>
+      <div className={flush ? "" : "p-4"}>{children}</div>
+    </section>
+  );
+}

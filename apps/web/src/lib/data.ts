@@ -181,4 +181,27 @@ export async function listCheckedRuns() {
     orderBy: { createdAt: "desc" }, take: 30, select: { id: true, label: true, createdAt: true },
   });
   return rows.map((r) => ({ id: r.id, title: runTitle(r.label), at: r.createdAt.toISOString().slice(0, 10) }));
+/** What the Desk reads from the last week's runs: counts of each step passed, and the runs that wait on a choice. Summaries are read here and not sent on. */
+export async function weekOfRuns(now = Date.now()) {
+  const userId = await requireUserId();
+  const rows = await db.searchRun.findMany({
+    where: { userId, deletedAt: null, createdAt: { gte: new Date(now - 7 * 86_400_000) } },
+    orderBy: { createdAt: "desc" }, take: 200, select: { id: true, label: true, combinations: true, createdAt: true, summary: true },
+  });
+  type Step = { key: string; status: string };
+  const steps = (s: unknown) => ((s as { kind?: string; steps?: Step[] } | null)?.kind === "checks" ? ((s as { steps: Step[] }).steps ?? []) : null);
+  const checked = rows.map((r) => ({ r, s: steps(r.summary) })).filter((x): x is { r: typeof rows[number]; s: Step[] } => x.s !== null && x.s.length > 0);
+  const pass = (s: Step[], k: string) => s.find((t) => t.key === k)?.status === "pass";
+  const ready = (s: Step[]) => s.at(-1)?.status === "not_run" && s.slice(0, -1).every((t) => t.status !== "not_run");
+  const stopped = (s: Step[]) => s.some((t) => t.status === "fail") && !ready(s) && s.at(-1)?.status === "not_run";
+  return {
+    runs: rows.length,
+    combinations: rows.reduce((a, r) => a + (r.combinations || 0), 0),
+    checked: checked.length,
+    backtest: checked.filter((x) => pass(x.s, "backtest")).length,
+    five: checked.filter((x) => x.s.slice(0, -1).every((t) => t.status === "pass")).length,
+    exam: checked.filter((x) => pass(x.s, "held_back")).length,
+    examWaiting: checked.filter((x) => ready(x.s)).map((x) => ({ id: x.r.id, title: runTitle(x.r.label), at: x.r.createdAt })),
+    stoppedRuns: checked.filter((x) => stopped(x.s)).map((x) => ({ id: x.r.id, title: runTitle(x.r.label), at: x.r.createdAt, step: x.s.find((t) => t.status === "fail")!.key })),
+  };
 }
