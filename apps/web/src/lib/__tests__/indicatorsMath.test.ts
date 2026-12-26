@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { atr, bollinger, openingRange, rsi } from "../live/indicators";
+import { atr, bollinger, rsi } from "../live/indicators";
 
 describe("chart indicators", () => {
   it("RSI is 100 when every close rises and 50 when nothing moves", () => {
@@ -26,11 +26,5 @@ describe("chart indicators", () => {
     expect(b[1]).toEqual({});
     expect(b[2].mid).toBe(2);
     expect(b[2].up).toBeCloseTo(2 + 2 * Math.sqrt(2 / 3), 9);
-  });
-  it("opening range waits for its minutes to pass", () => {
-    const bar = (m: number, high: number, low: number) => ({ at: m * 60_000, open: low, high, low, close: high });
-    expect(openingRange([bar(0, 5, 4), bar(1, 6, 3)], 15)).toBeNull();
-    const day = Array.from({ length: 20 }, (_, m) => bar(m, m === 3 ? 9 : 5, m === 7 ? 1 : 4));
-    expect(openingRange(day, 15)).toEqual({ high: 9, low: 1 });
   });
 });

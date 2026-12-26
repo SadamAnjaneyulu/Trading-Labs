@@ -9,7 +9,7 @@ import {
   atOf, clicksNeeded, COLOURS, distance, dragPoint, finish, loadDrawings, logicalOf, saveDrawings, snap,
   type Drawing, type Point, type Shape, type Tool,
 } from "@/lib/live/drawings";
-import { atr, bollinger, ema, openingRange, rsi, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
+import { atr, bollinger, ema, rsi, volumeProfile, vwap, type Profile } from "@/lib/live/indicators";
 import type { LayoutData } from "@/lib/live/layouts";
 import { Boxes, type Box, Countdown, Drawings, scaleX, VolumeProfile } from "./chartPrimitives";
 import { ChartSidebar } from "./chartSidebar";
@@ -120,7 +120,7 @@ function study(fine: SessionBar[], venue: ChartVenue) {
   const days = [...new Set(fine.map((b) => dayOfBar(b.at, venue)))];
   const of = (day: string | undefined) => (day ? fine.filter((b) => dayOfBar(b.at, venue) === day) : []);
   const today = of(days.at(-1)), before = of(days.at(-2));
-  return { points: vwap(fine, (at) => dayOfBar(at, venue)), profile: volumeProfile(today), today, before, earlier: volumeProfile(before) };
+  return { points: vwap(fine, (at) => dayOfBar(at, venue)), profile: volumeProfile(today), before, earlier: volumeProfile(before) };
 }
 
 /** The levels the session before left behind. They are finished, so they do not move. */
@@ -447,11 +447,7 @@ export function PriceChart({ bars, fine, style, tf, venue, label, levels = [], b
     } : null);
   }, [left, last.close, last.open, style, theme]);
 
-  const opened = indicators?.opening && studied ? openingRange(studied.today, 15) : null;
-  const behind = [
-    ...(indicators?.previous && studied ? previousLevels(studied.before, studied.earlier) : []),
-    ...(opened ? [{ label: "Range high", price: opened.high }, { label: "Range low", price: opened.low }] : []),
-  ];
+  const behind = indicators?.previous && studied ? previousLevels(studied.before, studied.earlier) : [];
   const key = [...levels, ...behind].map((l) => `${l.label}:${l.price}`).join("|");
   useEffect(() => {
     const held = chart.current;
