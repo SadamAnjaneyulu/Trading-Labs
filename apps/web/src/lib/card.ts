@@ -77,7 +77,9 @@ const UNSAID = /\b(?:remove|removing|drop|without|turn off|switch off|take out|g
  */
 function stillAsked(words: string, m: RegExpMatchArray): string {
   const at = m.index ?? 0, text = m[0].trim();
-  if (!UNSAID.test(words.slice(Math.max(0, at - 40), at))) return text;
+  const before = words.slice(Math.max(0, at - 60), at), taken = UNSAID.exec(before);
+  // "Do not remove the VWAP filter" keeps the filter.
+  if (!taken || /\b(?:do not|don't|dont|never|not)\s*$/i.test(before.slice(0, taken.index))) return text;
   if (/^\s*filter\b/i.test(words.slice(at + m[0].length))) return "";
   const rest = /^filter\b(.*)$/is.exec(text)?.[1].replace(/^[\s,]*(?:and|then|but|also)?\s*/i, "").trim();
   // Only a condition of its own is kept, not "and test it".

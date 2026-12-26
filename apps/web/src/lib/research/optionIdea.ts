@@ -84,7 +84,13 @@ export function readOption(raw: string): Read {
   const pasted = cardSettings(raw);
   const card = Object.keys(pasted).length >= 3;
   // With a pasted card, only the words outside its rows are read as the user's: its labels and values are not prose.
-  const words = card ? plainWords(withoutCard(raw)) : said;
+  // Only what the user wrote after the newest card can change it: earlier words were the rule before it.
+  const rows = card ? [...raw.matchAll(new RegExp(`^\\s*(?:${CARD_LABELS().map(escape).join("|")})\\s*\\([^)\\n]*\\)\\s*\\n[^\\n]*$`, "gim"))] : [];
+  const after = rows.length ? raw.slice((rows.at(-1)!.index ?? 0) + rows.at(-1)![0].length) : raw;
+  const words = card ? plainWords(withoutCard(after)) : said;
+  // A pasted stop that is not the one the option test holds is a stop the test cannot run.
+  const stopRow = card ? [...raw.matchAll(/^\s*Stop\s*\([^)\n]*\)\s*\n\s*([^\n]+)$/gim)].at(-1)?.[1] : undefined;
+  const otherStop = stopRow !== undefined && !/\bother side of the range\b/i.test(stopRow);
   const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
   const on = namedIndices(words).find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY");
   if (on) mine("underlying", on.symbol);
@@ -110,7 +116,7 @@ export function readOption(raw: string): Read {
     // The card holds a setting only when the words outside it do not ask for another kind, such as a stop in points:
     // the option test's stop is always the other side of the range and its target is in R.
     const held = (m: string) => (m === "the target" ? s.target_r !== undefined && (p.target_type === undefined || p.target_type === "r")
-      : m === "how long the opening range is" ? s.range_minutes !== undefined : p.stop_type === undefined);
+      : m === "how long the opening range is" ? s.range_minutes !== undefined : p.stop_type === undefined && !otherStop);
     missing.splice(0, missing.length, ...missing.filter((m) => !held(m)));
   }
   return { settings: s, from, missing };

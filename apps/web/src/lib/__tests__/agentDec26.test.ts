@@ -181,6 +181,10 @@ describe("a pasted card's rows", () => {
     const later = asCard({ ...base, underlying: "BANKNIFTY", range_minutes: 15, signal_minutes: 15, target_r: 3 } as OptionSettings);
     expect(optionSettings(`${asCard(base)}\n${later}`).settings).toMatchObject({ underlying: "BANKNIFTY", range_minutes: 15, target_r: 3 });
   });
+  it("are changed only by words written after the card, and a pasted stop the test cannot hold stays open", () => {
+    expect(optionSettings(`target is 2R\n${PASTED_CARD}`).settings.target_r).toBe(1.5);
+    expect(optionSettings(PASTED_CARD.replace("the other side of the range, on the index", "10 points")).missing).toContain("the stop at the other side of the range");
+  });
   it("hold only what the words outside them do not ask to change", () => {
     expect(optionSettings(`${PASTED_CARD}\nUse a stop of 10 points instead`).missing).toContain("the stop at the other side of the range");
     expect(optionSettings(`${PASTED_CARD}\nUse a target of 20 points instead`).missing).toContain("the target");
@@ -201,5 +205,6 @@ describe("words that take a condition back", () => {
     expect(notTested("only when above vwap", "opening_range_breakout")).toEqual(["only when above vwap", "vwap"]);
     expect(notTested("no trades before 10:00", "opening_range_breakout")).toEqual(["before 10:00"]);
     expect(notTested("remove gap filter and only when price > 100", "opening_range_breakout")).toEqual(["only when price > 100"]);
+    expect(notTested("Do not remove the VWAP filter", "opening_range_breakout")).toEqual(expect.arrayContaining(["vwap"]));
   });
 });
