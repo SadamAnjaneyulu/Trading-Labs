@@ -1,0 +1,10 @@
+{"jobs": [
+  {"name": "NIFTY 15m opening range breakout with the gap", "kind": "index", "market": "nse", "symbol": "NIFTY", "minutes": 15,
+   "template": "opening_range_breakout",
+   "params": {"range_bars": 1, "direction": "both", "gap_filter": "with_gap", "stop_type": "range", "stop_value": 0, "target_type": "none", "target_value": 0, "intraday": true},
+   "execution": {"point_value": 65, "cost_per_contract": 990, "slippage_points": 0.1}, "held_back_from": "2024-11-18", "read_held_back": false},
+  {"name": "BANKNIFTY 15m opening range breakout with the gap", "kind": "index", "market": "nse", "symbol": "BANKNIFTY", "minutes": 15,
+   "template": "opening_range_breakout",
+   "params": {"range_bars": 1, "direction": "both", "gap_filter": "with_gap", "stop_type": "range", "stop_value": 0, "target_type": "none", "target_value": 0, "intraday": true},
+   "execution": {"point_value": 30, "cost_per_contract": 1126, "slippage_points": 0.4}, "held_back_from": "2024-11-18", "read_held_back": false}
+]}
