@@ -57,21 +57,33 @@ export function cardSettings(raw: string): Partial<OptionSettings> {
     else if (k === "exit_time") { if (/^\d{1,2}:\d\d$/.test(value)) out[k] = value.padStart(5, "0"); }
     else {
       const n = Number(value.replaceAll(",", ""));
-      if (Number.isFinite(n) && n > 0) out[k] = n;
+      // No slippage is a real setting; every other number on the card must be above zero.
+      if (Number.isFinite(n) && (n > 0 || (k === "slippage_points" && n === 0))) out[k] = n;
     }
   }
   return out as Partial<OptionSettings>;
 }
 
-/** The words without the rows of a pasted test card, so its labels are not read as conditions the user asked for. */
-export const withoutCard = (raw: string) =>
-  raw.replace(/^[^\n()]{2,70}\([^)\n]*\)\s*\n[^\n]*$/gm, "").replace(/^\s*(?:change|you|test card|check before you run:?)\s*$/gim, "");
+/** The labels of an option card's rows, as optionRows writes them. */
+const CARD_LABELS = () => [...Object.values(OPTION_SHOWN), "Trade", "Stop", "Charges", "Held back"];
+
+/**
+ * The words without the rows of a pasted option card, so its labels and values are not read as conditions or
+ * settings in the user's own words. Only rows with a card label and its source in brackets go. Pure.
+ */
+export function withoutCard(raw: string): string {
+  const labels = CARD_LABELS().map(escape).join("|");
+  return raw.replace(new RegExp(`^\\s*(?:${labels})\\s*\\([^)\\n]*\\)\\s*\\n[^\\n]*$`, "gim"), "")
+    .replace(/^\s*(?:change|you|test card|check before you run:?)\s*$/gim, "");
+}
 
 /** What the words give. `from` says, for each setting, that it is the user's. */
 export function readOption(raw: string): Read {
-  const words = plainWords(raw), s: Partial<OptionSettings> = {}, from: Read["from"] = {}, missing: string[] = [];
-  const pasted = cardSettings(words);
+  const said = plainWords(raw), s: Partial<OptionSettings> = {}, from: Read["from"] = {}, missing: string[] = [];
+  const pasted = cardSettings(raw);
   const card = Object.keys(pasted).length >= 3;
+  // With a pasted card, only the words outside its rows are read as the user's: its labels and values are not prose.
+  const words = card ? plainWords(withoutCard(raw)) : said;
   const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
   const on = namedIndices(words).find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY");
   if (on) mine("underlying", on.symbol);

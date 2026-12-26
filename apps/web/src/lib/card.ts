@@ -68,12 +68,18 @@ const UNHELD: { re: RegExp; unless?: Template[]; covered?: (params: Record<strin
   { re: /\b(?:half|partial|scale (?:in|out)|pyramid\w*|re-?entry|second entry)\b/gi },
 ];
 
-/** Words just before a match that take it back, as in "remove the gap filter" or "no volume filter". */
-const UNSAID = /\b(?:remove|removing|drop|without|no|turn off|switch off|skip the|take out|get rid of)\s+(?:the\s+|any\s+)?(?:[a-z]+\s+)?$/i;
+/** Words just before a filter that take it back, as in "remove the gap filter". A "no" is kept: "no trades before 10" is a rule. */
+const UNSAID = /\b(?:remove|removing|drop|without|turn off|switch off|take out|get rid of)\s+(?:the\s+|any\s+)?(?:[a-z]+\s+)?$/i;
+
+/** A filter the words take back: "remove the gap filter" names the gap and the filter, and asks for neither. */
+const takenBack = (words: string, m: RegExpMatchArray) => {
+  const at = m.index ?? 0, isFilter = /^filter\b/i.test(m[0]) || /^\s*filter\b/i.test(words.slice(at + m[0].length));
+  return isFilter && UNSAID.test(words.slice(Math.max(0, at - 40), at));
+};
 
 export function notTested(words: string, template: Template, params: Record<string, unknown> = {}): string[] {
   const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params))
-    .flatMap((u) => [...words.matchAll(u.re)].filter((m) => !UNSAID.test(words.slice(Math.max(0, m.index - 40), m.index))).map((m) => m[0].trim()));
+    .flatMap((u) => [...words.matchAll(u.re)].filter((m) => !takenBack(words, m)).map((m) => m[0].trim()));
   return [...new Set(found.map((f) => f.toLowerCase()))].slice(0, 8);
 }
 

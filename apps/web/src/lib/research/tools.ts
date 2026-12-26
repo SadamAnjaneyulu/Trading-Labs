@@ -863,8 +863,8 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
-    // The option test has its own gap and expiry day settings, so those words are on the card, not left out.
-    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }).filter((x) => !/^(?:gaps?|expiry(?: days?)?|expiry days?)$/.test(x)), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    // A pasted card's own labels, such as Gap and On an expiry day, are not conditions the user asked for.
+    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };

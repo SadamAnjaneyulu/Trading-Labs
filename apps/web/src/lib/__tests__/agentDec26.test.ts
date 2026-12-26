@@ -10,7 +10,7 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 import type { Card } from "../card";
 import { datesSaid, heldBackAsked } from "../draft";
 import { chatAccess } from "../runAccess";
-import { cardSettings, FROM_CARD, optionBuyAsked, optionSettings } from "../research/optionIdea";
+import { cardSettings, FROM_CARD, optionBuyAsked, optionRows, optionSettings, withoutCard, type OptionSettings } from "../research/optionIdea";
 import { notTested } from "../card";
 import { rangeBars, setupsNamed, statedParams } from "../research/setups";
 import { heldBackRow, monthsBefore, runTool, type ToolContext } from "../research/tools";
@@ -170,9 +170,27 @@ describe("an option card pasted back", () => {
   });
 });
 
+describe("a pasted card's rows", () => {
+  const asCard = (s: OptionSettings) => optionRows(s, {}).map((r) => `${r.label} (${r.from})\n${r.value}\nChange`).join("\n");
+  const base = optionSettings(OPTION).settings;
+  it("come back as the same settings, whatever the labels and other values say", () => {
+    const s = { ...base, underlying: "BANKNIFTY", direction: "short", slippage_points: 0 } as OptionSettings;
+    expect(optionSettings(asCard(s)).settings).toMatchObject({ underlying: "BANKNIFTY", direction: "short", slippage_points: 0, range_minutes: 5, target_r: 1.5 });
+  });
+  it("are the only lines taken out of the words", () => {
+    const words = "Buy ATM calls on the first 5 minute opening range breakout (only when above VWAP)\nStop at the other side of the range and target 2R";
+    expect(withoutCard(words)).toBe(words);
+  });
+  it("leave a restriction typed outside the card on the list of what is not tested", async () => {
+    const c = (await runTool(chat(`${PASTED_CARD}\nskip expiry days`), "test_option_idea", {})).data as Card;
+    expect(c.notTested.join(" ")).toMatch(/expiry days/);
+  });
+});
+
 describe("words that take a condition back", () => {
-  it("are not listed as left out", () => {
+  it("are not listed as left out, but a rule that says no still is", () => {
     expect(notTested("ok remove gap filter and test it", "opening_range_breakout")).toEqual([]);
     expect(notTested("only when above vwap", "opening_range_breakout")).toEqual(["only when above vwap", "vwap"]);
+    expect(notTested("no trades before 10:00", "opening_range_breakout")).toEqual(["before 10:00"]);
   });
 });
