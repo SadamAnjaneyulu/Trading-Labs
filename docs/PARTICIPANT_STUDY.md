@@ -138,3 +138,40 @@ Trade check, open to close (information only, 0.053% a round trip, one trade a d
 What it shows: the tree models rank Nifty's next day slightly better than chance (AUC about 0.54, both halves, raw
 chance 0.2%), but 135 tries have now been run on these files, and after counting them nothing is beyond luck.
 Accuracy is at most 2 points above always up, and close to close never beats "same as today". Not tradable as is.
+
+## Participant, option, index and heavy stock data combined (26 December 2026)
+
+The owner's reasons: institutions sell options and hedge, and an index can only move through its heavy stocks.
+Rules and code: `services/engine/engine/participant_combo.py`, committed before the run. Run 51959305235.
+**No try passed.** 240 tries (4 families alone and in all 15 combinations, 4 models, 2 targets, 2 indices), with 163
+earlier tries counted.
+
+- Families: P participants (104 inputs), O option writers (9), I index path (10), S heavy stocks (17 Nifty, 13 Bank
+  Nifty). All from day t, used for day t+1. Today's index move is the weighted move of its stocks, so only day t's
+  stocks against day t+1's index is a real question.
+- Scored only about 300 days, 29 Jun 2022 to 13 Nov 2024. A try needed every input of all four families, and 4 in 10
+  days from 2019 missed one (counted in run 51961255682, which scored nothing): the option "put call change" is
+  missing on each weekly expiry switch, DII holds no index calls in 2023 and 2024 so its call share is undefined, and
+  the stock inputs need 20 days of history after the equity file starts.
+- Across all 240 tries the mean AUC was 0.496, and 44% were above 0.5: what chance alone gives.
+
+Best model of the four for each family alone and for all four together (picked after the run, so it flatters):
+
+| Index, target | Family | Accuracy | Always up | Previous day | F1 | AUC | Z | Chance raw |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| NIFTY open to close | P | 51.8% | 52.8% | 47.5% | 0.60 | 0.520 | -0.3 | 31% |
+| NIFTY open to close | O | 50.8% | 52.8% | 47.5% | 0.67 | 0.544 | -0.7 | 15% |
+| NIFTY open to close | I | 53.8% | 52.8% | 47.5% | 0.64 | 0.514 | 0.3 | 30% |
+| NIFTY open to close | S | 52.5% | 52.8% | 47.5% | 0.60 | 0.526 | -0.1 | 19% |
+| NIFTY open to close | all four | 53.2% | 52.8% | 47.5% | 0.62 | 0.529 | 0.1 | 14% |
+| BANKNIFTY open to close | P | 57.2% | 53.9% | 46.1% | 0.63 | 0.579 | 1.2 | 0.8% |
+| BANKNIFTY open to close | O | 52.2% | 53.9% | 46.1% | 0.61 | 0.502 | -0.6 | 46% |
+| BANKNIFTY open to close | I | 55.2% | 53.9% | 46.1% | 0.61 | 0.539 | 0.5 | 12% |
+| BANKNIFTY open to close | S | 55.9% | 53.9% | 46.1% | 0.63 | 0.555 | 0.7 | 4.6% |
+| BANKNIFTY open to close | all four | 57.6% | 53.9% | 46.1% | 0.63 | 0.559 | 1.3 | 2.3% |
+| NIFTY close to close | all four | 53.0% | 55.4% | 53.0% | 0.63 | 0.538 | -0.8 | 12% |
+| BANKNIFTY close to close | all four | 50.0% | 55.1% | 50.0% | 0.55 | 0.487 | -1.8 | 66% |
+
+What adds value: the mean AUC of the tries holding a family against those without it was 0.499 against 0.493 for
+participants, 0.497 against 0.496 for options, 0.495 against 0.498 for the index path, and 0.499 against 0.494 for
+heavy stocks. Combining families added nothing on these days. After correction every chance is 100%.
