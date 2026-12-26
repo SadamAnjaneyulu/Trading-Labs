@@ -84,9 +84,9 @@ def test_cost_applies_once_per_mark_to_both_sides():
         (1, 0): (100, 100, 80, 100),
     })
     trades = [(0, 0, 0, 1), (1, 0, 0, -1)]
-    costly, _, free, _ = simulate(grid, trades, 5, 0.25, sizes=(10, 20), target=1000)
+    costly, _, larger, _ = simulate(grid, trades, 5, 0.25, sizes=(10, 20), target=1000)
     assert costly["unresolved"] == 2
-    assert free["passes"] == 2
+    assert larger["passes"] == 2
 
     one, _ = simulate(grid, trades, 5, 0, sizes=(10,), target=1000)
     assert one["passes"] == 2
