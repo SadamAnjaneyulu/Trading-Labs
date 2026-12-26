@@ -92,3 +92,49 @@ studies, the participant files were not). Holm over these 3 tries. No pass.
 The ML model's inputs cut next day size error by 7% on dev days and 5.5% on newer days. That is the only thing seen
 twice, but it missed the bar, and most of those inputs are price, range and option wall figures, not participant
 positions, so it is not evidence for the participant files.
+
+## Four ML models on every participant field (26 December 2026)
+
+The owner asked for 3 to 4 ML models side by side on all the participant fields. Rules and code:
+`services/engine/engine/participant_ml.py`, committed before the run. Run 51956931916. **No model passed.**
+
+- Inputs: 104, from every long and short pair (index and stock futures, index and stock calls and puts, totals) for
+  FII, DII, Pro and Client: open interest net share and its change, volume net share and share of all trading.
+- Models: logistic regression, random forest, gradient boosted trees, k nearest neighbours. Walk forward, no tuning.
+- Targets: next session up or down, close to close and open to close, Nifty and Bank Nifty. 16 tries, plus 119
+  earlier tries on these files in the correction. Dev days only, about 1,410 scored days each (2019 to Nov 2024).
+- Z score: accuracy against always up, in standard errors. F1 is for calling up.
+
+| Index, target | Model | Accuracy | Always up | Previous day | Precision | Recall | F1 | AUC | Z | Chance raw | After correction |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| NIFTY close to close | Logistic | 53.9% | 54.4% | 55.2% | 0.56 | 0.70 | 0.62 | 0.539 | -0.4 | 1.1% | 100% |
+| NIFTY close to close | Random forest | 54.7% | 54.4% | 55.2% | 0.56 | 0.79 | 0.66 | 0.548 | 0.2 | 0.4% | 59% |
+| NIFTY close to close | Boosted trees | 54.9% | 54.4% | 55.2% | 0.57 | 0.73 | 0.64 | 0.546 | 0.4 | 0.2% | 27% |
+| NIFTY close to close | Nearest neighbours | 51.9% | 54.4% | 55.2% | 0.55 | 0.68 | 0.61 | 0.509 | -1.9 | 32% | 100% |
+| NIFTY open to close | Logistic | 53.0% | 52.3% | 49.5% | 0.55 | 0.56 | 0.55 | 0.540 | 0.6 | 0.3% | 46% |
+| NIFTY open to close | Random forest | 54.3% | 52.3% | 49.5% | 0.55 | 0.67 | 0.61 | 0.541 | 1.5 | 0.2% | 27% |
+| NIFTY open to close | Boosted trees | 53.7% | 52.3% | 49.5% | 0.55 | 0.60 | 0.57 | 0.542 | 1.1 | 0.2% | 27% |
+| NIFTY open to close | Nearest neighbours | 51.7% | 52.3% | 49.5% | 0.53 | 0.60 | 0.56 | 0.517 | -0.4 | 9.3% | 100% |
+| BANKNIFTY close to close | Logistic | 51.7% | 52.9% | 52.1% | 0.54 | 0.64 | 0.58 | 0.508 | -0.9 | 31% | 100% |
+| BANKNIFTY close to close | Random forest | 52.6% | 52.9% | 52.1% | 0.54 | 0.77 | 0.63 | 0.520 | -0.2 | 10% | 100% |
+| BANKNIFTY close to close | Boosted trees | 51.9% | 52.9% | 52.1% | 0.54 | 0.68 | 0.60 | 0.502 | -0.7 | 47% | 100% |
+| BANKNIFTY close to close | Nearest neighbours | 51.5% | 52.9% | 52.1% | 0.54 | 0.59 | 0.56 | 0.505 | -1.1 | 41% | 100% |
+| BANKNIFTY open to close | Logistic | 51.6% | 50.7% | 48.0% | 0.52 | 0.56 | 0.54 | 0.524 | 0.6 | 4.6% | 100% |
+| BANKNIFTY open to close | Random forest | 53.3% | 50.7% | 48.0% | 0.53 | 0.62 | 0.57 | 0.527 | 1.9 | 2.3% | 100% |
+| BANKNIFTY open to close | Boosted trees | 53.1% | 50.7% | 48.0% | 0.54 | 0.57 | 0.55 | 0.526 | 1.8 | 2.5% | 100% |
+| BANKNIFTY open to close | Nearest neighbours | 51.4% | 50.7% | 48.0% | 0.52 | 0.51 | 0.51 | 0.515 | 0.5 | 14% | 100% |
+
+Trade check, open to close (information only, 0.053% a round trip, one trade a day):
+
+| | Trades | Win rate | Profit factor | Sharpe | Return | Max drawdown | Trades a day |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| NIFTY, random forest | 1,410 | 51.3% | 1.05 | 0.25 | +21.1% | 30.2% | 1 |
+| NIFTY, boosted trees | 1,410 | 51.3% | 1.02 | 0.09 | +7.6% | 35.3% | 1 |
+| NIFTY, always buy | 1,410 | 49.4% | 0.87 | -0.72 | -61.6% | 63.6% | 1 |
+| BANKNIFTY, boosted trees | 1,410 | 51.0% | 1.09 | 0.43 | +51.7% | 30.2% | 1 |
+| BANKNIFTY, random forest | 1,410 | 51.0% | 1.05 | 0.23 | +27.7% | 45.8% | 1 |
+| BANKNIFTY, always buy | 1,410 | 48.6% | 0.90 | -0.55 | -65.8% | 76.9% | 1 |
+
+What it shows: the tree models rank Nifty's next day slightly better than chance (AUC about 0.54, both halves, raw
+chance 0.2%), but 135 tries have now been run on these files, and after counting them nothing is beyond luck.
+Accuracy is at most 2 points above always up, and close to close never beats "same as today". Not tradable as is.
