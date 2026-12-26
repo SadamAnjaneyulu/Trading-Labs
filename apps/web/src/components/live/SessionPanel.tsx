@@ -20,7 +20,7 @@ import { NextSession } from "./NextSession";
 import { useOverlays, type Overlay } from "./overlays";
 import { useIndicators } from "./chartMenus";
 import { withVolume } from "@/lib/live/indicators";
-import { indices, isUsLive } from "@/lib/live/session";
+import { indices, isUsLive, usLate } from "@/lib/live/session";
 import { useReading } from "./useReading";
 import { useSeries } from "./useSeries";
 import { Note } from "../ui";
@@ -158,6 +158,8 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const usLive = venue === "us" && isUsLive(asked.get("product")) ? asked.get("product")! : "";
   const stored = venue === "us" && !usLive;
   const hours = stored ? null : HOURS[venue];
+  /** How late this feed is by design, as Yahoo shows CME futures. */
+  const late = usLate(usLive, asked.get("symbol") ?? "") * minute;
   const series = Object.fromEntries(new URLSearchParams(profile)) as {market?: string; symbol?: string};
   const nifty = venue === "india" && asked.get("product") === "cash" && profile === "market=nse&symbol=NIFTY";
   const ranged = venue === "india" && asked.get("product") === "cash" && RANGED.includes(profile);
@@ -230,7 +232,7 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const streamed = share ? live.quote?.ltp ? {price: live.quote.ltp, at: live.quote.at} : undefined : paused ? undefined : tick;
   let ticking = false;
   // A price that stopped arriving is not live: after a minute the one minute bars are trusted instead.
-  if (streamed && now - streamed.at < minute && dayOf(streamed.at, venue) === dayOf(now, venue)) {
+  if (streamed && now - streamed.at < minute + late && dayOf(streamed.at, venue) === dayOf(now, venue)) {
     const at = new Date(streamed.at + offsetMs(streamed.at, venue)).toISOString().slice(11, 16);
     if (hours && at >= hours[0] && at < hours[1]) { drawn = withPrice(drawn, streamed.price, streamed.at, choice.tf, venue); ticking = true; }
   }
@@ -266,10 +268,10 @@ export function SessionPanel({venue, query, profile, name, paused, share = ""}: 
   const past = !!hours && now > 0 && day !== today;
   const ended = !!hours && (past || clock(last.at, venue) === lastMinute);
   const shut = !!hours && now > 0 && (ended || clock(now, venue) >= hours[1] || clock(now, venue) < hours[0]);
-  const delayed = !stored && !shut && !ticking && now - last.at > 180_000;
+  const delayed = !stored && !shut && !ticking && now - last.at > 180_000 + late;
   const sample = !paused && !gap && !delayed && !shut ? profiled.data?.points[bars.length] : null;
   const counted = profiled.data;
-  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : ticking ? "Live" : "Live, once a minute";
+  const state = stored ? "Stored data" : paused ? "Paused" : shut ? "Market closed" : delayed ? "Late data" : late ? `${late / minute} min late` : ticking ? "Live" : "Live, once a minute";
   const change = newest / bars[0].open - 1;
   const previous = older.filter((b) => dayOf(b.at, venue) < dayOf(bars[0].at, venue)).at(-1);
 

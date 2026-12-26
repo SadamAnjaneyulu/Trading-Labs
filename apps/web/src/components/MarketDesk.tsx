@@ -94,7 +94,7 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
   );
 }
 
-/** Type any US ticker, such as AMD or BRK.B, to open it from Alpaca. */
+/** Type any US ticker, such as AMD or BRK.B, to open it from Yahoo Finance. */
 function TickerBox({ go }: { go: (i: Instrument) => string }) {
   const router = useRouter();
   const [text, setText] = useState("");

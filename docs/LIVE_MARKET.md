@@ -1,20 +1,21 @@
 # Markets
 
-Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US indices, US stocks, US stored) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, GARCH, Order book and Past days. Monte Carlo and Similar days were removed on 25 December 2026 after they failed outcome checks ([MODEL_CHECK.md](MODEL_CHECK.md), [MODEL_FIX.md](MODEL_FIX.md)). The address holds the instrument, so a page can be bookmarked. These pages are read-only.
+Open **Markets** at `/app/markets`. Open a group on the left (Indian indices, Indian stocks, Crypto, US indices, US stocks, US futures, US stored) and pick an instrument, or type its name in the search box. One group is open at a time. Each view is a tab: Day view, Option chain, Volatility surface, GARCH, Order book and Past days. Monte Carlo and Similar days were removed on 25 December 2026 after they failed outcome checks ([MODEL_CHECK.md](MODEL_CHECK.md), [MODEL_FIX.md](MODEL_FIX.md)). The address holds the instrument, so a page can be bookmarked. These pages are read-only.
 
 | Venue | Available instruments | Feed and session |
 | --- | --- | --- |
 | India | Nifty 50, Bank Nifty, Sensex, Fin Nifty, Nifty Next 50, Midcap Select, Nifty India FPI 150, Bankex and BSE Focused IT. Cash indices, index futures and index options depend on listings. Stocks: search any NSE share. | Log in to ICICI Direct on [Brokers](BROKERS.md) each day. The app key suffices for market data. Breeze supplies one-minute bars and streams option quotes. Regular session runs from 09:15 to 15:30 IST. |
 | Crypto | BTC, ETH, SOL, BNB, XRP and DOGE. USDT spot, USD-M perpetuals, COIN-M dated futures and European options depend on listings. | Public Binance data through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |
 | US indices | S&P 500, Nasdaq 100, Dow Jones, Russell 2000 and Cboe VIX | Yahoo Finance's chart endpoint, the one yfinance reads. Yahoo lists S&P, Dow and Nasdaq indices as real time and Cboe indices (VIX) as 15 minutes late; Russell is not on its list. One-minute bars once a minute, newest price every 5 seconds. Admins only. |
-| US stocks | SPY, QQQ, DIA, IWM, GLD and five large shares by default; type any ticker in the group | Alpaca's free plan: consolidated SIP bars up to 15 minutes ago, IEX one-minute bars after that (their volume is left out, since IEX is about 2 to 3% of the market), newest IEX trade every 5 seconds. History back to 2016, split adjusted. Admins only. |
+| US stocks | SPY, QQQ, DIA, IWM, GLD and five large shares by default; type any ticker in the group | Yahoo Finance. Yahoo lists Nasdaq as real time; its list has no NYSE row. One-minute bars once a minute, newest price every 5 seconds. Admins only. |
+| US futures | ES, MES, NQ, MNQ, YM, MYM, RTY, M2K, GC and MGC, front contract | Yahoo Finance, CME and CBOT 10 minutes late, COMEX gold 30 minutes late. The page reads "10 min late" or "30 min late" instead of Live. Regular hours only, like stored futures. Admins only. |
 | US · stored | Imported one-minute futures such as NQ, ES and YM, or equities such as Nasdaq and NYSE listings | Choose a stored series and date. The chart uses 09:30 to 16:00 New York time, including for futures. Overnight trading is excluded. |
 
 ### Live US feed
 
-Code: `apps/web/src/lib/live/usLive.ts`, routes `/api/live/bars`, `/api/live/history` and `/api/live/usquote`. Regular hours only (09:30 to 16:00 New York time). Alpaca needs `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY` on the **trading-labs** web project (keys from your Alpaca account dashboard). Yahoo needs no key, is unofficial and can limit or change without notice; it answered from Vercel's Mumbai and Singapore servers on 26 December 2026. Both vendors' free data is for the account holder's own use, so the routes serve it to `ADMIN_EMAILS` only.
+Code: `apps/web/src/lib/live/usLive.ts`, routes `/api/live/bars`, `/api/live/history` and `/api/live/usquote`. Everything comes from Yahoo Finance's chart endpoint, the one yfinance reads, and needs no key. Regular hours only (09:30 to 16:00 New York time). Yahoo is unofficial and can limit or change without notice; it answered from Vercel's Mumbai and Singapore servers on 26 December 2026. Its free data is for personal use, so the routes serve it to `ADMIN_EMAILS` only.
 
-CME futures (ES, NQ, YM, RTY, MES, MNQ, GC) have no free real-time API. Yahoo shows CME and CBOT 10 minutes late and COMEX 30 minutes late. Real time needs a broker or prop account plus a paid API or data fee (for example Tradovate, tastytrade or TopstepX). SPY, QQQ, DIA, IWM and GLD on the US stocks list move with ES, NQ, YM, RTY and GC in real time.
+CME futures have no free real-time API, so the US futures group is late by design. Real time needs a broker or prop account plus a paid API or data fee (for example Tradovate, tastytrade or TopstepX).
 
 ## What to check at the open
 
