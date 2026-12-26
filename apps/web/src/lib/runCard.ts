@@ -33,8 +33,10 @@ export async function runCard(userId: string, chatId: string, id: string, live?:
     // A test that runs on GitHub Actions has no result yet: what started is the answer.
     if (card.tool === "test_option_idea") started = `**Started, no result yet.** The option test runs on GitHub Actions${out.runId ? ` (run ${out.runId})` : ""} and takes about 10 to 30 minutes. Ask me for it then. Only the days before the held back ones are read.`;
   } catch (e) {
-    const say = (e as { say?: string }).say;
+    // A card is run by the user, not a model: a note that a model was told to fix it means nothing here.
+    const said = (e as { say?: string }).say;
     const error = e instanceof Error ? e.message : "it failed";
+    const say = said && /agent filled a setting wrongly/.test(said) ? `A setting on the card is not one the test can use: ${plainError(error, "check the card's settings")}. Change it on the card and press Run again.` : said;
     step = { tool: card.tool, args: card.args, ok: false, error, ...(say ? { say } : {}) };
   }
   live?.(step);

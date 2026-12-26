@@ -37,9 +37,41 @@ const minutesOf = (n: string, unit: string) => Math.round(Number(n) * (/^h/i.tes
 
 export type Read = { settings: Partial<OptionSettings>; from: Partial<Record<keyof OptionSettings, string>>; missing: string[] };
 
+/** Said beside a setting read from a test card the user pasted back. */
+export const FROM_CARD = "from your pasted card";
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The settings of a test card the user copied and pasted back, read from its rows: a label with its source in
+ * brackets, then the value on the next line. Pure.
+ */
+export function cardSettings(raw: string): Partial<OptionSettings> {
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]) {
+    const m = new RegExp(`^\\s*${escape(OPTION_SHOWN[k])}\\s*\\([^)\\n]*\\)\\s*\\n\\s*([^\\n]+?)\\s*$`, "im").exec(raw);
+    if (!m) continue;
+    const value = m[1].trim();
+    const choice = CHOICES[k]?.find(([, name]) => name.toLowerCase() === value.toLowerCase())?.[0];
+    if (CHOICES[k]) { if (choice) out[k] = choice; }
+    else if (k === "exit_time") { if (/^\d{1,2}:\d\d$/.test(value)) out[k] = value.padStart(5, "0"); }
+    else {
+      const n = Number(value.replaceAll(",", ""));
+      if (Number.isFinite(n) && n > 0) out[k] = n;
+    }
+  }
+  return out as Partial<OptionSettings>;
+}
+
+/** The words without the rows of a pasted test card, so its labels are not read as conditions the user asked for. */
+export const withoutCard = (raw: string) =>
+  raw.replace(/^[^\n()]{2,70}\([^)\n]*\)\s*\n[^\n]*$/gm, "").replace(/^\s*(?:change|you|test card|check before you run:?)\s*$/gim, "");
+
 /** What the words give. `from` says, for each setting, that it is the user's. */
 export function readOption(raw: string): Read {
   const words = plainWords(raw), s: Partial<OptionSettings> = {}, from: Read["from"] = {}, missing: string[] = [];
+  const pasted = cardSettings(words);
+  const card = Object.keys(pasted).length >= 3;
   const mine = (k: keyof OptionSettings, v: unknown) => { (s as Record<string, unknown>)[k] = v; from[k] = "your words"; };
   const on = namedIndices(words).find((x) => x.symbol === "NIFTY" || x.symbol === "BANKNIFTY");
   if (on) mine("underlying", on.symbol);
@@ -55,6 +87,17 @@ export function readOption(raw: string): Read {
   const side = statedSettings(words).direction;
   if (side) mine("direction", side);
   if (WITH_GAP.test(words)) mine("gap_filter", "with_gap");
+  if (card) {
+    // A pasted card is the user's rule as they saw it: what the words alone did not give comes from its rows.
+    for (const [k, v] of Object.entries(pasted) as [keyof OptionSettings, unknown][]) {
+      if (from[k]) continue;
+      (s as Record<string, unknown>)[k] = v;
+      from[k] = FROM_CARD;
+    }
+    // The option test's stop is always the other side of the range, and the card says so.
+    const held = (m: string) => (m === "the target" ? s.target_r !== undefined : m === "how long the opening range is" ? s.range_minutes !== undefined : true);
+    missing.splice(0, missing.length, ...missing.filter((m) => !held(m)));
+  }
   return { settings: s, from, missing };
 }
 
@@ -79,7 +122,8 @@ export function optionSettings(words: string, edited: Partial<Record<string, unk
   return { settings: { ...(out as OptionSettings), underlying, range_minutes: range }, from, missing: read.missing };
 }
 
-const SHOWN: Record<keyof OptionSettings, string> = {
+/** The card label of each setting. */
+export const OPTION_SHOWN: Record<keyof OptionSettings, string> = {
   underlying: "Index", range_minutes: "Opening range, minutes", signal_minutes: "Break judged on bars of, minutes", window_minutes: "Break must close within, minutes after the range",
   direction: "Side", gap_filter: "Gap", target_r: "Target, times the risk on the index", expiry_day: "On an expiry day", exit_time: "Sold by, India time",
   slippage_points: "Slippage, premium points a fill", capital: "Capital, rupees",
@@ -90,19 +134,19 @@ const CHOICES: Partial<Record<keyof OptionSettings, [string, string][]>> = {
   gap_filter: [["none", "Any day, either side"], ["with_gap", "Only the side of the opening gap"]],
   expiry_day: [["same", "Buy the expiring contract"], ["next", "Buy the next expiry"]],
 };
-const shown = (k: keyof OptionSettings, v: unknown) => CHOICES[k]?.find(([x]) => x === String(v))?.[1] ?? String(v);
+const shown = (k: keyof OptionSettings, v: unknown) => (v === undefined || v === null || Number.isNaN(v) ? "blank" : CHOICES[k]?.find(([x]) => x === String(v))?.[1] ?? String(v));
 
 export function optionRows(s: OptionSettings, from: Record<string, string>): CardRow[] {
   return [
     { label: "Trade", value: "buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot", from: "your words" },
-    ...(Object.keys(SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
+    ...(Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: OPTION_SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
     { label: "Stop", value: "the other side of the range, on the index", from: "your words" },
     { label: "Charges", value: "Zerodha's published option charges, Dec 2026 rates", from: "published charges" },
   ];
 }
 
 export function optionFields(s: OptionSettings): CardField[] {
-  return (Object.keys(SHOWN) as (keyof OptionSettings)[]).map((k) => ({
-    key: `params.${k}`, label: SHOWN[k], kind: CHOICES[k] ? "choice" : k === "exit_time" ? "text" : "number", value: String(s[k]), ...(CHOICES[k] ? { options: CHOICES[k] } : {}),
+  return (Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]).map((k) => ({
+    key: `params.${k}`, label: OPTION_SHOWN[k], kind: CHOICES[k] ? "choice" : k === "exit_time" ? "text" : "number", value: String(s[k]), ...(CHOICES[k] ? { options: CHOICES[k] } : {}),
   }));
 }

@@ -10,7 +10,8 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 import type { Card } from "../card";
 import { datesSaid, heldBackAsked } from "../draft";
 import { chatAccess } from "../runAccess";
-import { optionBuyAsked, optionSettings } from "../research/optionIdea";
+import { cardSettings, FROM_CARD, optionBuyAsked, optionSettings } from "../research/optionIdea";
+import { notTested } from "../card";
 import { rangeBars, setupsNamed, statedParams } from "../research/setups";
 import { heldBackRow, monthsBefore, runTool, type ToolContext } from "../research/tools";
 
@@ -99,5 +100,79 @@ describe("an option buy", () => {
     const ctx = { ...chat(OPTION), edited: ["params.underlying"], cardId: "c1" };
     const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { underlying: "BANKNIFTY" } })).data as Card;
     expect(params(c).underlying).toBe("BANKNIFTY");
+  });
+});
+
+/** An option card the user copied from one chat and pasted into the next, with "test this", as on 26 December. */
+const PASTED_CARD = `You
+Trade (your words)
+buy the at the money call on a close above the range, the put on a close below it, nearest expiry, one lot
+Index (your words)
+Nifty 50
+Change
+Opening range, minutes (your words)
+5
+Change
+Break judged on bars of, minutes (filled in: breaks judged on bars as long as the range)
+5
+Change
+Break must close within, minutes after the range (your words)
+60
+Change
+Side (filled in: calls and puts)
+Calls and puts
+Change
+Gap (filled in: any day)
+Any day, either side
+Change
+Target, times the risk on the index (your words)
+1.5
+Change
+On an expiry day (filled in: the expiring contract on expiry day)
+Buy the expiring contract
+Change
+Sold by, India time (filled in: before the 15:25 square off)
+15:20
+Change
+Slippage, premium points a fill (filled in: an assumption)
+1
+Change
+Capital, rupees (filled in: for return and drawdown)
+100000
+Change
+Stop (your words)
+the other side of the range, on the index
+Charges (published charges)
+Zerodha's published option charges, Dec 2026 rates
+Held back (desk rule: one split for each instrument)
+2024-11-18 to the newest day, about 2.1 years test this`;
+
+describe("an option card pasted back", () => {
+  it("is read row by row, and each setting says it came from the pasted card", () => {
+    expect(cardSettings(PASTED_CARD)).toMatchObject({ underlying: "NIFTY", range_minutes: 5, signal_minutes: 5, window_minutes: 60, target_r: 1.5, gap_filter: "none", exit_time: "15:20", capital: 100000 });
+    const { settings, from, missing } = optionSettings(PASTED_CARD);
+    expect(settings).toMatchObject({ range_minutes: 5, window_minutes: 60, target_r: 1.5 });
+    expect(missing).toEqual([]);
+    expect(from.range_minutes).toBe(FROM_CARD);
+  });
+  it("drafts a card that can run, with nothing listed as left out", async () => {
+    const c = (await runTool(chat(PASTED_CARD), "test_option_idea", {})).data as Card;
+    expect(params(c)).toMatchObject({ range_minutes: 5, window_minutes: 60, target_r: 1.5 });
+    expect(c.problems).toEqual([]);
+    expect(c.notTested.filter((x) => !/^Not in your words/.test(x))).toEqual([]);
+  });
+  it("never shows Run for a setting the test cannot read, such as a blank target or a 0 minute range", async () => {
+    const noTarget = "When nifty breaks the first 5min range buy the ATM call if it breaks above and the ATM put if it breaks below. stoploss is the opposite side of the range";
+    const ctx = { ...chat(noTarget), edited: ["params.target_r", "params.range_minutes"], cardId: "c1" };
+    const c = (await runTool(ctx, "test_option_idea", { underlying: "NIFTY", params: { range_minutes: 0 } })).data as Card;
+    expect(c.problems?.map((p) => p.field).sort()).toEqual(["params.range_minutes", "params.target_r"]);
+    expect(c.rows.find((r) => r.label.startsWith("Target"))?.value).toBe("blank");
+  });
+});
+
+describe("words that take a condition back", () => {
+  it("are not listed as left out", () => {
+    expect(notTested("ok remove gap filter and test it", "opening_range_breakout")).toEqual([]);
+    expect(notTested("only when above vwap", "opening_range_breakout")).toEqual(["only when above vwap", "vwap"]);
   });
 });

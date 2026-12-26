@@ -30,6 +30,12 @@ describe("running a card", () => {
     expect((await runCard("u", "chat", "other")).ok).toBe(false);
     expect(h.runTool).not.toHaveBeenCalled();
   });
+  it("says which setting to change when the test cannot read the card, not that a model was told to fix it", async () => {
+    h.runTool.mockRejectedValue(Object.assign(new Error("Invalid test_option_idea request: target_r: expected number."), { say: "Not run yet: the agent filled a setting wrongly and was told to fix it." }));
+    const r = await runCard("u", "chat", "c1");
+    expect(r.ok && r.text).toMatch(/A setting on the card is not one the test can use/);
+    expect(r.ok && r.text).not.toMatch(/agent filled/);
+  });
   it("says why when the test is refused", async () => {
     h.runTool.mockRejectedValue(Object.assign(new Error("No bars."), { say: "Not run: no bars." }));
     const r = await runCard("u", "chat", "c1");

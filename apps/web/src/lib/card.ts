@@ -68,8 +68,12 @@ const UNHELD: { re: RegExp; unless?: Template[]; covered?: (params: Record<strin
   { re: /\b(?:half|partial|scale (?:in|out)|pyramid\w*|re-?entry|second entry)\b/gi },
 ];
 
+/** Words just before a match that take it back, as in "remove the gap filter" or "no volume filter". */
+const UNSAID = /\b(?:remove|removing|drop|without|no|turn off|switch off|skip the|take out|get rid of)\s+(?:the\s+|any\s+)?(?:[a-z]+\s+)?$/i;
+
 export function notTested(words: string, template: Template, params: Record<string, unknown> = {}): string[] {
-  const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params)).flatMap((u) => [...words.matchAll(u.re)].map((m) => m[0].trim()));
+  const found = UNHELD.filter((u) => !u.unless?.includes(template) && !u.covered?.(params))
+    .flatMap((u) => [...words.matchAll(u.re)].filter((m) => !UNSAID.test(words.slice(Math.max(0, m.index - 40), m.index))).map((m) => m[0].trim()));
   return [...new Set(found.map((f) => f.toLowerCase()))].slice(0, 8);
 }
 

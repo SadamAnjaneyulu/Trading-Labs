@@ -43,7 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, type OptionSettings } from "./optionIdea";
+import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, withoutCard, type OptionSettings } from "./optionIdea";
 import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
@@ -850,11 +850,21 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
     .map((m) => ({ field: m === "the target" ? "params.target_r" : m === "how long the opening range is" ? "params.range_minutes" : "params.range_minutes", text: `Your words do not give ${m}.` }));
   if (settings.range_minutes && settings.signal_minutes && settings.range_minutes % settings.signal_minutes)
     problems.push({ field: "params.signal_minutes", text: "The break bars must divide the opening range." });
+  // Every setting must be one the test can read, or the card would show Run and then fail.
+  const checked = TOOL_SPECS.test_option_idea.input.safeParse(optionArgs({ underlying: settings.underlying, params: settings }));
+  if (!checked.success)
+    for (const issue of checked.error.issues) {
+      const k = String(issue.path[0] ?? "") as keyof OptionSettings;
+      const field = `params.${k}`;
+      if (!OPTION_SHOWN[k] || problems.some((p) => p.field === field)) continue;
+      problems.push({ field, text: `${OPTION_SHOWN[k]} needs a value the test can use.` });
+    }
   const unasked = Object.entries(from).filter(([, f]) => f.startsWith("filled")).map(([k]) => k.replaceAll("_", " "));
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
     rows: [...optionRows(settings, from), held.row],
-    notTested: [...notTested(words, "opening_range_breakout", { gap_filter: settings.gap_filter }), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
+    // The option test has its own gap and expiry day settings, so those words are on the card, not left out.
+    notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }).filter((x) => !/^(?:gaps?|expiry(?: days?)?|expiry days?)$/.test(x)), ...(held.note ? [held.note] : []), ...(unasked.length ? [`Not in your words, so the desk filled in: ${unasked.join(", ")}. Change any on the card before you run.`] : [])],
     fields: optionFields(settings), problems, edited: [...edited], changes: [],
     ...(ctx.pasted ? { pasted: ctx.pasted } : {}),
   };
