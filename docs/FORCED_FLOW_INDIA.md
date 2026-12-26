@@ -64,6 +64,48 @@ start in 2023; MSCI days are taken as the last NSE session of those months; no i
   from 1 Jan 2020. Sensex 1 minute: 535 full sessions from 1 Sep 2022.
 - 135 stock events on the list (Nifty 50: 10 in, 10 out; Nifty Next 50: 59 in, 56 out), before the 2019 drop.
 
-## Results
+## Results (Actions run 51954871950, 26 Dec 2026)
 
-Not run yet.
+**0 of 16 tries pass.** Same code and seed as run 51954511458, which printed the same table and then failed on its
+JSON line; placebo p values move by about 0.01 between the two because a set's order feeds the draws.
+
+| Try | Trades | Win rate | Profit factor | Sharpe | Return | Max drawdown | Trades a day | p | Holm p |
+|---|---|---|---|---|---|---|---|---|---|
+| F1 R1 N50_in | 8 | 37.5% | 0.69 | -0.08 | -4.0% | 12.5% | 0.008 | 0.8306 | 1.0000 |
+| F1 R1 N50_out | 8 | 37.5% | 1.19 | 0.05 | -0.7% | 15.7% | 0.008 | 0.3063 | 1.0000 |
+| F1 R1 NN50_in | 50 | 52.0% | 1.69 | 0.55 | 23.0% | 9.7% | 0.047 | 0.7491 | 1.0000 |
+| F1 R1 NN50_out | 48 | 45.8% | 0.89 | -0.04 | -3.2% | 12.6% | 0.045 | 0.0650 | 0.9435 |
+| F1 R2 N50_in | 8 | 62.5% | 2.26 | 0.31 | 6.7% | 7.6% | 0.008 | 0.0600 | 0.9435 |
+| F1 R2 N50_out | 8 | 87.5% | 10.18 | 0.99 | 22.0% | 3.8% | 0.008 | 0.0925 | 1.0000 |
+| F1 R2 NN50_in | 51 | 54.9% | 0.94 | -0.09 | -2.4% | 9.3% | 0.048 | 0.1589 | 1.0000 |
+| F1 R2 NN50_out | 48 | 58.3% | 2.81 | 1.23 | 25.0% | 3.5% | 0.045 | 0.0970 | 1.0000 |
+| F2 M1 NIFTYFUT | 118 | 57.6% | 1.43 | 0.44 | 37.9% | 22.0% | 0.048 | 0.0590 | 0.9435 |
+| F2 M2 NIFTYFUT | 475 | 51.2% | 1.08 | 0.16 | 10.1% | 31.1% | 0.194 | 0.0940 | 1.0000 |
+| F2 M1 SENSEX index | 26 | 69.2% | 1.87 | 0.74 | 11.4% | 11.0% | 0.049 | 0.1289 | 1.0000 |
+| F2 M2 SENSEX index | 107 | 57.9% | 1.36 | 0.78 | 9.1% | 4.7% | 0.200 | 0.0850 | 1.0000 |
+| F3 C1 NIFTY | 29 | 41.4% | 0.63 | -0.42 | -4.6% | 6.5% | 0.024 | 0.7852 | 1.0000 |
+| F3 C2 NIFTY | 29 | 41.4% | 0.84 | -0.17 | -2.7% | 9.9% | 0.024 | 0.4731 | 1.0000 |
+| F3 C1 SENSEX | 12 | 25.0% | 0.12 | -1.17 | -5.0% | 5.4% | 0.022 | 0.9986 | 1.0000 |
+| F3 C2 SENSEX | 12 | 25.0% | 0.46 | -0.66 | -4.5% | 7.3% | 0.022 | 0.9350 | 1.0000 |
+
+Sharpe is the book's daily Sharpe over the whole span, flat days included. F1 books share each review's capital
+equally among its trades. 41 stock events dropped: the 2019 reviews (no prices yet) and one BEL window with a bonus
+issue (a move over 35%, which shows that `prev_close` in this file is not always adjusted).
+
+What the numbers say:
+
+- **Riding the index funds into the change (F1 R1) does not pay.** Nifty 50 joiners lost 0.9% a trade net against
+  NIFTYBEES while the same stocks at random dates gained 5.0%: the move comes before the announcement, as the list
+  can be worked out from free float values. Nifty Next 50 joiners made 2.2% a trade, but their random windows made
+  4.3%: that is momentum in the stocks, not the flow.
+- **Fading the close after the funds trade (F1 R2) is the closest to a lead, and it is not proven.** Buying the stocks
+  the funds sold made 3.7% a trade on Nifty 50 exits (7 of 8 won, 6 reviews, review t 2.5) and 2.3% on Nifty Next 50
+  exits (48 trades, 10 reviews, review t 2.5), positive in both halves. Placebo p was 0.09 and 0.10, Holm p 1.0. This
+  was one of 16 tries; picking it now is selection.
+- **Month turn (F2) is weak.** Nifty futures, last session plus first three: 0.30% a trade net, p 0.059, first half
+  negative. The SIP day claim: 0.03% a trade net on Nifty futures. Sensex has only 26 months.
+- **Rebalance closes (F3) do not revert.** Fading the last half hour on MSCI and Nifty review days lost money on both
+  indices; the push on those closes carried into the next day slightly more often than on other days.
+
+What was not tested: physical settlement unwinds in stock F&O (no stock F&O stored), anchor lock in ends (no allotment
+dates), expiry day margin and settlement rules (only on held back days or too new).
