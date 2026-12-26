@@ -6,7 +6,7 @@ import { agentTools } from "../agentSchema";
 import type { WireMessage } from "../agentTokens";
 import { ownWords } from "../pasted";
 import { ruleSoFar } from "../research/setups";
-import { AGENT_TOOLS, guidesFor, type SkillId } from "./skills";
+import { AGENT_TOOLS, guidesFor, type SkillId, skillNotes } from "./skills";
 import type { ChatMessage } from "./types";
 
 /** The desk's research rules (RESEARCH_RULES in specs.ts) in a shorter form, plus how to work in this chat. */
@@ -56,11 +56,13 @@ export function opening(chat: ChatMessage[], now: Date, page?: string, lessons: 
   const where = page && PAGE_CONTEXT.has(page) ? ` The user is on the ${page} page of the app.` : "";
   const soFar = ruleSoFar(ownWords(chat));
   const guides = guidesFor(skills);
+  const notes = skillNotes(skills);
   const taught = lessons.length ? ` The user's earlier corrections on reading requests: ${lessons.map((l) => `"${l}"`).join(" ")}` : "";
   // The long part never changes, so providers can reuse it. What changes comes after it.
   return [
     { role: "system", content: system },
     { role: "system", content: `Today is ${now.toISOString().slice(0, 10)} (UTC). Work out periods such as "the past year" from it.${where}${soFar ? ` ${soFar}` : ""}${taught}${guides ? ` ${guides}` : ""}${earlier ? ` ${earlier}` : ""}` },
+    ...(notes ? [{ role: "system" as const, content: notes }] : []),
     ...chat,
   ];
 }
