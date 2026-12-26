@@ -89,7 +89,9 @@ def _num(row, key):
     return float(v) if v is not None else math.nan
 
 
-def features(dates: list, people: dict, pairs: list) -> tuple[np.ndarray, list]:
+def features(dates: list, people: dict, pairs: list, empty_is_zero: bool = False) -> tuple[np.ndarray, list]:
+    """`empty_is_zero` (participant_combo.py's repair only): a participant holding nothing in a pair has a net share
+    of 0, not a missing one."""
     oi, vol = people["oi"], people["volume"]
     cols, names = [], []
     near = np.array([False] + [(dates[i] - dates[i - 1]).days <= FAR for i in range(1, len(dates))])
@@ -99,7 +101,8 @@ def features(dates: list, people: dict, pairs: list) -> tuple[np.ndarray, list]:
                 label = lo.replace("_long", "").replace("long", "")
                 L = np.array([_num(oi.get(d, {}).get(who), lo) for d in dates])
                 S = np.array([_num(oi.get(d, {}).get(who), sh) for d in dates])
-                net = np.where(L + S > 0, (L - S) / (L + S), np.nan)
+                net = np.where(L + S > 0, (L - S) / (L + S), 0.0 if empty_is_zero else np.nan)
+                net = np.where(np.isfinite(L) & np.isfinite(S), net, np.nan)
                 chg = np.r_[np.nan, net[1:] - net[:-1]]
                 cols += [net, np.where(near, chg, np.nan)]
                 names += [f"{who} oi net {label}", f"{who} oi net change {label}"]
@@ -107,7 +110,8 @@ def features(dates: list, people: dict, pairs: list) -> tuple[np.ndarray, list]:
                 vS = np.array([_num(vol.get(d, {}).get(who), sh) for d in dates])
                 tL = np.array([_num(vol.get(d, {}).get("TOTAL"), lo) for d in dates])
                 tS = np.array([_num(vol.get(d, {}).get("TOTAL"), sh) for d in dates])
-                cols += [np.where(vL + vS > 0, (vL - vS) / (vL + vS), np.nan),
+                vnet = np.where(vL + vS > 0, (vL - vS) / (vL + vS), 0.0 if empty_is_zero else np.nan)
+                cols += [np.where(np.isfinite(vL) & np.isfinite(vS), vnet, np.nan),
                          np.where(tL + tS > 0, (vL + vS) / (tL + tS), np.nan)]
                 names += [f"{who} volume net {label}", f"{who} volume share {label}"]
     X = np.column_stack(cols)

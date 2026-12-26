@@ -57,6 +57,8 @@ def test_loader_keeps_only_the_nearest_expiry_after_each_day(tmp_path):
     got = pc.load_options(lake, "NIFTY", [(date(2020, 1, 1), date(2020, 12, 31))])
     assert list(got[d1]) == [date(2020, 3, 5)]
     assert list(got[d2]) == [date(2020, 3, 12)]            # the expiring contract is not used on its own day
+    both = pc.load_options(lake, "NIFTY", [(date(2020, 1, 1), date(2020, 12, 31))], keep=2)
+    assert list(both[d1]) == [date(2020, 3, 5), date(2020, 3, 12)]
 
 
 def test_a_planted_lead_in_one_family_is_found():
@@ -79,3 +81,20 @@ def test_a_planted_lead_in_one_family_is_found():
     assert res["NIFTY | open to close | S | logistic regression"]["AUC"] > 0.75
     assert res["NIFTY | open to close | P | logistic regression"]["AUC"] < 0.6
     assert len(pc.COMBOS) == 15
+
+
+def test_repair_reads_the_same_expiry_on_the_day_before_and_zero_for_no_position():
+    d0, d1 = date(2020, 3, 4), date(2020, 3, 5)
+    e0, e1 = date(2020, 3, 5), date(2020, 3, 12)
+    ch = lambda pe: {("CE", 100.0): (2.0, 10.0, 0.0), ("PE", 100.0): (2.0, pe, 0.0)}
+    opts = {d0: {e0: ch(10.0), e1: ch(20.0)}, d1: {e1: ch(40.0)}}
+    bars = {d: {e1: (100.0, 101.0, 99.0, 100.0)} for d in (d0, d1)}
+    old = pc.option_family([d0, d1], bars, opts)
+    new = pc.option_family([d0, d1], bars, opts, repaired=True)
+    j = pc.O_NAMES.index("log put call oi change")
+    assert math.isnan(old[1, j])
+    assert math.isclose(new[1, j], math.log(4.0) - math.log(2.0))
+    people = {"oi": {d: {w: {"a_long": 0.0, "a_short": 0.0} for w in pm.WHO + ("TOTAL",)} for d in (d0, d1)},
+              "volume": {d: {w: {"a_long": 1.0, "a_short": 1.0} for w in pm.WHO + ("TOTAL",)} for d in (d0, d1)}}
+    X, _ = pm.features([d0, d1], people, [("a_long", "a_short")], empty_is_zero=True)
+    assert X.shape[1] > 0 and np.isfinite(X[0]).sum() >= 3

@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
   # Runs once when this file lands on the study branch, after the rules are committed.
   # Second push: after run 51959305235, counts of missing inputs only. Scores nothing.
+  # Third push: the repaired run the owner asked for (rules in the module header).
   push:
     branches: [study/participant-leads]
     paths: [.github/workflows/participant-combo.yml]
@@ -32,7 +33,7 @@ jobs:
       - run: pip install -r services/engine/requirements-dev.txt
       - name: Tests before any day is scored
         run: python -m pytest -q services/engine/tests/test_participant_study.py services/engine/tests/test_participant_ml.py services/engine/tests/test_participant_combo.py
-      - run: python -m engine.participant_combo coverage
+      - run: python -m engine.participant_combo repaired participant_combo.json
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: participant-combo, path: participant_combo.json, if-no-files-found: ignore }

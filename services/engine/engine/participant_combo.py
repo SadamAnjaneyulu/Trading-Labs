@@ -46,6 +46,14 @@ Pass     as participant_ml.py: AUC above 0.5 in both halves, accuracy above alwa
 What adds value (information, not a pass mark): for each family, the mean AUC of the tries that hold it against
          the tries that do not, over the same models, targets and indices.
 
+Repair   (26 Dec 2026, after run 51959305235 scored only about 300 days and the owner said "Repair and rerun")
+         Two fixes, nothing else changes: (1) the option chain is kept for each day's two nearest expiries after it,
+         so the 1 session changes of the put call ratio and straddle read the same expiry on the day before also
+         when the weekly expiry switches; (2) a participant holding nothing in a pair (DII in index calls in 2023
+         and 2024) has a net share of 0, not a missing one. The same 240 tries run again and count as new tries:
+         Holm over the 240 plus 403 earlier (163 before, the first 240).
+         Run: python -m engine.participant_combo repaired OUTPUT.json
+
 Prints counts, rates and scores only. Run: python -m engine.participant_combo OUTPUT.json
 """
 from __future__ import annotations
@@ -82,9 +90,9 @@ def _parquet(lake: Lake, key: str, columns: list[str], filters: list) -> list[di
 
 
 # ------------------------------------------------------------------ O: option writers
-def load_options(lake: Lake, symbol: str, spans) -> dict:
+def load_options(lake: Lake, symbol: str, spans, keep: int = 1) -> dict:
     """{day: {expiry: {(right, strike): (close, oi, change_in_oi)}}}, for each day only its nearest expiry after it
-    (all that the family uses), read a year at a time to keep memory small."""
+    (all that the family uses; `keep` 2 also keeps the next one, for the repair), read a year at a time."""
     import pyarrow as pa
     out: dict = {}
     cols = ["session_date", "expiry", "option_type", "strike", "close", "open_interest", "change_in_oi"]
@@ -112,15 +120,16 @@ def load_options(lake: Lake, symbol: str, spans) -> dict:
             cut = np.flatnonzero(np.diff(day)) + 1
             for s0, s1 in zip(np.r_[0, cut], np.r_[cut, len(day)]):
                 d = int(day[s0])
-                later = np.flatnonzero(exp[s0:s1] > d)
-                if not len(later):
-                    continue
-                e = int(exp[s0 + later[0]])
-                rows = np.arange(s0, s1)[exp[s0:s1] == e]
-                chain = {(str(right[i]), float(vals["strike"][i])): (float(vals["close"][i]), float(vals["open_interest"][i]),
-                                                                     float(vals["change_in_oi"][i]))
-                         for i in rows if vals["strike"][i] > 0}
-                out[epoch + timedelta(days=d)] = {epoch + timedelta(days=e): chain}
+                ahead = sorted({int(x) for x in exp[s0:s1] if x > d})[:keep]
+                day_chains = {}
+                for e in ahead:
+                    rows = np.arange(s0, s1)[exp[s0:s1] == e]
+                    day_chains[epoch + timedelta(days=e)] = {
+                        (str(right[i]), float(vals["strike"][i])): (float(vals["close"][i]), float(vals["open_interest"][i]),
+                                                                    float(vals["change_in_oi"][i]))
+                        for i in rows if vals["strike"][i] > 0}
+                if day_chains:
+                    out[epoch + timedelta(days=d)] = day_chains
     return out
 
 
@@ -164,7 +173,7 @@ def _chain_numbers(chain: dict, F: float) -> dict:
     return out
 
 
-def option_family(dates: list, bars: dict, opts: dict) -> np.ndarray:
+def option_family(dates: list, bars: dict, opts: dict, repaired: bool = False) -> np.ndarray:
     rows, prev = [], {}
     for i, d in enumerate(dates):
         k, ok = _key(bars, d)
@@ -172,16 +181,21 @@ def option_family(dates: list, bars: dict, opts: dict) -> np.ndarray:
         chains = opts.get(d, {})
         ahead = sorted(e for e in chains if e > d)
         v = dict.fromkeys(O_NAMES, math.nan)
+        today = {}
         if bar and ahead:
             e = ahead[0]
             v |= _chain_numbers(chains[e], bar[3])
+            today = {e: v}
             old = prev.get(e)
+            if repaired and old is None and i > 0 and (d - dates[i - 1]).days <= FAR:
+                pbar = bars.get(dates[i - 1], {}).get(k)
+                pch = opts.get(dates[i - 1], {}).get(e)
+                if pbar and pch:
+                    old = _chain_numbers(pch, pbar[3])          # the same expiry, read on the day before
             if old and i > 0 and (d - dates[i - 1]).days <= FAR:
                 v["log put call oi change"] = v["log put call oi"] - old["log put call oi"]
                 v["straddle change"] = v["straddle"] - old["straddle"]
-            prev = {e: v}
-        else:
-            prev = {}
+        prev = today
         rows.append([v[n] for n in O_NAMES])
     return np.array(rows, dtype=float)
 
@@ -299,10 +313,10 @@ def stock_family(dates: list, eq: dict, symbols, index_ret1: np.ndarray, index_r
 
 
 # ------------------------------------------------------------------ the run
-def build(lake: Lake, spans):
+def build(lake: Lake, spans, repaired: bool = False):
     people, pairs = pm.load_people(lake, spans)
     dates = sorted(d for d, rows in people["oi"].items() if all(w in rows for w in WHO))
-    P, pnames = pm.features(dates, people, pairs)
+    P, pnames = pm.features(dates, people, pairs, empty_is_zero=repaired)
     fams, T, info = {}, {}, {"participant inputs": len(pnames)}
     late = [(max(a, LATE), b) for a, b in spans if b >= LATE]
     eq = load_equity(lake, set(STOCKS["NIFTY"]) | set(STOCKS["BANKNIFTY"]), late)
@@ -311,7 +325,7 @@ def build(lake: Lake, spans):
         bars = load_futures(lake, name, spans)
         T[name] = pm.targets(dates, bars)
         I = index_family(dates, bars, futures_oi(lake, name, spans))
-        O = option_family(dates, bars, load_options(lake, name, late))
+        O = option_family(dates, bars, load_options(lake, name, late, 2 if repaired else 1), repaired)
         S, snames = stock_family(dates, eq, STOCKS[name], I[:, 0], I[:, 1])
         fams[name] = {"P": P, "O": O, "I": I, "S": S}
         info[name] = {"inputs": {"P": P.shape[1], "O": O.shape[1], "I": I.shape[1], "S": S.shape[1]},
@@ -357,14 +371,15 @@ def value(res: dict) -> dict:
     return out
 
 
-def study(lake: Lake) -> dict:
-    dates, fams, T, info = build(lake, (DEV,))
+def study(lake: Lake, repaired: bool = False) -> dict:
+    earlier = EARLIER_TRIES + (240 if repaired else 0)
+    dates, fams, T, info = build(lake, (DEV,), repaired)
     dev = run(dates, fams, T, np.ones(len(dates), bool))
-    pm.mark(dev, EARLIER_TRIES)
-    out = {"days": len(dates), **info, "tries": len(dev), "earlier tries counted": EARLIER_TRIES,
+    pm.mark(dev, earlier)
+    out = {"repaired": repaired, "days": len(dates), **info, "tries": len(dev), "earlier tries counted": earlier,
            "dev passes": [k for k, r in dev.items() if r["passes"]], "what adds value": value(dev), "dev": dev}
     if out["dev passes"]:
-        dates, fams, T, _ = build(lake, (DEV, NEW))
+        dates, fams, T, _ = build(lake, (DEV, NEW), repaired)
         d = np.array(dates)
         first = int(np.searchsorted(d, NEW[0])) + NEW_WARM
         new = run(dates, fams, T, d >= dates[min(first, len(dates) - 1)], first, set(out["dev passes"]))
@@ -396,7 +411,9 @@ def main(argv: list[str]) -> None:
     if argv and argv[0] == "coverage":
         print(json.dumps(clean(coverage(Lake.from_env())), indent=1))
         return
-    result = clean(study(Lake.from_env()))
+    repaired = bool(argv) and argv[0] == "repaired"
+    argv = argv[1:] if repaired else argv
+    result = clean(study(Lake.from_env(), repaired))
     with open(argv[0], "w") as f:
         json.dump(result, f, indent=1)
     print(json.dumps({k: v for k, v in result.items() if k not in ("dev", "new")}, indent=1))
