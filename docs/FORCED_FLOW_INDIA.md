@@ -123,3 +123,20 @@ Fixed before any held back day was read. The rule is the lead from the built on 
   sessions from any of the four reviews.
 - Pass: placebo p below 0.05 and mean net return a trade above 0. One try, so no Holm step.
 - Note: from 3 Aug 2026 F&O stocks close by an auction, so the Sep 2026 review closes under a new mechanism.
+
+### Exam result (Actions run 51955973032, 26 Dec 2026)
+
+**Passed, thinly.** Held back days 18 Nov 2024 to 24 Dec 2026, 24 stocks, none dropped. The parsed press releases
+matched the fixed list for every exit.
+
+| Try | Trades | Win rate | Profit factor | Sharpe | Return | Max drawdown | Trades a day | p |
+|---|---|---|---|---|---|---|---|---|
+| EXAM R2 OUT | 24 | 62.5% | 2.46 | 0.57 | 3.4% | 2.7% | 0.064 | 0.033 |
+
+- Mean net return 0.89% a trade against NIFTYBEES; the placebo mean was minus 0.60%.
+- By review: Mar 2025 plus 2.4% (7 stocks), Sep 2025 plus 0.4% (5), Mar 2026 minus 0.7% (6), Sep 2026 plus 1.1% (6).
+  With only 4 reviews, the review level t is 1.29, which on its own would not pass.
+- The edge is smaller than on the built on days (2.3% to 3.7% a trade), as expected after picking the best of 16.
+- The held back days are now spent for this rule: any change to it needs new reviews (next: March 2027).
+
+Status: a paper trading candidate, not a deployable strategy.
