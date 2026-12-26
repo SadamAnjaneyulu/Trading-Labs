@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { ACCOUNTS, CHECKED, FIRMS } from "./catalog";
-import { difference, pageNumbers } from "./pageNumbers";
+import { ACCOUNTS, CHECKED, FIRMS, HOUR_PAGES } from "./catalog";
+import { difference, isTime, pageNumbers } from "./pageNumbers";
 import { catalogValue, type RuleValue } from "./overrides";
 import { decide, readValue, tables, type Field, type Table } from "./reader";
 import { SPECS } from "./specs";
@@ -19,7 +19,7 @@ async function read(url: string): Promise<{ numbers: string[]; html: string } | 
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(15_000), headers: { "user-agent": "rule-page-check", accept: "text/html" } });
     if (!res.ok) return { error: `The site answered ${res.status}` };
     const html = (await res.text()).slice(0, 3_000_000);
-    const numbers = pageNumbers(html);
+    const numbers = pageNumbers(html, HOUR_PAGES.has(url));
     return numbers.length < FEWEST ? { error: "No rule numbers could be read from the page" } : { numbers, html };
   } catch {
     return { error: "The page could not be reached" };
@@ -35,8 +35,10 @@ async function checkOne(url: string, now: Date) {
     return;
   }
   const old = (before?.numbers ?? []) as string[];
-  const added = old.length ? difference(got.numbers, old) : [];
-  const removed = old.length ? difference(old, got.numbers) : [];
+  // A page stored before its clock times were collected has nothing to compare them with.
+  const comparable = old.some(isTime) ? got.numbers : got.numbers.filter((n) => !isTime(n));
+  const added = old.length ? difference(comparable, old) : [];
+  const removed = old.length ? difference(old, comparable) : [];
   const changed = added.length > 0 || removed.length > 0;
   await db.rulePage.upsert({
     where: { url },

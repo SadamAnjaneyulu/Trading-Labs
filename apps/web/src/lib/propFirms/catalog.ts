@@ -66,6 +66,8 @@ const HOURS: Record<string, [string, string]> = {
   earn2trade: ["15:50", "https://help.earn2trade.com/en/articles/3224526-are-there-any-restrictions-on-when-i-can-trade-in-my-evaluation-account"],
 };
 
+export const HOUR_PAGES: ReadonlySet<string> = new Set(Object.values(HOURS).map(([, page]) => page));
+
 const LISTED: Omit<Firm, "flatBy">[] = [
   {
     id: "topstep", name: "Topstep", india: INDIA + " Payouts outside the US go by wire, $30 each.",
