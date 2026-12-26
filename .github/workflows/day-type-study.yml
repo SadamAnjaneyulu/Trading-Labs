@@ -1,0 +1,42 @@
+name: Day type study
+
+# Can the rest of the day's shape (trend, middle, come back) be told at 09:15 or 09:45? Reads stored NIFTY, BANKNIFTY,
+# SENSEX bars, India VIX, ES, NSE F&O and participant files and BTC from Binance; writes nothing to the lake and prints
+# counts, rates and scores only. The rules are fixed in services/engine/engine/day_type_study.py.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage: { description: "dev or new", required: true, default: dev }
+  # Runs once when this file lands on the study branch, after the rules are committed.
+  push:
+    branches: [study/day-type]
+    paths: [.github/workflows/day-type-study.yml]
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      STAGE: ${{ inputs.stage || 'dev' }}
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      GROWW_API_KEY: ${{ secrets.GROWW_API_KEY }}
+      GROWW_API_SECRET: ${{ secrets.GROWW_API_SECRET }}
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - run: python -m engine.day_type_study "$STAGE" day_type_study.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: day-type-study, path: day_type_study.json, if-no-files-found: ignore }
