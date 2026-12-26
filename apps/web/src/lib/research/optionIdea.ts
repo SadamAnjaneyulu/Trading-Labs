@@ -30,6 +30,21 @@ export const OPTION_LOT: Record<OptionSettings["underlying"], number> = { NIFTY:
 export const OPTION_BUY = /\b(?:buy|buying|long)\b[^.\n]{0,40}\b(?:calls?|puts?|ce|pe)\b|\b(?:calls?|puts?|ce|pe)\b[^.\n]{0,20}\b(?:buy|buying)\b/i;
 const NOT_THIS = /\b(?:sell|selling|short|write|writing)\b[^.\n]{0,30}\b(?:calls?|puts?|ce|pe|options?|straddles?|strangles?)\b|straddle|strangle|condor|butterfly|spread|\botm\b|\bitm\b|\d{4,6}\s*(?:ce|pe)\b/i;
 
+/** Selling an option: the option test only buys. */
+const SELLS = /\b(?:sell|selling|sold|short|shorting|write|writing)\b[^.\n]{0,30}\b(?:calls?|puts?|ce|pe|options?|straddles?|strangles?)\b/i;
+
+/**
+ * Which option trade the user asked for last: their newest line that names one decides, so "now sell the call
+ * instead" after a buy is a sell, and a pasted card's Trade row is a buy. Null when no line names one. Pure.
+ */
+export function lastOptionAsk(words: string): "buy" | "sell" | null {
+  for (const line of words.split("\n").reverse()) {
+    if (SELLS.test(line)) return "sell";
+    if (OPTION_BUY.test(line)) return "buy";
+  }
+  return null;
+}
+
 /** Whether the words ask for the one option trade this tool can test. */
 export const optionBuyAsked = (words: string) => OPTION_BUY.test(words) && !NOT_THIS.test(words);
 

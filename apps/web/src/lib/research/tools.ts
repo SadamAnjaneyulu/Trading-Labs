@@ -43,7 +43,7 @@ import { runCodeIdea, STRESS_MULTIPLE } from "./ideaCode";
 import { tradeStats, type ListedTrade } from "./tradeStats";
 import { EXAMPLES, exampleByName } from "./examples";
 import { scheduleDrain } from "./jobs";
-import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, withoutCard, tradeEdit, OTHER_INDEX, type OptionSettings } from "./optionIdea";
+import { OPTION_KEYS, OPTION_LOT, optionBuyAsked, optionFields, optionRows, optionSettings, OPTION_SHOWN, lastOptionAsk, withoutCard, tradeEdit, OTHER_INDEX, type OptionSettings } from "./optionIdea";
 import { ALL_SHARES_SERIES, readUniverse, startUniverse, UNIVERSE_LABEL, universeTries } from "./universe";
 import { ALL_STOCKS, universeSummary } from "./universeTypes";
 
@@ -80,6 +80,7 @@ const ASKING = "Not run yet: a rule was still missing.";
 const RETRYING = "Not run yet: the agent filled a setting wrongly and was told to fix it.";
 /** Tools whose result the user would read as their own trade. An option trade run on the index is another trade. */
 const TESTS_A_RULE = new Set(["test_idea", "run_backtest", "validate_strategy", "run_python_strategy", "train_ml_model", "start_bulk_backtest"]);
+const OPTION_SELL = "Nothing ran. The user's newest option trade sells options, and the option test only buys the at the money call or put. Say plainly that selling cannot be backtested yet. Do not draft or run the buy instead.";
 const NO_OPTIONS = 'Nothing ran. The user asked about an option trade. Buying the at the money call or put on a NIFTY or BANKNIFTY opening range break is tested with test_option_idea: call it. Other option trades (selling, spreads, straddles, strikes away from the money) cannot be backtested yet: say so, and if their entry and exit can be read on the index itself, offer that test and ask them to reply "test it on the index". Never run it as if it were the option trade.';
 /** A result of another chat. The page offers the user a button to open it. */
 export class ClosedRunError extends ToolInputError {
@@ -865,10 +866,16 @@ async function optionCard(ctx: ToolContext, sent: unknown): Promise<ToolResult> 
       if (!OPTION_SHOWN[k] || problems.some((p) => p.field === field)) continue;
       problems.push({ field, text: `${OPTION_SHOWN[k]} needs a value the test can use.` });
     }
+  // The same rule run again gives the same numbers: the card says so before Run, so a repeat is never taken for a new test.
+  const before = checked.success && lock ? await (async () => db.searchRun.findFirst({
+    where: { userId: ctx.userId, label: { startsWith: "Option test: " }, grid: { equals: { ...checked.data, lot: OPTION_LOT[settings.underlying], held_back_from: lock, read_held_back: false } } },
+    orderBy: { createdAt: "desc" }, select: { id: true, createdAt: true },
+  }))().catch(() => null) : null;
+  const ranBefore = before ? [{ label: "Ran before", value: `these exact settings ran as run ${before.id} on ${before.createdAt.toISOString().slice(0, 10)}, so running them again gives the same result`, from: "the desk's run list" }] : [];
   const unasked = Object.entries(from).filter(([, f]) => f.startsWith("filled")).map(([k]) => k.replaceAll("_", " "));
   const data: Card = {
     kind: "card", id: ctx.cardId ?? randomUUID(), tool: "test_option_idea", args: { underlying: settings.underlying, params: settings }, words: ctx.words ?? "",
-    rows: [...optionRows(settings, from), held.row],
+    rows: [...optionRows(settings, from), held.row, ...ranBefore],
     // A pasted card's own labels, such as Gap and On an expiry day, are not conditions the user asked for.
     // Words typed into the pasted Trade or Stop row are never read as settings, so each is named as not tested.
     notTested: [...notTested(withoutCard(words), "opening_range_breakout", { gap_filter: settings.gap_filter }),
@@ -902,6 +909,9 @@ async function runNamed(ctx: ToolContext, slot: Slot, name: ToolName, args: unkn
   const asked = name === "submit_job" ? String((args as { tool?: unknown } | null)?.tool) : name;
   if (ctx.via === "agent" && TESTS_A_RULE.has(asked) && optionsAsked(ctx.words ?? ""))
     throw new ToolInputError(NO_OPTIONS, optionBuyAsked(ctx.words ?? "") ? "Not run yet: this is an option buy, which the option test runs." : "Not run: only buying the at the money call or put on an opening range break can be backtested on options so far.");
+  // A later ask to sell options is not the buy the option test runs: drafting a buy then would test the old idea again.
+  if (ctx.via === "agent" && name === "test_option_idea" && lastOptionAsk(`${ctx.pasted ?? ""}\n${ctx.words ?? ""}`) === "sell")
+    throw new ToolInputError(OPTION_SELL, "Not run: selling options cannot be backtested yet. Only buying the at the money call or put on an opening range break can.");
   if (ctx.draft && name === "test_option_idea") return optionCard(ctx, args);
   if (ctx.draft && name === "test_idea" && !ALL_STOCKS.test(String((args as { symbol?: unknown } | null)?.symbol ?? ""))) return ideaCard(ctx, args);
   if (ctx.draft && AI_MADE.has(name)) return aiCard(ctx, name as CardTool, parse(name, args));

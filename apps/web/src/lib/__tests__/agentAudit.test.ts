@@ -10,6 +10,7 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 import type { Card } from "../card";
 import { cardFromWords, deskRoute, PASTED_CARD_READ } from "../agent/desk";
 import { foundGaps } from "../agent/review";
+import { lastOptionAsk } from "../research/optionIdea";
 import { datesSaid, heldBackAsked } from "../draft";
 import { chatAccess } from "../runAccess";
 import { notTested } from "../card";
@@ -169,5 +170,28 @@ describe("audit D: the route and the second reader", () => {
   it("D4 the second reader still keeps a real request typed after the card", () => {
     const c = { ...card, words: `${PASTED_CARD}\nonly on mondays` };
     expect(foundGaps(JSON.stringify({ missing: ["only on mondays"] }), c)).toEqual(["only on mondays"]);
+  });
+});
+
+describe("audit E: the three same results of 26 Dec", () => {
+  const SELL = "What we do selling insterd of buying I mean sell call when downside breakout and vice versa";
+  it("E1 a later ask to sell is a sell, though the buy came first", () => {
+    expect(lastOptionAsk([OPTION, SELL, "Yes you are correct A and B go ahead"].join("\n"))).toBe("sell");
+    expect(lastOptionAsk(OPTION)).toBe("buy");
+  });
+  it("E2 the sell is refused, not drafted as the old buy", async () => {
+    await expect(runTool(chat(OPTION, SELL, "Yes you are correct A and B go ahead"), "test_option_idea", {})).rejects.toMatchObject({ say: expect.stringMatching(/selling options cannot be backtested/) });
+  });
+  it("E3 a card pasted after the sell is a buy again", async () => expect(canRun(await run(SELL, PASTED_CARD))).toBe(true));
+  it("E4 the same settings run before are named on the card", async () => {
+    h.db.searchRun = { findFirst: vi.fn(async () => ({ id: "cmy3vjqzt0001js08o71bdiuf", createdAt: new Date("2026-12-26T03:43:17Z") })) };
+    const c = await run(PASTED_CARD);
+    expect(row(c, "Ran before")).toMatch(/cmy3vjqzt0001js08o71bdiuf on 2026-12-26/);
+    const where = ((h.db.searchRun as { findFirst: ReturnType<typeof vi.fn> }).findFirst).mock.calls[0][0].where;
+    expect(where.grid.equals).toMatchObject({ range_minutes: 5, window_minutes: 60, target_r: 1.5, gap_filter: "none", held_back_from: "2024-11-18", lot: 65 });
+  });
+  it("E5 a new setting is a new test", async () => {
+    h.db.searchRun = { findFirst: vi.fn(async () => null) };
+    expect(row(await run(PASTED_CARD), "Ran before")).toBeUndefined();
   });
 });
