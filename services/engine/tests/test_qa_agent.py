@@ -129,3 +129,35 @@ def test_load_file_names_the_columns_it_has(ws):
     msg = qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", columns=["date"])
     assert "No column date" in msg and "client_type" in msg
     assert "Loaded 1 rows" in qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", {"client_type": "FII"})
+
+
+def test_numbers_must_come_from_code_that_ran():
+    u = qa_agent.unbacked_numbers
+    printed = ["0.000197\n0.0029297", "152 0.539474 0.378852", "-16.568%"]
+    assert u("Average change 0.02%, standard deviation 0.29%", printed) == []
+    assert u("Average change 0.000197%", printed) == ["0.000197%"]          # a fraction passed off as a percent
+    assert u("152 trades, 53.95% won, 37.89% return, drawdown -16.57% on 2026-01-02 at 12:30 pm", printed) == []
+    assert u("The average change was 0.31%", printed) == ["0.31%"]
+    assert u("Over the last 5 sessions, in 2025", []) == []                   # small counts and years are left alone
+
+
+def test_an_answer_with_numbers_no_code_printed_is_sent_back(ws, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    seen = []
+
+    def script(messages, info):
+        retries = [p for m in messages for p in getattr(m, "parts", []) if p.part_kind == "retry-prompt"]
+        seen.append(len(retries))
+        return ModelResponse(parts=[TextPart("The average change is 0.31%.")])
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    res = qa_agent.ask([{"role": "user", "content": "Average Nifty change?"}], {}, model=FunctionModel(script))
+    assert not res["ok"] and "did not come from code" in res["error"]
+    assert len(seen) >= 2                                                        # it was told and asked again
+
+
+def test_code_before_any_load_is_told_to_load_first(ws):
+    msg = qa_agent.tool_run_python(ws, "print(data('nifty').close.mean())")
+    assert "call load_bars" in msg and ws.steps[-1]["ok"] is False

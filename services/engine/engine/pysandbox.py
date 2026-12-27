@@ -64,7 +64,13 @@ _cache = {}
 def data(name):
     """The DataFrame loaded under this name."""
     if name not in _files:
-        raise KeyError(f"no data named {name!r}; loaded: {sorted(_files)}")
+        same = [n for n in _files if n.lower() == str(name).lower()]
+        if len(same) == 1:
+            name = same[0]
+        elif not _files:
+            raise KeyError(f"no data named {name!r}: nothing is loaded in this message. Call load_bars or load_file first.")
+        else:
+            raise KeyError(f"no data named {name!r}; loaded: {sorted(_files)}")
     if name not in _cache:
         _cache[name] = pd.read_parquet(_files[name])
     return _cache[name].copy()

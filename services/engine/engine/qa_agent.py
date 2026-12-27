@@ -26,7 +26,7 @@ import io
 
 import pandas as pd
 import pyarrow.parquet as pq
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
 
 from . import pysandbox
 from .lake import Lake, LakeError, TIMEFRAMES
@@ -62,14 +62,19 @@ How to answer:
    Examples: "logarithms month by month" can mean monthly log returns, ln(close / previous close), or the log of
    each month's close, so ask "Do you mean monthly log returns or the log of each month's closing level?";
    "volatility" with no window needs one. Do not pick for the user. If only the period is missing, use all stored
-   data and name the range. A follow up such as "after that, day by day in a week" keeps the meaning the user chose
+   data and name the range: a question about a time of day ("from 12:30 to 1:30") is about every stored day,
+   never only today. Times the user gives are India time for nse and bse and New York time for cme.
+   "How does X behave" over a window needs no question: answer with the average change and its standard
+   deviation in percent, the share of up days, and buying at the start and selling at the end (total trades,
+   win rate, profit factor, Sharpe, return, max drawdown, trades per day, no costs unless given, and say so). A follow up such as "after that, day by day in a week" keeps the meaning the user chose
    before: by weekday means grouped by Monday to Friday.
 4. Before you say data is missing, call list_data and say which dates are stored.
 5. Any daily question (returns, gaps, ranges, drawdowns, sessions) uses load_bars with daily=true, which keeps
    exchange hours only. In nse and bse 1m bars the 03:30 UTC bar is the pre open and repeats the previous close, and
    bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
-6. A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
+6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
+   A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
    profit factor, Sharpe, return, max drawdown and trades per day.
 7. Before answering, check each number makes sense for what it is: a correlation lies between -1 and 1, a share
    of days between 0% and 100%, a daily index move is rarely above 10%. If not, find the mistake and run again.
@@ -89,6 +94,9 @@ class Workspace:
     names: list[str] = field(default_factory=list)
     steps: list[dict] = field(default_factory=list)
     lake: Lake | None = None
+    # What successful tool calls printed in this message: the only place an answer's numbers may come from.
+    printed: list[str] = field(default_factory=list)
+    asked: str = ""
 
     def get_lake(self) -> Lake:
         if self.lake is None:
@@ -174,7 +182,9 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
         df = daily_bars(df, market)
     _save(ws, name, df)
     ws.step("load_bars", args, True, {"rows": len(df)})
-    return _summary(df, name)
+    out = _summary(df, name)
+    ws.printed.append(out)
+    return out
 
 
 def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | list[str]] | None = None,
@@ -202,13 +212,21 @@ def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | 
         return f"That is {len(df):,} rows, more than {MAX_ROWS:,}. Add filters."
     _save(ws, name, df.reset_index(drop=True))
     ws.step("load_file", args, True, {"rows": len(df)})
-    return _summary(df, name)
+    out = _summary(df, name)
+    ws.printed.append(out)
+    return out
 
 
 def tool_run_python(ws: Workspace, code: str) -> str:
+    if not ws.names and "data(" in code:
+        msg = "Nothing is loaded in this message yet. Data from earlier messages is gone: call load_bars or load_file first."
+        ws.step("run_python", {"code": code}, False, {"code": code, "output": msg}, msg)
+        return msg
     res = pysandbox.run(code, ws.folder, ws.names)
     ws.step("run_python", {"code": code}, res["ok"], {"code": code, "output": res["output"]},
             None if res["ok"] else res["output"][-300:])
+    if res["ok"]:
+        ws.printed.append(res["output"])
     return res["output"]
 
 
@@ -262,6 +280,45 @@ def _history(messages: list[dict]):
     return out
 
 
+_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|\b\d{1,2}:\d{2}(?:\s?[ap]\.?m\.?)?|\b\d{1,2}\s?[ap]\.?m\b", re.I)
+_NUM = re.compile(r"(?<![\w.])-?\d[\d,]*(?:\.\d+)?(\s?%)?")
+_LIST = re.compile(r"^\s*\d+[.)]\s", re.M)
+
+
+def _numbers(text: str) -> list[tuple[float, int, bool]]:
+    """(value, decimals, is a percent) of each number, leaving out dates, clock times and list markers."""
+    text = _LIST.sub(" ", _DATE.sub(" ", text))
+    out = []
+    for m in _NUM.finditer(text):
+        tok = m.group(0).replace(",", "").replace("%", "").strip()
+        out.append((float(tok), len(tok.split(".")[1]) if "." in tok else 0, bool(m.group(1))))
+    return out
+
+
+def unbacked_numbers(answer: str, printed: list[str], asked: str = "") -> list[str]:
+    """Numbers in the answer that no successful tool output of this message holds, allowing for rounding.
+
+    A percent in the answer matches a percent the code printed, or a printed fraction times 100, or a printed
+    plain number of at least 0.01. So a fraction such as 0.000197 cannot be passed off as 0.000197%. Whole
+    numbers below 100 and years are left alone: counts of days, windows and list numbers would give false alarms.
+    """
+    have = [(abs(v), pct) for t in printed + [asked] for v, _, pct in _numbers(t)]
+    bad = []
+    for v, d, pct in _numbers(answer):
+        a = abs(v)
+        if d == 0 and not pct and (a < 100 or 1900 <= a <= 2100):
+            continue
+        tol = 0.5 * 10 ** -d + 1e-12
+        close = lambda x: abs(x - a) <= tol  # noqa: E731
+        if pct:
+            ok = any((close(h) and (hp or h >= 0.01)) or (not hp and close(h * 100)) for h, hp in have)
+        else:
+            ok = any(close(h) for h, _ in have)
+        if not ok:
+            bad.append(f"{v:g}{'%' if pct else ''}")
+    return bad
+
+
 def _safe(tool: str, fn, ws: Workspace, *args) -> str:
     """A tool error goes back to the model as text, so it can fix its call, and never ends the answer."""
     try:
@@ -274,7 +331,16 @@ def _safe(tool: str, fn, ws: Workspace, *args) -> str:
 
 def make_agent(model, rules: list[str] | None = None):
     extra = ("\n\nStanding rules from the user:\n" + "\n".join(f"- {r}" for r in rules)) if rules else ""
-    agent = Agent(model, deps_type=Workspace, instructions=INSTRUCTIONS + extra, retries=2)
+    agent = Agent(model, deps_type=Workspace, instructions=INSTRUCTIONS + extra, retries={"tools": 3, "output": 3})
+
+    @agent.output_validator
+    def numbers_come_from_code(ctx: RunContext[Workspace], output: str) -> str:
+        bad = unbacked_numbers(output, ctx.deps.printed, ctx.deps.asked)
+        if bad:
+            raise ModelRetry(f"These numbers are not in any successful output of this message: {', '.join(bad[:8])}. "
+                             "Numbers from earlier messages or from failed code do not count. Load the data, run code "
+                             "that prints them, then answer; or answer without numbers and say what failed.")
+        return output
 
     @agent.tool
     def list_data(ctx: RunContext[Workspace], search: str = "") -> str:
@@ -333,7 +399,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         if model is None:
             return {"ok": False, "error": "No model key reached the engine. Set GEMINI_API_KEY or GROQ_API_KEY on the web project.", "steps": []}
     folder = Path(tempfile.mkdtemp(prefix="agent-"))
-    ws = Workspace(folder)
+    ws = Workspace(folder, asked=messages[-1]["content"])
     t0 = time.monotonic()
     try:
         from pydantic_ai.usage import UsageLimits
@@ -353,7 +419,11 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
     except asyncio.TimeoutError:
         return {"ok": False, "error": "The answer took longer than the time allowed. Ask for less data at once.", "steps": ws.steps}
     except Exception as e:  # a model or provider error: say it plainly, keep the steps
-        from pydantic_ai.exceptions import UsageLimitExceeded
+        from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
+        if isinstance(e, UnexpectedModelBehavior) and ("output" in type(e).__name__.lower() or "output" in str(e).lower()):
+            last = next((st.get("error") for st in reversed(ws.steps) if not st["ok"]), None)
+            return {"ok": False, "error": "I could not get a checked answer: the numbers the model gave did not come from code "
+                    "that ran." + (f" Last code error: {last}" if last else ""), "steps": ws.steps}
         if isinstance(e, UsageLimitExceeded):
             return {"ok": False, "error": "The agent used all its steps without an answer. Ask a narrower question.", "steps": ws.steps}
         parts = getattr(e, "exceptions", None) or [e]
