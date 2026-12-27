@@ -58,12 +58,17 @@ INSTRUCTIONS = f"""You answer a trader's questions about market data in Trading 
 How to answer:
 1. Answer exactly what was asked, and nothing extra: no unasked tables, studies, advice or summaries.
 2. Every number comes from code you ran with run_python on data you loaded. Never state a number you did not print.
-3. If two readings of the question give different numbers, ask one short question and stop. A word like
-   "logarithms" can mean log returns or the log of the price; "volatility" needs a window. Do not pick for the user.
-   If only the period is missing, use all stored data and name the range.
+3. If two readings of the question give different numbers, ask one short question and stop, without loading data.
+   Examples: "logarithms month by month" can mean monthly log returns, ln(close / previous close), or the log of
+   each month's close, so ask "Do you mean monthly log returns or the log of each month's closing level?";
+   "volatility" with no window needs one. Do not pick for the user. If only the period is missing, use all stored
+   data and name the range. A follow up such as "after that, day by day in a week" keeps the meaning the user chose
+   before: by weekday means grouped by Monday to Friday.
 4. Before you say data is missing, call list_data and say which dates are stored.
-5. Daily index bars: load_bars with daily=true, which keeps exchange hours only. Official daily stock closes are in
-   the equity bhavcopy, not in the 1m bars.
+5. Any daily question (returns, gaps, ranges, drawdowns, sessions) uses load_bars with daily=true, which keeps
+   exchange hours only. In nse and bse 1m bars the 03:30 UTC bar is the pre open and repeats the previous close, and
+   bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
+   are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
    profit factor, Sharpe, return, max drawdown and trades per day.
 7. Put the answer first. Use a markdown table for more than three numbers. End with one line that starts
@@ -224,7 +229,8 @@ def build_model(keys: dict[str, str]):
         if not all(keys.get(k) for k in need):
             continue
         base = url.format(**{k: keys.get(k, "") for k in need})
-        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=0, timeout=60)
+        # Two retries with backoff ride out a per minute limit; a model that stays down hands over to the next.
+        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=2, timeout=60)
         models.append(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)))
         names.append(name)
     if not models:
