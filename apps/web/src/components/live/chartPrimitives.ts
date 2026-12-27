@@ -151,7 +151,8 @@ export class Drawings extends Layer {
       c.font = "12px sans-serif";
       this.shape(c, d, at, width, height);
       if (on) {
-        for (const p of at) {
+        // A freehand stroke has many points; marking its two ends is enough to show it is chosen.
+        for (const p of d.tool === "brush" ? [at[0], at[at.length - 1]] : at) {
           c.beginPath(); c.arc(p.x, p.y, 4.5, 0, 2 * Math.PI);
           c.fillStyle = "#ffffff"; c.fill(); c.lineWidth = 1.6; c.stroke();
         }
@@ -179,6 +180,12 @@ export class Drawings extends Layer {
       c.font = "600 13px sans-serif";
       c.fillText(d.text ?? "", a.x, a.y);
     } else if (d.tool === "trend") line(a, b);
+    else if (d.tool === "brush") {
+      c.lineJoin = c.lineCap = "round";
+      c.beginPath(); c.moveTo(a.x, a.y);
+      for (const p of at.slice(1)) c.lineTo(p.x, p.y);
+      c.stroke();
+    }
     else if (d.tool === "arrow") {
       line(a, b);
       const angle = Math.atan2(b.y - a.y, b.x - a.x);

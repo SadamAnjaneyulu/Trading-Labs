@@ -1,12 +1,12 @@
 /** Lines a person draws on a chart. Each point is a time and a price, so it stays put across timeframes. */
-export type Shape = "trend" | "ray" | "extended" | "arrow" | "level" | "vline" | "channel" | "fib" | "box" | "text" | "ruler" | "long" | "short";
+export type Shape = "trend" | "ray" | "extended" | "arrow" | "level" | "vline" | "channel" | "fib" | "box" | "text" | "brush" | "ruler" | "long" | "short";
 export type Tool = "cursor" | Shape;
 export type Point = { at: number; price: number };
 export type Drawing = { id: string; tool: Shape; points: Point[]; color?: string; text?: string };
 
 export const TOOL_NAMES: Record<Tool, string> = {
   cursor: "Move and select", trend: "Trend line", ray: "Ray", extended: "Extended line", arrow: "Arrow", level: "Horizontal line",
-  vline: "Vertical line", channel: "Parallel channel", fib: "Fibonacci retracement", box: "Rectangle", text: "Text note",
+  vline: "Vertical line", channel: "Parallel channel", fib: "Fibonacci retracement", box: "Rectangle", text: "Text note", brush: "Freehand",
   ruler: "Measure", long: "Long position (entry, stop, target)", short: "Short position (entry, stop, target)",
 };
 /** The buttons at the side of the chart. A group shows the tool last picked from it and opens to show the rest. */
@@ -14,7 +14,7 @@ export const GROUPS: readonly { name: string; tools: readonly Tool[] }[] = [
   { name: "Pointer", tools: ["cursor"] },
   { name: "Lines", tools: ["trend", "ray", "extended", "arrow", "level", "vline"] },
   { name: "Channels and Fibonacci", tools: ["fib", "channel"] },
-  { name: "Shapes and notes", tools: ["box", "text"] },
+  { name: "Shapes and notes", tools: ["box", "text", "brush"] },
   { name: "Positions and measure", tools: ["long", "short", "ruler"] },
 ];
 export const COLOURS = ["#ffa028", "#f2695a", "#34c493", "#e8c547", "#a9aaae"] as const;
@@ -25,8 +25,18 @@ export const clicksNeeded = (tool: Shape) => (tool === "level" || tool === "vlin
 /** Points a finished shape holds. A position also keeps its target, first set at twice the risk. */
 export const pointsKept = (tool: Shape) => (tool === "long" || tool === "short" ? 3 : clicksNeeded(tool));
 
+/** The most points a freehand stroke keeps, so a layout with many of them stays small. */
+export const BRUSH_POINTS = 80;
+
+/** A stroke thinned evenly to `BRUSH_POINTS`, keeping both ends, with the prices rounded to what can be seen. */
+export function thin(points: Point[], most = BRUSH_POINTS): Point[] {
+  const kept = points.length <= most ? points : Array.from({ length: most }, (_, i) => points[Math.round((i * (points.length - 1)) / (most - 1))]);
+  return kept.map((p) => ({ at: Math.round(p.at), price: Number(p.price.toPrecision(8)) }));
+}
+
 /** The finished points of a shape from the clicks made. */
 export function finish(tool: Shape, clicks: Point[]): Point[] {
+  if (tool === "brush") return thin(clicks);
   if (tool !== "long" && tool !== "short") return clicks;
   const [entry, other] = clicks;
   const risk = Math.abs(entry.price - other.price), side = tool === "long" ? 1 : -1;
@@ -54,7 +64,8 @@ const isPoint = (p: unknown): p is Point => !!p && Number.isFinite((p as Point).
 export const isDrawing = (d: unknown): d is Drawing => {
   const x = d as Drawing;
   return !!x && typeof x.id === "string" && x.tool !== ("cursor" as Shape) && Object.hasOwn(TOOL_NAMES, x.tool)
-    && Array.isArray(x.points) && x.points.length === pointsKept(x.tool) && x.points.every(isPoint);
+    && Array.isArray(x.points) && (x.tool === "brush" ? x.points.length >= 2 && x.points.length <= BRUSH_POINTS : x.points.length === pointsKept(x.tool))
+    && x.points.every(isPoint);
 };
 
 export function loadDrawings(instrument: string): Drawing[] {
@@ -64,11 +75,15 @@ export function loadDrawings(instrument: string): Drawing[] {
   } catch { return []; }
 }
 
+/** Said when an instrument's drawings change, so other charts of it can read them again. */
+export const DRAWN = "tl-drawings";
+
 export function saveDrawings(instrument: string, drawings: Drawing[]) {
   try {
     if (drawings.length) localStorage.setItem(key(instrument), JSON.stringify(drawings));
     else localStorage.removeItem(key(instrument));
   } catch { /* storage is blocked: the lines last until the page is closed */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DRAWN, { detail: instrument }));
 }
 
 /**
@@ -122,6 +137,7 @@ const inside = (p: XY, a: XY, b: XY) =>
 /** How many pixels `p` is from a drawing whose points are at `at` on screen. */
 export function distance(tool: Shape, at: XY[], p: XY): number {
   const [a, b] = at;
+  if (tool === "brush") return Math.min(...at.slice(1).map((q, i) => toSegment(p, at[i], q)));
   if (tool === "level") return Math.abs(p.y - a.y);
   if (tool === "vline") return Math.abs(p.x - a.x);
   if (tool === "text") return inside(p, { x: a.x - 4, y: a.y - 14 }, { x: a.x + 80, y: a.y + 6 }) ? 0 : Math.hypot(p.x - a.x, p.y - a.y);
