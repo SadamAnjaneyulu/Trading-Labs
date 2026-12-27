@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { DAY_CAP, OFFICIAL, parseSec, run, storyKey, type Env, type Statement } from "../../../../../services/radar/src/worker";
+import { DAY_CAP, measure, OFFICIAL, parseSec, run, storyKey, type Env, type Statement } from "../../../../../services/radar/src/worker";
 import worker from "../../../../../services/radar/src/worker";
+import { NODES } from "../news/graph";
 
 /** D1's shape over a real SQLite, so the statements are really run. */
 function database() {
@@ -66,6 +67,10 @@ describe("news radar", () => {
     const xml = `<feed>${entry("Accenture plc", "Item 2.02: Results")}${entry("MICROSOFT CORP", "Item 2.02: Results")}${entry("NVIDIA CORP", "Item 8.01: Other")}${entry("ALICO, INC.", "Item 2.02: Results")}</feed>`;
     expect(parseSec(xml).map((i) => [i.title, i.nodes])).toEqual([
       ["Accenture results filed with the SEC", ["itspend"]], ["MICROSOFT results filed with the SEC", ["ustech"]]]);
+  });
+  it("says what up means for every point on the map", () => {
+    for (const n of NODES) expect(measure(n.id), n.id).not.toContain("the company");
+    expect(measure("airlines")).toBe("share price of Airlines");
   });
   it("keys a story by its words, without the site's name", () => {
     expect(storyKey("Russian attacks kill 10 in Ukraine amid drone incursions | Daily News")).toBe(storyKey("Russian attacks kill 10 in Ukraine amid drone incursions - The Post"));
