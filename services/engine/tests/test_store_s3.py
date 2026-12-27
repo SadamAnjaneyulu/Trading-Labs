@@ -110,3 +110,21 @@ def test_engine_fails_closed_without_token_on_vercel(monkeypatch):
     c = TestClient(api.app)
     assert c.get("/health").status_code == 200
     assert c.get("/lake/coverage").status_code == 503
+
+
+def test_a_busy_bucket_is_waited_for(s3lake, monkeypatch):
+    from botocore.exceptions import ClientError
+
+    from engine import store as module
+    real, calls, waits = s3lake.store.s3.put_object, [], []
+
+    def busy_twice(**kw):
+        calls.append(1)
+        if len(calls) < 3:
+            raise ClientError({"Error": {"Code": "SlowDown"}}, "PutObject")
+        return real(**kw)
+
+    monkeypatch.setattr(s3lake.store.s3, "put_object", busy_twice)
+    monkeypatch.setattr(module.time, "sleep", waits.append)
+    s3lake.store.put("a.json", b"{}")
+    assert s3lake.store.get("a.json") == b"{}" and len(calls) == 3 and waits == [5, 10]

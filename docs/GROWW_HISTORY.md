@@ -80,6 +80,18 @@ strikes that NSE shows as traded, so their names are built from NSE's strikes an
 the audit found no bars for. `probe` asks for 20 and writes nothing; `fill` merges the answers into the stored files
 and keeps them under `raw/groww-fill/`. Nifty and Bank Nifty options only: BSE's traded contracts are not stored.
 
+## Clean copy for backtests
+
+Actions, **Groww clean copy** (`python -m engine.clean`), writes `clean/`. Run it again after new downloads.
+
+- `clean/bars/`: Nifty, Bank Nifty, Sensex, India VIX, their futures and the stocks, market hours only, in the same
+  layout as `bars/`. Point `LAKE_ROOT` at `<root>/clean` to read it.
+- `clean/days.parquet`: one row per series and day with the day's open, high, low, close and volume, NSE's own values
+  where there are any, and the flags `missing_minutes`, `differs_from_nse`, `split_factor` and `price_jump`.
+
+Prices are not adjusted for splits: NSE's files mark them only in older years. Leave out or handle the days with
+`split_factor` or `price_jump`. Options are read from `options/` as they are.
+
 ## Running on Kaggle
 
 `services/kaggle_jobs/groww_download.py` runs the same download as a daily Kaggle notebook, up to 11.5 hours a day.
