@@ -8,7 +8,7 @@ import { readTheme, saveTheme, THEMES, type Theme } from "@/lib/theme";
 import { findInstruments } from "@/lib/markets";
 import { useShareSearch } from "./StockSearch";
 import { AgentButton } from "./AgentDock";
-import { Mark } from "./Brand";
+import { Logo } from "./Brand";
 import { Icon } from "./Icon";
 import { ActivityLog, useOutput } from "./Output";
 
@@ -142,7 +142,7 @@ export function TopBar({ user, signOutAction, admin, agent }: { user: User; sign
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--r-ctl)] focus:bg-panel focus:px-4 focus:py-2">Skip to the page</a>
       <header className="sticky top-0 z-30 border-b border-line bg-panel/90 backdrop-blur-md">
         <div className="flex h-[52px] items-center gap-4 px-4 md:gap-6 md:px-5">
-          <Link href="/app" className="inline-flex flex-none items-center gap-2.5 text-lead font-semibold tracking-[.01em]"><Mark size={22} />Trading Labs</Link>
+          <Link href="/app" className="inline-flex flex-none items-center"><Logo height={20} /></Link>
           <nav aria-label="Main" className="hidden gap-0.5 md:flex">
             {SECTIONS.map((s) => {
               const on = s.label === here;

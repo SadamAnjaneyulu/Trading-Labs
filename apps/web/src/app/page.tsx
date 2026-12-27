@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/auth";
-import { Mark } from "@/components/Brand";
+import { Logo } from "@/components/Brand";
 
 /**
  * The illustration in the hero. It shows how a disciplined pipeline narrows: most ideas stop early,
@@ -81,9 +81,8 @@ export default async function Landing() {
       />
 
       <header className="relative mx-auto flex max-w-[1180px] items-center justify-between px-5 py-5 md:px-8">
-        <Link href="/" className="inline-flex items-center gap-2.5 text-lead font-semibold">
-          <Mark />
-          Trading Labs
+        <Link href="/" className="inline-flex items-center">
+          <Logo />
         </Link>
         <nav aria-label="Site" className="flex items-center gap-1 sm:gap-2">
           <a href="#checks" className="btn-ghost hidden sm:inline-flex">
@@ -242,9 +241,8 @@ export default async function Landing() {
 
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1180px] flex-col gap-4 px-5 py-8 text-label text-mute md:flex-row md:items-center md:justify-between md:px-8">
-          <span className="inline-flex items-center gap-2 text-dim">
-            <Mark size={18} />
-            Trading Labs
+          <span className="inline-flex items-center text-dim">
+            <Logo height={17} />
           </span>
           <p className="max-w-[60ch] leading-relaxed">
             Research tooling only. Nothing here is investment advice, and past performance does not predict future results.

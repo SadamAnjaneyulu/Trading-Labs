@@ -52,6 +52,13 @@ focus shows a 2 px outline on every control.
 
 Corners come from `--r-ctl` and `--r-pane`: 0 and 2 px in light, 7 and 10 px in dark.
 
+## Logo
+
+A pen-drawn alpha, then "Trading Labs" in Space Grotesk Bold, both as paths in `components/Brand.tsx`. `Logo` is
+the alpha with the name, `Mark` the alpha alone. They take the text colour, so they follow the theme. The tab icon
+and the app icon are a white alpha on petrol (`#0b5f7a`): `app/icon.svg` and `app/apple-icon.png`. Do not redraw the
+alpha, set the name in another face, or colour it amber or orange (Seeking Alpha uses an orange alpha).
+
 ## Places
 
 `lib/nav.ts` is the one list of pages. The top bar, the tabs under it, the phone menu and the search box all read it.
