@@ -26,20 +26,19 @@ const SEC: Feed = { source: "SEC", url: "https://www.sec.gov/cgi-bin/browse-edga
 const site = (source: string, url: string, more?: Partial<Feed>): Feed => ({ source, url, nodes: [], publisher: true, ...more });
 const own = { private: true };
 /** Market news sites. Moneycontrol, Business Standard and CoinDesk are left out: their terms ban automated reading.
- *  Financial Express has no working feed. */
+ *  Financial Express has no working feed and Zee Business refuses the radar's requests. */
 const SITES: Feed[] = [
   site("marketwatch.com", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
   site("fxstreet.com", "https://www.fxstreet.com/rss/news"),
   site("economictimes.indiatimes.com", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", own),
   site("livemint.com", "https://www.livemint.com/rss/markets", own),
   site("cnbctv18.com", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml", own),
-  site("zeebiz.com", "https://www.zeebiz.com/latest.xml", own),
   site("in.investing.com", "https://in.investing.com/rss/news_25.rss", own),
 ];
 const NSE: Feed = { source: "NSE", url: "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml", nodes: [], zone: " +0530", private: true };
 const SEBI: Feed = { source: "SEBI", url: "https://www.sebi.gov.in/sebirss.xml", nodes: ["nifty"],
   keep: /derivative|futures|options|margin|lot size|expiry|short sell|settlement|circuit/i };
-/** Three of these are read on each odd minute, so each comes round every 12 minutes. */
+/** Three of these are read on each odd minute, so each comes round about every 12 minutes. */
 export const ALL: Feed[] = [...FEEDS, PIB, SEC, SEBI, NSE, ...SITES];
 const PER_RUN = 3;
 
