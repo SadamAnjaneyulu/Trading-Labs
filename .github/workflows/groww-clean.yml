@@ -1,0 +1,39 @@
+name: Groww clean copy
+
+# Rebuilds clean/ in the bucket, the copy backtests read (docs/GROWW_HISTORY.md). Nothing else is changed.
+# Needs repository secrets: HF_NAMESPACE, HF_BUCKET, HF_S3_ACCESS_KEY_ID, HF_S3_SECRET_ACCESS_KEY.
+# This repository is public: the run's log holds counts and names, never a price.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  push:                                   # temporary: runs from the branch before the merge
+    branches: [claude/project-thread-09kxus]
+    paths: [.github/clean-run]
+
+concurrency:
+  group: groww-clean
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - name: Run
+        env:
+          LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+          S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+        run: python -m engine.clean
