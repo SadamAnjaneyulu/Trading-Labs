@@ -10,9 +10,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  push:                                   # temporary: runs the audit from the branch before the merge
-    branches: [claude/project-thread-09kxus]
-    paths: [.github/audit-run]
 
 # Reads only, so it need not wait for a download.
 concurrency:
