@@ -36,15 +36,23 @@ Live pages show data up to now. Stored history holds what was last downloaded, a
 
 ## Charts
 
-The Day view uses TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles or a line, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week. The clock shows exchange time, and the time left in the current bar is written under the price on the price scale. Every level has its price on the axis and in the list under the chart, with a note saying what it rests on.
+The Day view uses TradingView's lightweight-charts (Apache 2.0). Drag to move, scroll or pinch to zoom, drag the price scale to stretch it, and Reset view to go back. Candles, hollow candles, bars, line, area or Heikin Ashi, in 1, 3, 5, 15, 30 minutes, 1 and 4 hours, 1 day or 1 week, on a price, log or percent scale. Percent is counted from the first bar on screen. Heikin Ashi candles are averages, so the traded prices are written above the chart. The clock shows exchange time, and the time left in the current bar is written under the price on the price scale. Every level has its price on the axis and in the list under the chart, with a note saying what it rests on.
 
-The bar on the left draws trend lines, rays, extended lines, arrows, horizontal and vertical lines, parallel channels, Fibonacci retracements, rectangles, text notes, long and short positions (entry, stop, target) and a measure tool. A group shows the last tool picked from it and opens to show the rest. Click to place the points, drag a drawing or its handles to move it, and use Undo or Ctrl/Cmd+Z. Magnet snaps to a candle's prices. Lock, hide and clear all are on the same bar.
+The bar on the left draws trend lines, rays, extended lines, arrows, horizontal and vertical lines, parallel channels, Fibonacci retracements, rectangles, text notes, freehand strokes, long and short positions (entry, stop, target) and a measure tool. A group shows the last tool picked from it and opens to show the rest. Click to place the points, drag a drawing or its handles to move it, and use Undo or Ctrl/Cmd+Z. Magnet snaps to a candle's prices. Lock, hide and clear all are on the same bar.
 
-**Indicators** switches on volume, VWAP (from each session's start), VWAP bands, a volume profile of the session on screen (busiest price and the 70% value area), the previous session's high, low, close, profile levels, and EMA 9 and 21. Volume at a price is an estimate: each candle's volume is spread evenly over its range. These describe what traded. None has been tested as a signal.
+**Indicators** switches on volume, VWAP (from each session's start), VWAP bands, a volume profile of the session on screen (busiest price and the 70% value area), the previous session's high, low, close, profile levels, EMA 9 and 21, SMA 20 and 50, Bollinger bands and Supertrend on the price, and RSI, MACD, Stochastic, ADX and ATR in panes of their own. Volume at a price is an estimate: each candle's volume is spread evenly over its range. These describe what traded. None has been tested as a signal.
 
 An index has no traded volume. Index charts take volume from the future that expires next and say which contract under the chart. VWAP and the profile are then the index's prices weighted by that volume. Before a contract became the nearest one it traded little. Daily and weekly index charts have no volume.
 
-**Layouts** saves the timeframe, style, indicators, forecast lines and drawings under a name, with the account (30 at most). Drawings not saved in a layout are kept per instrument in this browser only.
+**2 charts** and **4 charts** add the same instrument on other timeframes. Drawings show on all of them and are edited on the main one.
+
+**Compare** draws a second instrument of the same market over the chart, scaled to meet it at the first bar on screen.
+
+**Replay** hides the bars after a chosen one and steps through them. Figures, forecasts and alerts beside and above the chart are hidden meanwhile. A longer bar still forming at that moment is left out of the other charts. Changing the timeframe ends the replay.
+
+The **side panel** has today's figures, the levels and what they rest on, the five level book for a share, option totals from the feed the page already has open, and price alerts. Alerts are kept in this browser and checked only while the chart is open. Nothing is sent to a phone or email, and nothing places an order.
+
+**Layouts** saves the timeframe, style, scale, indicators, forecast lines, number of charts and drawings under a name, with the account (30 at most). Drawings not saved in a layout are kept per instrument in this browser only.
 
 Under the chart, **Full forecast** opens the 9:15 card, the next 15 minutes, the rest of the day, the next session or the past forecasts. The first three and the past forecasts are Nifty only, because they were tested on Nifty only.
 

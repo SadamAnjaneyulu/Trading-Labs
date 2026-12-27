@@ -110,3 +110,101 @@ export function bollinger(closes: number[], length = 20, k = 2): { mid?: number;
     return { mid, up: mid + k * sd, down: mid - k * sd };
   });
 }
+
+/** Simple average of the last `length` values. Undefined until there are that many. */
+export function sma(values: number[], length: number): (number | undefined)[] {
+  let sum = 0;
+  return values.map((v, i) => {
+    sum += v;
+    if (i >= length) sum -= values[i - length];
+    return i >= length - 1 ? sum / length : undefined;
+  });
+}
+
+/** MACD: the fast average less the slow one, its signal average and the gap between them. */
+export function macd(closes: number[], fast = 12, slow = 26, signal = 9): { macd?: number; signal?: number; hist?: number }[] {
+  const a = ema(closes, fast), b = ema(closes, slow);
+  const line = closes.map((_, i) => a[i] - b[i]);
+  const smooth = ema(line.slice(slow - 1), signal);
+  return closes.map((_, i) => {
+    if (i < slow - 1) return {};
+    if (i < slow + signal - 2) return { macd: line[i] };
+    const s = smooth[i - slow + 1];
+    return { macd: line[i], signal: s, hist: line[i] - s };
+  });
+}
+
+/**
+ * Supertrend: a trailing line `times` average true ranges from the middle of the bar. It sits under prices while the
+ * trend is up and over them while it is down, and changes side when a bar closes through it.
+ */
+export function supertrend(bars: { high: number; low: number; close: number }[], length = 10, times = 3): ({ value: number; up: boolean } | undefined)[] {
+  const range = atr(bars, length);
+  const out: ({ value: number; up: boolean } | undefined)[] = new Array(bars.length).fill(undefined);
+  let upper = 0, lower = 0, up = true, started = false;
+  for (let i = 0; i < bars.length; i++) {
+    const r = range[i];
+    if (r == null) continue;
+    const b = bars[i], mid = (b.high + b.low) / 2, above = mid + times * r, below = mid - times * r;
+    if (!started) { upper = above; lower = below; up = b.close >= mid; started = true; }
+    else {
+      const before = bars[i - 1].close;
+      upper = above < upper || before > upper ? above : upper;
+      lower = below > lower || before < lower ? below : lower;
+      up = up ? b.close >= lower : b.close > upper;
+    }
+    out[i] = { value: up ? lower : upper, up };
+  }
+  return out;
+}
+
+/** Slow stochastic: where the close sits in the range of the last `length` bars, averaged, and that average averaged. */
+export function stochastic(bars: { high: number; low: number; close: number }[], length = 14, smoothK = 3, smoothD = 3): { k?: number; d?: number }[] {
+  const raw = bars.map((b, i) => {
+    if (i < length - 1) return undefined;
+    let high = -Infinity, low = Infinity;
+    for (let j = i - length + 1; j <= i; j++) { high = Math.max(high, bars[j].high); low = Math.min(low, bars[j].low); }
+    return high === low ? 50 : (100 * (b.close - low)) / (high - low);
+  });
+  const average = (values: (number | undefined)[], n: number) => values.map((_, i) => {
+    if (i < n - 1) return undefined;
+    let sum = 0;
+    for (let j = i - n + 1; j <= i; j++) { const v = values[j]; if (v == null) return undefined; sum += v; }
+    return sum / n;
+  });
+  const k = average(raw, smoothK), d = average(k, smoothD);
+  return bars.map((_, i) => ({ k: k[i], d: d[i] }));
+}
+
+/** Wilder's ADX with +DI and −DI. ADX says how strong a trend is, not which way it goes. */
+export function adx(bars: { high: number; low: number; close: number }[], length = 14): { adx?: number; plus?: number; minus?: number }[] {
+  const out: { adx?: number; plus?: number; minus?: number }[] = bars.map(() => ({}));
+  let range = 0, plus = 0, minus = 0, strength = 0;
+  for (let i = 1; i < bars.length; i++) {
+    const b = bars[i], p = bars[i - 1];
+    const tr = Math.max(b.high - b.low, Math.abs(b.high - p.close), Math.abs(b.low - p.close));
+    const up = b.high - p.high, down = p.low - b.low;
+    const dmUp = up > down && up > 0 ? up : 0, dmDown = down > up && down > 0 ? down : 0;
+    if (i <= length) { range += tr; plus += dmUp; minus += dmDown; if (i < length) continue; }
+    else { range += tr - range / length; plus += dmUp - plus / length; minus += dmDown - minus / length; }
+    const diUp = range ? (100 * plus) / range : 0, diDown = range ? (100 * minus) / range : 0;
+    out[i] = { plus: diUp, minus: diDown };
+    const dx = diUp + diDown ? (100 * Math.abs(diUp - diDown)) / (diUp + diDown) : 0;
+    const n = i - length + 1;                                   // how many DX values have been seen
+    if (n <= length) { strength += dx / length; if (n === length) out[i].adx = strength; }
+    else { strength = (strength * (length - 1) + dx) / length; out[i].adx = strength; }
+  }
+  return out;
+}
+
+/** Heikin Ashi candles. These are averages, not traded prices, and are for drawing only. */
+export function heikinAshi<T extends { open: number; high: number; low: number; close: number }>(bars: T[]): T[] {
+  const out: T[] = [];
+  for (const b of bars) {
+    const prev = out.at(-1);
+    const open = prev ? (prev.open + prev.close) / 2 : (b.open + b.close) / 2;
+    const close = (b.open + b.high + b.low + b.close) / 4;
+    out.push({ ...b, open, close, high: Math.max(b.high, open, close), low: Math.min(b.low, open, close) });
+  }
+  return out;
+}

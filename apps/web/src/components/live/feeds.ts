@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { OPTIONS_POLL_MS, type OptionsSnapshot } from "@/lib/live/deribitOptions";
 import { publishTick } from "@/lib/live/indexTick";
 import type { Chain, Closes } from "@/lib/live/types";
@@ -23,6 +23,23 @@ export type Feed = {
 
 const empty: Feed = { chain: null, expiries: [], expiry: "", closes: null, status: "", error: "", login: false };
 const day = (moment: string) => moment.slice(0, 10);
+
+// The page opens one feed for an underlying. What it last read is kept here, so the panel beside the chart can show
+// it without opening a second stream.
+const latest = new Map<string, Feed>();
+const listeners = new Set<() => void>();
+const tell = () => { for (const l of listeners) l(); };
+const listen = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+function useShared(on: boolean, key: string, feed: Feed) {
+  useEffect(() => { if (on) { latest.set(key, feed); tell(); } }, [on, key, feed]);
+  useEffect(() => () => { latest.delete(key); tell(); }, [key]);
+}
+
+/** The feed the page already holds for `venue:symbol`, or undefined when it holds none. */
+export function useSharedFeed(key: string): Feed | undefined {
+  return useSyncExternalStore(listen, () => latest.get(key), () => undefined);
+}
 
 /** Feed state that belongs to one underlying and expiry, so a switch never shows the last one's quotes. */
 function useFeedState(on: boolean, key: string) {
@@ -101,6 +118,7 @@ export function useIndiaFeed(on: boolean, code: string, expiry: string): Feed {
     open();
     return () => { stopped = true; clearTimeout(timer); source.close(); };
   }, [on, code, expiry, setFeed]);
+  useShared(on, `india:${code}`, feed);
   return feed;
 }
 
@@ -151,5 +169,6 @@ export function useCryptoFeed(on: boolean, base: string, expiry: string): Feed {
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [on, base, expiry, setFeed]);
+  useShared(on, `crypto:${base}`, feed);
   return feed;
 }

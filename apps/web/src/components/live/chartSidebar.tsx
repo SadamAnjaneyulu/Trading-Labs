@@ -15,6 +15,7 @@ const ICONS: Record<string, string> = {
   fib: "M3 4h14M3 8h14M3 11h14M3 16h14",
   box: "M4 5h12v10H4z",
   text: "M5 5h10M10 5v11",
+  brush: "M3 15c3-7 5 2 8-4s3-6 6-5",
   long: "M3 14h14M3 10h14M10 7V2M7.5 4.5L10 2l2.5 2.5",
   short: "M3 6h14M3 10h14M10 13v5M7.5 15.5L10 18l2.5-2.5",
   ruler: "M3 13l10-10 4 4-10 10zM7 9l2 2M10 6l2 2",

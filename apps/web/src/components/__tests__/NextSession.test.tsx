@@ -16,7 +16,7 @@ const chart = vi.hoisted(() => {
   return { series, scale, addSeries: vi.fn(() => series) };
 });
 vi.mock("lightweight-charts", () => ({
-  CandlestickSeries: "Candlestick", LineSeries: "Line", HistogramSeries: "Histogram", CrosshairMode: { Normal: 0 }, LineStyle: { Solid: 0, Dashed: 2 },
+  CandlestickSeries: "Candlestick", LineSeries: "Line", HistogramSeries: "Histogram", AreaSeries: "Area", BarSeries: "Bar", PriceScaleMode: { Normal: 0, Logarithmic: 1, Percentage: 2 }, CrosshairMode: { Normal: 0 }, LineStyle: { Solid: 0, Dashed: 2 },
   createChart: () => ({ addSeries: chart.addSeries, timeScale: () => chart.scale, priceScale: () => chart.scale, subscribeCrosshairMove: vi.fn(), subscribeClick: vi.fn(), remove: vi.fn() }),
 }));
 

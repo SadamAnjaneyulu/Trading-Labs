@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Layout, LayoutData } from "@/lib/live/layouts";
 
-export type Indicator = "volume" | "vwap" | "bands" | "profile" | "previous" | "ema" | "bollinger" | "rsi" | "atr";
+export type Indicator = "volume" | "vwap" | "bands" | "profile" | "previous" | "ema" | "sma" | "bollinger" | "supertrend" | "rsi" | "macd" | "stoch" | "adx" | "atr";
 export type Indicators = Record<Indicator, boolean>;
 export const INDICATORS: readonly (readonly [Indicator, string])[] = [
   ["volume", "Volume"], ["vwap", "VWAP"], ["bands", "VWAP bands (1 and 2 deviations)"], ["profile", "Volume profile, this session"],
   ["previous", "Previous session’s levels"], ["ema", "Moving averages (EMA 9 and 21)"],
-  ["bollinger", "Bollinger bands (20, 2)"], ["rsi", "RSI (14), own pane"], ["atr", "ATR (14), own pane"],
+  ["sma", "Moving averages (SMA 20 and 50)"], ["bollinger", "Bollinger bands (20, 2)"], ["supertrend", "Supertrend (10, 3)"],
+  ["rsi", "RSI (14), own pane"], ["macd", "MACD (12, 26, 9), own pane"], ["stoch", "Stochastic (14, 3, 3), own pane"],
+  ["adx", "ADX and DI (14), own pane"], ["atr", "ATR (14), own pane"],
 ];
-const FIRST: Indicators = { volume: true, vwap: true, bands: false, profile: true, previous: false, ema: false, bollinger: false, rsi: false, atr: false };
+const FIRST: Indicators = { volume: true, vwap: true, bands: false, profile: true, previous: false, ema: false, sma: false, bollinger: false, supertrend: false, rsi: false, macd: false, stoch: false, adx: false, atr: false };
 const KEY = "tl-indicators";
 
 /** Which indicators are on, kept in this browser. */
@@ -45,7 +47,7 @@ function Menu({ label, children }: { label: string; children: (close: () => void
   return (
     <div ref={root} className="relative">
       <button type="button" aria-expanded={open} className="btn btn-sm" onClick={() => setOpen(!open)}>{label} ▾</button>
-      {open && <div className="absolute left-0 z-30 mt-1 w-[280px] max-w-[80vw] rounded-[var(--r-pane)] border border-line-strong bg-panel p-2 shadow-pop">{children(() => setOpen(false))}</div>}
+      {open && <div className="absolute left-0 z-30 mt-1 max-h-[420px] w-[280px] max-w-[80vw] overflow-y-auto rounded-[var(--r-pane)] border border-line-strong bg-panel p-2 shadow-pop">{children(() => setOpen(false))}</div>}
     </div>
   );
 }
