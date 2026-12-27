@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import time
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -139,10 +140,14 @@ class S3Store(Store):
             raise StoreError(f"read failed: {_short(e)}") from e
 
     def put(self, key: str, data: bytes) -> None:
-        try:
-            self.s3.put_object(Bucket=self.bucket, Key=self._k(key), Body=data)
-        except self._errors as e:
-            raise StoreError(f"write failed: {_short(e)}") from e
+        for wait in (*BUSY_WAITS, None):        # a bulk job can outrun the bucket's limit on writes
+            try:
+                self.s3.put_object(Bucket=self.bucket, Key=self._k(key), Body=data)
+                return
+            except self._errors as e:
+                if wait is None or _short(e) != "SlowDown":
+                    raise StoreError(f"write failed: {_short(e)}") from e
+                time.sleep(wait)
 
     def delete(self, key: str) -> None:
         try:
@@ -187,6 +192,9 @@ def _client():
                 "s3", endpoint_url=endpoint, region_name=region, aws_access_key_id=sig[2],
                 aws_secret_access_key=sig[3], config=cfg)
         return _cached[sig]
+
+
+BUSY_WAITS = (5, 10, 20, 40, 80, 160)     # seconds, when the bucket answers SlowDown
 
 
 def _short(e: Exception) -> str:

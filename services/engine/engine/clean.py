@@ -94,7 +94,7 @@ def _days(bars: pa.Table) -> list[tuple]:
                                  sum(volume) FROM t GROUP BY 1 ORDER BY 1""").fetchall()
 
 
-def build(lake: Lake, log=print, workers: int = 8) -> dict:
+def build(lake: Lake, log=print, workers: int = 4) -> dict:
     started = time.monotonic()
     out = Lake(f"{lake.root.rstrip('/')}/clean")
     kinds = _kinds(lake)
