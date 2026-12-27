@@ -1,7 +1,8 @@
 /**
- * The news radar: a Cloudflare Worker that runs every minute. It reads the sources that may be shown to others, puts
+ * The news radar: a Cloudflare Worker that runs every minute. It reads news feeds, puts
  * each headline on the map of links, counts one story once however many sites carry it, and lets a small AI model say
  * whether the headline means its topic is going up or down. Keeps headline, link, time and tags for 30 days.
+ * A source whose terms allow personal use only is stored as private and `/news` never serves it.
  */
 import { FEEDS, parseLatest, parseRss, type NewsItem } from "../../../apps/web/src/lib/news/feeds";
 import { node, nodesOf } from "../../../apps/web/src/lib/news/graph";
@@ -15,11 +16,32 @@ export type Env = {
 
 const LATEST = "https://data.gdeltproject.org/gdeltv3/gal/feed.rss";
 /** A feed without `nodes` is the SEC's list of filings, which is read its own way. */
-type Feed = { source: string; url: string; nodes?: readonly string[]; keep?: RegExp };
+type Feed = {
+  source: string; url: string; nodes?: readonly string[]; keep?: RegExp; zone?: string;
+  publisher?: boolean;                    // a news site, not the body that made the news
+  private?: boolean;                      // its terms do not let us show it to others
+};
 const PIB: Feed = { source: "PIB", url: "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3", nodes: [] };
 const SEC: Feed = { source: "SEC", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom" };
-/** Two of these are read on each odd minute, so each comes round every 8 minutes. */
-export const OFFICIAL: Feed[] = [...FEEDS, PIB, SEC];
+const site = (source: string, url: string, more?: Partial<Feed>): Feed => ({ source, url, nodes: [], publisher: true, ...more });
+const own = { private: true };
+/** Market news sites. Moneycontrol, Business Standard and CoinDesk are left out: their terms ban automated reading. */
+const SITES: Feed[] = [
+  site("marketwatch.com", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+  site("fxstreet.com", "https://www.fxstreet.com/rss/news"),
+  site("economictimes.indiatimes.com", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", own),
+  site("livemint.com", "https://www.livemint.com/rss/markets", own),
+  site("financialexpress.com", "https://www.financialexpress.com/market/feed/", own),
+  site("cnbctv18.com", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml", own),
+  site("zeebiz.com", "https://www.zeebiz.com/latest.xml", own),
+  site("in.investing.com", "https://in.investing.com/rss/news_25.rss", own),
+];
+const NSE: Feed = { source: "NSE", url: "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml", nodes: [], zone: " +0530", private: true };
+const SEBI: Feed = { source: "SEBI", url: "https://www.sebi.gov.in/sebirss.xml", nodes: ["nifty"],
+  keep: /derivative|futures|options|margin|lot size|expiry|short sell|settlement|circuit/i };
+/** Three of these are read on each odd minute, so each comes round every 12 minutes. */
+export const ALL: Feed[] = [...FEEDS, PIB, SEC, SEBI, NSE, ...SITES];
+const PER_RUN = 3;
 
 export const MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 /** The most of Cloudflare's free 10,000 neurons a day the radar may use. */
@@ -50,13 +72,16 @@ async function chunked(db: Database, statements: Statement[]) {
   for (let i = 0; i < statements.length; i += 100) await db.batch(statements.slice(i, i + 100));
 }
 
-async function store(db: Database, items: NewsItem[], now: number) {
+async function store(db: Database, items: NewsItem[], now: number, hidden = false) {
   const fresh = items.filter((i) => i.at <= now + 600_000 && now - i.at <= (i.official ? OFFICIAL_HOURS : NEWS_HOURS) * HOUR);
   // A story seen before only gains a site, and writes nothing if the site is already counted.
-  const save = db.prepare(`INSERT INTO stories (key,title,url,source,official,nodes,at,sites,hosts) VALUES (?,?,?,?,?,?,?,1,?)
-    ON CONFLICT(key) DO UPDATE SET sites = sites + 1, hosts = hosts || ' ' || excluded.hosts
+  // A story first seen on a private site becomes showable, with the public link, once a public one carries it.
+  const shown = (column: string) => `${column} = CASE WHEN stories.private > excluded.private THEN excluded.${column} ELSE stories.${column} END`;
+  const save = db.prepare(`INSERT INTO stories (key,title,url,source,official,nodes,at,sites,hosts,private) VALUES (?,?,?,?,?,?,?,1,?,?)
+    ON CONFLICT(key) DO UPDATE SET sites = sites + 1, hosts = hosts || ' ' || excluded.hosts,
+      ${shown("title")}, ${shown("url")}, ${shown("source")}, private = MIN(stories.private, excluded.private)
     WHERE instr(' ' || stories.hosts || ' ', ' ' || excluded.hosts || ' ') = 0 AND stories.sites < 50`);
-  await chunked(db, fresh.map((i) => save.bind(storyKey(i.title), i.title, i.url, i.source, i.official ? 1 : 0, i.nodes.join(" "), i.at, i.source)));
+  await chunked(db, fresh.map((i) => save.bind(storyKey(i.title), i.title, i.url, i.source, i.official ? 1 : 0, i.nodes.join(" "), i.at, i.source, hidden ? 1 : 0)));
 }
 
 const getState = async (db: Database) =>
@@ -90,10 +115,16 @@ async function readLatest(env: Env, state: Map<string, string>, now: number, get
   if (newest > seen) await setState(env.DB, "cursor", String(newest));
 }
 
-async function readOfficial(env: Env, feed: Feed, now: number, get: typeof fetch) {
+async function readFeed(env: Env, feed: Feed, now: number, get: typeof fetch) {
   const xml = await text(feed.url, get);
+  // A block page answers 200 too, so say when what came back is not a feed.
+  if (!/<item[\s>]|<entry>/.test(xml)) throw new Error("not a feed");
   const { nodes } = feed;
-  await store(env.DB, nodes ? parseRss(xml, { ...feed, nodes, seen: feed === PIB ? now : undefined }) : parseSec(xml), now);
+  let items = nodes ? parseRss(xml, { ...feed, nodes, seen: feed === PIB ? now : undefined }) : parseSec(xml);
+  if (feed.publisher) items = items.map((i) => ({ ...i, official: false }));
+  // NSE's title is the company's name alone.
+  if (feed === NSE) items = items.map((i) => ({ ...i, title: `${i.title} files results with NSE` }));
+  await store(env.DB, items, now, feed.private);
 }
 
 /** What "up" means for each point on the map, said so that the model judges the point and not the headline's subject. */
@@ -133,11 +164,11 @@ export async function readDirections(env: Env, state: Map<string, string>, now: 
 
 export async function run(env: Env, now: number, get: typeof fetch = fetch) {
   const minute = Math.floor(now / 60_000), state = await getState(env.DB);
-  // The big file on even minutes and the official feeds on odd ones, to stay inside the free plan's computing limit.
+  // The big file on even minutes and the feeds on odd ones, to stay inside the free plan's computing limit.
   if (minute % 2 === 0) await attempt(env.DB, state, "GDELT", () => readLatest(env, state, now, get));
-  else for (const n of [0, 1]) {
-    const feed = OFFICIAL[(Math.floor(minute / 2) * 2 + n) % OFFICIAL.length];
-    await attempt(env.DB, state, feed.source, () => readOfficial(env, feed, now, get));
+  else for (let n = 0; n < PER_RUN; n++) {
+    const feed = ALL[(Math.floor(minute / 2) * PER_RUN + n) % ALL.length];
+    await attempt(env.DB, state, feed.source, () => readFeed(env, feed, now, get));
   }
   if (minute % 5 === 0) await attempt(env.DB, state, "AI", () => readDirections(env, state, now));
   if (minute % 60 === 7) {
@@ -150,7 +181,7 @@ type Row = { title: string; url: string; source: string; at: number; nodes: stri
 
 async function news(env: Env, now: number) {
   const { results } = await env.DB.prepare(`SELECT title, url, source, at, nodes, official, sites, dir FROM stories
-    WHERE at >= ? AND (official = 1 OR at >= ?) ORDER BY at DESC LIMIT ?`)
+    WHERE private = 0 AND at >= ? AND (official = 1 OR at >= ?) ORDER BY at DESC LIMIT ?`)
     .bind(now - OFFICIAL_HOURS * HOUR, now - NEWS_HOURS * HOUR, MOST).all<Row>();
   const missing = [...(await getState(env.DB)).keys()].filter((k) => k.startsWith("fail:") && k !== "fail:AI").map((k) => k.slice(5));
   return { items: results.map((r) => ({ ...r, nodes: r.nodes.split(" "), official: !!r.official })), missing, at: now };

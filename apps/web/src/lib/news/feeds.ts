@@ -62,12 +62,13 @@ export function parseGdelt(body: unknown): NewsItem[] {
 }
 
 /** `seen` dates an item whose feed writes no date. */
-export function parseRss(xml: string, feed: { source: string; nodes: readonly string[]; keep?: RegExp; seen?: number }): NewsItem[] {
+export function parseRss(xml: string, feed: { source: string; nodes: readonly string[]; keep?: RegExp; seen?: number; zone?: string }): NewsItem[] {
   return [...xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)].flatMap(([item]) => {
     const title = plain(tag(item, "title")), url = link(plain(tag(item, "link")));
-    let date = plain(tag(item, "pubDate"));
+    // SEBI writes "24 Dec, 2026 +0530": a comma and no clock time.
+    let date = plain(tag(item, "pubDate")).replace(/^(\d{1,2} [A-Za-z]{3}), (\d{4}) (?=[+-])/, "$1 $2 00:00:00 ");
     // RBI writes India time with no zone.
-    if (date && !/([+-]\d{2}:?\d{2}|GMT|UTC|UT|EST|EDT|Z)$/.test(date)) date += feed.source === "RBI" ? " +0530" : " GMT";
+    if (date && !/([+-]\d{2}:?\d{2}|GMT|UTC|UT|EST|EDT|Z)$/.test(date)) date += feed.zone ?? (feed.source === "RBI" ? " +0530" : " GMT");
     const at = date ? Date.parse(date) : feed.seen ?? NaN;
     if (!title || !url || !Number.isFinite(at) || (feed.keep && !feed.keep.test(title))) return [];
     const nodes = [...new Set([...feed.nodes, ...nodesOf(title)])];

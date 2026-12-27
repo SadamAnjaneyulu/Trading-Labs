@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { DAY_CAP, measure, OFFICIAL, parseSec, run, storyKey, type Env, type Statement } from "../../../../../services/radar/src/worker";
+import { ALL, DAY_CAP, measure, parseSec, run, storyKey, type Env, type Statement } from "../../../../../services/radar/src/worker";
 import worker from "../../../../../services/radar/src/worker";
 import { NODES } from "../news/graph";
 
@@ -55,11 +55,52 @@ describe("news radar", () => {
     await run(env, now + 120_000, get);
     expect(db.prepare("SELECT k FROM state WHERE k LIKE 'fail:%'").all()).toEqual([]);
   });
-  it("comes round to every official feed on the odd minutes", async () => {
+  it("keeps a personal-use source off /news until a public one carries the story", async () => {
+    const { db, DB } = database();
+    const env: Env = { DB, AI: { run: async () => ({}) } };
+    const one = (url: string) => rss(["Infosys wins a large deal from a European bank", url]);
+    const answer = (only: string, body: string) => (async (url: string) => new Response(url.includes(only) ? body : rss())) as unknown as typeof fetch;
+    const minuteOf = (source: string) => 2 * Math.floor(ALL.findIndex((f) => f.source === source) / 3) + 1;
+    const served = async () => (await (await worker.fetch(new Request("https://radar.example/news"), env)).json() as { items: { url: string }[] }).items;
+    const start = now - (now % (60_000 * 2 * ALL.length));   // a minute where the feed rotation begins
+    const real = Date.now;
+    Date.now = () => now;
+    try {
+      const at = (source: string) => start + minuteOf(source) * 60_000;
+      await run(env, at("livemint.com"), answer("livemint", one("https://livemint.example/1")));
+      expect(db.prepare("SELECT source, private, official FROM stories").all()).toEqual([{ source: "livemint.com", private: 1, official: 0 }]);
+      expect(await served()).toEqual([]);
+      await run(env, at("fxstreet.com"), answer("fxstreet", one("https://fx.example/1")));
+      expect((await served()).map((i) => i.url)).toEqual(["https://fx.example/1"]);
+    } finally { Date.now = real; }
+  });
+  it("names an NSE results filing, in India time, and reports a page that is not a feed", async () => {
+    const { db, DB } = database();
+    const env: Env = { DB, AI: { run: async () => ({}) } };
+    const nse = `<rss><channel><item><title>Infosys Limited</title><link>https://www.nseindia.com/x</link><pubDate>27-Dec-2026 23:00:00</pubDate></item></channel></rss>`;
+    const start = now - (now % (60_000 * 2 * ALL.length));
+    const m = 2 * Math.floor(ALL.findIndex((f) => f.source === "NSE") / 3) + 1;
+    await run(env, start + m * 60_000, (async (url: string) => new Response(url.includes("nseindia") ? nse : "<html>denied</html>")) as unknown as typeof fetch);
+    expect(db.prepare("SELECT title, at, private, official FROM stories").all()).toEqual([
+      { title: "Infosys Limited files results with NSE", at: Date.parse("2026-12-27T17:30:00Z"), private: 1, official: 1 }]);
+    expect(db.prepare("SELECT v FROM state WHERE k LIKE 'fail:%' LIMIT 1").all()).toEqual([{ v: "not a feed" }]);
+  });
+  it("reads SEBI's dates and keeps only its market rules", async () => {
+    const { db, DB } = database();
+    const env: Env = { DB, AI: { run: async () => ({}) } };
+    const item = (title: string) => `<item><title>${title}</title><link>https://sebi.example/${title.length}</link><pubDate>24 Dec, 2026 +0530</pubDate></item>`;
+    const xml = `<rss><channel>${item("Circular on lot size of index derivative contracts")}${item("Completion of a recovery certificate")}</channel></rss>`;
+    const start = now - (now % (60_000 * 2 * ALL.length));
+    const m = 2 * Math.floor(ALL.findIndex((f) => f.source === "SEBI") / 3) + 1;
+    await run(env, start + m * 60_000, (async (url: string) => new Response(url.includes("sebi") ? xml : "")) as unknown as typeof fetch);
+    expect(db.prepare("SELECT title, at, private, official FROM stories").all()).toEqual([
+      { title: "Circular on lot size of index derivative contracts", at: Date.parse("2026-12-23T18:30:00Z"), private: 0, official: 1 }]);
+  });
+  it("comes round to every feed on the odd minutes", async () => {
     const asked = new Set<string>();
     const env: Env = { DB: database().DB, AI: { run: async () => ({}) } };
-    for (let m = 1; m < 8; m += 2) await run(env, now + m * 60_000, (async (url: string) => { asked.add(url); return new Response(""); }) as unknown as typeof fetch);
-    expect([...asked].sort()).toEqual(OFFICIAL.map((f) => f.url).sort());
+    for (let m = 1; m < ALL.length; m += 2) await run(env, now + m * 60_000, (async (url: string) => { asked.add(url); return new Response(""); }) as unknown as typeof fetch);
+    expect([...asked].sort()).toEqual(ALL.map((f) => f.url).sort());
   });
   it("reads results filings and leaves other filings out", () => {
     const entry = (name: string, items: string) => `<entry><title>8-K - ${name} (0001467373) (Filer)</title><link rel="alternate" href="https://www.sec.gov/x.htm"/>
