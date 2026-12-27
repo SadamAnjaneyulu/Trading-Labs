@@ -1,4 +1,5 @@
 """The research chat agent: its code check, its child process and its tools, with a scripted model (no network)."""
+import time
 import json
 
 import numpy as np
@@ -129,3 +130,93 @@ def test_load_file_names_the_columns_it_has(ws):
     msg = qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", columns=["date"])
     assert "No column date" in msg and "client_type" in msg
     assert "Loaded 1 rows" in qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", {"client_type": "FII"})
+
+
+def test_numbers_must_come_from_code_that_ran():
+    u = qa_agent.unbacked_numbers
+    printed = ["0.000197\n0.0029297", "152 0.539474 0.378852", "-16.568%"]
+    assert u("Average change 0.02%, standard deviation 0.29%", printed) == []
+    assert u("Average change 0.000197%", printed) == ["0.000197%"]          # a fraction passed off as a percent
+    assert u("152 trades, 53.95% won, 37.89% return, drawdown -16.57% on 2026-01-02 at 12:30 pm", printed) == []
+    assert u("The average change was 0.31%", printed) == ["0.31%"]
+    assert u("Over the last 5 sessions, in 2025", []) == []                   # small counts and years are left alone
+
+
+def test_an_answer_with_numbers_no_code_printed_is_sent_back(ws, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    seen = []
+
+    def script(messages, info):
+        retries = [p for m in messages for p in getattr(m, "parts", []) if p.part_kind == "retry-prompt"]
+        seen.append(len(retries))
+        return ModelResponse(parts=[TextPart("The average change is 0.31%.")])
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    res = qa_agent.ask([{"role": "user", "content": "Average Nifty change?"}], {}, model=FunctionModel(script))
+    assert not res["ok"] and "did not come from code" in res["error"]
+    assert len(seen) >= 2                                                        # it was told and asked again
+
+
+def test_code_before_any_load_is_told_to_load_first(ws):
+    msg = qa_agent.tool_run_python(ws, "print(data('nifty').close.mean())")
+    assert "call load_bars" in msg and ws.steps[-1]["ok"] is False
+
+
+def test_printed_results_are_handed_over_when_the_model_gives_out(ws, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    calls = []
+
+    def script(messages, info):
+        calls.append(1)
+        if len(calls) == 1:
+            return ModelResponse(parts=[ToolCallPart("run_python", {"code": "print('mean 0.0123%')"})])
+        raise RuntimeError("model gave out")
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    res = qa_agent.ask([{"role": "user", "content": "x"}], {}, model=FunctionModel(script))
+    assert res["ok"] and "mean 0.0123%" in res["text"] and "stopped before" in res["text"]
+
+
+def test_a_model_at_its_limit_rests_and_the_next_carries_on(ws, monkeypatch):
+    """Two pooled models: the first answers 429 with a daily limit, the second answers. The chat goes on with
+    the second, and the next question skips the first without asking it."""
+    from pydantic_ai.exceptions import ModelHTTPError
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.fallback import FallbackModel
+    from pydantic_ai.models.function import FunctionModel
+
+    calls = {"a": 0, "b": 0}
+
+    def a(messages, info):
+        calls["a"] += 1
+        raise ModelHTTPError(429, "model-a", body={"error": {"message": "quota GenerateRequestsPerDay exceeded"}})
+
+    def b(messages, info):
+        calls["b"] += 1
+        seen = [p.content for m in messages for p in getattr(m, "parts", []) if p.part_kind == "user-prompt"]
+        return ModelResponse(parts=[TextPart(f"b saw {len(seen)} user messages")])
+
+    monkeypatch.setattr(qa_agent, "RESTING", {})
+    qa_agent.POOL_ORDER[:] = ["a", "b"]
+    pool = FallbackModel(qa_agent._pooled(FunctionModel(a), "a"), qa_agent._pooled(FunctionModel(b), "b"))
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    chat = [{"role": "user", "content": "first"}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "second"}]
+    r1 = qa_agent.ask(chat, {}, model=pool)
+    assert r1["ok"] and r1["text"] == "b saw 2 user messages" and calls == {"a": 1, "b": 1}
+    assert qa_agent.RESTING["a"] - time.time() > 60                              # rests until the daily reset
+    r2 = qa_agent.ask(chat, {}, model=pool)
+    assert r2["ok"] and calls == {"a": 1, "b": 2}                                # a was skipped, not asked
+
+
+def test_rest_times_follow_the_provider():
+    from pydantic_ai.exceptions import ModelHTTPError
+    now = 1_766_000_000.0
+    day = qa_agent.rest_for(ModelHTTPError(429, "g", body="quotaId: GenerateRequestsPerDayPerProjectPerModel"), now)
+    assert 0 < day <= 86400
+    assert qa_agent.rest_for(ModelHTTPError(429, "q", body="Please try again in 7.5s"), now) == 7.5
+    assert qa_agent.rest_for(ModelHTTPError(503, "g", body="high demand"), now) == 20.0
+    assert qa_agent.rest_for(ValueError("bad"), now) == 0.0
