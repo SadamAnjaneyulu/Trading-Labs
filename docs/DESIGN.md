@@ -5,14 +5,14 @@ The look and voice of the web app, and the rules that keep every page consistent
 
 ## Direction
 
-Two themes with one set of parts. Dark is the evidence terminal: graphite panes, amber for the action, soft corners.
-Light is the research report: white paper, ink for the action, square corners and hairline rules. The site is used for
-hours by one person who reads quickly, so pages have one action colour, large plain type and thin lines instead of shadows.
+Two themes with one set of parts. Light is the petrol desk: white panes on a cool grey page, petrol for the action.
+Dark is obsidian: near black panes, amber for the action. Both have rounded panes, thin lines and one soft shadow.
+The site is used for hours by one person who reads quickly, so pages have one action colour and large plain type.
 
 1. **Green and red only ever mean money, pass and fail, or buyers against sellers in an order book.** The `caution`
    colour is a warning: ochre in light, pale yellow in dark.
-2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: ink in light, amber in
-   dark. No blue or violet anywhere, plots and heatmaps included.
+2. **One colour acts.** It is the main button, the open tab, links and the first line in a plot: petrol in light, amber
+   in dark. No violet anywhere, plots and heatmaps included.
 3. **Screens show live readings, not lessons.** A screen opens with one sentence on what is happening now, `LiveLine`.
    How to read a plot belongs in the docs, so `Note` renders nothing. Facts about the data itself stay: a cut off
    series, the dates a model was fitted on, a stale feed.
@@ -28,16 +28,16 @@ Components never name a hex colour. They use the tokens, which hold a light and 
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `ink` | `#ffffff` | `#08090a` | The page |
-| `desk` | `#f7f7f5` | `#0c0d0f` | Table heads and wells inside a pane |
-| `panel` | `#ffffff` | `#101113` | Panes, tables, the top bar |
-| `raise` | `#f3f3f1` | `#16181b` | Hover and selected |
-| `line` / `line-soft` / `line-strong` | `#e4e3df` / `#efeeea` / `#a9aaae` | `#22252a` / `#1a1c20` / `#3a3e44` | Borders, row dividers, controls |
-| `text` / `dim` / `mute` | `#141518` / `#4a4c52` / `#6c6e74` | `#ecebe8` / `#b4b1ab` / `#85827c` | Text, from strong to quiet |
-| `accent` / `accent-soft` | `#141518` / `#efefec` | `#ffa028` / amber at 12% | Actions, links, first series |
-| `second` | `#8a5d00` | `#cfcdc8` | Second series |
+| `ink` | `#f3f6f7` | `#050505` | The page |
+| `desk` | `#f7f9fa` | `#0a0a0a` | Table heads and wells inside a pane |
+| `panel` | `#ffffff` | `#0e0e0e` | Panes, tables, the top bar |
+| `raise` | `#ebf0f2` | `#1e1e1e` | Hover and selected |
+| `line` / `line-soft` / `line-strong` | `#dce3e6` / `#edf1f3` / `#b4c1c7` | `#2a2a2a` / `#191919` / `#4a4a4a` | Borders, row dividers, controls |
+| `text` / `dim` / `mute` | `#12232c` / `#435660` / `#5a6c76` | `#ededed` / `#b9b9b9` / `#999999` | Text, from strong to quiet |
+| `accent` / `accent-soft` | `#0b5f7a` / `#e2f0f4` | `#ffa028` / amber at 14% | Actions, links, first series |
+| `second` | `#a24f07` | `#c9c9c9` | Second series |
 | `bid` / `ask` | as `gain` / `loss` | as `gain` / `loss` | Order book sides |
-| `gain` / `loss` / `caution` | `#0f7a4f` / `#b8322a` / `#8a5d00` | `#34c493` / `#f2695a` / `#e8c547` | Outcomes only |
+| `gain` / `loss` / `caution` | `#0a7446` / `#be2e27` / `#8a5a00` | `#26b089` / `#f6605c` / `#ffe066` | Outcomes only |
 
 Heatmaps and surfaces take their colours from `lib/heat.ts`: Amber (graphite low, amber high) or Red to green, picked
 beside the plot and kept in the browser. They are the same in both themes. `heatText` picks black or white for a number
@@ -47,15 +47,16 @@ printed on them.
 
 3D plots share `Box3D`: the axes, the turning and the sliders. `Surface3D` puts a sheet in it and `Bars3D` puts bars.
 
-Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `second` on `raise` in light. Keyboard
-focus shows a 2 px outline on every control.
+Every text colour passes WCAG AA (4.5 to 1) on `ink`, `panel` and `raise` in both themes. The tightest is `mute` on
+`raise` in light. Keyboard focus shows a 2 px outline on every control.
 
-Corners come from `--r-ctl` and `--r-pane`: 0 and 2 px in light, 7 and 10 px in dark.
+Corners come from `--r-ctl` (7 px) and `--r-pane` (10 px), the same in both themes.
 
 ## Logo
 
 A pen-drawn alpha, then "Trading Labs" in Space Grotesk Bold, both as paths in `components/Brand.tsx`. `Logo` is
-the alpha with the name, `Mark` the alpha alone. They take the text colour, so they follow the theme. The tab icon
+the alpha with the name, `Mark` the alpha alone. They take the text colour, except that the alpha in `Logo` is petrol
+on light (`.brand-alpha`). The tab icon
 and the app icon are a white alpha on petrol (`#0b5f7a`): `app/icon.svg` and `app/apple-icon.png`. Do not redraw the
 alpha, set the name in another face, or colour it amber or orange (Seeking Alpha uses an orange alpha).
 
@@ -76,10 +77,8 @@ Settings and Gates are in the account menu. On a phone the first four sections s
 
 ## Type
 
-Two faces, each with one job. **Anek Latin** sets every word. **IBM Plex Mono** sets every figure: prices, P&L,
-Sharpe, counts, dates in tables and axis labels. Every digit has one width and the zero is slashed, so columns line up
-and a 0 never reads as an O. Both load with `next/font`, so they are served from this site. Any element with the
-`num` or `figure` class, and every `td.num`, takes the figure face; nothing else needs to ask for it.
+**Inter** sets every word and figure; figures (`num`, `figure`, `td.num`) use tabular, slashed-zero digits so columns
+line up. **IBM Plex Mono** is kept for code only. Both load with `next/font`, so they are served from this site.
 
 One scale of eight steps. Use the token, never a pixel value, so a page cannot drift between two sizes.
 
@@ -100,8 +99,9 @@ letter labels.
 
 ## Shape and depth
 
-Corners are 2 px on plot marks, 4 px on chips, badges and meters, 6 px on controls and 8 px on panes. Panes have a
-thin line and no shadow. Only what floats over the page (menus, search, popovers) carries the one shadow, `shadow-pop`.
+Corners are 2 px on plot marks, 4 px on chips, badges and meters, 7 px on controls and 10 px on panes. Panes have a
+thin line and a faint shadow (`--shadow-pane`). Only what floats over the page (menus, search, popovers) carries the
+strong shadow, `shadow-pop`.
 
 ## Plots
 

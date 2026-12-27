@@ -74,7 +74,7 @@ function Search({ admin }: { admin: boolean }) {
   return (
     <div ref={box} className="relative">
       <button type="button" aria-label="Find a page or instrument" onClick={() => setOpen(true)} className="btn-ghost !px-2.5 lg:hidden"><Icon name="search" /></button>
-      <button type="button" onClick={() => setOpen(true)} className="hidden h-[38px] w-64 cursor-text items-center gap-2 rounded-[var(--r-ctl)] border border-line bg-desk px-3 text-left text-body text-mute transition-colors hover:border-line-strong lg:flex">
+      <button type="button" onClick={() => setOpen(true)} className="hidden h-[34px] w-[17rem] cursor-text items-center gap-2 whitespace-nowrap rounded-[var(--r-ctl)] border border-line bg-desk px-3 text-left text-label text-mute transition-colors hover:border-line-strong lg:flex">
         <Icon name="search" size={16} /><span className="grow">Find a page or instrument</span><kbd className="num rounded-[4px] border border-line bg-panel px-1.5 text-caption text-mute">Ctrl K</kbd>
       </button>
       {open && (
@@ -140,15 +140,15 @@ export function TopBar({ user, signOutAction, admin, agent }: { user: User; sign
   return (
     <>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--r-ctl)] focus:bg-panel focus:px-4 focus:py-2">Skip to the page</a>
-      <header className="sticky top-0 z-30 border-b border-line bg-panel/90 backdrop-blur-md">
-        <div className="flex h-[52px] items-center gap-4 px-4 md:gap-6 md:px-5">
+      <header className="sticky top-0 z-30 border-b border-line bg-panel">
+        <div className="flex h-14 items-center gap-4 px-4 md:gap-6 md:px-5">
           <Link href="/app" className="inline-flex flex-none items-center"><Logo height={20} /></Link>
-          <nav aria-label="Main" className="hidden gap-0.5 md:flex">
+          <nav aria-label="Main" className="hidden h-full md:flex">
             {SECTIONS.map((s) => {
               const on = s.label === here;
               return (
                 <Link key={s.label} href={s.tabs[0].href} aria-current={on ? (path === s.tabs[0].href ? "page" : "true") : undefined}
-                  className={`flex h-8 items-center rounded-[var(--r-ctl)] px-2.5 text-body transition-colors lg:px-3 ${on ? "bg-raise font-medium text-text shadow-[inset_0_0_0_1px_var(--color-line)]" : "font-medium text-dim hover:text-text"}`}>
+                  className={`flex h-full items-center border-b-[2.5px] px-2.5 text-body transition-colors lg:px-3.5 ${on ? "border-accent bg-[linear-gradient(var(--color-accent-soft),var(--color-accent-soft))] bg-[length:100%_34px] bg-center bg-no-repeat font-semibold text-accent" : "border-transparent font-medium text-dim hover:text-text"}`}>
                   {s.label}
                 </Link>
               );

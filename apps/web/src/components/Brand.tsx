@@ -20,7 +20,7 @@ export function Mark({ size = 26 }: { size?: number }) {
 export function Logo({ height = 22 }: { height?: number }) {
   return (
     <svg height={height} width={(height * 735.48) / 115.10} viewBox="0 -87.30 735.48 115.10" fill="currentColor" role="img" aria-label="Trading Labs">
-      <path transform="translate(-16.689 -110.726) scale(1.50571)" d={ALPHA} />
+      <path className="brand-alpha" transform="translate(-16.689 -110.726) scale(1.50571)" d={ALPHA} />
       <path transform="translate(146.38 0)" d={NAME} />
     </svg>
   );
