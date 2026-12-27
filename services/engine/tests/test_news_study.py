@@ -148,18 +148,13 @@ def test_newer_days_only_run_what_passed():
 
 
 def test_release_days_drop_revisions_and_keep_oil_times():
-    kept, dropped = nd.without_revisions([date(2022, 2, 8), date(2022, 2, 10), date(2022, 3, 10)])
-    assert kept == [date(2022, 2, 10), date(2022, 3, 10)] and dropped == [date(2022, 2, 8)]
     page = 'x/archive/2026/2026_01_07/wpsr_2026_01_07.php y/archive/2026/2026_01_22/wpsr_2026_01_22.php'
     assert nd.eia_days(page) == [date(2026, 1, 7), date(2026, 1, 22)]
-
-    def get(url):
-        if "alfred" in url:
-            return "header\n" + "\n".join(f"{y}-03-10" for y in range(2020, 2027))
-        if "eia" in url:
-            return " ".join(f"archive/{y}/{y}_01_08/wpsr_" for y in range(2020, 2027))
-        return " ".join(f"monetary{d:%Y%m%d}a" for d, _ in nd.listed(nd.FED, "14:00"))
-
-    rows = nd.collect(get)
+    saved = {kind: "File Created: 2026-12-01\n" + "\n".join(nd.NOT_RELEASES[kind].split()) + "\n2022-03-10\n"
+             for kind in nd.MONTHLY}
+    saved["oil"] = "archive/2020/2020_01_08/wpsr_ archive/2026/2026_01_08/wpsr_"
+    saved["fed"] = " ".join(f"monetary{d:%Y%m%d}a" for d, _ in nd.listed(nd.FED, "14:00"))
+    rows = nd.collect(saved.__getitem__)
+    assert [d for k, d, _ in rows if k == "cpi"] == [date(2022, 3, 10), date(2026, 12, 10)]
     assert ("oil", date(2020, 1, 8), "10:30") in rows and ("oil", date(2026, 1, 8), "") in rows
     assert ("rbi", date(2022, 5, 4), "14:00") in rows and ("fed", date(2026, 12, 9), "14:00") in rows

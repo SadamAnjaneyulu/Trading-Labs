@@ -1,8 +1,7 @@
 name: News release test
 
 # Runs engine/news_study.py, the test of whether scheduled news releases move the markets (rules in its first lines).
-# .github/news-run says what to do: "dates" collects the release days, "older" runs the older days, "newer" opens the
-# newer days once for what passed. The result is committed back to the branch: counts and rates only, never price rows.
+# .github/news-run says what to do: "older" runs the older days, "newer" opens the newer days once for what passed. The result is committed back to the branch: counts and rates only, never price rows.
 on:
   push:
     branches: [claude/project-thread-cwfe83]
@@ -26,11 +25,6 @@ jobs:
           cache: pip
           cache-dependency-path: services/engine/requirements.txt
       - run: pip install -r requirements.txt
-      - name: Collect the release days
-        run: |
-          if [ "$(cat ../../.github/news-run)" = "dates" ]; then
-            python -m engine.news_dates engine/news_releases.csv
-          fi
       - name: Run the test
         env:
           LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
@@ -53,6 +47,5 @@ jobs:
           cd ../..
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add services/engine/engine/news_releases.csv 2>/dev/null || true
-          git add docs/news 2>/dev/null || true
+          git add docs/news
           git diff --cached --quiet || { git commit -m "News test: $(cat .github/news-run) result"; git push; }
