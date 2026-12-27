@@ -154,10 +154,10 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
   const sessions = stored.market && stored.symbol ? { market: stored.market, symbol: stored.symbol } : null;
 
   return (
-    <div className={`bg-panel lg:grid lg:min-h-[calc(100vh-53px)] ${list ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
+    <div className={`min-h-[calc(100vh-57px)] bg-panel lg:grid ${list ? "lg:grid-cols-[260px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)]"}`}>
       {list && (
         <aside aria-label="Instruments" className="hidden border-r border-line lg:block">
-          <div className="sticky top-[53px] max-h-[calc(100vh-53px)] overflow-y-auto pb-6">
+          <div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6">
             <div className="flex items-center justify-between pl-4 pr-1.5 pt-2 text-caption text-mute">Watchlist
               <button type="button" className="btn-ghost btn-sm !px-2" aria-label="Hide the watchlist" title="Hide the watchlist" onClick={() => showList(false)}>‹</button>
             </div>

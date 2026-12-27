@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Anek_Latin, IBM_Plex_Mono } from "next/font/google";
+import { Inter, IBM_Plex_Mono } from "next/font/google";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
-const sans = Anek_Latin({ subsets: ["latin", "latin-ext"], variable: "--font-anek", display: "swap" });
-// figures and code: one width per digit, a slashed zero
+const sans = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter", display: "swap" });
+// code only
 const figures = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-plex-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#08090a" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0e0e" },
   ],
   colorScheme: "light dark",
 };

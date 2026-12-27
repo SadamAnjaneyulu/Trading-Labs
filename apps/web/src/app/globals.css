@@ -3,54 +3,54 @@
 /*
   Trading Labs design system. See docs/DESIGN.md for the reasoning and how to use each token.
 
-  Two themes with one set of parts. Dark is the evidence terminal: graphite panes, amber for the action and the
-  series you trade, soft corners. Light is the research report: white paper, ink for the action, square corners and
-  hairline rules. No blue or violet anywhere. Green and red mean money, pass or fail, and buyers against sellers.
-  Every colour is a token with a light and a dark value; components never name a hex colour.
+  Two themes with one set of parts. Light is the petrol desk: white panes on a cool grey page, petrol for the action.
+  Dark is obsidian: near black panes, amber for the action. Rounded panes in both. No violet anywhere. Green and red
+  mean money, pass or fail, and buyers against sellers. Every colour is a token with a light and a dark value;
+  components never name a hex colour.
 */
 @theme {
   /* surfaces */
-  --color-ink: #ffffff; /* the page */
-  --color-desk: #f7f7f5; /* tinted areas inside a pane: notes, table heads */
+  --color-ink: #f3f6f7; /* the page */
+  --color-desk: #f7f9fa; /* tinted areas inside a pane: notes, table heads */
   --color-panel: #ffffff; /* panes */
-  --color-raise: #f3f3f1; /* hover and selected */
-  --color-line: #e4e3df;
-  --color-line-soft: #efeeea;
-  --color-line-strong: #a9aaae;
+  --color-raise: #ebf0f2; /* hover and selected */
+  --color-line: #dce3e6;
+  --color-line-soft: #edf1f3;
+  --color-line-strong: #b4c1c7;
 
   /* text */
-  --color-text: #141518;
-  --color-dim: #4a4c52;
-  --color-mute: #6c6e74;
+  --color-text: #12232c;
+  --color-dim: #435660;
+  --color-mute: #5a6c76;
 
   /* actions, links and the first series */
-  --color-accent: #141518;
-  --color-accent-deep: #000000;
-  --color-accent-soft: #efefec;
+  --color-accent: #0b5f7a;
+  --color-accent-deep: #084a60;
+  --color-accent-soft: #e2f0f4;
   --color-on-accent: #ffffff;
 
   /* the second series */
-  --color-second: #8a5d00;
-  --color-second-soft: #fbf3df;
+  --color-second: #a24f07;
+  --color-second-soft: #fbf0e4;
 
   /* buyers and sellers in an order book */
-  --color-bid: #0f7a4f;
-  --color-ask: #b8322a;
+  --color-bid: #0a7446;
+  --color-ask: #be2e27;
 
   /* calm and high volatility days. Data colours, no blue */
   --color-calm: #8b8e94;
   --color-storm: #c77a12;
 
   /* outcomes only */
-  --color-gain: #0f7a4f;
-  --color-gain-soft: #e6f3ec;
-  --color-loss: #b8322a;
-  --color-loss-soft: #fbeceb;
-  --color-caution: #8a5d00;
+  --color-gain: #0a7446;
+  --color-gain-soft: #e3f3ea;
+  --color-loss: #be2e27;
+  --color-loss-soft: #fbe9e7;
+  --color-caution: #8a5a00;
 
-  /* words: Anek Latin. Figures: IBM Plex Mono, so every digit has one width and prices read like a terminal tape */
-  --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
-  --font-figure: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Inter for words and figures: figures turn on one width per digit. Code keeps a mono face */
+  --font-sans: var(--font-inter), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  --font-figure: var(--font-inter), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   /* one type scale, eight steps; nothing in the app sits between two of them and nothing is below 13 px */
@@ -82,42 +82,49 @@
 
 :root {
   color-scheme: light;
-  /* corners: square paper in light, soft panes in dark */
-  --r-pane: 2px;
-  --r-ctl: 0px;
+  --r-pane: 10px;
+  --r-ctl: 7px;
+  --shadow-pane: 0 1px 2px rgb(18 35 44 / 0.06);
 }
 
 /* set on <html> before the first paint by the script in lib/theme.ts */
 [data-theme="dark"] {
   color-scheme: dark;
-  --r-pane: 10px;
-  --r-ctl: 7px;
-  /* graphite: near neutral, a hair warm, so long sessions do not glare */
-  --color-ink: #08090a;
-  --color-desk: #0c0d0f;
-  --color-panel: #101113;
-  --color-raise: #16181b;
-  --color-line: #22252a;
-  --color-line-soft: #1a1c20;
-  --color-line-strong: #3a3e44;
-  --color-text: #ecebe8;
-  --color-dim: #b4b1ab;
-  --color-mute: #85827c;
+  --shadow-pane: 0 1px 2px rgb(0 0 0 / 0.5);
+  /* obsidian: neutral near black */
+  --color-ink: #050505;
+  --color-desk: #0a0a0a;
+  --color-panel: #0e0e0e;
+  --color-raise: #1e1e1e;
+  --color-line: #2a2a2a;
+  --color-line-soft: #191919;
+  --color-line-strong: #4a4a4a;
+  --color-text: #ededed;
+  --color-dim: #b9b9b9;
+  --color-mute: #999999;
   --color-accent: #ffa028;
   --color-accent-deep: #ffb75c;
-  --color-accent-soft: rgba(255, 160, 40, 0.12);
-  --color-on-accent: #0b0b0b;
-  --color-second: #cfcdc8;
-  --color-second-soft: #22252a;
-  --color-bid: #34c493;
-  --color-ask: #f2695a;
+  --color-accent-soft: rgba(255, 160, 40, 0.14);
+  --color-on-accent: #0a0a0a;
+  --color-second: #c9c9c9;
+  --color-second-soft: #2a2a2a;
+  --color-bid: #26b089;
+  --color-ask: #f6605c;
   --color-calm: #85827c;
   --color-storm: #e8a03c;
-  --color-gain: #34c493;
-  --color-gain-soft: rgba(52, 196, 147, 0.13);
-  --color-loss: #f2695a;
-  --color-loss-soft: rgba(242, 105, 90, 0.13);
-  --color-caution: #e8c547;
+  --color-gain: #26b089;
+  --color-gain-soft: rgba(38, 176, 137, 0.14);
+  --color-loss: #f6605c;
+  --color-loss-soft: rgba(246, 96, 92, 0.14);
+  --color-caution: #ffe066;
+}
+
+/* the logo's alpha is petrol on light and takes the text colour on dark */
+.brand-alpha {
+  fill: var(--color-accent);
+}
+[data-theme="dark"] .brand-alpha {
+  fill: var(--color-text);
 }
 
 html,
@@ -171,6 +178,7 @@ td.num,
 
 @utility panel {
   @apply rounded-[var(--r-pane)] border border-line bg-panel p-5 md:p-6;
+  box-shadow: var(--shadow-pane);
 }
 @utility panel-title {
   @apply mb-4 text-title font-semibold text-text;
