@@ -111,3 +111,21 @@ def test_endpoint_needs_a_question(monkeypatch):
     assert r.status_code == 200 and r.json()["ok"] is False
     assert c.post("/agent/ask", json={"messages": [], "keys": {}}).status_code == 422
     assert c.post("/agent/ask", json={"messages": [{"role": "user", "content": "x"}], "keys": {"EVIL": "x"}}).status_code == 422
+
+
+def test_a_failing_tool_goes_back_to_the_model_as_text(ws, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("broken store")
+    monkeypatch.setattr(ws.lake, "coverage", boom)
+    out = qa_agent._safe("list_data", qa_agent.tool_list_data, ws, "nifty")
+    assert out.startswith("Error: ValueError: broken store") and ws.steps[-1]["ok"] is False
+
+
+def test_load_file_names_the_columns_it_has(ws):
+    df = pd.DataFrame({"session_date": ["2025-01-01"], "client_type": ["FII"], "report": ["oi"]})
+    buf = __import__("io").BytesIO()
+    df.to_parquet(buf)
+    ws.lake.store.put("nse/participant/data.parquet", buf.getvalue())
+    msg = qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", columns=["date"])
+    assert "No column date" in msg and "client_type" in msg
+    assert "Loaded 1 rows" in qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", {"client_type": "FII"})

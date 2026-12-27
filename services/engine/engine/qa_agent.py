@@ -71,9 +71,11 @@ How to answer:
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
    profit factor, Sharpe, return, max drawdown and trades per day.
-7. Put the answer first. Use a markdown table for more than three numbers. End with one line that starts
+7. Before answering, check each number makes sense for what it is: a correlation lies between -1 and 1, a share
+   of days between 0% and 100%, a daily index move is rarely above 10%. If not, find the mistake and run again.
+8. Speak to the user as "you"; never write "the user". Put the answer first. Use a markdown table for more than three numbers. End with one line that starts
    "Data:" and names the series and the dates used. Never use em dashes.
-8. Loaded data and variables are gone after each run_python call and each new message: load and compute again.
+9. Loaded data and variables are gone after each run_python call and each new message: load and compute again.
    The code can import only pandas, numpy and the standard library math, statistics, datetime, zoneinfo,
    collections and similar. It reads loaded data with data("name"); print what you need.
 
@@ -186,7 +188,11 @@ def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | 
     if data is None:
         ws.step("load_file", args, False, error="not stored")
         return f"{key} is not stored. Call list_files with its folder to see what is."
-    df = pq.read_table(io.BytesIO(data), columns=columns or None).to_pandas()
+    table = pq.read_table(io.BytesIO(data))
+    missing = [c for c in (columns or []) if c not in table.column_names]
+    if missing:
+        return f"No column {', '.join(missing)} in {key}. Columns: {', '.join(table.column_names)}"
+    df = (table.select(columns) if columns else table).to_pandas()
     for col, want in (filters or {}).items():
         if col not in df.columns:
             return f"No column {col!r}. Columns: {', '.join(df.columns)}"
@@ -256,6 +262,16 @@ def _history(messages: list[dict]):
     return out
 
 
+def _safe(tool: str, fn, ws: Workspace, *args) -> str:
+    """A tool error goes back to the model as text, so it can fix its call, and never ends the answer."""
+    try:
+        return fn(ws, *args)
+    except Exception as e:  # noqa: BLE001 - any failure is reported to the model
+        msg = f"{type(e).__name__}: {str(e).splitlines()[0][:300] if str(e) else ''}"
+        ws.step(tool, {"args": [a for a in args if isinstance(a, (str, int, float, bool)) or a is None]}, False, error=msg)
+        return f"Error: {msg}"
+
+
 def make_agent(model, rules: list[str] | None = None):
     extra = ("\n\nStanding rules from the user:\n" + "\n".join(f"- {r}" for r in rules)) if rules else ""
     agent = Agent(model, deps_type=Workspace, instructions=INSTRUCTIONS + extra, retries=2)
@@ -263,12 +279,12 @@ def make_agent(model, rules: list[str] | None = None):
     @agent.tool
     def list_data(ctx: RunContext[Workspace], search: str = "") -> str:
         """Stored bar series with their timeframes and first and last dates. search filters by symbol or market."""
-        return tool_list_data(ctx.deps, search)
+        return _safe("list_data", tool_list_data, ctx.deps, search)
 
     @agent.tool
     def list_files(ctx: RunContext[Workspace], prefix: str) -> str:
         """Stored files under a folder, for example options/market=nse/underlying=NIFTY/ for the NIFTY option expiries."""
-        return tool_list_files(ctx.deps, prefix)
+        return _safe("list_files", tool_list_files, ctx.deps, prefix)
 
     @agent.tool
     def load_bars(ctx: RunContext[Workspace], name: str, market: str, symbol: str, timeframe: str = "1m",
@@ -284,7 +300,7 @@ def make_agent(model, rules: list[str] | None = None):
             end: day after the last date, YYYY-MM-DD, or none for the last stored
             daily: true for one row per session (date, open, high, low, close, volume), exchange hours only
         """
-        return tool_load_bars(ctx.deps, name, market, symbol, timeframe, start, end, daily)
+        return _safe("load_bars", tool_load_bars, ctx.deps, name, market, symbol, timeframe, start, end, daily)
 
     @agent.tool
     def load_file(ctx: RunContext[Workspace], name: str, key: str, filters: dict[str, str | list[str]] | None = None,
@@ -297,13 +313,13 @@ def make_agent(model, rules: list[str] | None = None):
             filters: keep rows whose column equals a value or one of a list, such as {"series": "EQ"}
             columns: only these columns
         """
-        return tool_load_file(ctx.deps, name, key, filters, columns)
+        return _safe("load_file", tool_load_file, ctx.deps, name, key, filters, columns)
 
     @agent.tool
     def run_python(ctx: RunContext[Workspace], code: str) -> str:
         """Run pandas and numpy code over the loaded data and return what it prints. data(name) gives a loaded
         DataFrame, names() lists them. Variables do not carry over to the next call."""
-        return tool_run_python(ctx.deps, code)
+        return _safe("run_python", tool_run_python, ctx.deps, code)
 
     return agent
 
@@ -327,7 +343,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
 
         async def go():
             return await asyncio.wait_for(agent.run(prompt, deps=ws, message_history=_history(messages),
-                                                    usage_limits=UsageLimits(request_limit=16)), QUESTION_BUDGET_S)
+                                                    usage_limits=UsageLimits(request_limit=24)), QUESTION_BUDGET_S)
         res = asyncio.run(go())
         used = getattr(getattr(res, "response", None), "model_name", None)
         provider = next((n for n, (_, m, _) in PROVIDERS.items() if used == m), None) or next(
