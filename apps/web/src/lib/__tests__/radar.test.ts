@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ALL, DAY_CAP, measure, parseSec, run, storyKey, type Env, type Statement } from "../../../../../services/radar/src/worker";
 import worker from "../../../../../services/radar/src/worker";
 import { NODES } from "../news/graph";
+import { fromRadar } from "../news/radar";
 
 /** D1's shape over a real SQLite, so the statements are really run. */
 function database() {
@@ -71,7 +72,7 @@ describe("news radar", () => {
     await run(env, now + 120_000, get);
     expect(db.prepare("SELECT k FROM state WHERE k LIKE 'fail:%'").all()).toEqual([]);
   });
-  it("keeps a personal-use source off /news until a public one carries the story", async () => {
+  it("marks a personal-use source, and takes a public link once a public source carries the story", async () => {
     const { db, DB } = database();
     const env: Env = { DB, AI: { run: async () => ({}) } };
     const one = (url: string) => rss(["Infosys wins a large deal from a European bank", url]);
@@ -85,10 +86,17 @@ describe("news radar", () => {
       const at = (source: string) => start + minuteOf(source) * 60_000;
       await run(env, at("livemint.com"), answer("livemint", one("https://livemint.example/1")));
       expect(db.prepare("SELECT source, private, official FROM stories").all()).toEqual([{ source: "livemint.com", private: 1, official: 0 }]);
-      expect(await served()).toEqual([]);
+      expect((await served()).map((i) => i.url)).toEqual(["https://livemint.example/1"]);
       await run(env, at("fxstreet.com"), answer("fxstreet", one("https://fx.example/1")));
       expect((await served()).map((i) => i.url)).toEqual(["https://fx.example/1"]);
     } finally { Date.now = real; }
+  });
+  it("is read by the site, which drops what the panel could not show safely", async () => {
+    const answer = (body: unknown) => (async (url: string) => (expect(url).toBe("https://radar.example/news"), Response.json(body))) as unknown as typeof fetch;
+    const item = { title: "Oil rises", url: "https://a.example/1", source: "a.example", at: now, nodes: ["crude", "nothing"], official: false, sites: 3, dir: "up" };
+    const news = await fromRadar("https://radar.example/", answer({ items: [item, { ...item, url: "javascript:alert(1)" }, { ...item, nodes: ["nothing"] }], missing: ["SEC"], at: now }));
+    expect(news).toEqual({ items: [{ ...item, nodes: ["crude"] }], missing: ["SEC"], at: now });
+    await expect(fromRadar("https://radar.example", answer({ items: [] }))).rejects.toThrow("nothing to show");
   });
   it("names an NSE results filing, in India time, and reports a page that is not a feed", async () => {
     const { db, DB } = database();

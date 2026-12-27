@@ -67,7 +67,9 @@ export function NewsPanel({ paused }: { paused: boolean }) {
       <ul className="max-h-[32rem] divide-y divide-line-soft overflow-y-auto">{items.map((i) => (
         <li key={i.url} className="space-y-1 py-2">
           <a href={i.url} target="_blank" rel="noopener noreferrer" className="block text-label hover:text-accent">{i.title}</a>
-          <p className="text-caption text-mute">{ago(i.at, now)} · {i.source}{i.official && " · official"}</p>
+          <p className="text-caption text-mute">{ago(i.at, now)} · {i.source}{i.official && " · official"}{(i.sites ?? 1) > 1 && ` · ${i.sites} sites`}</p>
+          {i.dir && node(i.nodes[0]) && <p className="text-caption text-mute">AI read, not tested: {node(i.nodes[0])!.name}{" "}
+            <span className={i.dir === "up" ? "text-gain" : "text-loss"}>{i.dir === "up" ? "▲ up" : "▼ down"}</span></p>}
           <div className="flex flex-wrap gap-1">{i.nodes.map((id) => node(id) && (
             <button key={id} type="button" aria-expanded={open === i.url + id} onClick={() => setOpen(open === i.url + id ? "" : i.url + id)}
               className="cursor-pointer rounded-[var(--r-ctl)] border border-line-strong px-1.5 text-caption text-dim hover:text-text">{node(id)!.name}</button>
@@ -75,7 +77,7 @@ export function NewsPanel({ paused }: { paused: boolean }) {
           {i.nodes.map((id) => open === i.url + id && <Chain key={id} id={id} />)}
         </li>
       ))}</ul>
-      <p className="hint">The links are the usual ones, written by hand. Only US to India has been tested on prices. Nothing here reads which way the news went; you pick up or down.
+      <p className="hint">The links are the usual ones, written by hand. Only US to India has been tested on prices. {data?.items.some((i) => i.dir) ? "Where shown, an AI's reading of which way the news points is not tested." : "Nothing here reads which way the news went; you pick up or down."}
         {data?.missing.length ? ` Not reached just now: ${data.missing.join(", ")}.` : ""} News search by <a className="underline" href="https://www.gdeltproject.org/" target="_blank" rel="noopener noreferrer">the GDELT Project</a>.</p>
     </div>
   );

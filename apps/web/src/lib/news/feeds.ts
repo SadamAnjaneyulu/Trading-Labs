@@ -5,7 +5,11 @@
  */
 import { nodesOf } from "./graph";
 
-export type NewsItem = { title: string; url: string; source: string; at: number; nodes: string[]; official: boolean };
+export type NewsItem = {
+  title: string; url: string; source: string; at: number; nodes: string[]; official: boolean;
+  sites?: number;                         // how many sites ran it, when the radar counted
+  dir?: "up" | "down";                    // an AI's reading of the first node; not tested on prices
+};
 export type News = { items: NewsItem[]; missing: string[]; at: number };
 
 /** Every article GDELT saw in the last quarter hour, one file, with no request limit. */

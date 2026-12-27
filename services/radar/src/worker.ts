@@ -2,7 +2,8 @@
  * The news radar: a Cloudflare Worker that runs every minute. It reads news feeds, puts
  * each headline on the map of links, counts one story once however many sites carry it, and lets a small AI model say
  * whether the headline means its topic is going up or down. Keeps headline, link, time and tags for 30 days.
- * A source whose terms allow personal use only is stored as private and `/news` never serves it.
+ * Some sources' terms allow personal use only; their stories are marked private. The owner chose on 27 December to
+ * show them like the rest, so `/news` serves every story.
  */
 import { FEEDS, parseLatest, parseRss, type NewsItem } from "../../../apps/web/src/lib/news/feeds";
 import { node, nodesOf } from "../../../apps/web/src/lib/news/graph";
@@ -19,7 +20,7 @@ const LATEST = "https://data.gdeltproject.org/gdeltv3/gal/feed.rss";
 type Feed = {
   source: string; url: string; nodes?: readonly string[]; keep?: RegExp; zone?: string;
   publisher?: boolean;                    // a news site, not the body that made the news
-  private?: boolean;                      // its terms do not let us show it to others
+  private?: boolean;                      // its terms allow personal use only
 };
 const PIB: Feed = { source: "PIB", url: "https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=3", nodes: [] };
 const SEC: Feed = { source: "SEC", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom" };
@@ -186,7 +187,7 @@ type Row = { title: string; url: string; source: string; at: number; nodes: stri
 
 async function news(env: Env, now: number) {
   const { results } = await env.DB.prepare(`SELECT title, url, source, at, nodes, official, sites, dir FROM stories
-    WHERE private = 0 AND at >= ? AND (official = 1 OR at >= ?) ORDER BY at DESC LIMIT ?`)
+    WHERE at >= ? AND (official = 1 OR at >= ?) ORDER BY at DESC LIMIT ?`)
     .bind(now - OFFICIAL_HOURS * HOUR, now - NEWS_HOURS * HOUR, MOST).all<Row>();
   const missing = [...(await getState(env.DB)).keys()].filter((k) => k.startsWith("fail:") && k !== "fail:AI").map((k) => k.slice(5));
   return { items: results.map((r) => ({ ...r, nodes: r.nodes.split(" "), official: !!r.official })), missing, at: now };
