@@ -61,23 +61,29 @@ export function parseGdelt(body: unknown): NewsItem[] {
   });
 }
 
-export function parseRss(xml: string, feed: { source: string; nodes: readonly string[]; keep?: RegExp }): NewsItem[] {
+/** `seen` dates an item whose feed writes no date. */
+export function parseRss(xml: string, feed: { source: string; nodes: readonly string[]; keep?: RegExp; seen?: number }): NewsItem[] {
   return [...xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)].flatMap(([item]) => {
     const title = plain(tag(item, "title")), url = link(plain(tag(item, "link")));
     let date = plain(tag(item, "pubDate"));
     // RBI writes India time with no zone.
     if (date && !/([+-]\d{2}:?\d{2}|GMT|UTC|UT|EST|EDT|Z)$/.test(date)) date += feed.source === "RBI" ? " +0530" : " GMT";
-    const at = Date.parse(date);
+    const at = date ? Date.parse(date) : feed.seen ?? NaN;
     if (!title || !url || !Number.isFinite(at) || (feed.keep && !feed.keep.test(title))) return [];
     const nodes = [...new Set([...feed.nodes, ...nodesOf(title)])];
     return nodes.length ? [{ title, url, source: feed.source, at, official: true, nodes }] : [];
   });
 }
 
-export function parseLatest(xml: string): NewsItem[] {
-  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].flatMap(([, item]) => {
-    const title = plain(tag(item, "title")), url = link(plain(tag(item, "link"))), at = Date.parse(tag(item, "pubDate"));
-    const nodes = title && url && Number.isFinite(at) ? nodesOf(title) : [];
+/** Items older than `since` are passed over before the costlier reading of their title and link. */
+export function parseLatest(xml: string, since = 0): NewsItem[] {
+  let written = "", at = NaN;               // thousands of items share a minute, so each date is read once
+  return xml.split("<item>").slice(1).flatMap((item) => {
+    const from = item.indexOf("<pubDate>") + 9, date = from < 9 ? "" : item.slice(from, item.indexOf("</pubDate>", from));
+    if (date !== written) at = Date.parse((written = date));
+    if (!(at >= since)) return [];
+    const title = plain(tag(item, "title")), url = link(plain(tag(item, "link")));
+    const nodes = title && url ? nodesOf(title) : [];
     return nodes.length ? [{ title, url: url!, source: new URL(url!).hostname.replace(/^www\./, ""), nodes, official: false, at }] : [];
   });
 }

@@ -153,7 +153,10 @@ export function chain(start: string, up: 1 | -1 = 1): Effect[] {
 /** Share tips and filings reports, which fill news searches and move nothing. */
 const NOISE = /\b(shares (sold|bought|purchased|acquired)|stake (in|by)|short interest|price target|should you buy|stocks? to (buy|watch)|marketbeat|horoscope|gold medal|(power|electricity|water|mobile) tariffs?)\b|^tag:/i;
 
+/** Every pattern in one, ignoring case: a headline it misses matches none of them. It saves trying each in turn. */
+const ANY = new RegExp(NODES.flatMap((n) => (n.match ? [n.match.source] : [])).join("|"), "i");
+
 /** Where a headline enters the map, by its words alone. */
 export function nodesOf(title: string): string[] {
-  return NOISE.test(title) ? [] : NODES.filter((n) => n.match?.test(title)).map((n) => n.id);
+  return !ANY.test(title) || NOISE.test(title) ? [] : NODES.filter((n) => n.match?.test(title)).map((n) => n.id);
 }
