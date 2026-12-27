@@ -161,3 +161,20 @@ def test_an_answer_with_numbers_no_code_printed_is_sent_back(ws, monkeypatch):
 def test_code_before_any_load_is_told_to_load_first(ws):
     msg = qa_agent.tool_run_python(ws, "print(data('nifty').close.mean())")
     assert "call load_bars" in msg and ws.steps[-1]["ok"] is False
+
+
+def test_printed_results_are_handed_over_when_the_model_gives_out(ws, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    calls = []
+
+    def script(messages, info):
+        calls.append(1)
+        if len(calls) == 1:
+            return ModelResponse(parts=[ToolCallPart("run_python", {"code": "print('mean 0.0123%')"})])
+        raise RuntimeError("model gave out")
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    res = qa_agent.ask([{"role": "user", "content": "x"}], {}, model=FunctionModel(script))
+    assert res["ok"] and "mean 0.0123%" in res["text"] and "stopped before" in res["text"]

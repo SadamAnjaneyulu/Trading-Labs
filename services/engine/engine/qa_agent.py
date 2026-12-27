@@ -450,6 +450,11 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         if isinstance(e, UsageLimitExceeded):
             return {"ok": False, "error": "The agent used all its steps without an answer. Ask a narrower question.", "steps": ws.steps}
         parts = getattr(e, "exceptions", None) or [e]
+        last = next((st["result"]["output"] for st in reversed(ws.steps) if st["tool"] == "run_python" and st["ok"]), None)
+        if last:  # the code ran before the models gave out: hand over exactly what it printed
+            return {"ok": True, "text": "The free models stopped before I could write the answer up. This is exactly "
+                    "what the last code that ran printed:\n\n```\n" + last.strip()[:4000] + "\n```", "steps": ws.steps,
+                    "model": None, "provider": None, "seconds": round(time.monotonic() - t0, 1)}
         why = "; ".join(f"{getattr(x, 'model_name', '') or type(x).__name__}: {(str(x).splitlines() or [''])[0][:160]}" for x in parts)
         return {"ok": False, "error": f"Every free model failed or is busy right now ({why}). Try again in a minute.", "steps": ws.steps}
     finally:
