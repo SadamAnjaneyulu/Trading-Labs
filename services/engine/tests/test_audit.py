@@ -1,0 +1,130 @@
+"""engine.audit: each planted fault is found, a clean series is not flagged, and nothing is changed."""
+import hashlib
+import json
+from datetime import date, datetime, timedelta, timezone
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from engine import audit
+from engine.lake import BARS_SCHEMA, OPTIONS_SCHEMA, Lake, _parquet_bytes
+
+IST = timezone(timedelta(hours=5, minutes=30))
+D1, D2, D3 = date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)
+EXPIRY = date(2024, 1, 4)
+
+
+def bar(day, minute, price=100.0, volume=10.0, high=None, low=None, oi=None):
+    ts = datetime(day.year, day.month, day.day, 9, 15, tzinfo=IST) + timedelta(minutes=minute)
+    return {"ts": ts.astimezone(timezone.utc), "session_date": day, "open": price, "high": high or price,
+            "low": low or price, "close": price, "volume": volume, "open_interest": oi}
+
+
+def bars(lake, symbol, rows):
+    key = f"bars/market=nse/symbol={symbol}/timeframe=1m/year=2024/data.parquet"
+    lake.store.put(key, _parquet_bytes(pa.Table.from_pylist(rows, schema=BARS_SCHEMA)))
+
+
+def day_of(day, n=375, **kw):
+    return [bar(day, m, **kw) for m in range(n)]
+
+
+def equity(day, symbol, high=100.0, low=100.0, volume=3750.0, prev=100.0, close=100.0):
+    return {"session_date": day, "symbol": symbol, "series": "EQ", "prev_close": prev, "open": 100.0, "high": high,
+            "low": low, "last": close, "close": close, "average": 100.0, "volume": volume, "turnover_lacs": 1.0,
+            "trades": 1.0, "delivery_qty": 1.0, "delivery_pct": 1.0}
+
+
+def fo(day, strike, kind, high=50.0, low=50.0, volume=5.0, instrument="option"):
+    return {"session_date": day, "instrument": instrument, "symbol": "NIFTY", "expiry": EXPIRY, "option_type": kind,
+            "format": "udiff", "strike": strike, "open": 50.0, "high": high, "low": low, "close": 50.0,
+            "settle": 50.0, "volume": volume, "open_interest": 1.0, "change_in_oi": 0.0, "underlying": 1.0,
+            "lot_size": 50.0}
+
+
+@pytest.fixture
+def lake(tmp_path):
+    lake = Lake(str(tmp_path))
+    bars(lake, "NIFTY", day_of(D1) + day_of(D2) + day_of(D3))
+    bars(lake, "GOOD", day_of(D1) + day_of(D2) + day_of(D3))
+    # BAD: D2 has no bars at all, D3 is missing 40 minutes, repeats one and has a high the exchange never saw
+    broken = day_of(D3, 335)
+    broken[0] = bar(D3, 0, high=130.0)
+    bars(lake, "BAD", day_of(D1) + broken + [bar(D3, 5)])
+    bars(lake, "M_M", day_of(D1) + day_of(D2) + day_of(D3))
+    rows = [equity(d, s) for d in (D1, D2, D3) for s in ("GOOD", "BAD", "M&M")]
+    rows[-1] = equity(D3, "M&M", prev=50.0)                  # the exchange halved the previous close: a split
+    lake.store.put("nse/equity/year=2024/data.parquet", _parquet_bytes(pa.Table.from_pylist(rows)))
+
+    traded = [fo(d, 100.0, k) for d in (D1, D2) for k in ("CE", "PE")] + [fo(D1, 200.0, "CE")]
+    traded += [fo(D1, 300.0, "CE", volume=0.0)]              # listed but never traded: not a gap
+    lake.store.put("nse/fo_index/year=2024/data.parquet", _parquet_bytes(pa.Table.from_pylist(traded)))
+    options = []
+    for d in (D1, D2):
+        for right in ("C", "P"):
+            if d == D2 and right == "P":
+                continue                                    # NSE traded it, we have nothing
+            b = bar(d, 0, price=50.0)
+            options.append({**b, "expiry": EXPIRY, "strike": 100.0, "right": right, "iv": None,
+                            "underlying_price": None})
+    lake.store.put(f"options/market=nse/underlying=NIFTY/expiry={EXPIRY}/data.parquet",
+                   _parquet_bytes(pa.Table.from_pylist(options, schema=OPTIONS_SCHEMA)))
+    lake.store.put("groww/ledger.json", json.dumps({
+        "stocks/nse/GOOD": {"status": "done", "from": str(D1), "to": str(D3), "rows": 1125, "bad_bars": 0},
+        "stocks/nse/GONE": {"status": "done", "from": str(D1), "to": str(D3), "rows": 10, "bad_bars": 0}}).encode())
+    return lake
+
+
+def issues(lake):
+    raw = lake.store.get("audit/groww/issues.parquet")
+    return {(r["series"], str(r["session_date"]), r["issue"]) for r in
+            pq.read_table(pa.BufferReader(raw)).to_pylist()}
+
+
+def test_planted_faults_are_found(lake):
+    audit.run(lake, log=lambda *_: None)
+    found = issues(lake)
+    assert ("nse/BAD", str(D2), "missing_day") in found
+    assert ("nse/BAD", str(D3), "missing_minutes") in found
+    assert ("nse/BAD", str(D3), "duplicate_bars") in found
+    assert ("nse/BAD", str(D3), "high_mismatch") in found
+    assert ("nse/M_M", str(D3), "corporate_action") in found
+    assert ("nse/NIFTY/2024-01-04", str(D1), "contract_missing") in found      # the 200 call
+    assert ("nse/NIFTY/2024-01-04", str(D2), "contract_missing") in found      # the 100 put
+    assert ("stocks/nse/GONE", "None", "file_missing") in found
+
+
+def test_a_series_that_stops_before_the_download_says_it_reached_is_flagged(lake):
+    bars(lake, "GOOD", day_of(D1) + day_of(D2))             # the ledger says GOOD is done to D3
+    audit.run(lake, log=lambda *_: None)
+    assert ("nse/GOOD", str(D3), "missing_day") in issues(lake)
+
+
+def test_a_share_on_a_different_scale_is_one_fault_not_two(lake):
+    bars(lake, "GOOD", day_of(D1, price=50.0) + day_of(D2) + day_of(D3))
+    audit.run(lake, log=lambda *_: None)
+    on_d1 = {i for s, d, i in issues(lake) if s == "nse/GOOD" and d == str(D1)}
+    assert "price_scale" in on_d1 and not on_d1 & {"high_mismatch", "low_mismatch"}
+
+
+def test_clean_series_and_untraded_strikes_are_not_flagged(lake):
+    out = audit.run(lake, log=lambda *_: None)
+    assert not [x for x in issues(lake) if x[0] == "nse/GOOD"]
+    assert out["options"]["traded_contract_days"] == 5
+    assert out["options"]["missing_contract_days"] == 2
+
+
+def test_nothing_outside_the_audit_folder_changes(lake):
+    def snapshot():
+        return {k: hashlib.sha256(lake.store.get(k)).hexdigest()
+                for k, _ in lake.store.list("") if not k.startswith("audit/")}
+    before = snapshot()
+    audit.run(lake, log=lambda *_: None)
+    assert snapshot() == before
+
+
+def test_the_log_holds_no_prices(lake):
+    lines = []
+    audit.run(lake, log=lambda x: lines.append(str(x)))
+    assert "130" not in "\n".join(lines)

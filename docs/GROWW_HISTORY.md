@@ -65,6 +65,14 @@ The flags of [DHAN_HISTORY.md](DHAN_HISTORY.md#reading-a-quality-report), plus `
 15:30 IST, and for futures and options 15:40 from 3 August 2026 and 15:45 from 7 December 2026. Stocks in the closing
 auction between August and December 2026 can show about 15 `missing_minutes` a day.
 
+## Audit
+
+Actions, **Groww audit**, checks what is stored and changes none of it (`python -m engine.audit`). NSE's end of day
+files ([NSE_HISTORY.md](NSE_HISTORY.md)) are the second source: which days each share traded and its high, low, open
+and volume; which Nifty and Bank Nifty contracts traded each day and their high and low; and the trading calendar.
+Sensex has no second source, so it gets the calendar and the internal checks. The log holds counts, names and dates.
+The full list of faults is in `audit/groww/issues.parquet` in the bucket, the totals in `audit/groww/summary.json`.
+
 ## Running on Kaggle
 
 `services/kaggle_jobs/groww_download.py` runs the same download as a daily Kaggle notebook, up to 11.5 hours a day.
