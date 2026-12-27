@@ -133,6 +133,10 @@ class Report:
     def __init__(self):
         self.rows: list[tuple] = []
         self.checked = Counter()
+        self.sizes: dict[str, list] = defaultdict(list)     # "dataset/issue/year" -> ours/theirs - 1
+
+    def size(self, dataset: str, issue: str, day: date, apart: float) -> None:
+        self.sizes[f"{dataset}/{issue}/{day.year}"].append(apart)
 
     def add(self, dataset: str, series: str, day, issue: str, detail: float = 1.0) -> None:
         self.rows.append((dataset, series, day, issue, float(detail)))
@@ -196,10 +200,14 @@ def _check_series(dataset: str, market: str, symbol: str, days: list[dict], nse:
         else:
             if _apart(d["high"], high):
                 out.add(dataset, series, day, "high_mismatch", up - 1)
+                out.size(dataset, "high_mismatch", day, up - 1)
             if _apart(d["low"], low):
                 out.add(dataset, series, day, "low_mismatch", down - 1)
+                out.size(dataset, "low_mismatch", day, down - 1)
         if _apart(d["open"], o):
             out.add(dataset, series, day, "open_mismatch", d["open"] / o - 1 if o else 0)
+            if o:
+                out.size(dataset, "open_mismatch", day, d["open"] / o - 1)
         if dataset == "stocks" and _apart(d["volume"], volume, VOLUME):
             out.add(dataset, series, day, "volume_mismatch", d["volume"] / volume - 1 if volume else 0)
         if dataset == "futures":                # units are not known for certain, so the ratio is reported
@@ -236,6 +244,7 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
     newest = max((d for d, _, _ in have), default=None)
     last = date.fromisoformat(upto) if upto else newest
     traded = nse.options.get((underlying, expiry), {}) if market == "nse" else {}
+    stored = {(s, r) for _, s, r in have}
     for (day, strike, right), (high, low, volume) in traded.items():
         if last is None or day > last:
             continue
@@ -244,12 +253,15 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
         if mine is None:
             per_day[day].update(contract_missing=1)
             totals.update(missing_contract_days=1, missing_volume=int(volume))
+            totals["missing_some_days" if (strike, right) in stored else "missing_never_stored"] += 1
+            out.checked[f"month {day:%Y-%m}"] += 1
             continue
         totals.update(compared=1)
         for name, a, b in (("high_mismatch", mine[0], high), ("low_mismatch", mine[1], low)):
             if a is not None and b and abs(a - b) > max(TICK + 1e-9, PRICE * b):
                 per_day[day].update({name: 1})
                 totals.update({name: 1})
+                out.size("options", name, day, a / b - 1)
     if nse.days:
         for day in {d for d, _, _ in have}:
             if day <= nse.last and day not in nse.days:
@@ -267,20 +279,34 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
 
 
 def _summary(out: Report, ratios: dict) -> dict:
-    by = defaultdict(lambda: {"cases": 0, "series": Counter(), "years": Counter()})
+    by = defaultdict(lambda: {"cases": 0, "series": Counter(), "years": Counter(), "days": Counter()})
     for dataset, series, day, issue, _ in out.rows:
         x = by[f"{dataset}/{issue}"]
         x["cases"] += 1
         x["series"][series] += 1
         x["years"][day.year if day else 0] += 1
+        if day:
+            x["days"][str(day)] += 1
     faults = {k: {"cases": v["cases"], "series": len(v["series"]), "by_year": dict(sorted(v["years"].items())),
-                  "worst": v["series"].most_common(10)} for k, v in sorted(by.items())}
+                  "worst": v["series"].most_common(10),
+                  "top_dates": v["days"].most_common(10)} for k, v in sorted(by.items())}
     spread = {}
     for name, values in ratios.items():
         values.sort()
         spread[name] = {f"p{p}": round(values[min(len(values) - 1, len(values) * p // 100)], 4)
                         for p in (5, 50, 95)} | {"n": len(values)}
-    return {"checked": dict(out.checked), "faults": faults, "ratios_ours_over_nse": spread}
+    sizes = {}
+    for name, values in sorted(out.sizes.items()):
+        each = sorted(abs(v) for v in values)
+        wider = sum(v < 0 if "low" in name else v > 0 for v in values)     # ours reaches past the exchange's
+        sizes[name] = {"n": len(each), "p50_pct": round(100 * each[len(each) // 2], 3),
+                       "p95_pct": round(100 * each[len(each) * 95 // 100], 3),
+                       "over_0.5pct": sum(v > 0.005 for v in each), "ours_wider": wider}
+    months = {k[6:]: n for k, n in sorted(out.checked.items()) if k.startswith("month ")}
+    checked = {k: n for k, n in out.checked.items() if not k.startswith("month ")}
+    gone = {series: int(detail) for _, series, _, issue, detail in out.rows if issue == "expiry_missing"}
+    return {"checked": checked, "faults": faults, "ratios_ours_over_nse": spread, "mismatch_sizes": sizes,
+            "missing_contract_days_by_month": months, "expiries_missing": gone}
 
 
 def _layout(lake: Lake, listed: list, series: dict, expiries: list) -> dict:
@@ -367,6 +393,8 @@ def run(lake: Lake, log=print, workers: int = 8) -> dict:
         with lock:
             out.rows += mine.rows
             out.checked.update(mine.checked)
+            for name, values in mine.sizes.items():
+                out.sizes[name] += values
             options[f"{market}/{underlying}/{expiry[:4]}"].update(totals)
             done["expiries"] += 1
             if done["expiries"] % 100 == 0:
@@ -405,12 +433,13 @@ def run(lake: Lake, log=print, workers: int = 8) -> dict:
         "layout": _layout(lake, listed, series, expiries),
         "seconds": round(time.monotonic() - started)}
     summary["options"].setdefault("traded_contract_days", 0)
-    summary["options"].setdefault("missing_contract_days", 0)
+    for name in ("missing_contract_days", "missing_never_stored", "missing_some_days"):
+        summary["options"].setdefault(name, 0)
     lake.store.put(ISSUES_KEY, _parquet_bytes(pa.Table.from_pylist(
         [dict(zip(ISSUES.names, r)) for r in out.rows], schema=ISSUES)))
     lake.store.put(SUMMARY_KEY, json.dumps(summary, default=str).encode())
     for part, value in summary.items():
-        if part in ("faults", "options_by_year"):
+        if part in ("faults", "options_by_year", "mismatch_sizes"):
             for name, x in value.items():
                 log(f"{part} {name} {json.dumps(x, default=str, separators=(',', ':'))}")
         else:

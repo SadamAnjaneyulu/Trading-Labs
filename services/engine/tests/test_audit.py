@@ -128,3 +128,12 @@ def test_the_log_holds_no_prices(lake):
     lines = []
     audit.run(lake, log=lambda x: lines.append(str(x)))
     assert "130" not in "\n".join(lines)
+
+
+def test_the_summary_says_how_big_and_when(lake):
+    summary = audit.run(lake, log=lambda *_: None)
+    fault = next(v for v in summary["faults"].values() if v["cases"])
+    assert fault["top_dates"]
+    assert summary["options"]["missing_never_stored"] + summary["options"]["missing_some_days"] == 2
+    assert sum(summary["missing_contract_days_by_month"].values()) == 2
+    assert all(set(v) >= {"n", "over_0.5pct", "ours_wider"} for v in summary["mismatch_sizes"].values())
