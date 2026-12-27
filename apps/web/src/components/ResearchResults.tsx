@@ -663,5 +663,18 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
   if (tool === "run_funded_lab") return <StoredRows rows={fundedRows((result as { runs?: FundedRun[] }).runs ?? [])} />;
   if (tool === "get_bulk_backtest") return <StoredRows rows={(result as Partial<BulkResult>).rows?.map(({ i, idea, ...x }) => ({ version: i + 1, idea: idea + 1, ...x }))} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
+  if (tool === "run_python") return <CodeOutput r={result as { code?: string; output?: string }} />;
   return null;
+}
+
+/** The code the agent ran and what it printed, folded away under its step. */
+function CodeOutput({ r }: { r: { code?: string; output?: string } }) {
+  if (!r.code) return null;
+  return (
+    <details className="mt-2 min-w-0">
+      <summary className="hint cursor-pointer">Code and output</summary>
+      <pre className="num mt-2 max-h-80 overflow-auto whitespace-pre text-label">{r.code}</pre>
+      {r.output ? <pre className="num mt-2 max-h-80 overflow-auto whitespace-pre text-label text-mute">{r.output}</pre> : null}
+    </details>
+  );
 }

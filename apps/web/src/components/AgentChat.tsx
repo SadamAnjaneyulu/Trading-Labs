@@ -377,6 +377,11 @@ function LotWarning({ args }: { args: unknown }) {
 }
 
 const STEP_NAMES: Record<string, string> = {
+  list_data: "Read the stored data list",
+  list_files: "Listed stored files",
+  load_bars: "Loaded bars",
+  load_file: "Loaded a stored table",
+  run_python: "Ran Python on the loaded data",
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
   test_idea: "Tested your idea",
