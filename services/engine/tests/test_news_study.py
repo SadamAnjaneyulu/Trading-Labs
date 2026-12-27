@@ -205,6 +205,6 @@ def test_both_runs_go_through_the_stored_bars(tmp_path, monkeypatch, capsys):
     got["tries"][0]["passed"] = True                      # open one try on the newer days
     older.write_text(json.dumps(got))
     n.main(["newer", str(newer), str(older)])
-    assert len(json.loads(newer.read_text())["tries"]) == 1 and asked[-1] == ("2025-07-10", "2026-12-27")
+    assert len(json.loads(newer.read_text())["tries"]) == 1 and len(asked) == 1     # bitcoin had no pass
     with pytest.raises(SystemExit):
         n.main(["newer", str(newer), str(older)])

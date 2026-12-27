@@ -35,17 +35,20 @@ jobs:
           PYTHONPATH: .
           PYTHONUNBUFFERED: "1"
         run: |
-          mode="$(cat ../../.github/news-run)"
+          mode="$(awk 'NR==1 {print $1}' ../../.github/news-run)"
           mkdir -p ../../docs/news
           if [ "$mode" = "older" ]; then
             python -m engine.news_study older ../../docs/news/older.json
           elif [ "$mode" = "newer" ]; then
             python -m engine.news_study newer ../../docs/news/newer.json ../../docs/news/older.json
+          else
+            echo "unknown mode: $mode"; exit 1
           fi
       - name: Save the result on the branch
         run: |
           cd ../..
+          mode="$(awk 'NR==1 {print $1}' .github/news-run)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/news
-          git diff --cached --quiet || { git commit -m "News test: $(cat .github/news-run) result"; git push; }
+          git diff --cached --quiet || { git commit -m "News release test: $mode result"; git push; }
