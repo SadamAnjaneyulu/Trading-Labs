@@ -506,6 +506,9 @@ type Minute = { at: number; open: number; high: number; low: number; close: numb
 type NiftyRecent = { nifty: Minute[]; vix: Minute[] };
 
 export const engine = {
+  /** The research chat agent (engine/qa_agent.py). The keys are the free model keys of this app. */
+  agentAsk: (b: { messages: { role: "user" | "assistant"; content: string }[]; keys: Record<string, string>; rules: string[] }) =>
+    post<{ ok: boolean; text?: string; error?: string; steps?: import("./agent/types").AgentStep[]; provider?: string | null }>("/agent/ask", b),
   sessionProfile: (b: { market: string; symbol: string; before: string; recent?: Minute[] }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>

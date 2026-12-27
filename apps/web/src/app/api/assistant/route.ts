@@ -8,6 +8,7 @@ import { keepStandingRule, lessonsFor } from "@/lib/lessonsDb";
 import { runCard, runOpenCards } from "@/lib/runCard";
 import { cardReviewer, readImage, readPaper, runAgent, type AgentLive, type AgentReply } from "@/lib/agent";
 import { makeToolRunner } from "@/lib/agentTools";
+import { askEngineAgent, engineAgentOn } from "@/lib/agent/engineAgent";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
 import { saysRun } from "@/lib/research/setups";
@@ -56,7 +57,9 @@ export async function POST(req: Request) {
       ? readImage({ name: paper.name, image: paper.image }, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : paper
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
-      : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId, cardReviewer(agentEnv(), fetch, dbMeter())), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons));
+      : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? (engineAgentOn()
+        ? askEngineAgent(started.history, process.env, lessons, live)
+        : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId, cardReviewer(agentEnv(), fetch, dbMeter())), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons)));
     const done = await work.catch((e): AgentReply => {
       console.error("agent failed", e);
       return { ok: false, error: "Something went wrong on the server. Try again.", steps: [] };

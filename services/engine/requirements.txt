@@ -6,3 +6,6 @@ pyarrow>=16
 boto3>=1.35
 urllib3>=2
 cryptography>=42
+pandas>=2.2
+pydantic-ai-slim[openai]>=2.80
+tabulate>=0.9

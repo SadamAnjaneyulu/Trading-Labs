@@ -27,7 +27,8 @@ import { POST } from "@/app/api/assistant/route";
 
 const ask = (extra: object) => POST(new Request("http://x/api/assistant", { method: "POST", body: JSON.stringify({ chatId: "11111111-1111-4111-8111-111111111111", question: "hi", ...extra }) }));
 
-beforeEach(() => { kept.length = 0; waited.length = 0; });
+// These tests cover the older desk agent path; the engine agent has its own tests (engineAgent.test.ts).
+beforeEach(() => { kept.length = 0; waited.length = 0; vi.stubEnv("AGENT_MODE", "desk"); });
 
 describe("POST /api/assistant", () => {
   it("still answers in one piece when the page does not ask to stream", async () => {

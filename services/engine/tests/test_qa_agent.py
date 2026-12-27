@@ -1,0 +1,131 @@
+"""The research chat agent: its code check, its child process and its tools, with a scripted model (no network)."""
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from engine import pysandbox, qa_agent
+from engine.lake import Lake, read_bars_csv
+
+CSV = b"""datetime,open,high,low,close,volume
+2025-01-02 09:00:00,100,100,100,100,0
+2025-01-02 09:15:00,101,103,100,102,10
+2025-01-02 15:29:00,102,104,101,103,10
+2025-01-02 15:45:00,103,103,103,103,0
+2025-01-03 09:15:00,103,106,102,105,10
+2025-01-03 15:29:00,105,107,104,106,10
+"""
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch):
+    root = tmp_path / "lake"
+    monkeypatch.setenv("LAKE_ROOT", str(root))
+    lake = Lake(str(root))
+    lake.write_bars(read_bars_csv(CSV, "Asia/Kolkata"), "nse", "NIFTY", "1m")
+    folder = tmp_path / "ws"
+    folder.mkdir()
+    return qa_agent.Workspace(folder, lake=lake)
+
+
+@pytest.mark.parametrize("code", [
+    "import os", "import subprocess", "from pathlib import Path", "open('/etc/passwd')", "x = data('a').__class__",
+    "eval('1')", "getattr(data, 'x')", "import pandas as pd\npd.read_csv('x')", "data('a').to_csv('x')",
+    "import numpy as np\nnp.load('x')", "data('a').query('close > 1')", "_x = 1", "from . import x",
+])
+def test_check_refuses_file_process_and_internals(code):
+    assert pysandbox.check(code)
+
+
+def test_check_allows_ordinary_analysis():
+    assert pysandbox.check("import numpy as np\nimport pandas as pd\nfrom zoneinfo import ZoneInfo\n"
+                           "d = data('a')\nprint(np.log(d.close).diff().std(), type(d), len(d))") == []
+
+
+def test_run_sees_only_loaded_data_and_no_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECRET_FOR_TEST", "hidden")
+    pd.DataFrame({"close": [1.0, 2.0, 4.0]}).to_parquet(tmp_path / "a.parquet")
+    out = pysandbox.run("print(data('a').close.sum(), names())", tmp_path, ["a"])
+    assert out == {"ok": True, "output": "7.0 ['a']\n"}
+    # The child's environment is empty: even a module that is allowed cannot find the engine's settings.
+    leak = pysandbox.run("import json\nprint('ok')", tmp_path, ["a"])
+    assert leak["ok"] and "hidden" not in leak["output"]
+
+
+def test_run_reports_errors_and_stops_runaway_code(tmp_path):
+    assert pysandbox.run("x = 1 / 0", tmp_path, [])["output"].strip().startswith("ZeroDivisionError")
+    slow = pysandbox.run("while True:\n    pass", tmp_path, [], timeout=2)
+    assert not slow["ok"] and "longer than" in slow["output"]
+    assert "print the result" in pysandbox.run("x = 1", tmp_path, [])["output"]
+
+
+def test_daily_bars_keep_exchange_hours_only(ws):
+    msg = qa_agent.tool_load_bars(ws, "nifty", "nse", "NIFTY", daily=True)
+    assert "Loaded 2 rows" in msg
+    d = pd.read_parquet(ws.folder / "nifty.parquet")
+    # The 09:00 pre open bar and the 15:45 flat bar are not part of the day.
+    assert d.open.tolist() == [101, 103] and d.close.tolist() == [103, 106]
+
+
+def test_tools_refuse_bad_names_and_paths(ws):
+    assert "name must be" in qa_agent.tool_load_bars(ws, "Bad Name", "nse", "NIFTY")
+    assert "key must start" in qa_agent.tool_load_file(ws, "x", "raw/secret.parquet")
+    assert "key must start" in qa_agent.tool_load_file(ws, "x", "options/../raw/x")
+    assert "No nse NOPE" in qa_agent.tool_load_bars(ws, "x", "nse", "NOPE")
+    assert "NIFTY 1m" in qa_agent.tool_list_data(ws, "nifty")
+
+
+def test_agent_loads_runs_and_answers_with_a_scripted_model(ws, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def script(messages, info):
+        calls = sum(1 for m in messages for p in getattr(m, "parts", []) if p.part_kind == "tool-return")
+        if calls == 0:
+            return ModelResponse(parts=[ToolCallPart("load_bars", {"name": "n", "market": "nse", "symbol": "NIFTY", "daily": True})])
+        if calls == 1:
+            return ModelResponse(parts=[ToolCallPart("run_python", {"code": "import numpy as np\nd = data('n')\nprint(round(float(np.log(d.close).diff().iloc[-1]), 6))"})])
+        out = [p.content for m in messages for p in getattr(m, "parts", []) if p.part_kind == "tool-return"][-1]
+        return ModelResponse(parts=[TextPart(f"The last daily log return is {out.strip()}.\n\nData: nse NIFTY daily, 2025-01-02 to 2025-01-03.")])
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    res = qa_agent.ask([{"role": "user", "content": "Last daily log return of Nifty?"}], {}, model=FunctionModel(script))
+    assert res["ok"], res
+    want = str(round(float(np.log(106 / 103)), 6))
+    assert want in res["text"]
+    assert [s["tool"] for s in res["steps"]] == ["load_bars", "run_python"]
+    assert res["steps"][1]["result"]["output"].strip() == want
+
+
+def test_no_key_is_a_plain_error():
+    res = qa_agent.ask([{"role": "user", "content": "hi"}], {})
+    assert not res["ok"] and "No model key" in res["error"]
+
+
+def test_endpoint_needs_a_question(monkeypatch):
+    from engine.api import app
+    c = TestClient(app)
+    r = c.post("/agent/ask", json={"messages": [{"role": "user", "content": "hi"}], "keys": {}})
+    assert r.status_code == 200 and r.json()["ok"] is False
+    assert c.post("/agent/ask", json={"messages": [], "keys": {}}).status_code == 422
+    assert c.post("/agent/ask", json={"messages": [{"role": "user", "content": "x"}], "keys": {"EVIL": "x"}}).status_code == 422
+
+
+def test_a_failing_tool_goes_back_to_the_model_as_text(ws, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("broken store")
+    monkeypatch.setattr(ws.lake, "coverage", boom)
+    out = qa_agent._safe("list_data", qa_agent.tool_list_data, ws, "nifty")
+    assert out.startswith("Error: ValueError: broken store") and ws.steps[-1]["ok"] is False
+
+
+def test_load_file_names_the_columns_it_has(ws):
+    df = pd.DataFrame({"session_date": ["2025-01-01"], "client_type": ["FII"], "report": ["oi"]})
+    buf = __import__("io").BytesIO()
+    df.to_parquet(buf)
+    ws.lake.store.put("nse/participant/data.parquet", buf.getvalue())
+    msg = qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", columns=["date"])
+    assert "No column date" in msg and "client_type" in msg
+    assert "Loaded 1 rows" in qa_agent.tool_load_file(ws, "p", "nse/participant/data.parquet", {"client_type": "FII"})
