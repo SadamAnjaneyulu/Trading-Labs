@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, providerList, signIn } from "@/auth";
-import { Mark } from "@/components/Brand";
+import { Logo } from "@/components/Brand";
 
 export const metadata = { title: "Sign in" };
 
@@ -29,9 +29,8 @@ export default async function Login() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1fr_1.1fr]">
       <section className="hidden flex-col justify-between border-r border-line bg-desk p-12 lg:flex">
-        <Link href="/" className="inline-flex items-center gap-2.5 text-lead font-semibold">
-          <Mark />
-          Trading Labs
+        <Link href="/" className="inline-flex items-center">
+          <Logo />
         </Link>
         <div className="max-w-[28rem]">
           <p className="text-[28px] font-semibold leading-tight">A research desk that tells you when a backtest could be luck.</p>
@@ -49,9 +48,8 @@ export default async function Login() {
 
       <section className="flex flex-col items-center justify-center px-6 py-16">
         <div className="w-full max-w-[22rem]">
-          <Link href="/" className="mb-10 inline-flex items-center gap-2.5 text-lead font-semibold lg:hidden">
-            <Mark />
-            Trading Labs
+          <Link href="/" className="mb-10 inline-flex items-center lg:hidden">
+            <Logo />
           </Link>
           <h1 className="text-page font-semibold">Sign in to your lab</h1>
           <p className="mt-2 text-body leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
