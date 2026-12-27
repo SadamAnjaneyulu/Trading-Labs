@@ -232,8 +232,11 @@ def tool_run_python(ws: Workspace, code: str) -> str:
 
 # ---------------------------------------------------------------- models
 PROVIDERS = {
-    # name: (base url, model, key fields)
+    # name: (base url, model, key fields). Each Gemini model has its own free daily allowance, so several
+    # Gemini models in a row give more answers a day. Pro models are refused on a free key (checked Dec 27).
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash", ("GEMINI_API_KEY",)),
+    "gemini_3_6": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.6-flash", ("GEMINI_API_KEY",)),
+    "gemini_3_5": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash", ("GEMINI_API_KEY",)),
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", ("GROQ_API_KEY",)),
     "gemini_lite": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", ("GEMINI_API_KEY",)),
     "cloudflare": ("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", "@cf/openai/gpt-oss-120b",
@@ -253,8 +256,8 @@ def build_model(keys: dict[str, str]):
         if not all(keys.get(k) for k in need):
             continue
         base = url.format(**{k: keys.get(k, "") for k in need})
-        # Two retries with backoff ride out a per minute limit; a model that stays down hands over to the next.
-        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=2, timeout=60)
+        # One retry rides out a short blip; a model that is busy or out of its allowance hands over to the next.
+        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=1, timeout=45)
         models.append(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)))
         names.append(name)
     if not models:
@@ -414,6 +417,8 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         used = getattr(getattr(res, "response", None), "model_name", None)
         provider = next((n for n, (_, m, _) in PROVIDERS.items() if used == m), None) or next(
             (n for n, (_, m, _) in PROVIDERS.items() if used and used.endswith(m.split("/")[-1])), None)
+        if provider and provider.startswith("gemini_3"):
+            provider = "gemini"  # the web app names every full Gemini Flash model the same way
         return {"ok": True, "text": str(res.output).strip(), "steps": ws.steps, "model": used, "provider": provider,
                 "seconds": round(time.monotonic() - t0, 1)}
     except asyncio.TimeoutError:

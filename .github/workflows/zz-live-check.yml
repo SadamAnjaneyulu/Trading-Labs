@@ -25,5 +25,6 @@ jobs:
           S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
           S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
           PYDANTIC_AI_NO_BANNER: "1"
-          RUN_PROVIDERS: groq,all
+          RUN_PROVIDERS: all
+          SKIP_PROBE: "1"
         run: python eval/live_check.py

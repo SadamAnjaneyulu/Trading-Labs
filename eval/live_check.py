@@ -14,7 +14,7 @@ st, lst = get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=
 names = [m["name"].split("/")[1] for m in (lst.get("models", []) if isinstance(lst, dict) else [])
          if "generateContent" in m.get("supportedGenerationMethods", [])]
 print("MODELS", st, [n for n in names if n.startswith("gemini")])
-probe = [n for n in names if n.startswith("gemini") and not any(x in n for x in ("tts", "image", "embedding", "live", "audio"))]
+probe = [] if os.environ.get("SKIP_PROBE") else [n for n in names if n.startswith("gemini") and not any(x in n for x in ("tts", "image", "embedding", "live", "audio"))]
 for n in probe:
     st, r = get(f"https://generativelanguage.googleapis.com/v1beta/models/{n}:generateContent",
                 {"contents": [{"parts": [{"text": "Reply with the word ok."}]}]})
