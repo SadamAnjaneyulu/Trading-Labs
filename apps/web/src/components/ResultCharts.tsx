@@ -30,17 +30,17 @@ export function EquityCharts({ trades, capital, total }: { trades?: Trade[] | nu
 /** One bar per month, gains up and losses down. */
 export function Months({ data }: { data: { month: string; pct: number }[] }) {
   const top = Math.max(...data.map((d) => Math.abs(d.pct)), 1e-9);
-  const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${(Math.abs(d.pct) / top) * 100}%` : "0");
+  const half = (d: { pct: number }, up: boolean) => ((up ? d.pct > 0 : d.pct < 0) ? `${Math.max(4, (Math.abs(d.pct) / top) * 100)}%` : "0");
   return (
-    <figure className="space-y-1.5">
-      <figcaption className="text-[17px] font-semibold">Monthly returns (%)</figcaption>
-      <div className="flex gap-px overflow-x-auto">
+    <figure className="space-y-3 rounded-[9px] border border-line bg-panel p-4" style={{ boxShadow: "var(--shadow-panel)" }}>
+      <figcaption className="text-[16px] font-bold tracking-[-0.01em] text-text">Monthly returns (%)</figcaption>
+      <div className="flex gap-1 overflow-x-auto pb-1">
         {data.map((d) => (
-          <div key={d.month} className="min-w-11 flex-1 text-center" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
-            <div className="flex h-14 items-end"><div className="w-full bg-gain" style={{ height: half(d, true) }} /></div>
-            <div className="flex h-14 items-start border-t border-line"><div className="w-full bg-loss" style={{ height: half(d, false) }} /></div>
-            <div className="num text-[13px] text-text">{d.pct.toFixed(1)}</div>
-            <div className="num text-[13px] text-mute">{d.month.slice(2)}</div>
+          <div key={d.month} className="group min-w-12 flex-1 rounded-[6px] px-1 py-1 text-center transition-colors hover:bg-raise/70" title={`${d.month}: ${d.pct.toFixed(2)}%`}>
+            <div className="flex h-16 items-end"><div className="w-full rounded-t-[3px] bg-gain/85 transition-opacity group-hover:bg-gain" style={{ height: half(d, true) }} /></div>
+            <div className="flex h-16 items-start border-t border-line-strong"><div className="w-full rounded-b-[3px] bg-loss/85 transition-opacity group-hover:bg-loss" style={{ height: half(d, false) }} /></div>
+            <div className={`num mt-1.5 text-[12.5px] font-semibold ${d.pct > 0 ? "text-gain" : d.pct < 0 ? "text-loss" : "text-text"}`}>{d.pct.toFixed(1)}</div>
+            <div className="num text-[12px] text-mute">{d.month.slice(2)}</div>
           </div>
         ))}
       </div>

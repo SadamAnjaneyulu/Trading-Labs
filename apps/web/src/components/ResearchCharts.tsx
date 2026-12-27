@@ -32,12 +32,13 @@ export function Diagnostics({ data, currency }: { data: PerformanceChart; curren
       <LinePlot title="Rolling return" percent labels={labels} values={points.map(p => p.rolling)} hint="A fall below zero means the most recent window lost money after costs." />
       <LinePlot title="Rolling volatility · annualized" percent labels={labels} values={points.map(p => p.volatility)} hint="Higher variability can make a formerly comfortable position too large." />
       <LinePlot title="Rolling Sharpe · annualized" labels={labels} values={points.map(p => p.sharpe)} hint="A short window is noisy. Look for persistent changes across several windows." />
-      <div><h3 className="font-medium">Daily return distribution</h3>
-        <div className="mt-3 flex h-32 items-end gap-0.5 border-b border-line">{histogram.map(h =>
-          <div key={h.low} className={`flex-1 ${h.high <= 0 ? "bg-loss/70" : h.low >= 0 ? "bg-gain/70" : "bg-dim"}`}
+      <div className="min-w-0 space-y-2.5 rounded-[9px] border border-line bg-panel p-4" style={{ boxShadow: "var(--shadow-panel)" }}>
+        <h3 className="text-[16px] font-bold tracking-[-0.01em] text-text">Daily return distribution</h3>
+        <div className="mt-2 flex h-44 items-end gap-0.5 border-b border-line-strong pb-px">{histogram.map(h =>
+          <div key={h.low} className={`flex-1 rounded-t-[2px] transition-opacity hover:opacity-100 ${h.high <= 0 ? "bg-loss/75" : h.low >= 0 ? "bg-gain/75" : "bg-dim/75"}`}
             style={{ height: pct01(h.count/highest,3) }} title={`${pct01(h.low,2)} to ${pct01(h.high,2)} · ${h.count} days`} />)}</div>
-        <div className="num flex justify-between text-xs text-mute"><span>{pct01(histogram[0].low,2)}</span><span>{pct01(histogram.at(-1)?.high,2)}</span></div>
-        <p className="hint mt-2">The left tail shows unusually bad days. Tall bars mean more observations in that range.</p>
+        <div className="num flex justify-between text-[12.5px] text-mute"><span>{pct01(histogram[0].low,2)}</span><span>{pct01(histogram.at(-1)?.high,2)}</span></div>
+        <p className="hint text-[13px]">The left tail shows unusually bad days. Tall bars mean more observations in that range.</p>
       </div>
     </div>
     <h3 className="font-semibold">Monthly returns · fixed capital</h3>

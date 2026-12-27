@@ -65,28 +65,35 @@ export function ChecksCard({ r, action, sat }: { r: ChecksView; action?: React.R
       )}
 
       <section>
-        <h3 className="mb-2 text-[18px] font-semibold">The six tests, in order</h3>
-        <ol className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel">
+        <h3 className="mb-2.5 text-[18px] font-bold tracking-[-0.01em]">The six tests, in order</h3>
+        <ol className="divide-y divide-line-soft overflow-hidden rounded-[10px] border border-line bg-panel" style={{ boxShadow: "var(--shadow-panel)" }}>
           {r.steps.map((s, i) => (
-            <li key={s.key} className="flex gap-3.5 px-4 py-3">
-              <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full text-[13.5px] font-semibold ${s.status === "pass" ? "bg-gain-soft text-gain" : s.status === "fail" ? "bg-loss-soft text-loss" : "bg-raise text-dim"}`}>
-                {s.status === "pass" ? <Icon name="check" size={15} /> : s.status === "fail" ? <Icon name="close" size={13} /> : i + 1}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3 text-[16px]">
-                  <span className={s.status === "not_run" ? "text-mute" : "font-medium"}><span className={s.status === "not_run" ? "sr-only" : ""}>{i + 1}. </span>{STEP_NAMES[s.key]}</span>
-                  <span className={`text-[15px] font-medium ${CHECK_STYLE[s.status]}`}>
+            <li key={s.key} className="relative flex gap-3.5 px-4 py-3.5 transition-colors hover:bg-raise/35">
+              <div className="flex flex-col items-center">
+                <span aria-hidden className={`grid size-6 flex-none place-items-center rounded-full border text-[12.5px] font-bold ${s.status === "pass" ? "border-gain/35 bg-gain-soft text-gain" : s.status === "fail" ? "border-loss/35 bg-loss-soft text-loss" : "border-line bg-raise text-dim"}`}>
+                  {s.status === "pass" ? <Icon name="check" size={13} /> : s.status === "fail" ? <Icon name="close" size={12} /> : i + 1}
+                </span>
+                {i < r.steps.length - 1 && <span aria-hidden className="mt-1 w-px flex-1 bg-line" />}
+              </div>
+              <div className="min-w-0 flex-1 pb-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[15.5px]">
+                  <span className={s.status === "not_run" ? "text-mute" : "font-semibold text-text"}><span className={s.status === "not_run" ? "sr-only" : ""}>{i + 1}. </span>{STEP_NAMES[s.key]}</span>
+                  <span className={`rounded-full border px-2.5 py-0.5 text-[12.5px] font-semibold ${
+                    s.status === "pass" ? "border-gain/30 bg-gain-soft text-gain"
+                    : s.status === "fail" ? "border-loss/30 bg-loss-soft text-loss"
+                    : "border-line bg-desk text-mute"
+                  } ${CHECK_STYLE[s.status]}`}>
                     {ready && s.key === "held_back" ? "Your choice" : STATUS_NAMES[s.status]}{s.status === "fail" && r.go_past?.includes(s.key) ? ", you went on" : ""}
                   </span>
                 </div>
                 {s.checks.length > 0 && (
-                  <ul className="num mt-1 text-[14.5px] text-dim">
-                    {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "text-loss" : ""}>{checkText(c)}</li>)}
+                  <ul className="num mt-1.5 space-y-0.5 text-[14px] text-dim">
+                    {s.checks.map((c) => <li key={c.name} className={c.status === "fail" ? "font-medium text-loss" : ""}>{checkText(c)}</li>)}
                   </ul>
                 )}
-                {r.exam && s.key === "held_back" && <p className="mt-1 text-[14.5px] text-dim">{examLine(r.exam)}</p>}
-                {s.note && !(ready && s.key === "held_back") && <p className="hint">{s.note}</p>}
-                {i === stoppedAt && action}
+                {r.exam && s.key === "held_back" && <p className="mt-1.5 text-[14px] text-dim">{examLine(r.exam)}</p>}
+                {s.note && !(ready && s.key === "held_back") && <p className="hint mt-1">{s.note}</p>}
+                {i === stoppedAt && <div className="mt-2">{action}</div>}
               </div>
             </li>
           ))}

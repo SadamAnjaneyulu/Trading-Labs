@@ -253,9 +253,9 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
         <ConnectList list={list} busy={opening} onLogin={(id) => void login(id)} />
       ) : (
         <>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <p className="mr-auto flex min-w-0 items-center gap-2 text-[14px] text-dim">
-              <span aria-hidden className={`size-2 shrink-0 rounded-full ${auto && !old.length ? "animate-pulse bg-accent" : "bg-mute"}`} />
+          <div className="flex flex-wrap items-center gap-2 rounded-[9px] border border-line bg-panel px-3.5 py-2 sm:gap-3" style={{ boxShadow: "var(--shadow-panel)" }}>
+            <p className="mr-auto flex min-w-0 items-center gap-2 text-[13.5px] text-dim">
+              <span aria-hidden className={`size-2 shrink-0 rounded-full ${auto && !old.length ? "animate-pulse bg-gain" : "bg-mute"}`} />
               <span className="figure">
                 <span className="max-sm:hidden">{auto ? `Updating every ${accounts.every((a) => a.id === "icici") ? "60" : "15"} s${accounts.length > 1 && accounts.some((a) => a.id === "icici") ? " (ICICI 60 s)" : ""}${read_at ? ". " : ""}` : "Updates paused. "}</span>
                 {!auto && <span className="sm:hidden">Paused. </span>}
@@ -272,8 +272,8 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
             <section className="panel min-w-0 space-y-4 lg:col-start-1 lg:row-start-1" aria-label="Profit and loss">
               <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
                 <div>
-                  <h2 className="text-[14.5px] font-medium text-dim">Positions P&amp;L</h2>
-                  <p className={`figure text-[44px] font-bold leading-[1.05] md:text-[56px] ${tone(total)}`}>{total === null ? "–" : signed(total)}</p>
+                  <h2 className="text-[13.5px] font-semibold tracking-[0.015em] text-dim">Positions P&amp;L</h2>
+                  <p className={`figure text-[42px] font-bold leading-[1.05] tracking-[-0.025em] md:text-[54px] ${tone(total)}`}>{total === null ? "–" : signed(total)}</p>
                 </div>
                 <dl className="flex flex-wrap gap-x-7 gap-y-2">
                   <Stat label="Open positions">{answered(positions) ? <Signed value={openPnl.total} /> : "–"}</Stat>
@@ -298,7 +298,7 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
 
             <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
             {failed.length > 0 && (
-              <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-loss/35 bg-loss-soft px-4 py-3">
+              <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[9px] border border-loss/35 border-l-[3px] border-l-loss bg-loss-soft px-4 py-3">
                 <p className="mr-auto min-w-0 text-[14.5px]">
                   <b className="font-semibold text-loss">{failed.length === 1 ? "1 order rejected" : `${failed.length} orders rejected`}.</b>{" "}
                   {failed[0].side} {failed[0].symbol}{failed[0].note && `: ${failed[0].note}`}
@@ -308,11 +308,12 @@ export function PortfolioDesk({ initial }: { initial: BrokerStatus[] | null }) {
             )}
 
             <section className="panel min-w-0 !pt-2" aria-label="Account activity">
-              <div role="tablist" aria-label="Account activity" className="mb-3 flex gap-6 border-b border-line">
+              <div role="tablist" aria-label="Account activity" className="mb-3 flex gap-2 border-b border-line">
                 {tabs.map(([id, title, n]) => (
                   <button key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="activity" onClick={() => setTab(id)}
-                    className={`-mb-px cursor-pointer border-b-2 py-3 text-[15.5px] font-semibold ${tab === id ? "border-accent text-text" : "border-transparent text-mute hover:text-text"}`}>
-                    {title} <span className="figure ml-1 rounded-full bg-raise px-2 py-0.5 text-[13px] text-dim">{n}</span>
+                    className={`relative -mb-px cursor-pointer px-3 py-3 text-[14.5px] font-semibold transition-colors ${tab === id ? "text-accent" : "text-mute hover:text-text"}`}>
+                    {title} <span className={`figure ml-1 rounded-full px-2 py-0.5 text-[12.5px] ${tab === id ? "bg-accent-soft text-accent" : "bg-raise text-dim"}`}>{n}</span>
+                    {tab === id && <span aria-hidden className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-accent" />}
                   </button>
                 ))}
               </div>

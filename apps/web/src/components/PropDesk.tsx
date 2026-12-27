@@ -51,15 +51,15 @@ export function PropDesk({ sources, ruleSets, gates }: Props & { gates?: Record<
   }
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap gap-2">
-        <button className={portfolio || compare ? "btn-ghost" : "btn"} aria-pressed={!portfolio && !compare} onClick={() => { setCompare(false); setPortfolio(false); }}>Strategy health</button>
-        <button className={portfolio ? "btn" : "btn-ghost"} aria-pressed={portfolio} onClick={() => { setCompare(false); setPortfolio(true); }}>Portfolio sizing</button>
-        <button className={compare ? "btn" : "btn-ghost"} aria-pressed={compare} onClick={() => { setCompare(true); setPortfolio(false); }}>Compare rules</button>
+      <div className="seg-group" role="group" aria-label="Prop desk view">
+        <button type="button" className={`seg-btn ${!portfolio && !compare ? "seg-btn-on" : ""}`} aria-pressed={!portfolio && !compare} onClick={() => { setCompare(false); setPortfolio(false); }}>Strategy health</button>
+        <button type="button" className={`seg-btn ${portfolio ? "seg-btn-on" : ""}`} aria-pressed={portfolio} onClick={() => { setCompare(false); setPortfolio(true); }}>Portfolio sizing</button>
+        <button type="button" className={`seg-btn ${compare ? "seg-btn-on" : ""}`} aria-pressed={compare} onClick={() => { setCompare(true); setPortfolio(false); }}>Compare rules</button>
       </div>
       {compare && gates && <PropCompare sources={sources} rules={ruleSets} gates={gates} />}
       <div hidden={portfolio || compare} className="space-y-5">
         <fieldset disabled={pending} className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-end gap-3">
+          <div className="panel flex flex-wrap items-end gap-3 !p-4">
             <label className="field">Monitor
               <select className="input" value={replay ? "replay" : "forward"} onChange={e => { reset(); setReplay(e.target.value === "replay"); }}>
                 <option value="forward">Saved forward exports</option><option value="replay">Historical replay</option>

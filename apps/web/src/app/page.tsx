@@ -125,27 +125,33 @@ export default async function Landing() {
             <p className="hint mt-5">Your strategies, ledgers and results are private to your account.</p>
           </div>
 
-          <figure className="self-start rounded-[6px] border border-line bg-panel/90 p-5 md:p-6">
-            <figcaption className="mb-5 flex items-baseline justify-between gap-4">
-              <span className="text-[15px] font-semibold">How a year of ideas narrows</span>
-              <span className="text-[14px] text-mute">Example figures</span>
+          <figure
+            className="self-start rounded-[12px] border border-line-strong/80 bg-panel p-6 md:p-7"
+            style={{ boxShadow: "var(--shadow-pop)" }}
+          >
+            <figcaption className="mb-5 flex items-baseline justify-between gap-4 border-b border-line pb-3.5">
+              <span className="text-[15.5px] font-bold tracking-[-0.01em]">How a year of ideas narrows</span>
+              <span className="chip !py-px !text-[12px]">Example figures</span>
             </figcaption>
             <ol className="flex flex-col gap-3.5">
               {FUNNEL.map((f, i) => {
                 const last = i === FUNNEL.length - 1;
                 return (
                   <li key={f.stage} className="grid grid-cols-[7.5rem_1fr_2rem] items-center gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr_2rem]">
-                    <span className={`text-[14.5px] ${last ? "font-semibold text-accent" : "text-dim"}`}>{f.stage}</span>
-                    <span className="h-2 rounded-full bg-raise">
-                      <span className={`block h-2 rounded-full ${last ? "bg-accent" : "bg-line-strong"}`} style={{ width: `${Math.max(4, (f.n / max) * 100)}%` }} />
+                    <span className={`text-[14px] ${last ? "font-bold text-accent" : "font-medium text-dim"}`}>{f.stage}</span>
+                    <span className="h-2.5 overflow-hidden rounded-full bg-raise">
+                      <span
+                        className={`block h-full rounded-full ${last ? "bg-accent" : "bg-line-strong"}`}
+                        style={{ width: `${Math.max(5, (f.n / max) * 100)}%` }}
+                      />
                     </span>
-                    <span className="num text-right text-[14.5px]">{f.n}</span>
-                    <span className="col-span-3 text-[14px] leading-snug text-mute sm:col-span-2 sm:col-start-2">{f.stop}</span>
+                    <span className={`num text-right text-[14.5px] ${last ? "font-bold text-accent" : "font-semibold text-text"}`}>{f.n}</span>
+                    <span className="col-span-3 text-[13.5px] leading-snug text-mute sm:col-span-2 sm:col-start-2">{f.stop}</span>
                   </li>
                 );
               })}
             </ol>
-            <p className="mt-5 border-t border-line pt-4 text-[14.5px] leading-relaxed text-dim">
+            <p className="note mt-5 text-[14px]">
               Most ideas should stop before Live. Each stop has a recorded reason, so the next search starts from what failed.
             </p>
           </figure>

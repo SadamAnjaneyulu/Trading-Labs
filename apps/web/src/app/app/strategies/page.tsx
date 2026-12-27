@@ -43,8 +43,8 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
       >
         Backtest metrics and gate status for every strategy you store.
       </PageHeader>
-      <form className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filter strategies">
-        <label className="field">
+      <form className="panel mb-5 flex flex-wrap items-end gap-3 !p-4" role="search" aria-label="Filter strategies">
+        <label className="field min-w-[9.5rem]">
           Market
           <select name="market" defaultValue={sp.market ?? ""} className="input">
             <option value="">All markets</option>
@@ -53,7 +53,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             ))}
           </select>
         </label>
-        <label className="field">
+        <label className="field min-w-[9.5rem]">
           Stage
           <select name="stage" defaultValue={sp.stage ?? ""} className="input">
             <option value="">All stages</option>
@@ -64,7 +64,7 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             ))}
           </select>
         </label>
-        <label className="field">
+        <label className="field min-w-[11rem]">
           Sort by
           <select name="sort" defaultValue={sp.sort ?? ""} className="input">
             <option value="">Last updated</option>
@@ -76,19 +76,21 @@ export default async function Strategies({ searchParams }: { searchParams: SP })
             <option value="-trades">Trades, most first</option>
           </select>
         </label>
-        <label className="field">
+        <label className="field min-w-[11rem] grow">
           Search
           <input name="q" defaultValue={sp.q ?? ""} placeholder="Name or instrument" className="input" />
         </label>
-        <button className="btn" type="submit">
-          Apply filters
-        </button>
-        {filtered && (
-          <Link href="/app/strategies" className="btn-ghost">
-            Clear
-          </Link>
-        )}
-        <span className="hint ml-auto self-center">
+        <div className="flex items-center gap-2">
+          <button className="btn-primary" type="submit">
+            Apply filters
+          </button>
+          {filtered && (
+            <Link href="/app/strategies" className="btn-ghost">
+              Clear
+            </Link>
+          )}
+        </div>
+        <span className="chip ml-auto self-center">
           {rows.length} of {all.length} {all.length === 1 ? "strategy" : "strategies"}
         </span>
       </form>

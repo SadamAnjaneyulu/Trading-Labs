@@ -9,19 +9,46 @@ const when = (d: Date) => d.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", 
 
 /** Running profit as a small line, with the zero level. Decorative: the figures beside it say the same. */
 function Spark({ line }: { line: number[] }) {
-  const top = Math.max(0, ...line), low = Math.min(0, ...line), y = (v: number) => 30 - (28 * (v - low)) / (top - low || 1);
+  const top = Math.max(0, ...line), low = Math.min(0, ...line), y = (v: number) => 28 - (24 * (v - low)) / (top - low || 1);
+  const last = line[line.length - 1] ?? 0;
+  const positive = last >= 0;
+  const pts = line.map((v, i) => `${(100 * i) / Math.max(1, line.length - 1)},${y(v)}`).join(" ");
+  const zeroY = y(0);
+  const toneClass = positive ? "stroke-gain" : "stroke-loss";
+  const fillClass = positive ? "fill-gain/15" : "fill-loss/15";
   return (
-    <svg viewBox="0 0 100 32" preserveAspectRatio="none" className="h-8 w-24" aria-hidden>
-      <line x2="100" y1={y(0)} y2={y(0)} className="stroke-line-strong" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
-      <polyline points={line.map((v, i) => `${(100 * i) / (line.length - 1)},${y(v)}`).join(" ")} fill="none" className="stroke-accent" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
-    </svg>
+    <div className="relative h-8 w-24">
+      <svg viewBox="0 0 100 32" preserveAspectRatio="none" className="h-full w-full" aria-hidden>
+        <line x2="100" y1={zeroY} y2={zeroY} className="stroke-line-strong" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />
+        <polygon points={`0,${zeroY} ${pts} 100,${zeroY}`} className={fillClass} />
+        <polyline points={pts} fill="none" className={toneClass} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${positive ? "bg-gain" : "bg-loss"}`}
+        style={{ left: "100%", top: `${(y(last) / 32) * 100}%` }}
+      />
+    </div>
   );
 }
 
 function Tests({ g }: { g: Row["glance"] }) {
-  if (!g?.steps) return <span className="text-mute">Not run</span>;
+  if (!g?.steps) return <span className="text-[13px] text-mute">Not run</span>;
   const all = g.passed === g.steps;
-  return <span className={`inline-block rounded-[4px] px-2 py-0.5 text-[14px] font-medium ${g.failed ? "bg-loss-soft text-loss" : all ? "bg-gain-soft text-gain" : "bg-raise text-dim"}`}>{g.passed} of {g.steps} passed</span>;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[13px] font-semibold ${
+        g.failed
+          ? "border-loss/35 bg-loss-soft text-loss"
+          : all
+            ? "border-gain/35 bg-gain-soft text-gain"
+            : "border-line bg-raise text-dim"
+      }`}
+    >
+      <span aria-hidden className={`size-1.5 rounded-full ${g.failed ? "bg-loss" : all ? "bg-gain" : "bg-mute"}`} />
+      {g.passed} of {g.steps} passed
+    </span>
+  );
 }
 
 /** Stored runs with the figures of the one version tested. A search shows how many versions it had and names none. */

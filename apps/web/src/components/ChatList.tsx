@@ -24,53 +24,64 @@ export function ChatList({ onPick }: { onPick?: () => void }) {
   }, [q, take, loadList]);
 
   return (
-    <nav aria-label="Chats" className="flex min-w-0 flex-col gap-2">
-      <button type="button" onClick={() => { newChat(); onPick?.(); }} className="btn justify-center">
-        <Icon name="plus" size={14} />
+    <nav aria-label="Chats" className="flex min-w-0 flex-col gap-2.5">
+      <button type="button" onClick={() => { newChat(); onPick?.(); }} className="btn-primary w-full justify-center">
+        <Icon name="plus" size={15} />
         New chat
       </button>
-      <input value={q} onChange={(e) => { setQ(e.target.value); setTake(STEP); }} type="search" aria-label="Search your chats" placeholder="Search chats" className="input" />
+      <div className="relative flex items-center">
+        <Icon name="search" size={14} className="pointer-events-none absolute left-3 text-mute" />
+        <input value={q} onChange={(e) => { setQ(e.target.value); setTake(STEP); }} type="search" aria-label="Search your chats" placeholder="Search chats" className="input !h-9 !pl-8 !text-[14px]" />
+      </div>
       {listErr && <ErrorNote>{listErr}</ErrorNote>}
-      {list?.length === 0 && <p className="hint">{q ? "No chat matches." : "Your chats are kept here."}</p>}
-      <ul className="flex flex-col gap-0.5">
-        {list?.map((c) => (
-          <li key={c.id} hidden={c.id === gone}>
-            <div className={`group flex items-center rounded-[6px] transition-colors hover:bg-raise ${c.id === chatId ? "bg-raise" : ""}`}>
-              <button
-                type="button"
-                onClick={() => { open(c.id); onPick?.(); }}
-                aria-current={c.id === chatId ? "true" : undefined}
-                className="min-w-0 flex-1 cursor-pointer px-2.5 py-2 text-left"
+      {list?.length === 0 && <p className="rounded-[8px] border border-dashed border-line px-3 py-4 text-center text-[13.5px] text-mute">{q ? "No chat matches." : "Your chats are kept here."}</p>}
+      <ul className="flex flex-col gap-1">
+        {list?.map((c) => {
+          const active = c.id === chatId;
+          return (
+            <li key={c.id} hidden={c.id === gone}>
+              <div
+                className={`group relative flex items-center rounded-[8px] border transition-colors ${
+                  active ? "border-accent/40 bg-accent-soft/60" : "border-transparent hover:bg-raise"
+                }`}
               >
-                <span id={`chat-${c.id}`} className="block truncate text-[15px] text-text" title={c.title}>{c.title}</span>
-                <span className="flex items-center gap-1.5 text-[14px] text-mute">
-                  {(c.busy || unread.has(c.id)) && <span aria-hidden className={`size-1.5 rounded-full bg-accent ${c.busy ? "animate-pulse" : ""}`} />}
-                  {c.busy ? "Working" : unread.has(c.id) ? "New answer" : when(c.updatedAt)}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAsking(c.id); setFailed(null); }}
-                aria-label="Delete this chat"
-                aria-describedby={`chat-${c.id}`}
-                title="Delete chat"
-                className="mr-1 grid size-8 flex-none cursor-pointer place-items-center rounded-[6px] text-mute hover:text-loss"
-              >
-                <Icon name="close" size={13} />
-              </button>
-            </div>
-            {asking === c.id && (
-              <div role="group" aria-label="Confirm delete" className="mb-1 rounded-[6px] border border-line bg-panel px-2.5 py-2">
-                <p className="text-[14px] text-dim">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
-                {failed === c.id && <ErrorNote>It could not be deleted. Try again.</ErrorNote>}
-                <div className="mt-2 flex gap-2">
-                  <button type="button" onClick={async () => { setGone(c.id); if (await remove(c.id)) return setAsking(null); setGone(null); setFailed(c.id); }} className="btn btn-sm text-loss">Delete</button>
-                  <button type="button" onClick={() => setAsking(null)} className="btn btn-sm">Keep</button>
-                </div>
+                {active && <span aria-hidden className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-accent" />}
+                <button
+                  type="button"
+                  onClick={() => { open(c.id); onPick?.(); }}
+                  aria-current={active ? "true" : undefined}
+                  className="min-w-0 flex-1 cursor-pointer px-3 py-2 text-left"
+                >
+                  <span id={`chat-${c.id}`} className={`block truncate text-[14.5px] ${active ? "font-semibold text-accent" : "font-medium text-text"}`} title={c.title}>{c.title}</span>
+                  <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-mute">
+                    {(c.busy || unread.has(c.id)) && <span aria-hidden className={`size-1.5 rounded-full bg-accent ${c.busy ? "animate-pulse" : ""}`} />}
+                    {c.busy ? "Working" : unread.has(c.id) ? "New answer" : when(c.updatedAt)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAsking(c.id); setFailed(null); }}
+                  aria-label="Delete this chat"
+                  aria-describedby={`chat-${c.id}`}
+                  title="Delete chat"
+                  className="mr-1 grid size-7 flex-none cursor-pointer place-items-center rounded-[6px] text-mute opacity-70 transition-opacity hover:bg-loss-soft hover:text-loss hover:opacity-100 group-hover:opacity-100"
+                >
+                  <Icon name="trash" size={13} />
+                </button>
               </div>
-            )}
-          </li>
-        ))}
+              {asking === c.id && (
+                <div role="group" aria-label="Confirm delete" className="mt-1 rounded-[8px] border border-loss/35 bg-loss-soft/70 px-3 py-2.5">
+                  <p className="text-[13.5px] text-loss">Delete this chat for good? Tests it ran stay under Runs and still count as tries.{c.busy ? " The answer in progress stops." : ""}</p>
+                  {failed === c.id && <div className="mt-2"><ErrorNote>It could not be deleted. Try again.</ErrorNote></div>}
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" onClick={async () => { setGone(c.id); if (await remove(c.id)) return setAsking(null); setGone(null); setFailed(c.id); }} className="btn-danger btn-sm !bg-loss !text-white">Delete</button>
+                    <button type="button" onClick={() => setAsking(null)} className="btn btn-sm">Keep</button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {listMore && (
         <button type="button" onClick={() => setTake((t) => t + STEP)} className="btn-ghost btn-sm self-start">

@@ -34,23 +34,23 @@ export function StrategyTable({ rows, gates }: { rows: StrategyRow[]; gates: Gat
             return (
               <tr key={s.id} className="hover:bg-raise">
                 <td>
-                  <Link href={`/app/strategies/${s.id}`} className="font-medium hover:text-accent">
+                  <Link href={`/app/strategies/${s.id}`} className="font-semibold text-text hover:text-accent hover:underline">
                     {s.name}
                   </Link>
-                  {s.instrument && <span className="chip ml-2">{s.instrument}</span>}
+                  {s.instrument && <span className="chip ml-2 !py-px !text-[12px]">{s.instrument}</span>}
                 </td>
                 <td>
                   <RowActions kind="strategy" id={s.id} name={s.name} />
                 </td>
                 <td className="text-dim">{s.market}</td>
-                <td className="text-dim">{stageName(s.stage)}</td>
+                <td><span className="chip !bg-desk !text-[12.5px]">{stageName(s.stage)}</span></td>
                 <td className="num">{num(b.trades, 0)}</td>
                 <td className="num">{pct(b.win)}</td>
-                <td className="num">{pf(b.pf, b.pfInfinite)}</td>
-                <td className="num">{num(b.sharpe)}</td>
-                <td className="num">{pct(b.ret)}</td>
-                <td className="num">{pct(b.dd)}</td>
-                <td className="num">{num(b.tpd)}</td>
+                <td className="num font-medium">{pf(b.pf, b.pfInfinite)}</td>
+                <td className={`num font-semibold ${typeof b.sharpe === "number" ? (b.sharpe > 0 ? "text-gain" : b.sharpe < 0 ? "text-loss" : "") : ""}`}>{num(b.sharpe)}</td>
+                <td className={`num font-medium ${typeof b.ret === "number" ? (b.ret > 0 ? "text-gain" : b.ret < 0 ? "text-loss" : "") : ""}`}>{pct(b.ret)}</td>
+                <td className="num text-dim">{pct(b.dd)}</td>
+                <td className="num text-dim">{num(b.tpd)}</td>
                 <td>
                   <GateBadge v={evaluateGates(s.validation, gates)} />
                 </td>

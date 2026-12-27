@@ -81,27 +81,30 @@ export function PnlCurve({ points }: { points: Point[] }) {
   }
 
   return (
-    <figure className="space-y-1">
-      <div className="relative h-[150px] touch-pan-y md:h-[180px]" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setPicked(null)}>
+    <figure className="space-y-2">
+      <div className="relative h-[160px] touch-pan-y rounded-[8px] border border-line-soft bg-desk/35 px-1 md:h-[190px]" onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setPicked(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-full w-full" role="img"
           aria-label={`Positions P&L from ${clock.format(start)} to ${clock.format(points[points.length - 1][0])}, now ${signed(values[values.length - 1])}`}>
           <clipPath id="pnl-above"><rect x="0" y="0" width={W} height={zero} /></clipPath>
           <clipPath id="pnl-below"><rect x="0" y={zero} width={W} height={H - zero} /></clipPath>
+          {[0.25, 0.5, 0.75].map((frac) => (
+            <line key={frac} x1="0" x2={W} y1={H * frac} y2={H * frac} className="stroke-line-soft" vectorEffect="non-scaling-stroke" />
+          ))}
           {(["above", "below"] as const).map((side) => (
             <g key={side} clipPath={`url(#pnl-${side})`} className={side === "above" ? "text-gain" : "text-loss"}>
-              <path d={area} fill="currentColor" opacity="0.16" />
-              <path d={line} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              <path d={area} fill="currentColor" opacity="0.18" />
+              <path d={line} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
             </g>
           ))}
           <line x1="0" x2={W} y1={zero} y2={zero} className="stroke-line-strong" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
         </svg>
-        {picked !== null && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-mute" style={{ left: `${(x(shown[0]) / W) * 100}%` }} />}
-        <span aria-hidden className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel bg-text"
+        {picked !== null && <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px border-l border-dashed border-mute" style={{ left: `${(x(shown[0]) / W) * 100}%` }} />}
+        <span aria-hidden className={`pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel shadow-xs ${shown[1] >= 0 ? "bg-gain" : "bg-loss"}`}
           style={{ left: `${(x(shown[0]) / W) * 100}%`, top: `${(y(shown[1]) / H) * 100}%` }} />
       </div>
-      <figcaption className="hint flex flex-wrap justify-between gap-x-4">
+      <figcaption className="hint flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <span>Seen by this browser since {clock.format(start)} IST</span>
-        <span className="figure">{clock.format(shown[0])} <b className={`font-semibold ${tone(shown[1])}`}>{signed(shown[1])}</b></span>
+        <span className="figure rounded-full border border-line bg-desk px-2.5 py-0.5 text-[13px]">{clock.format(shown[0])} <b className={`font-semibold ${tone(shown[1])}`}>{signed(shown[1])}</b></span>
       </figcaption>
     </figure>
   );

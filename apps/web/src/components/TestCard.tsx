@@ -74,60 +74,86 @@ export function TestCard({ card, busy, onRun, onSave }: { card: Card; busy: bool
   const setting = (f: CardField) => <Setting key={`${f.key}=${f.value}#${refusals}`} field={f} disabled={busy} save={(key, value) => change({ [key]: value })} />;
 
   return (
-    <div className="mt-2 rounded-[6px] border border-line-strong px-3 py-3">
-      {card.changes && card.changes.length > 0 && <p className="mb-3 text-[14.5px]"><span className="text-mute">Changed. </span>{card.changes.join(". ")}</p>}
-      {problems.length > 0 && (
-        <div className="mb-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px]">
-          <p className="font-medium text-loss">Finish this before you run:</p>
-          <ul className="mt-1 flex flex-col gap-3">
-            {problems.map((p) => {
-              const field = fields.find((f) => f.key === p.field);
-              return (
-                <li key={`${p.field}${p.text}`} className="flex flex-col gap-2">
-                  <span>{p.text}</span>
-                  {onSave && p.fix && <button type="button" disabled={busy} onClick={() => change(p.fix!.edits)} className="btn btn-sm self-start">{p.fix.label}</button>}
-                  {field && setting(field)}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-      <dl className="flex flex-col gap-2 text-[14.5px]">
-        {card.rows.map((r) => {
-          const mine = fieldsOf(r, fields).filter((f) => !problems.some((p) => p.field === f.key));
-          return (
-            <div key={r.label}>
-              <dt className="text-[13px] text-mute">{r.label} <span className={unasked(r.from) ? "text-loss" : ""}>({r.from})</span></dt>
-              <dd className="flex items-start justify-between gap-3">
-                <span className="min-w-0 break-words">{r.value}</span>
-                {mine.length > 0 && (
-                  <button type="button" onClick={() => setOpen(open === r.label ? null : r.label)} aria-expanded={open === r.label} aria-label={`Change ${r.label.toLowerCase()}`} className="btn-ghost btn-sm -my-1 shrink-0">
-                    {open === r.label ? "Close" : "Change"}
-                  </button>
+    <div className="mt-2.5 overflow-hidden rounded-[10px] border border-line-strong bg-desk/50" style={{ boxShadow: "var(--shadow-control)" }}>
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-panel px-3.5 py-2">
+        <span className="text-[13px] font-semibold tracking-[0.015em] text-dim">Pre-flight test plan</span>
+        <span className="chip !py-px !text-[12px]">{problems.length ? `${problems.length} to finish` : "Ready to run"}</span>
+      </div>
+      <div className="p-3.5">
+        {card.changes && card.changes.length > 0 && (
+          <p className="mb-3 rounded-[7px] border border-accent/25 bg-accent-soft/60 px-3 py-2 text-[13.5px] text-text">
+            <span className="font-semibold text-accent">Changed. </span>{card.changes.join(". ")}
+          </p>
+        )}
+        {problems.length > 0 && (
+          <div className="mb-3 rounded-[8px] border border-loss/40 border-l-[3px] border-l-loss bg-loss-soft px-3 py-2.5 text-[14px]">
+            <p className="font-semibold text-loss">Finish this before you run:</p>
+            <ul className="mt-1.5 flex flex-col gap-3">
+              {problems.map((p) => {
+                const field = fields.find((f) => f.key === p.field);
+                return (
+                  <li key={`${p.field}${p.text}`} className="flex flex-col gap-2">
+                    <span className="text-text">{p.text}</span>
+                    {onSave && p.fix && <button type="button" disabled={busy} onClick={() => change(p.fix!.edits)} className="btn btn-sm self-start">{p.fix.label}</button>}
+                    {field && setting(field)}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        <dl className="divide-y divide-line-soft rounded-[8px] border border-line bg-panel text-[14px]">
+          {card.rows.map((r) => {
+            const mine = fieldsOf(r, fields).filter((f) => !problems.some((p) => p.field === f.key));
+            const flagged = unasked(r.from);
+            return (
+              <div key={r.label} className="px-3 py-2">
+                <dt className="flex items-center gap-1.5 text-[12.5px] text-mute">
+                  <span className="font-medium text-dim">{r.label}</span>
+                  <span className={flagged ? "rounded-full bg-loss-soft px-1.5 py-px font-medium text-loss" : ""}>({r.from})</span>
+                </dt>
+                <dd className="mt-0.5 flex items-start justify-between gap-3">
+                  <span className="min-w-0 break-words font-medium text-text">{r.value}</span>
+                  {mine.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOpen(open === r.label ? null : r.label)}
+                      aria-expanded={open === r.label}
+                      aria-label={`Change ${r.label.toLowerCase()}`}
+                      className={`btn-ghost btn-sm -my-1 shrink-0 !h-7 !px-2.5 !text-[13px] ${open === r.label ? "!bg-accent-soft !text-accent" : ""}`}
+                    >
+                      {open === r.label ? "Close" : "Change"}
+                    </button>
+                  )}
+                </dd>
+                {open === r.label && mine.length > 0 && (
+                  <dd className="mt-2.5 grid gap-3 rounded-[7px] border border-line bg-desk/60 p-2.5 sm:grid-cols-2">
+                    {mine.map(setting)}
+                  </dd>
                 )}
-              </dd>
-              {open === r.label && mine.length > 0 && <dd className="mt-2 grid gap-3 sm:grid-cols-2">{mine.map(setting)}</dd>}
-            </div>
-          );
-        })}
-      </dl>
-      {card.code && (
-        <details className="mt-3">
-          <summary className="cursor-pointer text-[14.5px]">Show the AI&apos;s code</summary>
-          <pre className="mt-2 max-h-72 overflow-auto rounded-[6px] border border-line p-2 text-[13px]">{card.code}</pre>
-        </details>
-      )}
-      {card.notTested.length > 0 && (
-        <div className="mt-3 rounded-[6px] border border-loss px-3 py-2 text-[14.5px] text-loss">
-          <p className="font-medium">Check before you run:</p>
-          <ul className="list-disc pl-5">{card.notTested.map((x) => <li key={x}>{x}</li>)}</ul>
+              </div>
+            );
+          })}
+        </dl>
+        {card.code && (
+          <details className="mt-3 rounded-[8px] border border-line bg-panel px-3 py-2">
+            <summary className="cursor-pointer text-[13.5px] font-medium text-dim hover:text-text">Show the AI&apos;s code</summary>
+            <pre className="mt-2 max-h-72 overflow-auto rounded-[6px] border border-line bg-desk p-2.5 font-mono text-[12.5px] leading-relaxed">{card.code}</pre>
+          </details>
+        )}
+        {card.notTested.length > 0 && (
+          <div className="mt-3 rounded-[8px] border border-loss/35 bg-loss-soft px-3 py-2.5 text-[13.5px] text-loss">
+            <p className="font-semibold">Check before you run:</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">{card.notTested.map((x) => <li key={x}>{x}</li>)}</ul>
+          </div>
+        )}
+        {err && <p role="alert" className="mt-3 text-[13.5px] font-medium text-loss">{err}</p>}
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-soft pt-3">
+          <button type="button" onClick={() => void run()} disabled={busy || problems.length > 0} className="btn-primary btn-sm">
+            {saving ? "Saving your change" : card.notTested.length ? "Run without these" : "Run this test"}
+          </button>
         </div>
-      )}
-      {err && <p role="alert" className="mt-3 text-[14.5px] text-loss">{err}</p>}
-      <button type="button" onClick={() => void run()} disabled={busy || problems.length > 0} className="btn-primary btn-sm mt-3">
-        {saving ? "Saving your change" : card.notTested.length ? "Run without these" : "Run this test"}
-      </button>
+      </div>
     </div>
   );
 }

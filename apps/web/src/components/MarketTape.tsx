@@ -264,10 +264,12 @@ function Recording({kind,admin}: {kind: Kind;admin:boolean}) {
 export function MarketTape({kind,admin=false,history=false}: {kind: Kind;admin?:boolean;history?:boolean}) {
   const [live,setLive] = useState(!history);
   return <>
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="mr-2 text-[14.5px] text-dim">Source</span>
-      {["Live feed","Historical replay"].map((label,i) => <button key={label} className={live === !i ? "btn" : "btn-ghost"}
-        aria-pressed={live === !i} onClick={() => setLive(!i)}>{label}</button>)}
+    <div className="flex flex-wrap items-center gap-3">
+      <span className="text-[13.5px] font-semibold text-dim">Source</span>
+      <div className="seg-group" role="group" aria-label="Source">
+        {["Live feed","Historical replay"].map((label,i) => <button key={label} type="button" className={`seg-btn ${live === !i ? "seg-btn-on" : ""}`}
+          aria-pressed={live === !i} onClick={() => setLive(!i)}>{label}</button>)}
+      </div>
     </div>
     {live ? <Live kind={kind} admin={admin} /> : <Recording kind={kind} admin={admin} />}
   </>;

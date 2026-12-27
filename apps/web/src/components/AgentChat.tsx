@@ -360,13 +360,29 @@ export function useAgentChat(): Chat {
 function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
   const e = evidence(steps);
   if (text.includes(CARD_TEXT))
-    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14px] text-mute">Waiting for you. Nothing has run.</p>;
+    return (
+      <p className="mb-3 flex items-center gap-2 rounded-[7px] border border-caution/30 bg-caution-soft/70 px-3 py-2 text-[13.5px] font-medium text-caution">
+        <span aria-hidden className="size-1.5 flex-none rounded-full bg-caution" />
+        Waiting for you. Nothing has run.
+      </p>
+    );
   if (text.includes(FROM_RUNS))
-    return <p className="mb-2 rounded-[6px] border border-gain px-3 py-2 text-[14px] text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
+    return (
+      <p className="mb-3 flex items-center gap-2 rounded-[7px] border border-gain/30 bg-gain-soft/70 px-3 py-2 text-[13.5px] font-medium text-gain">
+        <span aria-hidden className="size-1.5 flex-none rounded-full bg-gain" />
+        Tested on your data. These numbers were written by the desk from the test itself.
+      </p>
+    );
   if (e.kind === "tested")
-    return <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14px] text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
+    return (
+      <p className="mb-3 flex items-center gap-2 rounded-[7px] border border-line bg-desk px-3 py-2 text-[13.5px] text-dim">
+        <span aria-hidden className="size-1.5 flex-none rounded-full bg-caution" />
+        A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.
+      </p>
+    );
   return (
-    <p className="mb-2 rounded-[6px] border border-line px-3 py-2 text-[14.5px] text-mute">
+    <p className="mb-3 flex items-center gap-2 rounded-[7px] border border-line bg-desk px-3 py-2 text-[13.5px] text-mute">
+      <span aria-hidden className={`size-1.5 flex-none rounded-full ${e.kind === "queued" ? "animate-pulse bg-accent" : "bg-mute"}`} />
       {e.kind === "queued" ? "The test is queued and has not finished. There are no results yet." : "No test was run for this answer. Do not treat any result in it as tested."}
     </p>
   );
@@ -523,10 +539,10 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
 
   return (
     <div className={compact ? "flex min-h-0 flex-1 flex-col" : ""}>
-      <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-3" : ""}>
+      <div className={compact ? "min-h-0 flex-1 overflow-y-auto px-4 py-4" : ""}>
         {msgs.length === 0 && !opening && !err && !ideaExample && (
           <div className="mb-6">
-            <p className="mb-2.5 text-[14.5px] text-mute">Describe an idea in plain words, or try one of these</p>
+            <p className="mb-3 text-[13.5px] font-medium text-mute">Describe an idea in plain words, or try one of these</p>
             <div className="flex flex-col gap-2">
               {STARTERS.map((s) => (
                 <button
@@ -534,24 +550,44 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                   type="button"
                   onClick={() => submit(s)}
                   disabled={busy}
-                  className="cursor-pointer rounded-[6px] border border-line bg-panel px-4 py-3 text-left text-[15px] leading-relaxed text-dim transition-colors hover:border-line-strong hover:text-text disabled:opacity-50"
+                  className="group flex cursor-pointer items-center justify-between gap-3 rounded-[9px] border border-line bg-panel px-4 py-3 text-left text-[14.5px] leading-relaxed text-dim transition-[border-color,background-color,color,transform] duration-150 hover:border-accent/50 hover:bg-accent-soft/40 hover:text-text active:scale-[0.995] disabled:opacity-50"
+                  style={{ boxShadow: "var(--shadow-control)" }}
                 >
-                  {s}
+                  <span className="min-w-0">{s}</span>
+                  <Icon name="arrowRight" size={14} className="flex-none text-mute transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
                 </button>
               ))}
             </div>
           </div>
         )}
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3.5">
           {more && (
             <button type="button" onClick={() => void loadEarlier()} className="btn btn-sm self-center">
               Show earlier messages
             </button>
           )}
           {msgs.map((m, i) => (
-            <div key={i} ref={i === msgs.length - 1 ? latest : undefined} className={`min-w-0 rounded-[6px] border px-4 py-3.5 ${m.role === "user" ? "ml-auto max-w-[85%] border-line bg-raise" : "border-line bg-panel"}`}>
-              <div className="mb-1.5 text-[14px] font-medium text-mute">
-                {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${providerName(m.provider)}` : ""}`}
+            <div
+              key={i}
+              ref={i === msgs.length - 1 ? latest : undefined}
+              className={`min-w-0 rounded-[10px] border px-4 py-3.5 ${
+                m.role === "user"
+                  ? "ml-auto max-w-[88%] border-accent/25 bg-accent-soft/50"
+                  : "border-line bg-panel"
+              }`}
+              style={{ boxShadow: m.role === "assistant" ? "var(--shadow-panel)" : undefined }}
+            >
+              <div className="mb-2 flex items-center justify-between gap-2 text-[12.5px] font-semibold text-mute">
+                <span className="inline-flex items-center gap-1.5">
+                  {m.role === "assistant" && (
+                    <span className="grid size-5 place-items-center rounded-[5px] bg-accent-soft text-accent">
+                      <Icon name="assistant" size={12} />
+                    </span>
+                  )}
+                  <span className={m.role === "user" ? "text-accent" : "text-dim"}>
+                    {m.role === "user" ? "You" : `Agent${m.provider ? `, answered by ${providerName(m.provider)}` : ""}`}
+                  </span>
+                </span>
               </div>
               {m.role === "assistant" && m.content && m.content !== STOPPED && <Basis steps={m.steps} text={m.content} />}
               {edit && edit.id === m.id && edit.chat === chatId ? (
@@ -566,7 +602,7 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     }}
                     rows={4}
                     aria-label="Edit your message"
-                    className="input"
+                    className="input bg-panel"
                   />
                   <p className="hint">Sending replaces this message and everything below it. Tests already run stay under Runs and still count.</p>
                   <div className="flex gap-2">
@@ -577,14 +613,20 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
               ) : m.role === "assistant" ? (
                 <Markdown text={m.content} />
               ) : (
-                <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{m.content}</div>
+                <div className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed text-text">{m.content}</div>
               )}
-              {m.error && <ErrorNote>{m.error}</ErrorNote>}
+              {m.error && <div className="mt-2.5"><ErrorNote>{m.error}</ErrorNote></div>}
               {m.steps?.map((st, k) => !st.ok && st.say && m.steps!.slice(k + 1).some((x) => x.ok && x.tool === st.tool) ? null : (
-                <div key={k} className="mt-3 min-w-0">
-                  <p className={`text-[14px] ${st.ok || st.say ? "text-mute" : "text-loss"}`}>
-                    {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : isCard(st.result) ? "Test card" : (STEP_NAMES[st.tool] ?? st.tool)}
-                    {st.ok ? "" : `: ${st.say ?? st.error}`}
+                <div key={k} className="mt-3 min-w-0 border-t border-line-soft pt-3">
+                  <p className={`flex items-center gap-2 text-[13px] font-medium ${st.ok || st.say ? "text-dim" : "text-loss"}`}>
+                    <span
+                      aria-hidden
+                      className={`size-1.5 flex-none rounded-full ${st.ok ? "bg-gain" : st.say ? "bg-caution" : "bg-loss"}`}
+                    />
+                    <span className="min-w-0">
+                      {!st.ok && st.say && st.tool === "test_idea" ? "Your idea" : isCard(st.result) ? "Test card" : (STEP_NAMES[st.tool] ?? st.tool)}
+                      {st.ok ? "" : `: ${st.say ?? st.error}`}
+                    </span>
                   </p>
                   {st.closed && !msgs.slice(i + 1).some((x) => x.role === "user" && x.content.includes(st.closed!.id)) && (
                     <button type="button" disabled={busy} onClick={() => submit(openRequest(st.closed!))} className="btn btn-sm mt-2">
@@ -592,58 +634,66 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
                     </button>
                   )}
                   {st.ok && !isCard(st.result) && <LotWarning args={st.args} />}
-                  {(st as { cut?: boolean }).cut && <p className="hint">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
-                  {st.ok && isCard(st.result) && replacedBy(st.result, msgs.slice(i + 1).flatMap((x) => (x.steps ?? []).map((s) => s.result))) ? <p className="hint">Replaced by the newer card for {String(st.result.args.symbol)} below.</p>
+                  {(st as { cut?: boolean }).cut && <p className="hint mt-1">This result is too large to keep in the chat.{st.runId ? " The stored run has it." : ""}</p>}
+                  {st.ok && isCard(st.result) && replacedBy(st.result, msgs.slice(i + 1).flatMap((x) => (x.steps ?? []).map((s) => s.result))) ? <p className="hint mt-1">Replaced by the newer card for {String(st.result.args.symbol)} below.</p>
                     : st.ok && isCard(st.result) ? <TestCard card={st.result} busy={busy} onRun={() => runCard((st.result as Card).id)} onSave={(edits) => editCard((st.result as Card).id, edits)} /> : st.ok && st.tool === "read_paper" ? <PaperTests result={st.result} busy={busy} onTest={submit} /> : st.ok ? <Result tool={st.tool} result={st.result} runId={st.runId} /> : null}
-                  {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1">{notChecked(st.tool, st.result)}</p>}
+                  {st.ok && notChecked(st.tool, st.result) && <p className="hint mt-1.5">{notChecked(st.tool, st.result)}</p>}
                   {st.ok && st.runId && (
-                    <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn-ghost btn-sm -ml-2.5 mt-1">
+                    <Link href={`/app/runs/${st.runId}`} onNavigate={() => setDockOpen(false)} className="btn btn-sm mt-2">
                       Open stored run {st.runId}
+                      <Icon name="arrowRight" size={13} />
                     </Link>
                   )}
                 </div>
               ))}
-              {m.role === "user" && m.id !== undefined && !m.content.startsWith("Attached paper:") && chatId && !busy && !opening && edit?.id !== m.id && (
-                <button type="button" onClick={() => setEdit({ chat: chatId, id: m.id!, text: m.content })} className="btn-ghost btn-sm -ml-2.5 mr-2 mt-2">
-                  Edit
-                </button>
-              )}
-              {m.role === "user" && !(edit && edit.id === m.id) && (ideaExample ? (
-                <button type="button" onClick={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
-                  Save as strategy
-                </button>
-              ) : (
-                <Link href={NEW_STRATEGY_PATH} onNavigate={() => chooseIdea(m.content)} className="btn-ghost btn-sm -ml-2.5 mt-2">
-                  Save as strategy
-                </Link>
-              ))}
-              {m.role === "assistant" && !(busy && i === msgs.length - 1) && msgs[i - 1]?.role === "user" && <TeachButton asked={msgs[i - 1].content} />}
-              {m.role === "assistant" && m.content && m.content !== STOPPED && !(busy && i === msgs.length - 1) && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(m.content);
-                      setCopied(i);
-                      setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
-                    } catch {
-                      setErr("Your browser blocked copying. Select the text and copy it instead.");
-                    }
-                  }}
-                  className="btn-ghost btn-sm -ml-2.5 mt-2"
-                >
-                  <Icon name={copied === i ? "check" : "copy"} size={14} />
-                  {copied === i ? "Copied" : "Copy answer"}
-                </button>
-              )}
+              <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-line-soft pt-2 empty:hidden">
+                {m.role === "user" && m.id !== undefined && !m.content.startsWith("Attached paper:") && chatId && !busy && !opening && edit?.id !== m.id && (
+                  <button type="button" onClick={() => setEdit({ chat: chatId, id: m.id!, text: m.content })} className="btn-ghost btn-sm !h-7 !px-2 !text-[13px]">
+                    Edit
+                  </button>
+                )}
+                {m.role === "user" && !(edit && edit.id === m.id) && (ideaExample ? (
+                  <button type="button" onClick={() => chooseIdea(m.content)} className="btn-ghost btn-sm !h-7 !px-2 !text-[13px]">
+                    Save as strategy
+                  </button>
+                ) : (
+                  <Link href={NEW_STRATEGY_PATH} onNavigate={() => chooseIdea(m.content)} className="btn-ghost btn-sm !h-7 !px-2 !text-[13px]">
+                    Save as strategy
+                  </Link>
+                ))}
+                {m.role === "assistant" && !(busy && i === msgs.length - 1) && msgs[i - 1]?.role === "user" && <TeachButton asked={msgs[i - 1].content} />}
+                {m.role === "assistant" && m.content && m.content !== STOPPED && !(busy && i === msgs.length - 1) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(m.content);
+                        setCopied(i);
+                        setTimeout(() => setCopied((c) => (c === i ? null : c)), 2000);
+                      } catch {
+                        setErr("Your browser blocked copying. Select the text and copy it instead.");
+                      }
+                    }}
+                    className="btn-ghost btn-sm !h-7 !px-2 !text-[13px]"
+                  >
+                    <Icon name={copied === i ? "check" : "copy"} size={13} />
+                    {copied === i ? "Copied" : "Copy answer"}
+                  </button>
+                )}
+              </div>
             </div>
           ))}
           {!busy && !opening && !err && msgs.at(-1)?.role === "user" && <ErrorNote>No answer arrived for this question. Send it again.</ErrorNote>}
-          {opening && <p role="status" className="text-[14.5px] text-mute">Opening this chat</p>}
+          {opening && (
+            <p role="status" className="flex items-center gap-2 rounded-[8px] border border-line bg-desk/60 px-3.5 py-2.5 text-[14px] text-mute">
+              <span aria-hidden className="size-2 animate-pulse rounded-full bg-accent" />
+              Opening this chat
+            </p>
+          )}
           {busy && (
-            <p role="status" className="flex items-center gap-2 text-[14.5px] text-mute">
-              <span aria-hidden className="size-2 shrink-0 animate-pulse rounded-full bg-accent" />
-              Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.
+            <p role="status" className="flex items-start gap-2.5 rounded-[9px] border border-accent/25 bg-accent-soft/45 px-3.5 py-2.5 text-[13.5px] leading-relaxed text-dim">
+              <span aria-hidden className="mt-1.5 size-2 shrink-0 animate-pulse rounded-full bg-accent" />
+              <span>Working on it. A test can take a few minutes: the free model allows a limited amount of text each minute, so the agent sometimes waits. You can start another chat or leave this page, and the answer is saved here.</span>
             </p>
           )}
           {err && <ErrorNote>{err}</ErrorNote>}
@@ -651,7 +701,12 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
         </div>
       </div>
       <form
-        className={`flex flex-col gap-2 ${compact ? "border-t border-line px-4 py-3" : "mt-4"}`}
+        className={`flex flex-col gap-2.5 ${
+          compact
+            ? "border-t border-line bg-desk/70 px-4 py-3"
+            : "mt-5 rounded-[10px] border border-line-strong/80 bg-panel p-3.5"
+        }`}
+        style={compact ? undefined : { boxShadow: "var(--shadow-panel)" }}
         onSubmit={(e) => {
           e.preventDefault();
           submitTyped();
@@ -666,31 +721,35 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
           rows={compact ? 3 : ideaExample ? 6 : 4}
           aria-label="Message to the research agent"
           placeholder={ideaExample ? "Ask how a market behaves, or give a strategy: instrument, bar size, entry and exit. The agent asks if something is missing, and works out the split and the costs." : "Ask how a market behaves, or give a strategy: instrument, bar size, entry, exit"}
-          className="input"
+          className="input resize-y bg-desk/40"
         />
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {busy ? (
             <button key="stop" type="button" onClick={() => void stop()} className="btn-primary">
+              <Icon name="stop" size={14} />
               Stop
             </button>
           ) : (
             <button key="send" type="submit" disabled={opening || (!text.trim() && !paper)} className="btn-primary">
+              <Icon name="send" size={14} />
               {ideaExample ? "Ask the agent" : "Send"}
             </button>
           )}
           <input ref={file} type="file" accept=".pdf,.txt,.md" hidden onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} />
           {paper ? (
-            <span className="flex min-w-0 items-center gap-2 text-[14px] text-dim">
+            <span className="flex min-w-0 items-center gap-2 rounded-[7px] border border-line bg-raise px-2.5 py-1 text-[13.5px] text-text">
+              <Icon name="paperclip" size={13} className="flex-none text-accent" />
               <span className="truncate">{paper.name}</span>
-              <button type="button" onClick={() => setPaper(null)} className="btn-ghost btn-sm">Remove</button>
+              <button type="button" onClick={() => setPaper(null)} className="btn-ghost btn-sm !h-6 !px-1.5 !text-[12.5px]">Remove</button>
             </span>
           ) : (
             <button type="button" onClick={() => file.current?.click()} disabled={reading || busy} className="btn btn-sm">
+              <Icon name="paperclip" size={14} />
               {reading ? "Reading" : "Attach paper"}
             </button>
           )}
           {ideaExample && !text && (
-            <button type="button" onClick={() => setText(ideaExample)} className="btn">
+            <button type="button" onClick={() => setText(ideaExample)} className="btn btn-sm">
               Load example
             </button>
           )}
@@ -700,9 +759,16 @@ export function ChatThread({ compact = false, ideaExample }: { compact?: boolean
             </button>
           )}
           {!compact && (
-            <span className="hint">Ctrl or Cmd and Enter sends. Every chat is saved. A new chat starts fresh: the model sees nothing from your other chats. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.</span>
+            <span className="ml-auto hidden items-center gap-1.5 text-[12.5px] text-mute sm:inline-flex">
+              <kbd className="kbd">⌘↵</kbd> to send
+            </span>
           )}
         </div>
+        {!compact && (
+          <p className="hint text-[12.5px]">
+            Every chat is saved. A new chat starts fresh: the model sees nothing from your other chats. One question can use up to {AGENT_MAX_STEPS} of the free daily requests.
+          </p>
+        )}
       </form>
     </div>
   );

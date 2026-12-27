@@ -32,13 +32,13 @@ function Chats() {
   }, [chatId]);
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
-      <div className="lg:sticky lg:top-6">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="lg:sticky lg:top-[4.5rem]">
         <button type="button" onClick={() => setListing((l) => !l)} aria-expanded={listing} className="btn w-full justify-center lg:hidden">
           <Icon name="log" size={14} />
           {listing ? "Hide chats" : "Your chats"}
         </button>
-        <div className={`${listing ? "mt-3" : "hidden"} lg:mt-0 lg:block`}>
+        <div className={`${listing ? "mt-3" : "hidden"} rounded-[10px] border border-line bg-panel p-3 lg:mt-0 lg:block`} style={{ boxShadow: "var(--shadow-panel)" }}>
           <ChatList onPick={() => setListing(false)} />
         </div>
       </div>

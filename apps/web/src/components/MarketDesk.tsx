@@ -65,23 +65,41 @@ function List({ at, go }: { at: Instrument; go: (i: Instrument) => string }) {
           return (
             <section key={g.title} aria-label={g.title} className="border-b border-line">
               <h2>
-                <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : g.title)} className="flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-5 py-2 text-left hover:bg-raise">
-                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className={`flex-none text-mute transition-transform ${shown ? "rotate-90" : ""}`}><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
-                  <span className="min-w-0 grow"><span className="block text-[16px] font-semibold">{g.title}</span>{here && !shown && <span className="block truncate text-[14px] text-accent">{at.label}</span>}</span>
-                  <span className="flex-none text-[13.5px] text-mute">{g.source}</span>
+                <button
+                  type="button"
+                  aria-expanded={shown}
+                  onClick={() => setOpen(shown ? "" : g.title)}
+                  className={`flex min-h-[50px] w-full cursor-pointer items-center gap-2.5 px-4 py-2 text-left transition-colors ${shown ? "bg-desk/80" : "hover:bg-raise/70"}`}
+                >
+                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className={`flex-none text-mute transition-transform duration-150 ${shown ? "rotate-90 text-accent" : ""}`}><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+                  <span className="min-w-0 grow">
+                    <span className="block text-[14.5px] font-bold tracking-[-0.01em] text-text">{g.title}</span>
+                    {here && !shown && <span className="block truncate text-[13px] font-medium text-accent">{at.label}</span>}
+                  </span>
+                  <span className="chip flex-none !bg-panel !px-1.5 !py-px !text-[11.5px]">{g.source}</span>
                 </button>
               </h2>
               {shown && (
-                <ul className="pb-2">
+                <ul className="space-y-0.5 bg-desk/35 px-2 py-2">
                   {items.map((i) => {
                     const on = id(i) === id(at);
                     return (
                       <li key={i.symbol}>
-                        <Link href={go(i)} onClick={swap} aria-current={on ? "true" : undefined} className={`flex min-h-[40px] items-center pl-[42px] pr-5 text-[15.5px] ${on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:bg-raise hover:text-text"}`}>{i.label}</Link>
+                        <Link
+                          href={go(i)}
+                          onClick={swap}
+                          aria-current={on ? "true" : undefined}
+                          className={`relative flex min-h-9 items-center rounded-[7px] pl-7 pr-3 text-[14.5px] transition-colors ${
+                            on ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:bg-raise hover:text-text"
+                          }`}
+                        >
+                          {on && <span aria-hidden className="absolute inset-y-1.5 left-1.5 w-[3px] rounded-full bg-accent" />}
+                          {i.label}
+                        </Link>
                       </li>
                     );
                   })}
-                  {g.venue === "us" && <li className="px-5 pl-[42px] pt-1 text-[14px] leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
+                  {g.venue === "us" && <li className="px-3 pb-1 pt-2 text-[13px] leading-snug text-mute">No live US feed is connected yet. These open the US prices you imported under <Link className="underline" href="/app/data">Data</Link>.</li>}
                 </ul>
               )}
             </section>
@@ -141,25 +159,30 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
     <div className="bg-panel lg:grid lg:min-h-[calc(100vh-57px)] lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside aria-label="Instruments" className="hidden border-r border-line lg:block"><div className="sticky top-[57px] max-h-[calc(100vh-57px)] overflow-y-auto pb-6"><List at={{ ...at, label }} go={go} /></div></aside>
       <div className="min-w-0">
-        <div className="flex flex-wrap items-end gap-x-5 gap-y-3 px-4 pb-3 pt-5 md:px-7">
-          <h1 className="text-[26px] font-bold leading-tight">{past ? "Past days" : label}</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line-soft px-4 pb-3 pt-5 md:px-7">
+          <h1 className="text-[26px] font-bold leading-tight tracking-[-0.02em]">{past ? "Past days" : label}</h1>
           {!past && path === HOME && choices.length > 1 && (
-            <div role="group" aria-label="Price shown" className="flex rounded-[6px] border border-line-strong p-0.5">
-              {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${k === product ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{label}</button>)}
+            <div role="group" aria-label="Price shown" className="seg-group">
+              {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={k === product} onClick={() => setKind(k)} className={`seg-btn ${k === product ? "seg-btn-on" : ""}`}>{label}</button>)}
             </div>
           )}
           {!past && dated && path === HOME && listed.dates.length > 0 && (
-            <label className="flex items-center gap-2 text-[14.5px] text-dim">Contract
-              <select className="input num !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
+            <label className="flex items-center gap-2 text-[14px] font-medium text-dim">Contract
+              <select className="input num !h-9 !w-auto" value={contract} onChange={(e) => setExpiry(e.target.value)}>{listed.dates.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
           )}
-          {!past && at.venue !== "us" && !(study && none) && !(book && coin) && <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? "Resume" : "Pause"}</button>}
+          {!past && at.venue !== "us" && !(study && none) && !(book && coin) && (
+            <button type="button" className="btn btn-sm ml-auto" aria-pressed={paused} onClick={() => setPaused(!paused)}>
+              <span aria-hidden className={`size-2 rounded-full ${paused ? "bg-mute" : "animate-pulse bg-gain"}`} />
+              {paused ? "Resume" : "Pause"}
+            </button>
+          )}
         </div>
         <details className="border-y border-line lg:hidden" key={key + path}>
-          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15.5px] font-medium">Change instrument</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-[15px] font-semibold">Change instrument</summary>
           <div className="max-h-[60vh] overflow-y-auto pb-4"><List at={{ ...at, label }} go={go} /></div>
         </details>
-        <div className="md:px-4"><TabRow label="Views of this instrument" tabs={TABS.map((t) => ({ ...t, href: `${t.href}?at=${encodeURIComponent(key)}` }))} current={`${path}?at=${encodeURIComponent(key)}`} /></div>
+        <div className="bg-panel/80 md:px-4"><TabRow label="Views of this instrument" tabs={TABS.map((t) => ({ ...t, href: `${t.href}?at=${encodeURIComponent(key)}` }))} current={`${path}?at=${encodeURIComponent(key)}`} /></div>
 
         <div className="space-y-6 px-4 pb-10 pt-6 md:px-7">
           {children}
@@ -169,8 +192,8 @@ export function MarketDesk({ children }: { children: React.ReactNode }) {
                 : dated && !contract ? <p className="hint">{listed.error || "Reading the listed futures."}</p>
                 : input && <SessionPanel key={input.query} venue={at.venue} paused={paused} {...input} name={label} profile={share ? series : input.profile} share={at.stock ? at.symbol : ""} />)}
               {book && (
-                <div role="group" aria-label="Which order book" className="flex w-fit rounded-[6px] border border-line-strong p-0.5">
-                  {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`h-8 cursor-pointer rounded-[4px] px-3 text-[14.5px] ${coin === c ? "bg-accent-soft font-semibold text-accent" : "text-dim hover:text-text"}`}>{c ? "The coin" : "Its options"}</button>)}
+                <div role="group" aria-label="Which order book" className="seg-group w-fit">
+                  {[true, false].map((c) => <button key={String(c)} type="button" aria-pressed={coin === c} onClick={() => setCoin(c)} className={`seg-btn ${coin === c ? "seg-btn-on" : ""}`}>{c ? "The coin" : "Its options"}</button>)}
                 </div>
               )}
               {book && coin && <><OrderBook key={at.symbol} coin={at.symbol} /><BookStudy /></>}

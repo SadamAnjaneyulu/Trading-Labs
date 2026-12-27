@@ -47,17 +47,17 @@ export default async function Login() {
         <p className="hint max-w-[40ch]">Research tooling only. Nothing here is investment advice.</p>
       </section>
 
-      <section className="flex flex-col items-center justify-center px-6 py-16">
-        <div className="w-full max-w-[22rem]">
-          <Link href="/" className="mb-10 inline-flex items-center gap-2.5 text-[16px] font-semibold lg:hidden">
+      <section className="flex flex-col items-center justify-center bg-ink px-6 py-16">
+        <div className="panel w-full max-w-[24rem] !p-7" style={{ boxShadow: "var(--shadow-pop)" }}>
+          <Link href="/" className="mb-8 inline-flex items-center gap-2.5 text-[16px] font-bold tracking-[-0.015em] lg:hidden">
             <Mark />
             Trading Labs
           </Link>
-          <h1 className="text-[26px] font-semibold">Sign in to your lab</h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
-          <div className="mt-8 flex flex-col gap-3">
+          <h1 className="text-[25px] font-bold tracking-[-0.02em]">Sign in to your lab</h1>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-dim">Your strategies and results are private to your account. A new account is set up the first time you sign in.</p>
+          <div className="mt-7 flex flex-col gap-3">
             {providerList.length === 0 && (
-              <p role="alert" className="rounded-[6px] border border-caution/35 bg-caution/10 px-3 py-2 text-[14.5px] leading-relaxed text-caution">
+              <p role="alert" className="rounded-[8px] border border-caution/35 bg-caution-soft px-3.5 py-2.5 text-[14px] leading-relaxed text-caution">
                 Sign in is not set up on this server yet. The owner needs to add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET, or the Google pair, to the environment.
               </p>
             )}
@@ -76,8 +76,8 @@ export default async function Login() {
               </form>
             ))}
           </div>
-          <p className="hint mt-8">
-            <Link href="/" className="underline decoration-line-strong underline-offset-4 hover:text-dim">
+          <p className="hint mt-7 text-center">
+            <Link href="/" className="underline decoration-line-strong underline-offset-4 hover:text-text">
               Back to the home page
             </Link>
           </p>

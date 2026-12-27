@@ -47,6 +47,13 @@
   --color-loss: #be2e27;
   --color-loss-soft: #fbe9e7;
   --color-caution: #8a5a00;
+  --color-caution-soft: #fdf5e4;
+
+  /* subtle elevation for panels, buttons, popovers and slide-over dock */
+  --shadow-panel: 0 1px 2px rgba(18, 35, 44, 0.04), 0 1px 1px rgba(18, 35, 44, 0.02);
+  --shadow-control: 0 1px 1px rgba(18, 35, 44, 0.05);
+  --shadow-pop: 0 16px 40px -12px rgba(18, 35, 44, 0.22), 0 4px 12px -4px rgba(18, 35, 44, 0.08);
+  --shadow-dock: -12px 0 36px -12px rgba(18, 35, 44, 0.16);
 
   --font-sans: var(--font-anek), "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
   /* code only; figures use the sans with tabular numbers */
@@ -67,12 +74,12 @@
   color-scheme: dark;
   /* neutral greys, equal red, green and blue, so no surface leans to a colour */
   --color-ink: #050505;
-  --color-desk: #171717;
-  --color-panel: #0f0f0f;
-  --color-raise: #222222;
-  --color-line: #2e2e2e;
-  --color-line-soft: #1f1f1f;
-  --color-line-strong: #525252;
+  --color-desk: #141414;
+  --color-panel: #0e0e0e;
+  --color-raise: #1e1e1e;
+  --color-line: #2a2a2a;
+  --color-line-soft: #1b1b1b;
+  --color-line-strong: #4a4a4a;
   --color-text: #ededed;
   --color-dim: #b9b9b9;
   --color-mute: #999999;
@@ -89,6 +96,12 @@
   --color-loss: #f6605c;
   --color-loss-soft: #341615;
   --color-caution: #ffe066;
+  --color-caution-soft: #2b240b;
+
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-control: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-pop: 0 20px 48px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-dock: -16px 0 48px -12px rgba(0, 0, 0, 0.75);
 }
 
 html,
@@ -117,7 +130,7 @@ td.num,
 :focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -130,24 +143,28 @@ td.num,
 /* quiet scrollbars that match the canvas */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line) transparent;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 @utility panel {
-  @apply rounded-[8px] border border-line bg-panel p-5 md:p-6;
+  @apply rounded-[10px] border border-line bg-panel p-5 md:p-6;
+  box-shadow: var(--shadow-panel);
 }
 @utility panel-title {
-  @apply mb-4 text-[18px] font-semibold text-text;
+  @apply mb-4 text-[17.5px] font-semibold tracking-[-0.01em] text-text;
 }
 @utility field {
-  @apply flex flex-col gap-1.5 text-[14.5px] font-medium text-dim;
+  @apply flex flex-col gap-1.5 text-[14px] font-medium text-dim;
 }
 @utility input {
-  @apply w-full min-w-0 rounded-[6px] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-colors placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none disabled:opacity-50;
+  @apply w-full min-w-0 rounded-[7px] border border-line-strong bg-panel px-3 text-[15px] font-normal text-text transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-mute hover:border-mute focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-50;
 }
 /* single line controls share one height; multi line text areas size to their rows or their own height class */
 .input:not(textarea) {
   height: 2.375rem;
+}
+select.input {
+  cursor: pointer;
 }
 input[type="file"].input {
   height: auto;
@@ -159,33 +176,54 @@ input[type="file"].input::file-selector-button {
   margin-right: 0.75rem;
   height: 1.75rem;
   padding: 0 0.75rem;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-line-strong);
   border-radius: 5px;
   background: var(--color-raise);
   color: var(--color-text);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+input[type="file"].input::file-selector-button:hover {
+  border-color: var(--color-mute);
+  background: var(--color-desk);
 }
 @utility btn {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-panel px-4 text-[15px] font-semibold text-text transition-colors hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-line-strong bg-panel px-4 text-[14.5px] font-semibold text-text transition-[background-color,border-color,color,transform,box-shadow] duration-150 hover:border-mute hover:bg-raise disabled:cursor-not-allowed disabled:opacity-50 enabled:active:scale-[0.985] enabled:active:translate-y-px;
+  box-shadow: var(--shadow-control);
 }
 @utility btn-primary {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-accent bg-accent px-4 text-[15px] font-semibold text-on-accent transition-colors hover:border-accent-deep hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-accent bg-accent px-4 text-[14.5px] font-semibold text-on-accent transition-[background-color,border-color,transform,box-shadow,filter] duration-150 hover:border-accent-deep hover:bg-accent-deep hover:shadow-[0_4px_14px_-4px_color-mix(in_srgb,var(--color-accent)_55%,transparent)] disabled:cursor-not-allowed disabled:opacity-50 enabled:active:scale-[0.985] enabled:active:translate-y-px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14) inset, 0 1px 2px rgba(0, 0, 0, 0.12);
 }
 @utility btn-danger {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-line-strong bg-transparent px-4 text-[15px] font-semibold text-loss transition-colors hover:border-loss/60 hover:bg-loss/10 disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-loss/35 bg-transparent px-4 text-[14.5px] font-semibold text-loss transition-[background-color,border-color,color,transform] duration-150 hover:border-loss/70 hover:bg-loss-soft disabled:cursor-not-allowed disabled:opacity-50 enabled:active:scale-[0.985] enabled:active:translate-y-px;
 }
 @utility btn-ghost {
-  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[6px] border border-transparent px-3 text-[15px] font-medium text-dim transition-colors hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:translate-y-px;
+  @apply inline-flex h-[38px] cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[7px] border border-transparent px-3 text-[14.5px] font-medium text-dim transition-[background-color,color,transform] duration-150 hover:bg-raise hover:text-text disabled:cursor-not-allowed disabled:opacity-50 enabled:active:scale-[0.985] enabled:active:translate-y-px;
 }
 @utility btn-sm {
-  @apply h-8 px-3 text-[14px];
+  @apply h-8 px-3 text-[13.5px];
+}
+/* compact segmented control wrapper for binary/multi-choice switches */
+@utility seg-group {
+  @apply inline-flex flex-wrap items-center gap-0.5 rounded-[8px] border border-line bg-desk p-0.5;
+}
+@utility seg-btn {
+  @apply inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 text-[14px] font-medium text-dim transition-[background-color,color,box-shadow] duration-150 hover:text-text;
+}
+@utility seg-btn-on {
+  @apply bg-panel font-semibold text-accent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--color-line);
+}
+@utility kbd {
+  @apply inline-flex items-center justify-center rounded-[4px] border border-line-strong bg-panel px-1.5 py-px font-mono text-[11.5px] font-medium leading-[1.35] text-mute;
 }
 @utility table {
-  @apply w-full border-collapse text-[15px] tabular-nums;
+  @apply w-full border-collapse text-[14.5px] tabular-nums;
   & th {
-    @apply whitespace-nowrap border-b border-line bg-desk px-3 py-2.5 text-left align-bottom text-[14px] font-semibold text-dim;
+    @apply whitespace-nowrap border-b border-line bg-desk px-3.5 py-2.5 text-left align-bottom text-[13px] font-semibold tracking-[0.015em] text-dim;
   }
   & th.text-right {
     @apply text-right;
@@ -194,10 +232,13 @@ input[type="file"].input::file-selector-button {
     @apply text-center;
   }
   & td {
-    @apply whitespace-nowrap border-b border-line-soft px-3 py-2.5;
+    @apply whitespace-nowrap border-b border-line-soft px-3.5 py-2.5 transition-colors duration-100;
   }
   & tbody tr:last-child td {
     @apply border-b-0;
+  }
+  & tbody tr:hover td {
+    @apply bg-raise/70;
   }
   & td.num {
     @apply text-right;
@@ -207,25 +248,26 @@ input[type="file"].input::file-selector-button {
   }
 }
 @utility table-wrap {
-  @apply relative overflow-x-auto rounded-[8px] border border-line bg-panel;
+  @apply relative overflow-x-auto rounded-[10px] border border-line bg-panel;
+  box-shadow: var(--shadow-panel);
 }
 @utility chip {
-  @apply inline-flex items-center rounded-[4px] bg-raise px-2 py-0.5 text-[13px] font-medium text-dim;
+  @apply inline-flex items-center gap-1 rounded-[5px] border border-line bg-raise px-2 py-0.5 text-[13px] font-medium text-dim;
 }
 @utility hint {
-  @apply text-[14px] leading-relaxed text-mute;
+  @apply text-[13.5px] leading-relaxed text-mute;
 }
 
 /* the plain words under a plot: what it shows and what it cannot tell you */
 @utility note {
-  @apply rounded-[6px] bg-raise px-4 py-3 text-[15px] leading-normal text-text;
+  @apply rounded-[7px] border border-line border-l-[3px] border-l-accent/60 bg-desk px-4 py-3 text-[14.5px] leading-normal text-text;
 }
 
 /* multi line inputs keep the input look but size to their rows */
 textarea.input {
-  padding-top: 0.5rem;
-  padding-bottom: 0.5rem;
-  line-height: 1.6;
+  padding-top: 0.625rem;
+  padding-bottom: 0.625rem;
+  line-height: 1.55;
 }
 /* the active pane of a scrolling table keeps its header in view */
 .table-scroll th {
@@ -254,4 +296,33 @@ tr:has([data-gone]) {
 }
 @utility tick-down {
   animation: tick-down 1.2s ease-out;
+}
+
+/* crisp terminal slide-in for the agent dock */
+@keyframes dock-in {
+  from { transform: translateX(16px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@utility dock-in {
+  animation: dock-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* subtle popover entrance */
+@keyframes pop-in {
+  from { transform: translateY(-4px) scale(0.985); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+@utility pop-in {
+  animation: pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* refined skeleton shimmer */
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--color-raise) 25%, var(--color-line-soft) 50%, var(--color-raise) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
 }
