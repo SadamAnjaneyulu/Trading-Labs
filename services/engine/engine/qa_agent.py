@@ -356,7 +356,8 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         from pydantic_ai.exceptions import UsageLimitExceeded
         if isinstance(e, UsageLimitExceeded):
             return {"ok": False, "error": "The agent used all its steps without an answer. Ask a narrower question.", "steps": ws.steps}
-        msg = str(e).splitlines()[0][:300]
-        return {"ok": False, "error": f"Every free model failed or is busy right now ({type(e).__name__}: {msg}). Try again in a minute.", "steps": ws.steps}
+        parts = getattr(e, "exceptions", None) or [e]
+        why = "; ".join(f"{getattr(x, 'model_name', '') or type(x).__name__}: {(str(x).splitlines() or [''])[0][:160]}" for x in parts)
+        return {"ok": False, "error": f"Every free model failed or is busy right now ({why}). Try again in a minute.", "steps": ws.steps}
     finally:
         shutil.rmtree(folder, ignore_errors=True)
