@@ -158,3 +158,53 @@ def test_release_days_drop_revisions_and_keep_oil_times():
     assert [d for k, d, _ in rows if k == "cpi"] == [date(2022, 3, 10), date(2026, 12, 10)]
     assert ("oil", date(2020, 1, 8), "10:30") in rows and ("oil", date(2026, 1, 8), "") in rows
     assert ("rbi", date(2022, 5, 4), "14:00") in rows and ("fed", date(2026, 12, 9), "14:00") in rows
+
+
+def test_both_runs_go_through_the_stored_bars(tmp_path, monkeypatch, capsys):
+    """main() against a real local lake (bitcoin, which is downloaded, is stood in)."""
+    import json
+    from datetime import datetime, timezone
+
+    import pyarrow as pa
+
+    from engine import binance
+    from engine.lake import BARS_SCHEMA, Lake
+
+    def table(first, days, zone, hour, minute, minutes):
+        t = np.concatenate([n.stamp(d, hour, minute, zone) + 60 * np.arange(minutes) for d in weekdays(first, days)])
+        at = [datetime.fromtimestamp(int(x), timezone.utc) for x in t]
+        price = 15000 * np.exp(np.cumsum(np.random.default_rng(len(t)).normal(0, 0.0004, len(t))))
+        price = price.astype(float)
+        cols = {"ts": at, "session_date": [a.astimezone(zone).date() for a in at], "open": price,
+                "high": price * 1.0002, "low": price * 0.9998, "close": price * 1.0001, "volume": np.ones(len(t)),
+                "open_interest": np.zeros(len(t))}
+        return pa.table({f.name: pa.array(cols[f.name], f.type) for f in BARS_SCHEMA}, schema=BARS_SCHEMA)
+
+    lake = Lake(str(tmp_path / "lake"))
+    for first in (date(2023, 1, 2), date(2025, 7, 10)):
+        for name in ("NQ", "ES"):
+            lake.write_bars(table(first, 50, n.NY, 8, 0, 510), "cme", f"{name}_RAW", "1m")
+        for name in n.INDIA:
+            market = "bse" if name == "SENSEX" else "nse"
+            lake.write_bars(table(first, 50, n.IST, 9, 15, 375), market, name, "1m")
+    asked = []
+
+    def btc(market, symbol, timeframe, start, end):
+        asked.append((start[:10], end[:10]))
+        return table(date.fromisoformat(start[:10]), 50, n.NY, 0, 0, 1440)
+
+    monkeypatch.setattr(binance, "read_bars", btc)
+    monkeypatch.setenv("LAKE_ROOT", str(tmp_path / "lake"))
+    older, newer = tmp_path / "older.json", tmp_path / "newer.json"
+    n.main(["older", str(older)])
+    got = json.loads(older.read_text())
+    assert len(got["tries"]) == 138 and sum(r["cases"] > 0 for r in got["tries"]) > 40
+    assert asked == [("2020-01-01", "2024-11-15")]
+    for r in got["tries"]:
+        r["passed"] = False
+    got["tries"][0]["passed"] = True                      # open one try on the newer days
+    older.write_text(json.dumps(got))
+    n.main(["newer", str(newer), str(older)])
+    assert len(json.loads(newer.read_text())["tries"]) == 1 and asked[-1] == ("2025-07-10", "2026-12-27")
+    with pytest.raises(SystemExit):
+        n.main(["newer", str(newer), str(older)])

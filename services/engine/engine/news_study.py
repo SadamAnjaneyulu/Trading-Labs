@@ -473,7 +473,7 @@ def main(argv: list[str]) -> None:
             raise SystemExit("The third argument has to be the older days' result file.")
     elif period != "older":
         raise SystemExit("older or newer")
-    lake = Lake()
+    lake = Lake.from_env()
 
     def bars_of(market: str) -> Bars:
         b = load(lake, market, period)
