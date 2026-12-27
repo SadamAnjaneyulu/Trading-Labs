@@ -1,30 +1,38 @@
 /**
  * Live headlines from sources that may be shown to others with credit: GDELT (world and India news, about 15 minutes
- * behind) and the official feeds of the Fed, RBI, EIA and BEA. Only the headline, the publisher, the time and a link
+ * behind) and the official feeds of the Fed, ECB, White House, RBI, EIA and BEA. Only the headline, the publisher, the time and a link
  * are kept, and nothing is stored.
  */
-import { themesOf } from "./links";
+import { nodesOf } from "./graph";
 
-export type NewsItem = { title: string; url: string; source: string; at: number; themes: string[]; official: boolean };
+export type NewsItem = { title: string; url: string; source: string; at: number; nodes: string[]; official: boolean };
 export type News = { items: NewsItem[]; missing: string[]; at: number };
 
+/** Every article GDELT saw in the last quarter hour, one file, with no request limit. */
+const LATEST = "https://data.gdeltproject.org/gdeltv3/gal/feed.rss";
+/** Its search, for the hours before that. It often refuses. */
 const GDELT = "https://api.gdeltproject.org/api/v2/doc/doc";
 /** One search each. GDELT asks for at most one request every five seconds. */
 export const SEARCHES = [
-  '(accenture OR cognizant OR infosys OR nasdaq OR nvidia OR "federal reserve" OR "treasury yields" OR payrolls OR tariffs OR "H-1B")',
-  '(opec OR "crude oil" OR brent OR "gold prices" OR "steel prices" OR copper OR "china stimulus" OR "bank of japan" OR bitcoin OR missile)',
-  '(rupee OR "reserve bank of india" OR "foreign investors" OR "FII" OR sensex OR monsoon OR "india economy" OR "drug pricing" OR "jaguar land rover")',
+  '("federal reserve" OR "treasury yields" OR payrolls OR "dollar index" OR "bank of japan" OR ECB OR "wall street" OR nasdaq OR nvidia OR accenture)',
+  '(tariffs OR "H-1B" OR sanctions OR missile OR ceasefire OR "china stimulus" OR PBOC OR "nikkei" OR "hang seng" OR "drug pricing")',
+  '(opec OR "crude oil" OR brent OR "natural gas" OR "gold prices" OR "copper prices" OR "iron ore" OR "steel prices" OR bitcoin OR ethereum)',
+  '(rupee OR "reserve bank of india" OR "foreign investors" OR sensex OR nifty OR monsoon OR "india inflation" OR "india economy" OR "union budget")',
+  '(infosys OR "tata consultancy" OR "hdfc bank" OR "icici bank" OR "tata motors" OR "tata steel" OR ongc OR "sun pharma" OR indigo OR "hindustan aeronautics")',
 ];
 export const FEEDS = [
-  { source: "Federal Reserve", url: "https://www.federalreserve.gov/feeds/press_monetary.xml", themes: ["usrates"] },
-  { source: "RBI", url: "https://rbi.org.in/pressreleases_rss.xml", themes: ["rbi"], keep: /policy|repo|rate|liquidity|monetary|inflation|forex|reserves/i },
-  { source: "EIA", url: "https://www.eia.gov/rss/todayinenergy.xml", themes: ["oil"], keep: /oil|crude|petroleum|gasoline|opec/i },
-  { source: "BEA", url: "https://apps.bea.gov/rss/rss.xml", themes: ["usrates"] },
+  { source: "Federal Reserve", url: "https://www.federalreserve.gov/feeds/press_monetary.xml", nodes: ["usrates"] },
+  { source: "ECB", url: "https://www.ecb.europa.eu/rss/press.html", nodes: ["europe"], keep: /monetary|interest rate|inflation|economy/i },
+  { source: "White House", url: "https://www.whitehouse.gov/news/feed/", nodes: [], keep: /tariff|trade|sanction|export|import|h-?1b|offshor|outsourc|drug pric|oil/i },
+  { source: "RBI", url: "https://rbi.org.in/pressreleases_rss.xml", nodes: ["rbi"], keep: /policy|repo|rate|liquidity|monetary|inflation|forex|reserves/i },
+  { source: "EIA", url: "https://www.eia.gov/rss/todayinenergy.xml", nodes: [], keep: /oil|crude|petroleum|gasoline|opec|natural gas|lng/i },
+  { source: "BEA", url: "https://apps.bea.gov/rss/rss.xml", nodes: ["usrates"] },
 ] as const;
 
 /** Official feeds are slow to publish, so they are kept longer than news searches. */
-export const NEWS_HOURS = 36, OFFICIAL_HOURS = 7 * 24, MOST = 80, GAP_MS = 5_500;
+export const NEWS_HOURS = 36, OFFICIAL_HOURS = 7 * 24, MOST = 150, GAP_MS = 5_500;
 
+const tag = (item: string, name: string) => new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`).exec(item)?.[1] ?? "";
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const plain = (s: string) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
   .replace(/&(#x?[0-9a-f]+|\w+);/gi, (all, k: string) => k[0] === "#"
@@ -47,22 +55,30 @@ export function parseGdelt(body: unknown): NewsItem[] {
   return list.flatMap((a: Record<string, unknown>) => {
     const seen = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(String(a?.seendate ?? ""));
     const title = plain(String(a?.title ?? "")), url = link(String(a?.url ?? ""));
-    const themes = title && url && seen ? themesOf(title) : [];
-    return themes.length ? [{ title, url: url!, source: String(a.domain ?? ""), themes, official: false,
+    const nodes = title && url && seen ? nodesOf(title) : [];
+    return nodes.length ? [{ title, url: url!, source: String(a.domain ?? ""), nodes, official: false,
       at: Date.parse(`${seen![1]}-${seen![2]}-${seen![3]}T${seen![4]}:${seen![5]}:${seen![6]}Z`) }] : [];
   });
 }
 
-export function parseRss(xml: string, feed: { source: string; themes: readonly string[]; keep?: RegExp }): NewsItem[] {
+export function parseRss(xml: string, feed: { source: string; nodes: readonly string[]; keep?: RegExp }): NewsItem[] {
   return [...xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)].flatMap(([item]) => {
-    const tag = (name: string) => plain(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`).exec(item)?.[1] ?? "");
-    const title = tag("title"), url = link(tag("link"));
-    let date = tag("pubDate");
+    const title = plain(tag(item, "title")), url = link(plain(tag(item, "link")));
+    let date = plain(tag(item, "pubDate"));
     // RBI writes India time with no zone.
     if (date && !/([+-]\d{2}:?\d{2}|GMT|UTC|UT|EST|EDT|Z)$/.test(date)) date += feed.source === "RBI" ? " +0530" : " GMT";
     const at = Date.parse(date);
     if (!title || !url || !Number.isFinite(at) || (feed.keep && !feed.keep.test(title))) return [];
-    return [{ title, url, source: feed.source, at, official: true, themes: [...new Set([...feed.themes, ...themesOf(title)])] }];
+    const nodes = [...new Set([...feed.nodes, ...nodesOf(title)])];
+    return nodes.length ? [{ title, url, source: feed.source, at, official: true, nodes }] : [];
+  });
+}
+
+export function parseLatest(xml: string): NewsItem[] {
+  return [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].flatMap(([, item]) => {
+    const title = plain(tag(item, "title")), url = link(plain(tag(item, "link"))), at = Date.parse(tag(item, "pubDate"));
+    const nodes = title && url && Number.isFinite(at) ? nodesOf(title) : [];
+    return nodes.length ? [{ title, url: url!, source: new URL(url!).hostname.replace(/^www\./, ""), nodes, official: false, at }] : [];
   });
 }
 
@@ -90,6 +106,13 @@ export async function collect(get: typeof fetch = fetch, now = Date.now(), gap =
       return parseRss(await res.text(), feed);
     } catch { missing.push(feed.source); return []; }
   });
+  const latest = (async () => {
+    try {
+      const res = await ask(LATEST, get);
+      if (!res.ok) throw new Error(String(res.status));
+      return parseLatest(await res.text());
+    } catch { missing.push("GDELT latest"); return []; }
+  })();
   const searches = (async () => {
     const out: NewsItem[] = [];
     let failed = 0;
@@ -102,9 +125,9 @@ export async function collect(get: typeof fetch = fetch, now = Date.now(), gap =
         out.push(...parseGdelt(await res.json()));
       } catch { failed++; }
     }
-    if (failed) missing.push(failed === SEARCHES.length ? "GDELT" : "part of GDELT");
+    if (failed) missing.push(failed === SEARCHES.length ? "GDELT search (earlier hours)" : "part of GDELT search");
     return out;
   })();
-  const items = (await Promise.all([...official, searches])).flat();
+  const items = (await Promise.all([...official, latest, searches])).flat();
   return { items: arrange(items, now), missing, at: now };
 }
