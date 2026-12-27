@@ -8,9 +8,9 @@ import { engine, EngineError } from "../engine";
 import type { Provider } from "../agentProviders";
 import type { AgentLive, AgentReply, AgentStep, ChatMessage } from "./types";
 
-type EngineReply = { ok: boolean; text?: string; error?: string; steps?: AgentStep[]; provider?: string | null };
+type EngineReply = { ok: boolean; text?: string; error?: string; steps?: AgentStep[]; provider?: string | null; providers?: string[] };
 
-const PROVIDERS = new Set<Provider>(["gemini", "gemini_lite", "groq", "cloudflare"]);
+const PROVIDERS = new Set<Provider>(["gemini", "gemini_lite", "groq", "sambanova", "openrouter", "cloudflare"]);
 
 /** On unless AGENT_MODE=desk, which brings back the older five stage desk agent. */
 export const engineAgentOn = () => process.env.AGENT_MODE?.trim() !== "desk";
@@ -18,7 +18,7 @@ export const engineAgentOn = () => process.env.AGENT_MODE?.trim() !== "desk";
 /** The model keys the engine may use: only the free ones this app already holds. */
 export function modelKeys(env: Record<string, string | undefined>) {
   const keys: Record<string, string> = {};
-  for (const k of ["GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
+  for (const k of ["GEMINI_API_KEY", "GROQ_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
     const v = env[k]?.trim();
     if (v) keys[k] = v;
   }
@@ -43,6 +43,8 @@ export async function askEngineAgent(history: ChatMessage[], env: Record<string,
   const steps = r.steps ?? [];
   steps.forEach((s) => live?.step(s));
   if (!r.ok || !r.text) return { ok: false, error: r.error ?? "The agent stopped without an answer. Try again.", steps };
-  const provider = r.provider && PROVIDERS.has(r.provider as Provider) ? [r.provider as Provider] : [];
+  // Every model that took part, in order, so a switch after a limit shows as "answered by Gemini Flash and Groq".
+  const named = r.providers?.length ? r.providers : r.provider ? [r.provider] : [];
+  const provider = named.filter((p): p is Provider => PROVIDERS.has(p as Provider));
   return { ok: true, text: r.text, providers: provider, steps };
 }

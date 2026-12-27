@@ -1,4 +1,5 @@
 """The research chat agent: its code check, its child process and its tools, with a scripted model (no network)."""
+import time
 import json
 
 import numpy as np
@@ -178,3 +179,44 @@ def test_printed_results_are_handed_over_when_the_model_gives_out(ws, monkeypatc
     monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
     res = qa_agent.ask([{"role": "user", "content": "x"}], {}, model=FunctionModel(script))
     assert res["ok"] and "mean 0.0123%" in res["text"] and "stopped before" in res["text"]
+
+
+def test_a_model_at_its_limit_rests_and_the_next_carries_on(ws, monkeypatch):
+    """Two pooled models: the first answers 429 with a daily limit, the second answers. The chat goes on with
+    the second, and the next question skips the first without asking it."""
+    from pydantic_ai.exceptions import ModelHTTPError
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.fallback import FallbackModel
+    from pydantic_ai.models.function import FunctionModel
+
+    calls = {"a": 0, "b": 0}
+
+    def a(messages, info):
+        calls["a"] += 1
+        raise ModelHTTPError(429, "model-a", body={"error": {"message": "quota GenerateRequestsPerDay exceeded"}})
+
+    def b(messages, info):
+        calls["b"] += 1
+        seen = [p.content for m in messages for p in getattr(m, "parts", []) if p.part_kind == "user-prompt"]
+        return ModelResponse(parts=[TextPart(f"b saw {len(seen)} user messages")])
+
+    monkeypatch.setattr(qa_agent, "RESTING", {})
+    qa_agent.POOL_ORDER[:] = ["a", "b"]
+    pool = FallbackModel(qa_agent._pooled(FunctionModel(a), "a"), qa_agent._pooled(FunctionModel(b), "b"))
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: ws.lake)
+    chat = [{"role": "user", "content": "first"}, {"role": "assistant", "content": "ok"}, {"role": "user", "content": "second"}]
+    r1 = qa_agent.ask(chat, {}, model=pool)
+    assert r1["ok"] and r1["text"] == "b saw 2 user messages" and calls == {"a": 1, "b": 1}
+    assert qa_agent.RESTING["a"] - time.time() > 60                              # rests until the daily reset
+    r2 = qa_agent.ask(chat, {}, model=pool)
+    assert r2["ok"] and calls == {"a": 1, "b": 2}                                # a was skipped, not asked
+
+
+def test_rest_times_follow_the_provider():
+    from pydantic_ai.exceptions import ModelHTTPError
+    now = 1_766_000_000.0
+    day = qa_agent.rest_for(ModelHTTPError(429, "g", body="quotaId: GenerateRequestsPerDayPerProjectPerModel"), now)
+    assert 0 < day <= 86400
+    assert qa_agent.rest_for(ModelHTTPError(429, "q", body="Please try again in 7.5s"), now) == 7.5
+    assert qa_agent.rest_for(ModelHTTPError(503, "g", body="high demand"), now) == 20.0
+    assert qa_agent.rest_for(ValueError("bad"), now) == 0.0

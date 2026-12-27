@@ -239,10 +239,67 @@ PROVIDERS = {
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash", ("GEMINI_API_KEY",)),
     "gemini_3_5": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash", ("GEMINI_API_KEY",)),
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", ("GROQ_API_KEY",)),
+    "sambanova": ("https://api.sambanova.ai/v1", "gpt-oss-120b", ("SAMBANOVA_API_KEY",)),
     "gemini_lite": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", ("GEMINI_API_KEY",)),
     "cloudflare": ("https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1", "@cf/openai/gpt-oss-120b",
                    ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")),
+    "openrouter": ("https://openrouter.ai/api/v1", "openrouter/free", ("OPENROUTER_API_KEY",)),
 }
+
+
+# ------------------------------------------------------------------ key pool
+# Every free model and key works as one pool. A model that hits its limit or is busy rests for as long as the
+# provider says (a day's allowance until it resets), and every call skips resting models, so a question, and the
+# rest of a conversation, carries on with the next one. Each call sends the whole conversation, so the switch is
+# seamless. The memory lives in the server process, so a fresh server tries each model once again.
+RESTING: dict[str, float] = {}
+
+
+def _next_gemini_reset(now: float) -> float:
+    """Gemini's free daily allowance resets at midnight Pacific time; 08:00 UTC is midnight PST."""
+    day = datetime.fromtimestamp(now, timezone.utc).replace(hour=8, minute=0, second=0, microsecond=0)
+    t = day.timestamp()
+    return t if t > now else t + 86400
+
+
+def rest_for(err: Exception, now: float | None = None) -> float:
+    """How many seconds a model should rest after this error; 0 for an error that is not about limits."""
+    now = time.time() if now is None else now
+    code = getattr(err, "status_code", None)
+    body = str(getattr(err, "body", "") or err)
+    if code == 429:
+        if "PerDay" in body or "per day" in body.lower() or "daily" in body.lower():
+            return _next_gemini_reset(now) - now
+        after = getattr(err, "retry_after", None)
+        m = re.search(r"(?:retryDelay['\": ]+|try again in )(\d+(?:\.\d+)?)s", body)
+        return float(after or (m.group(1) if m else 60))
+    if code in (500, 502, 503, 504):
+        return 20.0
+    if code is None and any(w in type(err).__name__.lower() for w in ("timeout", "connection")):
+        return 30.0
+    return 0.0
+
+
+def _pooled(model, name: str):
+    from pydantic_ai.exceptions import ModelAPIError
+    from pydantic_ai.models.wrapper import WrapperModel
+
+    class Pooled(WrapperModel):
+        async def request(self, messages, model_settings, params):
+            until = RESTING.get(name, 0)
+            if until > time.time() and any(RESTING.get(o, 0) <= time.time() for o in POOL_ORDER):
+                raise ModelAPIError(model_name=name, message=f"resting for {until - time.time():.0f}s after its limit")
+            try:
+                return await super().request(messages, model_settings, params)
+            except Exception as e:
+                wait = rest_for(e)
+                if wait:
+                    RESTING[name] = time.time() + wait
+                raise
+    return Pooled(model)
+
+
+POOL_ORDER: list[str] = []
 
 
 def build_model(keys: dict[str, str]):
@@ -259,8 +316,9 @@ def build_model(keys: dict[str, str]):
         base = url.format(**{k: keys.get(k, "") for k in need})
         # No retry: a model that is busy or out of its allowance hands over to the next.
         client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=0, timeout=45)
-        models.append(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)))
+        models.append(_pooled(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)), name))
         names.append(name)
+    POOL_ORDER[:] = names
     if not models:
         return None, []
     return (models[0] if len(models) == 1 else FallbackModel(*models)), names
@@ -432,7 +490,15 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
             (n for n, (_, m, _) in PROVIDERS.items() if used and used.endswith(m.split("/")[-1])), None)
         if provider and provider.startswith("gemini_3"):
             provider = "gemini"  # the web app names every full Gemini Flash model the same way
+        used_all = []
+        for m in res.all_messages():
+            mn = getattr(m, "model_name", None)
+            p = next((n for n, (_, mm, _) in PROVIDERS.items() if mn and (mn == mm or mn.endswith(mm.split("/")[-1]))), None)
+            p = "gemini" if p and p.startswith("gemini_3") else p
+            if p and p not in used_all:
+                used_all.append(p)
         return {"ok": True, "text": str(res.output).strip(), "steps": ws.steps, "model": used, "provider": provider,
+                "providers": used_all or ([provider] if provider else []),
                 "seconds": round(time.monotonic() - t0, 1)}
     except asyncio.TimeoutError:
         last = next((st["result"]["output"] for st in reversed(ws.steps) if st["tool"] == "run_python" and st["ok"]), None)

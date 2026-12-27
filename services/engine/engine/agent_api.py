@@ -9,7 +9,8 @@ from pydantic import Field
 from . import qa_agent
 from .api import Strict, app
 
-KEY_NAMES = Literal["GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
+KEY_NAMES = Literal["GEMINI_API_KEY", "GROQ_API_KEY", "SAMBANOVA_API_KEY", "OPENROUTER_API_KEY",
+                  "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]
 
 
 class AgentMessage(Strict):
