@@ -16,13 +16,10 @@ on:
         type: choice
         options: [probe, fill]
         default: probe
-  push:                                   # temporary: runs from the branch before the merge
-    branches: [claude/project-thread-09kxus]
-    paths: [.github/fill-run]
 
 # fill writes the same files as the download, so it waits for it. probe writes nothing.
 concurrency:
-  group: groww-history
+  group: ${{ inputs.action == 'fill' && 'groww-history' || 'groww-probe' }}
   cancel-in-progress: false
 
 jobs:
@@ -41,7 +38,7 @@ jobs:
       GROWW_TOTP_SECRET: ${{ secrets.GROWW_TOTP_SECRET }}
       PYTHONPATH: services/engine
       PYTHONUNBUFFERED: "1"
-      ACTION: ${{ inputs.action || 'fill' }}
+      ACTION: ${{ inputs.action }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
