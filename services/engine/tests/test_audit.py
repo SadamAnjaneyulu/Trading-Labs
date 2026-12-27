@@ -137,3 +137,30 @@ def test_the_summary_says_how_big_and_when(lake):
     assert summary["options"]["missing_never_stored"] + summary["options"]["missing_some_days"] == 2
     assert sum(summary["missing_contract_days_by_month"].values()) == 2
     assert all(set(v) >= {"n", "over_0.5pct", "ours_wider"} for v in summary["mismatch_sizes"].values())
+
+
+def test_an_evening_only_session_is_not_a_missing_day(lake):
+    muhurat = [bar(D2, m) for m in range(540, 600)]          # bars from 18:15 only
+    bars(lake, "GOOD", day_of(D1) + muhurat + day_of(D3))
+    audit.run(lake, log=lambda *_: None)
+    assert ("nse/GOOD", str(D2), "missing_day") not in issues(lake)
+
+
+def test_an_expiry_moved_by_a_holiday_is_matched_to_its_file(lake):
+    old = [{**fo(D1, 100.0, "CE"), "expiry": date(2024, 1, 5)}]   # NSE named it the 5th, the file says the 4th
+    lake.store.put("nse/fo_index/year=2023/data.parquet", _parquet_bytes(pa.Table.from_pylist(old)))
+    summary = audit.run(lake, log=lambda *_: None)
+    assert ("nse/NIFTY/2024-01-05", "None", "expiry_missing") not in issues(lake)
+    assert summary["expiries_redated"] == {"nse/NIFTY/2024-01-05": "2024-01-04"}
+
+
+def test_missing_strikes_are_split_by_whether_groww_listed_them(lake):
+    lake.store.put(f"groww/contracts/nse/NIFTY/{EXPIRY}.json",
+                   json.dumps(["NSE-NIFTY-04Jan24-100-PE", "NSE-NIFTY-04Jan24-200-CE"]).encode())
+    bars_only = [o for o in pq.read_table(pa.BufferReader(lake.store.get(
+        f"options/market=nse/underlying=NIFTY/expiry={EXPIRY}/data.parquet"))).to_pylist() if o["right"] == "C"]
+    lake.store.put(f"options/market=nse/underlying=NIFTY/expiry={EXPIRY}/data.parquet",
+                   _parquet_bytes(pa.Table.from_pylist(bars_only, schema=OPTIONS_SCHEMA)))
+    options = audit.run(lake, log=lambda *_: None)["options"]
+    # both 100 puts and the 200 call were listed by Groww and have no bars
+    assert options["missing_listed_by_groww"] == 3 and options["missing_not_listed"] == 0

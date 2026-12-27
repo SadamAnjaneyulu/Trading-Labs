@@ -19,12 +19,12 @@ import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date
+from datetime import date, timedelta
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from .groww_history import CLOSING_AUCTION, INDICES, LATE_DERIVATIVES, LEDGER_KEY, START, lake_name
+from .groww_history import CLOSING_AUCTION, CONTRACTS, INDICES, LATE_DERIVATIVES, LEDGER_KEY, START, lake_name
 from .lake import _EXPIRY_KEY, _PART_KEY, Lake, _duck, _parquet_bytes
 
 ISSUES_KEY, SUMMARY_KEY = "audit/groww/issues.parquet", "audit/groww/summary.json"
@@ -169,7 +169,7 @@ def _check_series(dataset: str, market: str, symbol: str, days: list[dict], nse:
     else:
         first = START if symbol in ("NIFTY", "BANKNIFTY") else SENSEX_FROM if symbol == "SENSEX" else min(live)
         expected = {d for d in nse.days if first <= d}
-    live_days = set(live)
+    live_days = set(have)                   # an evening only session (Muhurat) is a day we hold
     for day in sorted(expected):
         if day <= until and day not in live_days:
             out.add(dataset, series, day, "missing_day")
@@ -245,6 +245,9 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
     last = date.fromisoformat(upto) if upto else newest
     traded = nse.options.get((underlying, expiry), {}) if market == "nse" else {}
     stored = {(s, r) for _, s, r in have}
+    saved = lake.store.get(f"{CONTRACTS}{market}/{underlying}/{expiry}.json")
+    listed = None if saved is None else {(float(c.rsplit("-", 2)[-2]), c.rsplit("-", 1)[-1][:1])
+                                         for c in json.loads(saved) if c.endswith(("-CE", "-PE"))}
     for (day, strike, right), (high, low, volume) in traded.items():
         if last is None or day > last:
             continue
@@ -254,6 +257,8 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
             per_day[day].update(contract_missing=1)
             totals.update(missing_contract_days=1, missing_volume=int(volume))
             totals["missing_some_days" if (strike, right) in stored else "missing_never_stored"] += 1
+            if listed is not None:
+                totals["missing_listed_by_groww" if (strike, right) in listed else "missing_not_listed"] += 1
             out.checked[f"month {day:%Y-%m}"] += 1
             continue
         totals.update(compared=1)
@@ -276,6 +281,25 @@ def _check_expiry(lake: Lake, key: str, market: str, underlying: str, expiry: st
             if n:
                 out.add("options", series, day, issue, n)
     return dict(totals)
+
+
+def _redate(nse: Nse, have: set[tuple]) -> dict:
+    """NSE names a contract by the expiry planned on the day; a holiday moves it a few days earlier.
+
+    An NSE expiry with no file joins the file whose date is at most four days before it."""
+    moved = {}
+    for underlying, expiry in sorted(nse.options):
+        if (underlying, expiry) in have:
+            continue
+        planned = date.fromisoformat(expiry)
+        for back in range(1, 5):
+            actual = str(planned - timedelta(days=back))
+            if (underlying, actual) in have:
+                for key, row in nse.options.pop((underlying, expiry)).items():
+                    nse.options[(underlying, actual)].setdefault(key, row)
+                moved[f"nse/{underlying}/{expiry}"] = actual
+                break
+    return moved
 
 
 def _summary(out: Report, ratios: dict) -> dict:
@@ -378,6 +402,7 @@ def run(lake: Lake, log=print, workers: int = 8) -> dict:
             if done["series"] % 200 == 0:
                 log(f"[{done['series']}/{len(series)}] series checked")
 
+    redated = _redate(nse, {(u, e) for _, m, u, e in expiries if m == "nse"})
     options: dict[str, Counter] = defaultdict(Counter)
 
     def one(item):
@@ -426,14 +451,15 @@ def run(lake: Lake, log=print, workers: int = 8) -> dict:
     for c in options.values():
         totals.update(c)
     summary = _summary(out, ratios) | {
-        "nse_last_day": str(nse.last), "empty_jobs": dict(empty),
+        "nse_last_day": str(nse.last), "empty_jobs": dict(empty), "expiries_redated": redated,
         "options": dict(totals) or {}, "options_by_year": {k: dict(v) for k, v in sorted(options.items())},
         "bytes": {p: sum(s for k, s in listed if k.startswith(p + "/"))
                   for p in ("raw", "bars", "options", "nse", "quality")},
         "layout": _layout(lake, listed, series, expiries),
         "seconds": round(time.monotonic() - started)}
     summary["options"].setdefault("traded_contract_days", 0)
-    for name in ("missing_contract_days", "missing_never_stored", "missing_some_days"):
+    for name in ("missing_contract_days", "missing_never_stored", "missing_some_days", "missing_listed_by_groww",
+                 "missing_not_listed"):
         summary["options"].setdefault(name, 0)
     lake.store.put(ISSUES_KEY, _parquet_bytes(pa.Table.from_pylist(
         [dict(zip(ISSUES.names, r)) for r in out.rows], schema=ISSUES)))
