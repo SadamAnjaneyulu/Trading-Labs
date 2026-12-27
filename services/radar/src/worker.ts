@@ -25,13 +25,13 @@ const PIB: Feed = { source: "PIB", url: "https://pib.gov.in/RssMain.aspx?ModId=6
 const SEC: Feed = { source: "SEC", url: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom" };
 const site = (source: string, url: string, more?: Partial<Feed>): Feed => ({ source, url, nodes: [], publisher: true, ...more });
 const own = { private: true };
-/** Market news sites. Moneycontrol, Business Standard and CoinDesk are left out: their terms ban automated reading. */
+/** Market news sites. Moneycontrol, Business Standard and CoinDesk are left out: their terms ban automated reading.
+ *  Financial Express has no working feed. */
 const SITES: Feed[] = [
   site("marketwatch.com", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
   site("fxstreet.com", "https://www.fxstreet.com/rss/news"),
   site("economictimes.indiatimes.com", "https://economictimes.indiatimes.com/markets/rssfeeds/1977021501.cms", own),
   site("livemint.com", "https://www.livemint.com/rss/markets", own),
-  site("financialexpress.com", "https://www.financialexpress.com/market/feed/", own),
   site("cnbctv18.com", "https://www.cnbctv18.com/commonfeeds/v1/cne/rss/market.xml", own),
   site("zeebiz.com", "https://www.zeebiz.com/latest.xml", own),
   site("in.investing.com", "https://in.investing.com/rss/news_25.rss", own),
@@ -100,23 +100,29 @@ async function attempt(db: Database, state: Map<string, string>, name: string, j
   }
 }
 
-async function text(url: string, get: typeof fetch): Promise<string> {
-  const res = await get(url, { headers: { "User-Agent": "TradingLabs-news radar" }, signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+async function ask(url: string, get: typeof fetch, more?: Record<string, string>): Promise<Response> {
+  const res = await get(url, { headers: { "User-Agent": "TradingLabs-news radar", ...more }, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok && res.status !== 304) throw new Error(`HTTP ${res.status}`);
+  return res;
 }
 
 async function readLatest(env: Env, state: Map<string, string>, now: number, get: typeof fetch) {
   const seen = Number(state.get("cursor") ?? 0);
+  const before = state.get("modified");
+  const res = await ask(LATEST, get, before ? { "If-Modified-Since": before } : undefined);
+  const modified = res.headers.get("last-modified");
+  // The file changes about every quarter hour, and reading it again costs far more computing than asking whether it did.
+  if (res.status === 304 || (before && modified === before)) return;
   // A minute of overlap, for items that arrive late. Storing one twice changes nothing.
-  const items = parseLatest(await text(LATEST, get), seen ? seen - 60_000 : now - 15 * 60_000);
+  const items = parseLatest(await res.text(), seen ? seen - 60_000 : now - 15 * 60_000);
   await store(env.DB, items, now);
   const newest = items.reduce((max, i) => Math.max(max, Math.min(i.at, now)), seen);
   if (newest > seen) await setState(env.DB, "cursor", String(newest));
+  if (modified) await setState(env.DB, "modified", modified);
 }
 
 async function readFeed(env: Env, feed: Feed, now: number, get: typeof fetch) {
-  const xml = await text(feed.url, get);
+  const xml = await (await ask(feed.url, get)).text();
   // A block page answers 200 too, so say when what came back is not a feed.
   if (!/<item[\s>]|<entry>/.test(xml)) throw new Error("not a feed");
   const { nodes } = feed;

@@ -47,6 +47,22 @@ describe("news radar", () => {
     await run(env, now + 300_000 * 2, get);
     expect(calls).toBe(1);
   });
+  it("does not read the article list again until it has changed", async () => {
+    const { db, DB } = database();
+    const env: Env = { DB, AI: { run: async () => ({}) } };
+    const asked: (string | undefined)[] = [];
+    const same = (async (_: string, init?: RequestInit) => {
+      asked.push((init?.headers as Record<string, string>)["If-Modified-Since"]);
+      return new Response(feed, { headers: { "Last-Modified": "Sun, 27 Dec 2026 18:08:07 GMT" } });
+    }) as unknown as typeof fetch;
+    await run(env, now, same);
+    db.exec("DELETE FROM stories");
+    await run(env, now + 120_000, same);
+    await run(env, now + 240_000, (async () => new Response(null, { status: 304 })) as typeof fetch);
+    expect(asked).toEqual([undefined, "Sun, 27 Dec 2026 18:08:07 GMT"]);
+    expect(db.prepare("SELECT * FROM stories").all()).toEqual([]);
+    expect(db.prepare("SELECT k FROM state WHERE k LIKE 'fail:%'").all()).toEqual([]);
+  });
   it("says which source failed, and forgets it once the source answers", async () => {
     const { db, DB } = database();
     const env: Env = { DB, AI: { run: async () => ({}) } };
