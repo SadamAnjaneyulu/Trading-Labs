@@ -75,7 +75,8 @@ How to answer:
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
    A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
-   profit factor, Sharpe, return, max drawdown and trades per day.
+   profit factor, Sharpe, return, max drawdown and trades per day. Sharpe is the mean of the daily returns over
+   their standard deviation times the square root of 252, with a day without a trade counted as 0.
 7. Before answering, check each number makes sense for what it is: a correlation lies between -1 and 1, a share
    of days between 0% and 100%, a daily index move is rarely above 10%. If not, find the mistake and run again.
 8. Speak to the user as "you"; never write "the user". Put the answer first. Use a markdown table for more than three numbers. End with one line that starts
@@ -234,8 +235,8 @@ def tool_run_python(ws: Workspace, code: str) -> str:
 PROVIDERS = {
     # name: (base url, model, key fields). Each Gemini model has its own free daily allowance, so several
     # Gemini models in a row give more answers a day. Pro models are refused on a free key (checked Dec 27).
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash", ("GEMINI_API_KEY",)),
     "gemini_3_6": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.6-flash", ("GEMINI_API_KEY",)),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash", ("GEMINI_API_KEY",)),
     "gemini_3_5": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash", ("GEMINI_API_KEY",)),
     "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", ("GROQ_API_KEY",)),
     "gemini_lite": ("https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite", ("GEMINI_API_KEY",)),
@@ -256,8 +257,8 @@ def build_model(keys: dict[str, str]):
         if not all(keys.get(k) for k in need):
             continue
         base = url.format(**{k: keys.get(k, "") for k in need})
-        # One retry rides out a short blip; a model that is busy or out of its allowance hands over to the next.
-        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=1, timeout=45)
+        # No retry: a model that is busy or out of its allowance hands over to the next.
+        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=0, timeout=45)
         models.append(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)))
         names.append(name)
     if not models:
@@ -422,6 +423,11 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         return {"ok": True, "text": str(res.output).strip(), "steps": ws.steps, "model": used, "provider": provider,
                 "seconds": round(time.monotonic() - t0, 1)}
     except asyncio.TimeoutError:
+        last = next((st["result"]["output"] for st in reversed(ws.steps) if st["tool"] == "run_python" and st["ok"]), None)
+        if last:  # the work was done: hand over exactly what the code printed rather than nothing
+            return {"ok": True, "text": "I ran out of time before writing the answer up. This is exactly what the last "
+                    "code that ran printed:\n\n```\n" + last.strip()[:4000] + "\n```", "steps": ws.steps,
+                    "model": None, "provider": None, "seconds": round(time.monotonic() - t0, 1)}
         return {"ok": False, "error": "The answer took longer than the time allowed. Ask for less data at once.", "steps": ws.steps}
     except Exception as e:  # a model or provider error: say it plainly, keep the steps
         from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
