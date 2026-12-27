@@ -412,8 +412,20 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         prompt = f"(Today is {today}.)\n{messages[-1]['content']}"
 
         async def go():
-            return await asyncio.wait_for(agent.run(prompt, deps=ws, message_history=_history(messages),
-                                                    usage_limits=UsageLimits(request_limit=24)), QUESTION_BUDGET_S)
+            # A Gemini model "under high demand" (503) usually answers a few seconds later, so when every model
+            # failed and at least one was only busy, wait and ask again while time is left.
+            wait = 6
+            while True:
+                left = QUESTION_BUDGET_S - (time.monotonic() - t0)
+                try:
+                    return await asyncio.wait_for(agent.run(prompt, deps=ws, message_history=_history(messages),
+                                                            usage_limits=UsageLimits(request_limit=24)), left)
+                except Exception as e:  # noqa: BLE001
+                    parts = getattr(e, "exceptions", None) or [e]
+                    if not any(getattr(x, "status_code", None) == 503 for x in parts) or left < 60:
+                        raise
+                    await asyncio.sleep(wait)
+                    wait = min(wait * 2, 20)
         res = asyncio.run(go())
         used = getattr(getattr(res, "response", None), "model_name", None)
         provider = next((n for n, (_, m, _) in PROVIDERS.items() if used == m), None) or next(

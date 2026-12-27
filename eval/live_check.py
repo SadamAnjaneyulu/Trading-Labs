@@ -33,3 +33,4 @@ for prov in os.environ.get("RUN_PROVIDERS", "all").split(","):
         print("--", s["tool"], s["ok"], (s.get("error") or "")[:200])
         if s["tool"] == "run_python": print(s["result"]["code"][:3000]); print(">>", s["result"]["output"][:2500])
 # run 3
+# run 4
