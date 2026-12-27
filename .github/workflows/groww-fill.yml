@@ -22,7 +22,7 @@ on:
 
 # fill writes the same files as the download, so it waits for it. probe writes nothing.
 concurrency:
-  group: groww-probe
+  group: groww-history
   cancel-in-progress: false
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
       GROWW_TOTP_SECRET: ${{ secrets.GROWW_TOTP_SECRET }}
       PYTHONPATH: services/engine
       PYTHONUNBUFFERED: "1"
-      ACTION: ${{ inputs.action || 'probe' }}
+      ACTION: ${{ inputs.action || 'fill' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
