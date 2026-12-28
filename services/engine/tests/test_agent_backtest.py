@@ -17,7 +17,7 @@ def test_metrics_match_hand_worked_numbers():
     m = metrics(t, ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-06"])
     # Daily returns 1%, -0.5%, 2%, 0: mean 0.625, sample sd sqrt(3.6875 / 3).
     assert m["total_trades"] == 3 and m["win_rate"] == pytest.approx(200 / 3)
-    assert m["profit_factor"] == 6.0 and m["return_pct"] == pytest.approx(2.5)
+    assert m["profit_factor"] == pytest.approx(6.0) and m["return_pct"] == pytest.approx(2.5)
     assert m["sharpe"] == pytest.approx(0.625 / math.sqrt(3.6875 / 3) * math.sqrt(252))
     assert m["max_drawdown_pct"] == pytest.approx(0.5) and m["max_drawdown_points"] == 5.0
     assert m["trades_per_day"] == 0.75 and m["total_points"] == 25.0
@@ -84,7 +84,9 @@ def test_option_trades_pick_the_strike_at_entry_and_the_nearest_expiry(lake):
     assert list(tr[tr["right"] == "C"]["pnl_points"]) == [2.0] and missing == 1            # no call on Jan 6
     tab = bt.table(tr, sessions, ["right"])
     put = tab[tab["right"] == "P"].iloc[0]
-    assert put["total_trades"] == 2 and put["profit_factor"] == pytest.approx(0.8) and put["win_rate"] == 50.0
+    # +4 on 100 is +4%, -5 on 200 is -2.5%: profit factor 4 / 2.5 on returns, though -1 point in all.
+    assert put["total_trades"] == 2 and put["profit_factor"] == pytest.approx(1.6) and put["win_rate"] == 50.0
+    assert put["total_points"] == -1.0 and put["return_pct"] == pytest.approx(1.5)
 
 
 def test_the_tool_answers_with_a_table_and_saves_the_trades(lake, tmp_path):
@@ -93,6 +95,24 @@ def test_the_tool_answers_with_a_table_and_saves_the_trades(lake, tmp_path):
     ws = qa_agent.Workspace(folder, lake=lake)
     out = qa_agent.tool_backtest_windows(ws, "grid", "NIFTY", "index", "buy", "12:30", "13:30", 60,
                                          "2025-01-01", "2025-01-10")
-    assert "| 12:30-13:30 | 2 | 50.00% | 1.00 |" in out and ws.steps[-1]["ok"]
+    assert "| 12:30-13:30 | 2 | 50.00% | 2.00 |" in out and ws.steps[-1]["ok"]      # +3% and -1.5%
     assert (folder / "grid.parquet").exists() and (folder / "grid_sessions.parquet").exists()
-    assert qa_agent.unbacked_numbers("Win rate 50.00%, profit factor 1.00", ws.printed) == []
+    assert qa_agent.unbacked_numbers("Win rate 50.00%, profit factor 2.00", ws.printed) == []
+
+
+def test_an_answer_that_drops_the_tested_table_gets_it_back(lake, tmp_path, monkeypatch):
+    from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+    calls = []
+
+    def script(messages, info):
+        calls.append(1)
+        if len(calls) == 1:
+            return ModelResponse(parts=[ToolCallPart("backtest_intraday", {
+                "name": "t", "underlying": "NIFTY", "instrument": "index", "side": "buy", "entry": "12:30",
+                "exit": "13:30", "start": "2025-01-01", "end": "2025-01-10"})])
+        return ModelResponse(parts=[TextPart("Data: t, 2025-01-01 to 2025-01-10")])
+
+    monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: lake)
+    r = qa_agent.ask([{"role": "user", "content": "buy 12:30 sell 13:30"}], {}, model=FunctionModel(script))
+    assert r["ok"] and "| Trades | Win rate |" in r["text"] and "| 2 | 50.00% |" in r["text"]

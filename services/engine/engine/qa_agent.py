@@ -812,6 +812,13 @@ def make_agent(model, rules: list[str] | None = None):
     return agent
 
 
+def _last_backtest(ws: Workspace) -> str | None:
+    for st in reversed(ws.steps):
+        if st["tool"] in ("backtest_windows", "backtest_intraday") and st["ok"]:
+            return (st.get("result") or {}).get("output")
+    return None
+
+
 def _last_result(ws: Workspace) -> str | None:
     """What to hand over when no answer was written: the last backtest table, else the last code output."""
     for tools in (("backtest_windows", "backtest_intraday"), ("run_python",)):
@@ -866,7 +873,12 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
             p = "gemini" if p and p.startswith("gemini_3") else p
             if p and p not in used_all:
                 used_all.append(p)
-        return {"ok": True, "text": str(res.output).strip(), "steps": ws.steps, "model": used, "provider": provider,
+        text = str(res.output).strip()
+        table = _last_backtest(ws)
+        if table and table.split("\n\n")[1].split("\n")[0] not in text:
+            # A weak model can drop or retype the tested table: give it exactly as the tool printed it.
+            text = (text + "\n\n" if text else "") + table.rsplit("\n\nTrades saved", 1)[0]
+        return {"ok": True, "text": text, "steps": ws.steps, "model": used, "provider": provider,
                 "providers": used_all or ([provider] if provider else []),
                 "seconds": round(time.monotonic() - t0, 1)}
     except asyncio.TimeoutError:

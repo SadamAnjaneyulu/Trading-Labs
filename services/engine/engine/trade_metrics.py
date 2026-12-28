@@ -4,7 +4,8 @@ the very same function in its sandbox (pysandbox puts it there as metrics()).
 Every trade is one unit (one option or one index unit), no compounding.
   total_trades     trades taken
   win_rate         % of trades with a profit above 0 after costs
-  profit_factor    sum of profits / sum of losses, in points (None when nothing lost)
+  profit_factor    sum of profits / sum of losses, each as a % of its base like the return (None when nothing
+                   lost), so it always agrees in sign with the return and Sharpe
   sharpe           mean / standard deviation of the daily return, times sqrt(252); every trading session in the
                    range counts, a session without a trade as 0
   return_pct       sum of each trade's profit as a % of its base (the index value at entry, unless a capital is
@@ -30,7 +31,7 @@ def metrics(trades, sessions):
                       "max_drawdown_pct": 0.0, "trades_per_day": 0.0, "total_points": 0.0, "max_drawdown_points": 0.0}
     pnl = t["pnl_points"].astype(float)
     ret = pnl / t["base"].astype(float) * 100
-    gains, losses = pnl[pnl > 0].sum(), -pnl[pnl < 0].sum()
+    gains, losses = ret[ret > 0].sum(), -ret[ret < 0].sum()
     day = pd.to_datetime(t["day"]).dt.date
     daily = ret.groupby(day.values).sum().reindex(days, fill_value=0.0)
     sd = daily.std(ddof=1)
