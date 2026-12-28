@@ -1,12 +1,14 @@
 """The research chat agent: answers questions about the stored market data by writing and running Python.
 
-Built on Pydantic AI (MIT). The model gets six tools:
+Built on Pydantic AI (MIT). The model gets eight tools:
 
   list_data    which bar series and files are stored, and their dates
   list_files   the files under one folder, such as the option expiries of an underlying
   load_bars    one bar series, raw or as daily bars, saved for the code under a name
   load_file    one stored table (FII and DII positions, F&O and equity bhavcopy, an options expiry)
   load_option_prices  option bars at set times of day over many days, nearest expiry, strikes around the money
+  backtest_intraday   one trade a day from one time to another, index or option, fixed tested metrics
+  backtest_windows    the same for every window of a day (09:15 to 09:30, 09:30 to 09:45 ...)
   run_python   pandas and numpy code over what was loaded (engine/pysandbox.py)
 
 Only the engine reads the lake. The code runs in a locked child process and sees nothing but the loaded files.
@@ -77,7 +79,13 @@ How to answer:
    bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
-   An option test over many days uses load_option_prices. Work every metric from the profit or loss in index
+   Any test that opens at one time of day and closes at another, for the index or an option, uses
+   backtest_intraday, and a test of many time windows uses backtest_windows: they hold the tested trade and metric
+   code, so never write that code yourself. Answer with their table as it is, with every row, and their header in
+   the Data line. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
+   metrics(trades, sessions), the same tested function, as the tool's output shows. Ask the user before you give a return on capital when they
+   name no capital: the tools give % of the index value of one unit.
+   Other option work over many days uses load_option_prices. Work every metric from the profit or loss in index
    points of one option per day: win rate, profit factor, Sharpe (daily points, a day without a trade counted
    as 0), total points, max drawdown in points, and total points as a percent of all premium sold as the return.
    Never mix a percent of each premium into these. Rupees only with a lot size the user gives. Say in the Data
@@ -299,6 +307,85 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
     out = _summary(df, name) + f"\n{df['day'].nunique()} days with option bars out of {len(days)} index days; {len(by_exp)} expiries read."
     ws.printed.append(out)
     return out
+
+
+def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: str, rights: list[str], side: str,
+            wins, start: str, end: str, weekdays, strike_offset: int, cost_points: float, by: list[str],
+            capital: float | None, lot_size: float | None, args: dict) -> str:
+    from . import agent_backtest as bt
+    if not NAME.match(name):
+        return "name must be lower case letters, digits and _ , starting with a letter"
+    if side not in ("sell", "buy") or instrument not in ("option", "index"):
+        return "side must be sell or buy, and instrument option or index"
+    rights = [r.upper()[:1] for r in (rights or ["P"])]
+    if instrument == "option" and not set(rights) <= {"C", "P"}:
+        return "rights must be C (call) and or P (put)"
+    if not set(by) <= {"window", "right", "year", "weekday"}:
+        return "by may hold window, right, year and weekday"
+    market = "bse" if underlying.upper() in ("SENSEX", "BANKEX") else "nse"
+    try:
+        if instrument == "index":
+            trades, sessions, missing = bt.index_trades(ws.get_lake(), market, underlying.upper(), start, end, wins, side,
+                                                        weekdays, cost_points)
+        else:
+            trades, sessions, missing = bt.option_trades(ws.get_lake(), market, underlying.upper(), start, end, wins,
+                                                         rights, side, weekdays, strike_offset, cost_points)
+    except (bt.BacktestError, LakeError) as e:
+        ws.step(tool, args, False, error=str(e))
+        return f"Could not run: {e}"
+    if trades.empty:
+        ws.step(tool, args, False, error="no trades")
+        return "No trades: no bars at those times in that range."
+    tab = bt.table(trades, sessions, by, capital, lot_size)
+    _save(ws, name, trades)
+    _save(ws, f"{name}_sessions", pd.DataFrame({"day": sessions}))
+    base = (f"a capital of {capital:,.0f} for {lot_size:g} units" if capital and lot_size
+            else "the index value at entry, one unit")
+    head = (f"{side.capitalize()} {', '.join('call' if r == 'C' else 'put' for r in rights) if instrument == 'option' else 'the index'}"
+            f" {underlying.upper()}, {start} to {end}, {len(sessions)} trading sessions"
+            + (f", weekdays {', '.join(weekdays)}" if weekdays else "")
+            + (f", strike {strike_offset:+d} from at the money" if instrument == "option" and strike_offset else "")
+            + f". Costs {cost_points:g} points a trade. Return and drawdown are % of {base}, no compounding; "
+            f"Sharpe uses every session (0 without a trade). {missing} wanted trades had no bar and were left out.")
+    out = head + "\n\n" + bt.markdown(tab, by) + f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
+    ws.step(tool, args, True, {"trades": int(len(trades)), "rows": int(len(tab)), "missing": int(missing)})
+    ws.printed.append(out)
+    return out
+
+
+def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument: str, side: str, entry: str,
+                           exit: str, start: str, end: str, rights: list[str] | None = None,
+                           weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                           by: list[str] | None = None, capital: float | None = None,
+                           lot_size: float | None = None) -> str:
+    from . import agent_backtest as bt
+    args = {k: v for k, v in locals().items() if k != "ws"}
+    try:
+        wins = [(bt.ist_minute(entry), bt.ist_minute(exit))]
+    except bt.BacktestError as e:
+        return str(e)
+    if wins[0][1] <= wins[0][0]:
+        return "exit must be after entry"
+    return _bt_run(ws, "backtest_intraday", name, underlying, instrument, rights or ["P"], side, wins, start, end,
+                   weekdays, strike_offset, cost_points, list(by or []) + (["right"] if len(rights or []) > 1 else []),
+                   capital, lot_size, args)
+
+
+def tool_backtest_windows(ws: Workspace, name: str, underlying: str, instrument: str, side: str, first: str,
+                          last: str, step_minutes: int, start: str, end: str, rights: list[str] | None = None,
+                          weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                          capital: float | None = None, lot_size: float | None = None) -> str:
+    from . import agent_backtest as bt
+    args = {k: v for k, v in locals().items() if k != "ws"}
+    try:
+        wins = bt.windows(first, last, step_minutes)
+    except bt.BacktestError as e:
+        return str(e)
+    if len(wins) > 80:
+        return "That is more than 80 windows; use a larger step."
+    by = ["right", "window"] if instrument == "option" else ["window"]
+    return _bt_run(ws, "backtest_windows", name, underlying, instrument, rights or ["P"], side, wins, start, end,
+                   weekdays, strike_offset, cost_points, by, capital, lot_size, args)
 
 
 def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | list[str]] | None = None,
@@ -655,6 +742,66 @@ def make_agent(model, rules: list[str] | None = None):
         """
         return _safe("load_option_prices", tool_load_option_prices, ctx.deps, name, underlying, start, end, times,
                      strikes_each_side, "nearest", market)
+
+    @agent.tool
+    def backtest_intraday(ctx: RunContext[Workspace], name: str, underlying: str, instrument: str, side: str,
+                          entry: str, exit: str, start: str, end: str, rights: list[str] | None = None,
+                          weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                          by: list[str] | None = None, capital: float | None = None,
+                          lot_size: float | None = None) -> str:
+        """Backtest one intraday trade a day, with fixed tested code, and return the metrics table: trades, win
+        rate, profit factor, Sharpe, return, max drawdown, trades per day, total points. Use it for every
+        "buy or sell at one time, close at another" test, of the index or of an option. Copy its numbers as given.
+
+        Args:
+            name: name to save the trades under, for run_python
+            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX or BANKEX
+            instrument: option or index
+            side: sell or buy
+            entry: India time to open, such as 12:30 (the price at that minute)
+            exit: India time to close, such as 13:30; 15:30 is the session close
+            start: first day, YYYY-MM-DD
+            end: last day, YYYY-MM-DD
+            rights: for options, ["P"] for puts, ["C"] for calls, both for both shown apart
+            weekdays: only these days, such as ["Tuesday", "Thursday"]; none for every day
+            strike_offset: listed strikes away from at the money, + up, - down; 0 is at the money
+            cost_points: costs per trade in points, 0 unless the user gives them
+            by: split the table by year and or weekday
+            capital: rupees behind each trade, only when the user gives it, with lot_size
+            lot_size: units per lot, only when the user gives it
+        """
+        return _safe("backtest_intraday", tool_backtest_intraday, ctx.deps, name, underlying, instrument, side,
+                     entry, exit, start, end, rights, weekdays, strike_offset, cost_points, by, capital, lot_size)
+
+    @agent.tool
+    def backtest_windows(ctx: RunContext[Workspace], name: str, underlying: str, instrument: str, side: str,
+                         first: str, last: str, step_minutes: int, start: str, end: str,
+                         rights: list[str] | None = None, weekdays: list[str] | None = None,
+                         strike_offset: int = 0, cost_points: float = 0.0, capital: float | None = None,
+                         lot_size: float | None = None) -> str:
+        """Backtest every time window of a day separately, such as 09:15 to 09:30, 09:30 to 09:45 ... up to 15:30:
+        open at the start of each window and close at its end, a new at the money strike each time. Returns the
+        metrics table per window (and per call or put), with fixed tested code. Copy its numbers as given.
+
+        Args:
+            name: name to save the trades under, for run_python
+            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX or BANKEX
+            instrument: option or index
+            side: sell or buy
+            first: India time of the first window's start, such as 09:15
+            last: India time of the last window's end, such as 15:30
+            step_minutes: length of each window, such as 15
+            start: first day, YYYY-MM-DD
+            end: last day, YYYY-MM-DD
+            rights: for options, ["P"], ["C"] or both, each shown apart
+            weekdays: only these days; none for every day
+            strike_offset: listed strikes away from at the money; 0 is at the money
+            cost_points: costs per trade in points, 0 unless the user gives them
+            capital: rupees behind each trade, only when the user gives it, with lot_size
+            lot_size: units per lot, only when the user gives it
+        """
+        return _safe("backtest_windows", tool_backtest_windows, ctx.deps, name, underlying, instrument, side, first,
+                     last, step_minutes, start, end, rights, weekdays, strike_offset, cost_points, capital, lot_size)
 
     @agent.tool
     def run_python(ctx: RunContext[Workspace], code: str) -> str:
