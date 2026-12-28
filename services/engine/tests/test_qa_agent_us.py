@@ -2,6 +2,7 @@
 import pandas as pd
 import pytest
 
+from engine import pysandbox
 from engine import qa_agent as qa
 from engine.lake import Lake, read_bars_csv
 
@@ -85,3 +86,19 @@ def test_the_same_backtest_is_run_and_counted_once(ws):
     assert "already ran this as 't'" in again
     assert len(ws.steps) == 1 and ws.read == {("cme", "ES"): ["2022-01-03", "2022-01-07", 468]}
     assert "What I ran" in windows(ws, side="sell")
+
+
+def test_a_day_by_day_question_gets_the_weekday_rows(ws):
+    ws.asked = "the metrics for each and every 5 minutes for day by day in a week"
+    windows(ws)
+    assert ws.steps[-1]["result"]["rows"] == 468 and ws.steps[-1]["args"]["by_weekday"]
+
+
+def test_own_code_can_work_on_years_of_minute_bars(tmp_path):
+    n = 1_100_000
+    ts = pd.date_range("2021-12-27", periods=n, freq="1min", tz="UTC")
+    pd.DataFrame({"ts": ts, "session_date": ts.date, "open": 1.0, "close": 1.0}).to_parquet(tmp_path / "es.parquet")
+    code = ('d = data("es")\nt = d.ts.dt.tz_convert("America/New_York")\n'
+            'print(len(d.assign(time=t.dt.time, day=t.dt.date).groupby("day").close.last()))')
+    res = pysandbox.run(code, tmp_path, ["es"])
+    assert res["ok"], res["output"]

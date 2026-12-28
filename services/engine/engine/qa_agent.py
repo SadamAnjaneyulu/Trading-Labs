@@ -46,6 +46,8 @@ QUESTION_BUDGET_S = 230
 # "The oldest 3 years" counts from the first stored day. A small model tends to count back from today instead.
 OLDEST = re.compile(r"\b(oldest|earliest|first)\s+(\d+|one|two|three|four|five)[\s-]*(years?|yrs?|months?)\b", re.I)
 NEWEST = re.compile(r"\b(latest|last|recent|newest)\b", re.I)
+# A question that asks for each day of the week gets the weekday rows even if the model leaves them out.
+BY_DAY = re.compile(r"day[\s-]*(by|wise)|week[\s-]*days?|days? (in|of) (a|the) week", re.I)
 MAX_HISTORY_CHARS = 12_000
 
 CATALOG = """Stored data (read it with the tools; times are UTC):
@@ -575,6 +577,8 @@ def tool_backtest_windows(ws: Workspace, name: str, underlying: str, instrument:
         return str(e)
     if len(wins) > 80:
         return "That is more than 80 windows; use a larger step."
+    if BY_DAY.search(ws.asked):
+        by_weekday = args["by_weekday"] = True
     by = (["weekday"] if by_weekday else []) + (["right", "window"] if instrument == "option" else ["window"])
     return _bt_run(ws, "backtest_windows", name, underlying, instrument, rights or ["P"], side, wins, start, end,
                    weekdays, strike_offset, cost_points, by, capital, lot_size, args, by_weekday)
