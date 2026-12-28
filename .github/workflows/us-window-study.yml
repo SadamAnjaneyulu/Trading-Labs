@@ -4,9 +4,6 @@ name: US 5 minute window study
 # (services/engine/engine/us_window_study.py). The log is public: it holds metrics per window, never price rows.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-ke6imd]
-    paths: [.github/workflows/us-window-study.yml]
 
 permissions:
   contents: read
