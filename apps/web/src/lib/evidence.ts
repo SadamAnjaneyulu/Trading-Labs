@@ -11,6 +11,7 @@ const QUEUED = new Set(["start_bulk_backtest", "submit_job"]);
 export type Evidence =
   | { kind: "tested"; runIds: string[] }
   | { kind: "queued" }
+  | { kind: "computed" }
   | { kind: "untested" };
 
 /** What stands behind an answer, decided from the steps that ran and never from what the model wrote. */
@@ -20,7 +21,9 @@ export function evidence(steps: AgentStep[] = []): Evidence {
   // A finished background job counts as whatever tool it ran, and only once it has a saved run.
   const ran = ok.filter((s) => TESTS.has(s.tool) || (s.tool === "get_job" && s.runId && TESTS.has((s.result as { tool?: string } | null)?.tool ?? "")));
   if (ran.length) return { kind: "tested", runIds: [...new Set(ran.flatMap((s) => (s.runId ? [s.runId] : [])))] };
-  return ok.some((s) => QUEUED.has(s.tool)) ? { kind: "queued" } : { kind: "untested" };
+  if (ok.some((s) => QUEUED.has(s.tool))) return { kind: "queued" };
+  // The engine agent's code ran on stored data: a computation to check, not a tested strategy.
+  return ok.some((s) => s.tool === "run_python") ? { kind: "computed" } : { kind: "untested" };
 }
 
 /** What a result has not been checked for, so a single run is not read as proof of an edge. */

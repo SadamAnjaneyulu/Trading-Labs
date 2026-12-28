@@ -1,11 +1,12 @@
 """The research chat agent: answers questions about the stored market data by writing and running Python.
 
-Built on Pydantic AI (MIT). The model gets five tools:
+Built on Pydantic AI (MIT). The model gets six tools:
 
   list_data    which bar series and files are stored, and their dates
   list_files   the files under one folder, such as the option expiries of an underlying
   load_bars    one bar series, raw or as daily bars, saved for the code under a name
   load_file    one stored table (FII and DII positions, F&O and equity bhavcopy, an options expiry)
+  load_option_prices  option bars at set times of day over many days, nearest expiry, strikes around the money
   run_python   pandas and numpy code over what was loaded (engine/pysandbox.py)
 
 Only the engine reads the lake. The code runs in a locked child process and sees nothing but the loaded files.
@@ -16,10 +17,11 @@ from __future__ import annotations
 import asyncio
 import re
 import shutil
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import io
@@ -35,7 +37,7 @@ NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 FILE_PREFIXES = ("nse/participant/", "nse/fo_index/", "nse/equity/", "options/")
 MAX_ROWS = 2_500_000
 QUESTION_BUDGET_S = 230
-MAX_HISTORY_CHARS = 24_000
+MAX_HISTORY_CHARS = 12_000
 
 CATALOG = """Stored data (read it with the tools; times are UTC):
 - nse: NIFTY, BANKNIFTY, FINNIFTY, INDIAVIX 1m from 2020; NIFTY sector indices (NIFTYIT, NIFTYPHARMA, ...) and
@@ -51,7 +53,8 @@ CATALOG = """Stored data (read it with the tools; times are UTC):
   nse/fo_index/year=YYYY/data.parquet (NSE index F&O bhavcopy: symbol, expiry, option_type CE/PE, strike, close,
   settle, volume, open_interest); nse/equity/year=YYYY/data.parquet (NSE equity bhavcopy with the official close,
   prev_close, volume, delivery_pct; filter series EQ); options/market=nse/underlying=NIFTY/expiry=YYYY-MM-DD/data.parquet
-  (1m bars of every strike, right C or P; also BANKNIFTY, SENSEX, BANKEX)."""
+  (1m bars of every strike, right C or P; also BANKNIFTY, SENSEX, BANKEX). For an option test over many days use
+  load_option_prices, never one expiry file at a time."""
 
 INSTRUCTIONS = f"""You answer a trader's questions about market data in Trading Labs.
 
@@ -74,6 +77,12 @@ How to answer:
    bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
+   An option test over many days uses load_option_prices. Work every metric from the profit or loss in index
+   points of one option per day: win rate, profit factor, Sharpe (daily points, a day without a trade counted
+   as 0), total points, max drawdown in points, and total points as a percent of all premium sold as the return.
+   Never mix a percent of each premium into these. Rupees only with a lot size the user gives. Say in the Data
+   line which expiry and which strike were used and how (for example nearest expiry, strike closest to the
+   index at 12:30), and how many days had no bar at a time asked for, so were left out.
    A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
    profit factor, Sharpe, return, max drawdown and trades per day. Sharpe is the mean of the daily returns over
    their standard deviation times the square root of 252, with a day without a trade counted as 0.
@@ -188,6 +197,110 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
     return out
 
 
+OPTION_MAX_EXPIRIES = 400
+
+
+def _ist_minute(hhmm: str) -> int:
+    h, m = (int(x) for x in hhmm.split(":"))
+    return h * 60 + m - 330          # minutes after 00:00 UTC
+
+
+def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: str, end: str, times: list[str],
+                            strikes_each_side: int = 0, expiry: str = "nearest", market: str = "nse") -> str:
+    """One row per day, time, strike and side (C or P) from the stored 1 minute option bars: the bar that opens
+    at each India time in `times`, for the nearest expiry on or after the day (on an expiry day, that day's own).
+    The at the money strike is fixed each day at the first time in `times`: the listed strike closest to the
+    index open of that minute. strikes_each_side keeps that many listed strikes above and below it."""
+    args = {"name": name, "underlying": underlying, "start": start, "end": end, "times": times,
+            "strikes_each_side": strikes_each_side, "expiry": expiry, "market": market}
+    if market not in ("nse", "bse") or not re.fullmatch(r"[A-Z]{2,15}", underlying or ""):
+        return "market must be nse or bse, and underlying an index such as NIFTY, BANKNIFTY or SENSEX"
+    if not NAME.match(name):
+        return "name must be lower case letters, digits and _ , starting with a letter"
+    if expiry != "nearest":
+        return "expiry must be nearest (the nearest expiry on or after each day)"
+    try:
+        mins = [_ist_minute(t) for t in times]
+    except ValueError:
+        return "times must be India times like 12:30"
+    if not mins or not 0 <= strikes_each_side <= 20:
+        return "give at least one time, and strikes_each_side from 0 to 20"
+    lake = ws.get_lake()
+    under = f"options/market={market}/underlying={underlying}/"
+    prefix = under + "expiry="
+    expiries = sorted(date.fromisoformat(k[len(prefix):].split("/")[0]) for k, _ in lake.store.list(under) if k.startswith(prefix))
+    if not expiries:
+        ws.step("load_option_prices", args, False, error="not stored")
+        return f"No {underlying} option prices are stored. Call list_files with options/ to see what is."
+    bars = lake.read_bars(market, underlying, "1m", start, f"{end}T23:59:00+00:00")
+    if bars.num_rows == 0:
+        ws.step("load_option_prices", args, False, error="no index bars")
+        return f"No {market} {underlying} 1m index bars between {start} and {end}."
+    idx = bars.select(["ts", "open"]).to_pandas()
+    idx["day"] = idx["ts"].dt.date
+    idx["min"] = idx["ts"].dt.hour * 60 + idx["ts"].dt.minute
+    idx = idx[idx["min"].isin(mins)]
+    spot = {(r.day, r.min): float(r.open) for r in idx.itertuples()}
+    days = sorted({d for d, _ in spot})
+    import bisect as _b
+    by_exp: dict[date, list[date]] = {}
+    for d in days:
+        i = _b.bisect_left(expiries, d)
+        if i < len(expiries):
+            by_exp.setdefault(expiries[i], []).append(d)
+    if len(by_exp) > OPTION_MAX_EXPIRIES:
+        return f"That needs {len(by_exp)} expiry files, more than {OPTION_MAX_EXPIRIES}. Ask for a shorter range."
+
+    def one(e: date) -> list[dict]:
+        raw = lake.store.get(f"{prefix}{e.isoformat()}/data.parquet")
+        if raw is None:
+            return []
+        import pyarrow as pa
+        import pyarrow.compute as pc
+        tab = pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "close", "volume"])
+        del raw
+        # Keep only the wanted minutes before anything is turned into pandas: a file holds over a million bars.
+        secs = pc.cast(pc.cast(tab["ts"], pa.timestamp("s", tz="UTC")), pa.int64())
+        want = pa.array([int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp()) + m * 60
+                         for d in by_exp[e] for m in mins], pa.int64())
+        t = tab.filter(pc.is_in(secs, value_set=want)).to_pandas()
+        del tab
+        t["day"] = t["ts"].dt.date
+        t["min"] = t["ts"].dt.hour * 60 + t["ts"].dt.minute
+        out = []
+        for d, g in t.groupby("day"):
+            at = g[g["min"] == mins[0]]
+            s0 = spot.get((d, mins[0]))
+            if at.empty or s0 is None:
+                continue
+            listed = sorted(at["strike"].unique())
+            k = min(range(len(listed)), key=lambda i: abs(listed[i] - s0))
+            keep = set(listed[max(0, k - strikes_each_side): k + strikes_each_side + 1])
+            atm = listed[k]
+            for r in g[g["strike"].isin(keep)].itertuples():
+                out.append({"day": d, "time_ist": f"{(r.min + 330) // 60:02d}:{(r.min + 330) % 60:02d}",
+                            "expiry": e, "days_to_expiry": (e - d).days, "strike": float(r.strike), "right": r.right,
+                            "atm_strike": float(atm), "strike_from_atm": listed.index(r.strike) - k if r.strike in listed else None,
+                            "open": float(r.open), "close": float(r.close), "volume": float(r.volume),
+                            "index_open": spot.get((d, r.min))})
+        return out
+
+    from concurrent.futures import ThreadPoolExecutor
+    rows: list[dict] = []
+    with ThreadPoolExecutor(6) as pool:
+        for part in pool.map(one, sorted(by_exp)):
+            rows.extend(part)
+    if not rows:
+        ws.step("load_option_prices", args, False, error="no option bars at those times")
+        return "No option bars at those times in that range."
+    df = pd.DataFrame(rows).sort_values(["day", "time_ist", "strike", "right"]).reset_index(drop=True)
+    _save(ws, name, df)
+    ws.step("load_option_prices", args, True, {"rows": len(df), "days": int(df["day"].nunique()), "expiries": len(by_exp)})
+    out = _summary(df, name) + f"\n{df['day'].nunique()} days with option bars out of {len(days)} index days; {len(by_exp)} expiries read."
+    ws.printed.append(out)
+    return out
+
+
 def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | list[str]] | None = None,
                    columns: list[str] | None = None) -> str:
     args = {"name": name, "key": key, "filters": filters, "columns": columns}
@@ -276,8 +389,69 @@ def rest_for(err: Exception, now: float | None = None) -> float:
     if code in (500, 502, 503, 504):
         return 20.0
     if code is None and any(w in type(err).__name__.lower() for w in ("timeout", "connection")):
-        return 30.0
+        return 120.0        # a model that hangs under load tends to stay that way for minutes
     return 0.0
+
+
+SHORT_REST_S = 20           # a model that rests this long or less is waited for rather than skipped
+OLD_TOOL_OUTPUT = 1_200     # characters kept of a tool output older than the last two
+TOOL_OUTPUT = 8_000
+
+
+def prepare(messages: list, model_name: str) -> list:
+    """The conversation as this model can take it.
+
+    Tool calls made by another model, and their results, become plain text: Gemini rejects function calls it did
+    not sign, and other providers reject tool call formats that are not their own, so a switch would otherwise
+    break the chat. Old tool outputs are cut short so the request fits small free limits (Groq's is 8,000 tokens a
+    minute); the numbers still have to come from this message's own successful code."""
+    from dataclasses import replace
+    from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart, TextPart, ThinkingPart,
+                                      ToolCallPart, ToolReturnPart, UserPromptPart)
+    foreign: set[str] = set()
+    out = []
+    for m in messages:
+        if isinstance(m, ModelResponse) and m.model_name != model_name:
+            parts = []
+            for p in m.parts:
+                if isinstance(p, ToolCallPart):
+                    foreign.add(p.tool_call_id)
+                    parts.append(TextPart(f"(Step: {p.tool_name} {p.args_as_json_str()[:2000]})"))
+                elif isinstance(p, TextPart):
+                    parts.append(p)
+                elif not isinstance(p, ThinkingPart):
+                    parts.append(p)
+            out.append(replace(m, parts=parts or [TextPart("(working)")], provider_details=None))
+        elif isinstance(m, ModelRequest) and foreign:
+            parts = []
+            for p in m.parts:
+                if isinstance(p, ToolReturnPart) and p.tool_call_id in foreign:
+                    parts.append(UserPromptPart(f"(Result of {p.tool_name}: {p.model_response_str()})"))
+                elif isinstance(p, RetryPromptPart) and p.tool_call_id in foreign:
+                    parts.append(UserPromptPart(f"(Step failed: {p.model_response()})"))
+                else:
+                    parts.append(p)
+            out.append(replace(m, parts=parts))
+        else:
+            out.append(m)
+    # Cut old tool outputs, wherever they now sit.
+    seen = 0
+    for i in range(len(out) - 1, -1, -1):
+        m = out[i]
+        if not isinstance(m, ModelRequest):
+            continue
+        parts = []
+        for p in m.parts:
+            text = p.content if isinstance(p, ToolReturnPart) and isinstance(p.content, str) else \
+                p.content if isinstance(p, UserPromptPart) and isinstance(p.content, str) and p.content.startswith("(Result of") else None
+            if text is not None:
+                seen += 1
+                cap = TOOL_OUTPUT if seen <= 2 else OLD_TOOL_OUTPUT
+                if len(text) > cap:
+                    p = replace(p, content=text[:cap] + "\n... (cut short here; print it again if you need it)")
+            parts.append(p)
+        out[i] = replace(m, parts=parts)
+    return out
 
 
 def _pooled(model, name: str):
@@ -286,15 +460,22 @@ def _pooled(model, name: str):
 
     class Pooled(WrapperModel):
         async def request(self, messages, model_settings, params):
-            until = RESTING.get(name, 0)
-            if until > time.time() and any(RESTING.get(o, 0) <= time.time() for o in POOL_ORDER):
-                raise ModelAPIError(model_name=name, message=f"resting for {until - time.time():.0f}s after its limit")
+            left = RESTING.get(name, 0) - time.time()
+            if 0 < left <= SHORT_REST_S:
+                await asyncio.sleep(left)        # a per minute limit: worth the wait for a stronger model
+            elif left > 0 and any(RESTING.get(o, 0) <= time.time() for o in POOL_ORDER):
+                raise ModelAPIError(model_name=name, message=f"resting for {left:.0f}s after its limit")
+            t = time.monotonic()
             try:
-                return await super().request(messages, model_settings, params)
+                r = await super().request(prepare(messages, self.wrapped.model_name), model_settings, params)
+                print(f"[agent] {name} answered in {time.monotonic() - t:.1f}s", file=sys.stderr)
+                return r
             except Exception as e:
                 wait = rest_for(e)
                 if wait:
                     RESTING[name] = time.time() + wait
+                print(f"[agent] {name} failed after {time.monotonic() - t:.1f}s: {type(e).__name__} "
+                      f"{getattr(e, 'status_code', '')} rests {wait:.0f}s", file=sys.stderr)
                 raise
     return Pooled(model)
 
@@ -313,10 +494,19 @@ def build_model(keys: dict[str, str]):
     for name, (url, model, need) in PROVIDERS.items():
         if not all(keys.get(k) for k in need):
             continue
-        base = url.format(**{k: keys.get(k, "") for k in need})
-        # No retry: a model that is busy or out of its allowance hands over to the next.
-        client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=0, timeout=45)
-        models.append(_pooled(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)), name))
+        if name.startswith("gemini"):
+            # Gemini through its own API, which keeps the thought signatures its tool calls need.
+            from google.genai.types import HttpOptions
+            from pydantic_ai.models.google import GoogleModel
+            from pydantic_ai.providers.google import GoogleProvider
+            from google import genai
+            g = genai.Client(api_key=keys[need[0]], http_options=HttpOptions(timeout=40_000))
+            models.append(_pooled(GoogleModel(model, provider=GoogleProvider(client=g)), name))
+        else:
+            base = url.format(**{k: keys.get(k, "") for k in need})
+            # No retry: a model that is busy or out of its allowance hands over to the next.
+            client = AsyncOpenAI(base_url=base, api_key=keys[need[0]], max_retries=0, timeout=45)
+            models.append(_pooled(OpenAIChatModel(model, provider=OpenAIProvider(openai_client=client)), name))
         names.append(name)
     POOL_ORDER[:] = names
     if not models:
@@ -442,6 +632,29 @@ def make_agent(model, rules: list[str] | None = None):
             columns: only these columns
         """
         return _safe("load_file", tool_load_file, ctx.deps, name, key, filters, columns)
+
+    @agent.tool
+    def load_option_prices(ctx: RunContext[Workspace], name: str, underlying: str, start: str, end: str,
+                           times: list[str], strikes_each_side: int = 0, market: str = "nse") -> str:
+        """Load stored 1 minute option bars at set India times of day, for every day from start to end, as
+        data(name). Use it for any option test over many days, such as selling the at the money put at 12:30 and
+        buying it back at 13:30. Each day uses the nearest expiry on or after it (an expiry day uses its own). The
+        at the money strike is fixed at the first time given: the listed strike closest to the index price then.
+        Columns: day, time_ist, expiry, days_to_expiry, strike, right (C or P), atm_strike, strike_from_atm,
+        open, close, volume, index_open. A bar is stamped with its start, so the open of the 12:30 bar is the
+        price at 12:30.
+
+        Args:
+            name: name to load it under
+            underlying: NIFTY or BANKNIFTY (nse), SENSEX or BANKEX (bse)
+            start: first day, YYYY-MM-DD
+            end: last day, YYYY-MM-DD
+            times: India times, such as ["12:30", "13:30"]; the first one fixes the at the money strike
+            strikes_each_side: listed strikes to keep above and below at the money, 0 for at the money only
+            market: nse or bse
+        """
+        return _safe("load_option_prices", tool_load_option_prices, ctx.deps, name, underlying, start, end, times,
+                     strikes_each_side, "nearest", market)
 
     @agent.tool
     def run_python(ctx: RunContext[Workspace], code: str) -> str:

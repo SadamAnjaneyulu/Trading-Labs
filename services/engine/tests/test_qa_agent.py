@@ -220,3 +220,77 @@ def test_rest_times_follow_the_provider():
     assert qa_agent.rest_for(ModelHTTPError(429, "q", body="Please try again in 7.5s"), now) == 7.5
     assert qa_agent.rest_for(ModelHTTPError(503, "g", body="high demand"), now) == 20.0
     assert qa_agent.rest_for(ValueError("bad"), now) == 0.0
+
+
+def test_option_prices_at_set_times_use_the_nearest_expiry_and_the_strike_at_entry(tmp_path, monkeypatch):
+    import io as _io
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    root = tmp_path / "lake2"
+    lake = Lake(str(root))
+    csv = b"""datetime,open,high,low,close,volume
+2025-01-02 12:30:00,23020,23030,23010,23025,0
+2025-01-02 13:30:00,23060,23070,23050,23065,0
+2025-01-09 12:30:00,23180,23190,23170,23185,0
+2025-01-09 13:30:00,23150,23160,23140,23155,0
+"""
+    lake.write_bars(read_bars_csv(csv, "Asia/Kolkata"), "nse", "NIFTY", "1m")
+
+    def expiry_file(day, rows):
+        t = pa.table({"ts": pa.array([pd.Timestamp(f"{day} {hm}", tz="Asia/Kolkata").tz_convert("UTC") for hm, *_ in rows],
+                                     pa.timestamp("us", tz="UTC")),
+                      "strike": [r[1] for r in rows], "right": [r[2] for r in rows], "open": [r[3] for r in rows],
+                      "close": [r[3] + 1 for r in rows], "volume": [10.0] * len(rows)})
+        b = _io.BytesIO(); pq.write_table(t, b); return b.getvalue()
+
+    # Expiry Jan 2 (that day's own) and Jan 9; a later expiry must not be used for Jan 9.
+    lake.store.put("options/market=nse/underlying=NIFTY/expiry=2025-01-02/data.parquet", expiry_file("2025-01-02", [
+        ("12:30", 23000.0, "P", 40.0), ("12:30", 23050.0, "P", 70.0), ("13:30", 23000.0, "P", 12.0), ("13:30", 23050.0, "P", 30.0)]))
+    lake.store.put("options/market=nse/underlying=NIFTY/expiry=2025-01-09/data.parquet", expiry_file("2025-01-09", [
+        ("12:30", 23200.0, "P", 55.0), ("12:30", 23150.0, "P", 30.0), ("13:30", 23200.0, "P", 60.0)]))
+    lake.store.put("options/market=nse/underlying=NIFTY/expiry=2025-01-16/data.parquet", expiry_file("2025-01-09", [
+        ("12:30", 23200.0, "P", 999.0)]))
+    folder = tmp_path / "w2"; folder.mkdir()
+    w = qa_agent.Workspace(folder, lake=lake)
+    out = qa_agent.tool_load_option_prices(w, "puts", "NIFTY", "2025-01-01", "2025-01-10", ["12:30", "13:30"])
+    assert "2 days with option bars" in out and w.steps[-1]["ok"]
+    df = pd.read_parquet(folder / "puts.parquet")
+    jan2 = df[df["day"].astype(str) == "2025-01-02"]
+    assert set(jan2["strike"]) == {23000.0} and list(jan2["open"]) == [40.0, 12.0]   # 23020 is closest to 23000
+    jan9 = df[df["day"].astype(str) == "2025-01-09"]
+    assert set(jan9["expiry"].astype(str)) == {"2025-01-09"} and set(jan9["strike"]) == {23200.0}
+    assert list(jan9["open"]) == [55.0, 60.0]
+
+
+def test_a_switch_turns_the_other_models_tool_steps_into_text_and_cuts_old_outputs():
+    from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
+                                      UserPromptPart)
+    msgs = [ModelRequest(parts=[UserPromptPart("q")])]
+    for i in range(4):
+        msgs.append(ModelResponse(parts=[ToolCallPart("run_python", {"code": f"print({i})"}, tool_call_id=f"c{i}")],
+                                  model_name="openai/gpt-oss-120b"))
+        msgs.append(ModelRequest(parts=[ToolReturnPart("run_python", "x" * 5000, tool_call_id=f"c{i}")]))
+    out = qa_agent.prepare(msgs, "gemini-3.6-flash")
+    kinds = [p.part_kind for m in out for p in m.parts]
+    assert "tool-call" not in kinds and "tool-return" not in kinds
+    results = [p.content for m in out for p in m.parts if p.part_kind == "user-prompt" and p.content.startswith("(Result")]
+    assert len(results) == 4 and len(results[0]) < 1400 and len(results[-1]) > 4000   # old ones cut, last two kept
+    same = qa_agent.prepare(msgs, "openai/gpt-oss-120b")                                 # its own steps stay as they are
+    assert sum(p.part_kind == "tool-call" for m in same for p in m.parts) == 4
+
+
+def test_a_short_rest_is_waited_out(monkeypatch):
+    import asyncio as aio
+    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.models.function import FunctionModel
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+    monkeypatch.setattr(qa_agent, "RESTING", {"a": time.time() + 5})
+    monkeypatch.setattr(qa_agent.asyncio, "sleep", fake_sleep)
+    qa_agent.POOL_ORDER[:] = ["a", "b"]
+    m = qa_agent._pooled(FunctionModel(lambda msgs, info: ModelResponse(parts=[TextPart("ok")])), "a")
+    r = aio.run(m.request([ModelRequest(parts=[UserPromptPart("q")])], None, ModelRequestParameters()))
+    assert r.parts[0].content == "ok" and slept and 0 < slept[0] <= 5
