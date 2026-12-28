@@ -11,7 +11,7 @@ const CHANCES: Chance[] = ["70", "80", "90"];
 
 /** From docs/BLOCKS15.md: change these only with a new run recorded there. */
 const NEWER: Record<string, string> = {
-  NIFTY: "On 355 newer Nifty days (10 July 2025 to 22 December 2026) the whole-block ranges held 68%, 79% and 90% of the time. The 9:15 block was weaker there: its 80% range held 73% of the time.",
+  NIFTY: "On 355 newer Nifty days (10 July 2025 to 22 December 2026) the whole-block ranges held 67%, 79% and 90% of the time. The 9:15 block was weaker there: its 80% range held 68% of the time.",
   BANKNIFTY: "Bank Nifty has not been checked on days after 14 November 2024. Those days are still held back.",
   SENSEX: "Sensex has not been checked on days after 14 November 2024, and it has only 254 earlier days.",
 };

@@ -67,3 +67,40 @@ model must come out close to the figures in BLOCKS15.md, or the run is checked b
 - Futures volume, mixed with basis, open interest, live VIX changes and the other index, was tried on the size of the
   next 15 minutes and did not pass (chance of luck 5.9% on Nifty; [NEXT15_STUDY.md](NEXT15_STUDY.md), round 2).
 - If volume passes, the live panel would also need ICICI's futures bars at each block. It reads only index bars now.
+
+## Result (28 December 2026)
+
+**Neither input passes. The live ranges are unchanged.** Run once:
+https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/52250956650 (rules and code committed before it).
+On all days, today's model came out as in BLOCKS15.md (80% whole block: Nifty 79.9%, Bank Nifty 79.8%, Sensex 80.5%).
+
+Error of the block size (lower is closer), and the change from today's model:
+
+| Days | Today | With volume | With live VIX | Time of day only |
+| --- | --- | --- | --- | --- |
+| Nifty, main (920) | 0.1856 | 0.1860 (0.2% worse; luck 64%) | 0.1853 (0.16% better; luck 8.0%) | 0.650 |
+| Bank Nifty, main (920) | 0.2011 | 0.2029 (0.9% worse; luck 85%) | 0.2009 (0.12% better; luck 8.7%) | 0.712 |
+| Nifty, newer (353) | 0.2047 | 0.2062 (0.75% worse; luck 96%) | 0.2040 (0.34% better; luck 0.04%) | 0.546 |
+
+Nifty's 80% whole-block range, main days: today ±35.98 points (held 79.8%), with volume ±36.01 (79.9%), with live VIX
+±35.95 (79.7%).
+
+| Rule | Volume | Live VIX |
+| --- | --- | --- |
+| 1 beyond luck (below 0.5%) | fail | fail |
+| 2 both halves | fail | pass |
+| 3 Bank Nifty and Sensex | fail | fail (Sensex not checked) |
+| 4 3% narrower | fail | fail |
+| 5 newer days | fail | pass |
+
+- **Sensex could not be checked:** no day before 18 November 2024 has enough stored futures volume (not looked into
+  whether it is missing or thinly traded). The verdict does not depend on it.
+- **Live VIX** adds a small gain with the same sign on every set of days. It may be real, but it moves Nifty's 80%
+  range by about 0.03 points, so it is not worth a live feed.
+- **Rule 4 was a poor measure.** Even today's model is hardly narrower on average than time of day alone (35.98
+  against 36.07 points) although its error is far lower: a better model moves width to the busy blocks more than it
+  lowers the average. The verdict stands without this rule (both inputs fail rule 1). A later test should not use it.
+- **9:15 block:** its figures are in the run log; the error comparison for that block alone was lost to a bug (a
+  division by zero on days with no block), since fixed. It decides nothing.
+- Two more tries have now been made on these days.
+

@@ -77,11 +77,16 @@ fitted or adjusted on them.
 
 | Kind | 70% | 80% | 90% |
 | --- | --- | --- | --- |
-| whole block | 67.8% (±31.4) | 79.3% (±37.5) | 90.1% (±47.2) |
-| at the end | 67.8% (±21.2) | 78.6% (±27.5) | 89.7% (±37.4) |
+| whole block | 67.2% (±31.1) | 78.8% (±37.2) | 89.9% (±46.9) |
+| at the end | 67.4% (±21.1) | 78.3% (±27.3) | 89.3% (±37.1) |
 
-**The 09:15 block was weaker here**: its 80% ranges held 73.0% (whole block) and 67.0% (at the end). It was left
+**The 09:15 block was weaker here**: its 80% ranges held 68.5% (whole block) and 65.4% (at the end). It was left
 as it is rather than widened to fit these days.
+
+Corrected on 28 December 2026
+(https://github.com/SadamAnjaneyulu/Trading-Labs/actions/runs/52251895933). The first count gave every one of these
+days the India VIX of 14 November 2024, because the study read VIX only up to the held back date. The live panel
+always read each day's VIX. The first figures were 67.8, 79.3 and 90.1% (whole block), and 73.0 and 67.0% for 09:15.
 
 Bank Nifty and Sensex have not been checked after 14 November 2024. Those days, and Nifty's from 18 November 2024 to
 9 July 2025, stay held back.
