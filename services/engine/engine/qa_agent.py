@@ -77,9 +77,12 @@ How to answer:
    bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
 6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
-   An option test over many days uses load_option_prices. Give its result in index points per option (one unit)
-   and as a percent of the premium; rupees only with a lot size the user gives. Say in the Data line which expiry
-   and which strike were used and how (for example nearest expiry, strike closest to the index at 12:30).
+   An option test over many days uses load_option_prices. Work every metric from the profit or loss in index
+   points of one option per day: win rate, profit factor, Sharpe (daily points, a day without a trade counted
+   as 0), total points, max drawdown in points, and total points as a percent of all premium sold as the return.
+   Never mix a percent of each premium into these. Rupees only with a lot size the user gives. Say in the Data
+   line which expiry and which strike were used and how (for example nearest expiry, strike closest to the
+   index at 12:30), and how many days had no bar at a time asked for, so were left out.
    A backtest follows the user's rules exactly. Unless they name other numbers, report total trades, win rate,
    profit factor, Sharpe, return, max drawdown and trades per day. Sharpe is the mean of the daily returns over
    their standard deviation times the square root of 252, with a day without a trade counted as 0.

@@ -9,7 +9,7 @@ chat = [
     {"role": "assistant", "content": "Do you want to use the nearest (front-month) expiry each day for the ATM put, or a specific expiry date for the whole period?"},
     {"role": "user", "content": "Yes it should be the nearest expiry"},
 ]
-t = time.time(); r = qa_agent.ask(chat, keys)  # run 3
+t = time.time(); r = qa_agent.ask(chat, keys)  # run 4
 print(f"\n===== ok={r['ok']} providers={r.get('providers')} {time.time()-t:.0f}s")
 print(r.get("text") or r.get("error"))
 for s in r["steps"]:
