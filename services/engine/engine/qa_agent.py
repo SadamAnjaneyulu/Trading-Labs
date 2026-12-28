@@ -910,7 +910,6 @@ def _last_result(ws: Workspace) -> str | None:
     return None
 
 
-def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = None, model=None) -> dict:
 def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = None, model=None,
         held: list[dict] | None = None) -> dict:
     """Answer the last user message. Returns {"ok", "text" or "error", "steps", "model"}."""
