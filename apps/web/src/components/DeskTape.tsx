@@ -20,7 +20,7 @@ export function DeskTape() {
 }
 
 export function Tape({ items }: { items: TapeItem[] | null }) {
-  const shown = items ?? ["NIFTY", "BANKNIFTY", "SENSEX", "NQ", "ES", "GOLD", "BTC"].map((name) => ({ name, price: null, change: null, at: null, late: "reading", href: "/app/markets" }));
+  const shown = items ?? ["NIFTY", "BANKNIFTY", "SENSEX", "NDX", "SPX", "GOLD", "BTC"].map((name) => ({ name, price: null, change: null, at: null, late: "reading", href: "/app/markets" }));
   return (
     <div className="flex overflow-x-auto rounded-[var(--r-pane)] border border-line bg-panel" aria-label="Prices">
       {shown.map((i) => (
