@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from engine.option_orb import Day, charges
-from engine.put_window_study import Rule, minute_of, run, table
+from engine.put_window_study import CLOSE_STRADDLE, Rule, minute_of, run, table
 
 EPOCH = date(1970, 1, 1)
 TUE, WED, THU = date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4)
@@ -24,11 +24,12 @@ def leg(sold, bought, high=None, minutes=None):
     h = o.copy()
     if high:
         h[m == high[0]] = high[1]
-    return (m, o, h)
+    return (m, o, h, o.copy())
 
 
 def chains(by_day):
-    return lambda expiry: {(d - EPOCH).days: legs for d, legs in by_day.items()}
+    return lambda expiry: {(d - EPOCH).days: {(k if isinstance(k, tuple) else (k, "P")): v for k, v in legs.items()}
+                           for d, legs in by_day.items()}
 
 
 def one(rule, legs, d=TUE, expiries=(THU,)):
@@ -53,7 +54,7 @@ def test_sells_the_nearest_strike_and_pays_slippage_and_charges():
 def test_wrong_weekday_and_missing_strike_are_not_traded():
     assert one(Rule(), {21_700.0: leg(100, 80)}, d=WED)["trades"] == []
     r = one(Rule(), {21_750.0: leg(100, 80)})
-    assert r["trades"] == [] and r["skipped"] == [("2024-01-02", "no put price at the entry")]
+    assert r["trades"] == [] and r["skipped"] == [("2024-01-02", "no option price at the entry")]
 
 
 def test_late_fill_up_to_two_minutes_only():
@@ -61,7 +62,7 @@ def test_late_fill_up_to_two_minutes_only():
     assert one(Rule(), {21_700.0: late})["trades"][0]["sold_at"] == "12:32"
     assert one(Rule(), {21_700.0: leg(100, 80, minutes=[IN + 3, OUT])})["trades"] == []
     r = one(Rule(), {21_700.0: leg(100, 80, minutes=[IN, OUT + 3])})
-    assert r["skipped"][0][1] == "no put price at the exit"
+    assert r["skipped"][0][1] == "no option price at the exit"
 
 
 def test_stop_buys_back_the_next_minute():
@@ -85,3 +86,31 @@ def test_held_back_days_are_not_read_unless_asked():
     legs = {21_700.0: leg(100, 80)}
     assert run(Rule(), [day(d)], [date(2024, 11, 21)], chains({d: legs}))["sessions"] == 0
     assert len(one(Rule(read_held_back=True), legs, d=d, expiries=(date(2024, 11, 21),))["trades"]) == 1
+
+
+def closing_leg(sold, last_close, minutes=None):
+    m = np.arange(375) if minutes is None else np.array(minutes)
+    o = np.full(len(m), float(sold))
+    c = o.copy()
+    c[-1] = last_close
+    return (m, o, o.copy(), c)
+
+
+def test_straddle_sells_both_and_buys_back_at_the_last_trade():
+    legs = {(21_700.0, "C"): closing_leg(60, 40), (21_700.0, "P"): closing_leg(50, 70)}
+    r = one(Rule(**CLOSE_STRADDLE), legs)
+    t = r["trades"][0]
+    assert t["sold_at"] == "15:15" and t["bought_at"] == "15:30"
+    assert t["premium_sold"] == 110 and t["premium_bought"] == 110
+    cost = charges(41, 59, 65) + charges(71, 49, 65)
+    assert t["pnl_points"] == pytest.approx(-4 - cost, abs=1e-3)          # 1 point on each of four orders
+    assert r["costs"] is None and r["group"]["total_trades"] == 1
+    assert "Tue+Thu+Fri" in table(r)
+
+
+def test_straddle_needs_both_legs_and_a_late_enough_last_trade():
+    both = Rule(**CLOSE_STRADDLE)
+    assert one(both, {(21_700.0, "P"): closing_leg(50, 70)})["skipped"][0][1] == "no option price at the entry"
+    early = {(21_700.0, "C"): closing_leg(60, 40), (21_700.0, "P"): closing_leg(50, 70, minutes=range(360, 372))}
+    assert one(both, early)["skipped"][0][1] == "no option price at the exit"
+    assert one(both, {(21_700.0, "C"): closing_leg(60, 40), (21_700.0, "P"): closing_leg(50, 70)}, d=WED)["trades"]

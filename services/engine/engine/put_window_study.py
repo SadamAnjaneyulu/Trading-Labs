@@ -1,21 +1,22 @@
-"""Sell the at the money Nifty put at one time of day and buy it back later, on chosen weekdays.
+"""Sell the at the money Nifty put, or the call and the put together, at one time of day and buy back later.
 
 One idea, one set of rules, one try. Every choice is a field of Rule and is echoed with the result.
 
 Days      Nifty sessions from `start` to `end` that fall on `weekdays`. A holiday is not moved to another day.
 Strike    The multiple of `strike_step` nearest the index open of the entry minute. No other strike is used
-          instead: without a price for that put the day is skipped and listed.
+          instead: without a price for every leg the day is skipped and listed. `legs` is the put, or both.
 Expiry    The nearest stored expiry on or after the day, at most 7 days out. On an expiry day, expiry_day
           "same" trades the expiring put, "next" the following week's.
-Fills     The put's open of the entry minute is sold and its open of the exit minute is bought back, each up to
-          2 minutes late, with slippage_points against you on both. Else the day is skipped and listed.
-Stop      stop_pct None: none. Else the put is bought back at the next minute's open once a minute's high is
+Fills     Each leg's open of the entry minute is sold and its open of the exit minute is bought back, each up to
+          2 minutes late, with slippage_points against you on every order. Else the day is skipped and listed.
+          An exit at 15:30 has no minute of its own: it takes the last trade of 15:29, or up to 2 minutes before.
+Stop      For the put alone. stop_pct None: none. Else the put is bought back at the next minute's open once a minute's high is
           stop_pct percent above the premium sold.
 Costs     Zerodha's published option charges read 23 December 2026, as option_orb uses, on every year.
-Money     `units` of Nifty a trade on a fixed `capital`, no compounding.
+Money     `units` of Nifty a leg on a fixed `capital`, no compounding.
 
 Days from `held_back_from` are not read unless read_held_back is true.
-Run: python -m engine.put_window_study OUTPUT_DIR [--held-back]
+Run: python -m engine.put_window_study OUTPUT_DIR [--held-back] [--close-straddle]
 """
 from __future__ import annotations
 
@@ -45,6 +46,8 @@ class Rule:
     start: str = "2020-01-01"
     end: str = "2024-12-31"
     weekdays: tuple[str, ...] = ("Tue", "Thu", "Fri")
+    group: tuple[str, ...] = ()          # weekdays also reported together
+    legs: tuple[str, ...] = ("P",)       # ("C", "P") sells both at the one strike
     entry: str = "12:30"
     exit: str = "13:30"
     strike_step: float = 50.0
@@ -62,45 +65,59 @@ class Rule:
 
 
 def minute_of(clock: str) -> int:
-    """Minutes after 09:15 of an HH:MM time in India."""
+    """Minutes after 09:15 of an HH:MM time in India. 15:30 is the close itself."""
     h, m = clock.split(":")
     at = int(h) * 60 + int(m) - (9 * 60 + 15)
-    if not 0 <= at < SESSION_MINUTES:
+    if not 0 <= at <= SESSION_MINUTES:
         raise ValueError(f"{clock} is outside 09:15 to 15:30")
     return at
 
 
-def put_chain(t: pa.Table) -> dict[int, dict[float, tuple[np.ndarray, np.ndarray, np.ndarray]]]:
-    """One expiry's puts as {day: {strike: (minutes, opens, highs)}}, in time order, priced minutes only."""
+def option_chain(t: pa.Table) -> dict[int, dict[tuple[float, str], tuple]]:
+    """One expiry's bars as {day: {(strike, right): (minutes, opens, highs, closes)}}, priced minutes only."""
     day, minute = _day_minute(t["ts"])
     strike, o, h, c = (np.asarray(t[k].to_numpy(zero_copy_only=False), dtype=float)
                        for k in ("strike", "open", "high", "close"))
-    put = np.array([r == "P" for r in t["right"].to_pylist()], dtype=bool)
+    call = np.array([r == "C" for r in t["right"].to_pylist()], dtype=bool)
     o = np.where(np.isfinite(o), o, c)
     h = np.where(np.isfinite(h), h, o)
-    keep = np.flatnonzero(put & (minute >= 0) & (minute < SESSION_MINUTES) & np.isfinite(o) & (o > 0))
+    c = np.where(np.isfinite(c), c, o)
+    keep = np.flatnonzero((minute >= 0) & (minute < SESSION_MINUTES) & np.isfinite(o) & (o > 0))
     out: dict = {}
     if not len(keep):
         return out
-    order = keep[np.lexsort((minute[keep], strike[keep], day[keep]))]
-    cut = np.flatnonzero((np.diff(day[order]) != 0) | (np.diff(strike[order]) != 0)) + 1
+    order = keep[np.lexsort((minute[keep], call[keep], strike[keep], day[keep]))]
+    cut = np.flatnonzero((np.diff(day[order]) != 0) | (np.diff(strike[order]) != 0) | (np.diff(call[order]) != 0)) + 1
     for part in np.split(order, cut):
         i = part[0]
-        out.setdefault(int(day[i]), {})[float(strike[i])] = (minute[part], o[part], h[part])
+        leg = (minute[part], o[part], h[part], c[part])
+        out.setdefault(int(day[i]), {})[(float(strike[i]), "C" if call[i] else "P")] = leg
     return out
 
 
 def _open_at(leg, at: int) -> tuple[float, int] | None:
-    minute, opens, _ = leg
+    minute, opens = leg[0], leg[1]
     k = int(np.searchsorted(minute, at))
     if k < len(minute) and minute[k] <= at + LATE_FILL:
         return float(opens[k]), int(minute[k])
     return None
 
 
+def _price_out(leg, at: int) -> tuple[float, int] | None:
+    """The price to buy back at minute `at`; at the close, the last trade of the last minutes."""
+    if at < SESSION_MINUTES:
+        return _open_at(leg, at)
+    minute, closes = leg[0], leg[3]
+    if len(minute) and minute[-1] >= SESSION_MINUTES - 1 - LATE_FILL:
+        return float(closes[-1]), SESSION_MINUTES
+    return None
+
+
 def run(rule: Rule, days, expiries: list[date], load_expiry) -> dict:
-    """days: the index's sessions (option_orb.Day). load_expiry(date) gives that expiry's put_chain()."""
+    """days: the index's sessions (option_orb.Day). load_expiry(date) gives that expiry's option_chain()."""
     entry, leave = minute_of(rule.entry), minute_of(rule.exit)
+    if rule.stop_pct is not None and len(rule.legs) > 1:
+        raise ValueError("a stop is only defined for one leg")
     first, last = date.fromisoformat(rule.start), rule.last_day()
     clock = lambda m: f"{(555 + m) // 60:02d}:{(555 + m) % 60:02d}"
     sessions, trades, skipped, held = [], [], [], {}
@@ -124,30 +141,33 @@ def run(rule: Rule, days, expiries: list[date], load_expiry) -> dict:
             continue
         if expiry not in held:
             held = {expiry: load_expiry(expiry)}
-        leg = held[expiry].get(d.n, {}).get(strike)
-        sold = _open_at(leg, entry) if leg is not None else None
-        if sold is None:
-            skipped.append((today.isoformat(), "no put price at the entry"))
+        chain = held[expiry].get(d.n, {})
+        legs = [chain.get((strike, right)) for right in rule.legs]
+        sold = [_open_at(leg, entry) if leg is not None else None for leg in legs]
+        if any(x is None for x in sold):
+            skipped.append((today.isoformat(), "no option price at the entry"))
             continue
-        premium, sold_at = sold
         out_at, reason = leave, "time"
         if rule.stop_pct is not None:
-            minute, _, highs = leg
+            minute, highs = legs[0][0], legs[0][2]
+            premium, sold_at = sold[0]
             hit = np.flatnonzero((minute >= sold_at) & (minute < leave) & (highs >= premium * (1 + rule.stop_pct / 100)))
             if len(hit):
                 out_at, reason = int(minute[hit[0]]) + 1, "stop"
-        bought = _open_at(leg, out_at)
-        if bought is None:
-            skipped.append((today.isoformat(), "no put price at the exit"))
+        bought = [_price_out(leg, out_at) for leg in legs]
+        if any(x is None for x in bought):
+            skipped.append((today.isoformat(), "no option price at the exit"))
             continue
-        price, bought_at = bought
-        sell, buy = max(premium - rule.slippage_points, 0.0), price + rule.slippage_points
-        cost = charges(buy, sell, rule.units)
-        points = sell - buy - cost
+        cost, points, slip = 0.0, 0.0, 0.0
+        for (premium, _), (price, _) in zip(sold, bought):
+            sell, buy = max(premium - rule.slippage_points, 0.0), price + rule.slippage_points
+            fee = charges(buy, sell, rule.units)
+            cost, points, slip = cost + fee, points + sell - buy - fee, slip + (premium - sell) + (buy - price)
         trades.append({
             "day": today.isoformat(), "weekday": WEEKDAYS[today.weekday()], "expiry": expiry.isoformat(),
-            "spot": spot, "strike": strike, "sold_at": clock(sold_at), "premium_sold": premium,
-            "bought_at": clock(bought_at), "premium_bought": price, "reason": reason,
+            "spot": spot, "strike": strike, "sold_at": clock(max(x[1] for x in sold)),
+            "premium_sold": sum(x[0] for x in sold), "bought_at": clock(max(x[1] for x in bought)),
+            "premium_bought": sum(x[0] for x in bought), "reason": reason, "slippage_points": slip,
             "charges_points": round(cost, 3), "pnl_points": round(points, 3), "pnl": round(points * rule.units, 2),
         })
     if not sessions:
@@ -165,10 +185,23 @@ def run(rule: Rule, days, expiries: list[date], load_expiry) -> dict:
         "rule": asdict(rule), "first": window[0].isoformat(), "last": window[1].isoformat(), "sessions": len(sessions),
         "overall": seven(trades),
         "by_weekday": {w: seven([x for x in trades if x["weekday"] == w]) for w in rule.weekdays},
+        "group": seven([x for x in trades if x["weekday"] in rule.group]),
+        "costs": _costs(trades),
         "by_year": {y: seven_year for y in sorted({x["day"][:4] for x in trades})
                     for seven_year in [_year(rule, trades, sessions, y)]},
         "skipped": skipped, "trades": trades,
     }
+
+
+def _costs(trades: list[dict]) -> dict | None:
+    """Points a trade before any cost, what slippage and charges take, and the t value of the first."""
+    if len(trades) < 2:
+        return None
+    gross = np.array([x["premium_sold"] - x["premium_bought"] for x in trades])
+    slip, fees = (float(np.mean([x[k] for x in trades])) for k in ("slippage_points", "charges_points"))
+    sd = float(gross.std(ddof=1))
+    return {"before_costs": float(gross.mean()), "t": float(gross.mean() / sd * len(gross) ** 0.5) if sd > 0 else None,
+            "slippage": slip, "charges": fees, "after_costs": float(np.mean([x["pnl_points"] for x in trades]))}
 
 
 def _year(rule: Rule, trades: list[dict], sessions: list[date], year: str) -> dict:
@@ -192,7 +225,7 @@ def from_lake(lake: Lake, rule: Rule) -> dict:
 
     def load(e: date) -> dict:
         raw = lake.store.get(f"{prefix}{e.isoformat()}/data.parquet")
-        return put_chain(pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "high", "close"]))
+        return option_chain(pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "high", "close"]))
 
     return run(rule, index_days(bars), expiries, load)
 
@@ -206,11 +239,15 @@ def table(result: dict) -> str:
     lines += [f"  {day}  {why}" for day, why in r["skipped"]]
     head = f"{'':10}" + "".join(f"{h:>10}" for h in ("trades", "win %", "PF", "Sharpe", "return %", "max DD %", "a day"))
     lines.append(head)
-    rows = [("All", r["overall"]), *r.get("by_weekday", {}).items(), *r.get("by_year", {}).items()]
+    together = [("+".join(r["rule"]["group"]), r.get("group"))] if r["rule"]["group"] else []
+    rows = [("All", r["overall"]), *together, *r.get("by_weekday", {}).items(), *r.get("by_year", {}).items()]
     for name, m in rows:
         if m:
             cells = [f"{m['total_trades']:>10}"] + [f"{'-':>10}" if m[k] is None else f"{m[k]:>10.2f}" for k in SEVEN[1:]]
             lines.append(f"{name:10}" + "".join(cells))
+    c = r.get("costs")
+    if c:
+        lines.append("Points a trade: " + ", ".join(f"{k} {v:.2f}" for k, v in c.items() if v is not None))
     return "\n".join(lines)
 
 
@@ -227,5 +264,9 @@ def main(out_dir: str, rule: Rule | None = None) -> None:
     print(table(result))
 
 
+CLOSE_STRADDLE = dict(entry="15:15", exit="15:30", legs=("C", "P"), weekdays=WEEKDAYS, group=("Tue", "Thu", "Fri"))
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], Rule(read_held_back="--held-back" in sys.argv[2:]))
+    main(sys.argv[1], Rule(read_held_back="--held-back" in sys.argv[2:],
+                           **(CLOSE_STRADDLE if "--close-straddle" in sys.argv[2:] else {})))

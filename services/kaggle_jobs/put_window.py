@@ -16,6 +16,8 @@ REPO = "https://github.com/SadamAnjaneyulu/Trading-Labs.git"
 BRANCH = "claude/project-thread-sppqld"     # "main" once merged
 SECRETS = ("HF_NAMESPACE", "HF_BUCKET", "HF_S3_ACCESS_KEY_ID", "HF_S3_SECRET_ACCESS_KEY")
 CODE = "/tmp/trading-labs-put"
+# runpy.run_path(..., init_globals={"FLAGS": [...]}) picks the other rule: add "--close-straddle".
+FLAGS = globals().get("FLAGS", ["--held-back"])
 
 client = UserSecretsClient()
 s = {name: client.get_secret(name).strip() for name in SECRETS}
@@ -30,4 +32,4 @@ env = dict(os.environ, PYTHONPATH=engine, PYTHONUNBUFFERED="1",
            S3_REGION="us-east-1", S3_ACCESS_KEY_ID=s["HF_S3_ACCESS_KEY_ID"],
            S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"])
 
-subprocess.run([sys.executable, "-m", "engine.put_window_study", "/kaggle/working", "--held-back"], cwd=engine, env=env, check=True)
+subprocess.run([sys.executable, "-m", "engine.put_window_study", "/kaggle/working", *FLAGS], cwd=engine, env=env, check=True)
