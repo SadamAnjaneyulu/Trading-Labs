@@ -1,6 +1,6 @@
 # ES and NQ: every 5 minute window, long
 
-Run on 28 December 2026 with `python -m engine.us_window_study` (workflow "US 5 minute window study").
+Run on 28 December 2026. The Time windows page (`services/engine/engine/window_study.py`, docs/TIME_WINDOWS.md) runs the same study and gave the same figure in all 11,232 cells on the stored data.
 
 ## Rules
 
