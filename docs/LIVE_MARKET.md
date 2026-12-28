@@ -19,6 +19,10 @@ CME futures have no free real-time API, so the US futures group is late by desig
 | Crypto | BTC, ETH, SOL, XRP and DOGE against USD, spot only. Options for BTC, ETH, SOL and XRP. | Spot from Coinbase, options from Deribit, both public with no key, through the signed-in desk. The session starts at midnight UTC. Options refresh about every 15 seconds. |
 | US · stored | Imported one-minute futures such as NQ, ES and YM, or equities such as Nasdaq and NYSE listings | Choose a stored series and date. The chart uses 09:30–16:00 New York time, including for futures. Overnight trading is excluded. No US live feed is connected. |
 
+### Desk price strip
+
+The strip on the Desk needs no broker login. NIFTY, BANKNIFTY, SENSEX, the Nasdaq 100 (NDX), the S&P 500 (SPX) and gold (GC, the COMEX future) come from Yahoo Finance, and BTC from Coinbase. It reads again every 30 seconds. The line under each price comes from the price's own time: "live" within two minutes, "N min late" up to 45, then "as of" with the IST date and time. Yahoo lists NSE as real time and BSE as 15 minutes late, so Sensex can lag. NDX and SPX move only in New York cash hours. For anyone outside `ADMIN_EMAILS` the Yahoo prices read "admins only", and India shows the last close from their own ICICI login. Code: `apps/web/src/lib/live/tape.ts`.
+
 ## What to check at the open
 
 1. Check the source and time through which bars are complete. For India the first 09:15 bar can appear after 09:16 IST. Missing bars break the line and suspend the regime and range.

@@ -52,7 +52,7 @@ export function lastSession(rows: SessionBar[], now: number): SessionBar[] {
   return done.filter((b) => etDay(b.at) === day);
 }
 
-type YahooChart = { chart?: { result?: { meta?: { regularMarketPrice?: number; regularMarketTime?: number }; timestamp?: number[];
+type YahooChart = { chart?: { result?: { meta?: { regularMarketPrice?: number; regularMarketTime?: number; chartPreviousClose?: number }; timestamp?: number[];
   indicators?: { quote?: { open?: unknown[]; high?: unknown[]; low?: unknown[]; close?: unknown[]; volume?: unknown[] }[] } }[] } };
 
 /** Bars from a Yahoo chart reply. `volume` false leaves it out, as for every index on the desk. */
@@ -68,18 +68,24 @@ export function parseYahoo(body: unknown, volume = true): { bars: SessionBar[]; 
   return { bars: sorted(bars), quote: price > 0 && at > 0 ? { price, at } : undefined };
 }
 
-async function yahoo(instrument: UsInstrument, interval: string, range: string, freshFor = 0) {
+/** Yahoo's reply for one of its own tickers; `name` is what the desk calls it in an error. */
+async function chart(ticker: string, name: string, interval: string, range: string, freshFor = 0): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetch(`${YAHOO}${encodeURIComponent(yahooSymbol(instrument))}?${new URLSearchParams({ interval, range, includePrePost: "false" })}`, {
+    res = await fetch(`${YAHOO}${encodeURIComponent(ticker)}?${new URLSearchParams({ interval, range, includePrePost: "false" })}`, {
       headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(12_000),
       ...(freshFor ? { next: { revalidate: freshFor } } : { cache: "no-store" as const }),
     });
   } catch { throw new UsFeedError("Yahoo Finance did not answer."); }
-  if (res.status === 404) throw new UsFeedError(`Yahoo Finance has no ${instrument.symbol}.`);
+  if (res.status === 404) throw new UsFeedError(`Yahoo Finance has no ${name}.`);
   if (res.status === 429) throw new UsFeedError("Yahoo Finance is limiting requests from the desk server. Try again in a minute.");
   if (!res.ok) throw new UsFeedError(`Yahoo Finance refused the request (${res.status}).`);
-  return parseYahoo(await res.json().catch(() => null), instrument.product !== "index");
+  return res.json().catch(() => null);
+}
+
+async function yahoo(instrument: UsInstrument, interval: string, range: string, freshFor = 0) {
+  const body = await chart(yahooSymbol(instrument), instrument.symbol, interval, range, freshFor);
+  return parseYahoo(body, instrument.product !== "index");
 }
 
 /** Yahoo interval and range for each chart timeframe: the finest it keeps for that reach. */
@@ -110,10 +116,14 @@ export async function usQuote(instrument: UsInstrument): Promise<UsQuote> {
   return { ...quote, source: SOURCE };
 }
 
-/** The newest price and the last finished day's close, for a change on the day. Shared for half a minute. */
-export async function usDay(instrument: UsInstrument): Promise<{ price: number; at: number; previous: number | null }> {
-  const { bars, quote } = await yahoo(instrument, "1d", "5d", 30);
+/**
+ * The newest price of any Yahoo ticker and the close before its session, for a change on the day. Never cached.
+ * A one day range makes `chartPreviousClose` that close in every exchange's own time zone.
+ */
+export async function yahooDay(ticker: string, name: string): Promise<{ price: number; at: number; previous: number | null }> {
+  const body = await chart(ticker, name, "1d", "1d");
+  const { quote } = parseYahoo(body);
   if (!quote) throw new UsFeedError("Yahoo Finance sent no price.");
-  const done = bars.filter((b) => etDay(b.at) !== etDay(quote.at));
-  return { ...quote, previous: done.at(-1)?.close ?? null };
+  const previous = Number((body as YahooChart).chart?.result?.[0]?.meta?.chartPreviousClose);
+  return { ...quote, previous: previous > 0 ? previous : null };
 }
