@@ -123,16 +123,29 @@ async function readLatest(env: Env, state: Map<string, string>, now: number, get
   return true;
 }
 
-async function readFeed(env: Env, feed: Feed, now: number, get: typeof fetch) {
+/** A short mark of a feed's links: FNV-1a over them, or nothing when it writes none this way. */
+function linksMark(xml: string): string | undefined {
+  const links = xml.match(/<link>[\s\S]*?<\/link>/g)?.join();
+  if (!links) return;
+  let h = 2166136261;
+  for (let i = 0; i < links.length; i++) h = Math.imul(h ^ links.charCodeAt(i), 16777619);
+  return String(h >>> 0);
+}
+
+async function readFeed(env: Env, feed: Feed, state: Map<string, string>, now: number, get: typeof fetch) {
   const xml = await (await ask(feed.url, get)).text();
   // A block page answers 200 too, so say when what came back is not a feed.
   if (!/<item[\s>]|<entry>/.test(xml)) throw new Error("not a feed");
+  // The same links as last time are the same stories, and reading and storing them again is most of the cost.
+  const mark = linksMark(xml), key = `links:${feed.source}`;
+  if (mark && state.get(key) === mark) return;
   const { nodes } = feed;
   let items = nodes ? parseRss(xml, { ...feed, nodes, seen: feed === PIB ? now : undefined }) : parseSec(xml);
   if (feed.publisher) items = items.map((i) => ({ ...i, official: false }));
   // NSE's title is the company's name alone.
   if (feed === NSE) items = items.map((i) => ({ ...i, title: `${i.title} files results with NSE` }));
   await store(env.DB, items, now, feed.private);
+  if (mark) await setState(env.DB, key, mark);
 }
 
 /** What "up" means for each point on the map, said so that the model judges the point and not the headline's subject. */
@@ -177,7 +190,7 @@ export async function run(env: Env, now: number, get: typeof fetch = fetch) {
   if (minute % 2 === 0) await attempt(env.DB, state, "GDELT", async () => { listed = await readLatest(env, state, now, get); });
   if (!listed) for (let n = 0; n < PER_RUN; n++) {
     const feed = ALL[(minute * PER_RUN + n) % ALL.length];
-    await attempt(env.DB, state, feed.source, () => readFeed(env, feed, now, get));
+    await attempt(env.DB, state, feed.source, () => readFeed(env, feed, state, now, get));
   }
   if (minute % 5 === 0) await attempt(env.DB, state, "AI", () => readDirections(env, state, now));
   if (minute % 60 === 7) {

@@ -125,6 +125,19 @@ describe("news radar", () => {
     for (let m = 0; m < ALL.length / 2; m++) await run(env, now + m * 60_000, feeds((url) => { asked.push(url); return ""; }));
     expect(asked.sort()).toEqual(ALL.map((f) => f.url).sort());
   });
+  it("stores a feed again only when its links have changed", async () => {
+    const { db, DB } = database();
+    const env: Env = { DB, AI: { run: async () => ({}) } };
+    let body = rss(["Infosys wins a large deal from a European bank", "https://a.example/1"]);
+    const read = () => run(env, turn("livemint.com"), feeds((url) => url.includes("livemint") ? body : ""));
+    await read();
+    db.exec("DELETE FROM stories");
+    await read();
+    expect(db.prepare("SELECT * FROM stories").all()).toEqual([]);
+    body = rss(["TCS wins a large deal from a European bank", "https://a.example/2"]);
+    await read();
+    expect(db.prepare("SELECT title FROM stories").all()).toEqual([{ title: "TCS wins a large deal from a European bank" }]);
+  });
   it("reads no feed in the minute it reads a new article list", async () => {
     const asked: string[] = [];
     const env: Env = { DB: database().DB, AI: { run: async () => ({}) } };
