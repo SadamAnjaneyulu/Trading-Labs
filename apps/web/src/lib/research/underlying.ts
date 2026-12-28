@@ -6,6 +6,9 @@ import { INDICES, parseFuture } from "@/lib/holdings";
 
 type Inst = { market: string; symbol: string };
 
+/** Held back days of an all stocks test lock every NSE share under this one series name. */
+export const ALL_SHARES_SERIES = "nse/*/";
+
 /** Markets that are the same venue: Breeze's bars are kept apart from the exchange's own; CBOT is CME's exchange. */
 const VENUES = [["nse", "nse_breeze"], ["bse", "bse_breeze"], ["binance", "binance-perp", "coinbase"], ["cme", "cbot"]];
 

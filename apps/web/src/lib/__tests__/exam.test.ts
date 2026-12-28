@@ -11,6 +11,12 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 vi.mock("@/lib/codeRunner", () => ({ runPythonJobs: (...a: unknown[]) => h.jobs(...a) }));
 vi.mock("@/lib/bulk", () => ({}));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
+// The chat agent's read left Nifty no unseen days (tested below on the real list). The exam itself is tested on the
+// list without it, so that it has days to open.
+vi.mock("../research/studies", async (original) => {
+  const real = await original<typeof import("../research/studies")>();
+  return { STUDIES: real.STUDIES.filter((s) => !s.what.startsWith("Read by the site's chat agent")) };
+});
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,6 +87,13 @@ describe("the days nobody has seen", () => {
   it("leaves Nifty 15 Nov 2024, then 1 Jan to 9 Jul 2025, and the few days after the last run", async () => {
     const left = daysLeft(await allSeen("u"), { market: "nse", symbol: "NIFTY", rule: "gap" }, "2024-11-15", "2026-12-23", false).left;
     expect(left).toEqual([{ first: "2024-11-15", last: "2024-11-17" }, FRESH, { first: "2026-12-23", last: "2026-12-23" }]);
+  });
+
+  it("has no Nifty day left once the chat agent's read is counted: none until days after 24 Dec 2026", async () => {
+    const real = await vi.importActual<typeof import("../research/studies")>("../research/studies");
+    const seen = seenList([], [], real.STUDIES);
+    const left = daysLeft(seen, { market: "nse", symbol: "NIFTY", rule: "gap" }, "2024-11-18", "2027-01-08", false).left;
+    expect(left).toEqual([{ first: "2026-12-25", last: "2027-01-08" }]);
   });
 
   it("leaves a band fade none there, because the wrong-rule runs on Bank Nifty and Sensex showed those days", async () => {

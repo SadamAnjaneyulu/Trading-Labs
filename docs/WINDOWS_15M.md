@@ -205,3 +205,13 @@ premium. Repeating its strike choice reproduces its trade counts in all 50 rows.
 | 14:45-15:00 | 1235 | 59.11 | 1.10 | 0.42 | 17.03 | 15.44 | 0.94 | 0.42 |
 | 15:00-15:15 | 1235 | 57.25 | 1.07 | 0.36 | 16.25 | 14.09 | 0.94 | 0.40 |
 | 15:15-15:30 | 1235 | 64.37 | 1.79 | 2.88 | 71.84 | 2.35 | 0.94 | 1.79 |
+
+## Days the site's chat agent read
+
+On 28 December 2026 the chat agent loaded Nifty option prices from 1 January 2020 to 24 December 2026, past the
+day Nifty is held back from (18 November 2024), and showed results on them. Nifty's days up to 24 December 2026
+therefore count as seen (`apps/web/src/lib/research/studies.ts`). Its final check has to wait for newer days.
+
+Since then the chat agent's loaders leave held back days out: the web app sends each instrument's first held back
+day with every question (`lib/research/held.ts`), and the engine drops later rows before the model sees them.
+Other chats before this change may have read held back days of other instruments. That was not checked.
