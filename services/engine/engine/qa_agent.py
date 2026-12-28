@@ -386,7 +386,7 @@ def rest_for(err: Exception, now: float | None = None) -> float:
     if code in (500, 502, 503, 504):
         return 20.0
     if code is None and any(w in type(err).__name__.lower() for w in ("timeout", "connection")):
-        return 30.0
+        return 120.0        # a model that hangs under load tends to stay that way for minutes
     return 0.0
 
 
@@ -497,7 +497,7 @@ def build_model(keys: dict[str, str]):
             from pydantic_ai.models.google import GoogleModel
             from pydantic_ai.providers.google import GoogleProvider
             from google import genai
-            g = genai.Client(api_key=keys[need[0]], http_options=HttpOptions(timeout=60_000))
+            g = genai.Client(api_key=keys[need[0]], http_options=HttpOptions(timeout=40_000))
             models.append(_pooled(GoogleModel(model, provider=GoogleProvider(client=g)), name))
         else:
             base = url.format(**{k: keys.get(k, "") for k in need})
