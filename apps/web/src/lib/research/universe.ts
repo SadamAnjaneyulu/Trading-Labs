@@ -4,15 +4,14 @@ import { INDIA_FEE_PCT } from "@/lib/baseCosts";
 import { bulkRunState, dispatchBulk } from "@/lib/bulk";
 import { engine } from "@/lib/engine";
 import { gridSize } from "./grid";
-import { isShare, underlying } from "./underlying";
+import { ALL_SHARES_SERIES, isShare, underlying } from "./underlying";
 import type { UniverseHead, UniverseRow, UniverseView } from "./universeTypes";
 
 export const UNIVERSE_LABEL = "All stocks: ";
 const PAGE = 500;
 /** Per fill, for shares. An assumption, as on every instrument. */
 export const SLIPPAGE_PCT = 0.01;
-/** Held back days of an all stocks test lock every NSE share under this one series name. */
-export const ALL_SHARES_SERIES = "nse/*/";
+export { ALL_SHARES_SERIES };
 
 export type UniverseRule = { bar_minutes: number; range_minutes: number; direction: "long" | "short" | "both"; target_r: number };
 export { isShare };

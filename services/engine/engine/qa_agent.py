@@ -94,6 +94,8 @@ How to answer:
    The code can import only pandas, numpy and the standard library math, statistics, datetime, zoneinfo,
    collections and similar. It reads loaded data with data("name"); print what you need.
 
+10. Days held back for the final exam are never loaded. When a tool says so, say which days were left out.
+
 {CATALOG}
 """
 
@@ -107,6 +109,8 @@ class Workspace:
     # What successful tool calls printed in this message: the only place an answer's numbers may come from.
     printed: list[str] = field(default_factory=list)
     asked: str = ""
+    # Days kept for the final exam, as the web app sends them: {market, symbol, start, dated, but_not}.
+    held: list[dict] = field(default_factory=list)
 
     def get_lake(self) -> Lake:
         if self.lake is None:
@@ -116,6 +120,60 @@ class Workspace:
     def step(self, tool: str, args: dict, ok: bool, result=None, error: str | None = None):
         self.steps.append({"tool": tool, "args": args, "ok": ok, **({"result": result} if result is not None else {}),
                            **({"error": error} if error else {})})
+
+
+def held_from(ws: Workspace, market: str, symbol: str) -> date | None:
+    """The first held back day of a series, or None. "*" stands for every share of the market; `dated` for every
+    expiry of a future."""
+    market, symbol = market.lower(), symbol.upper()
+    found = []
+    for h in ws.held:
+        if h["market"] != market:
+            continue
+        if h["symbol"] == "*":
+            hit = symbol not in h.get("but_not", []) and "_FUT_" not in symbol
+        else:
+            hit = symbol.startswith(h["symbol"]) if h.get("dated") else symbol == h["symbol"]
+        if hit:
+            found.append(date.fromisoformat(h["start"]))
+    return min(found) if found else None
+
+
+def _left_out(cut: date) -> str:
+    return f"Days from {cut.isoformat()} are held back for the final exam and were not loaded. Tell the user."
+
+
+def _open_rows(ws: Workspace, table, market: str, symbol: str | None = None):
+    """The rows of a stored table that are not held back, and the earliest date any were held back from. A table
+    of many symbols is cut symbol by symbol."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    if not ws.held or not table.num_rows:
+        return table, None
+    names = [symbol] if symbol else (table["symbol"].unique().to_pylist() if "symbol" in table.column_names else [])
+    cuts = {n: c for n in names if n and (c := held_from(ws, market, n))}
+    if not cuts:
+        return table, None
+    column = "session_date" if "session_date" in table.column_names else "ts" if "ts" in table.column_names else None
+    if column is None:
+        return table.slice(0, 0), min(cuts.values())
+    kind = table.schema.field(column).type
+
+    def before(cut: date):
+        if pa.types.is_date(kind):
+            return pc.less(table[column], pa.scalar(cut, kind))
+        if pa.types.is_timestamp(kind):
+            return pc.less(table[column], pa.scalar(datetime(cut.year, cut.month, cut.day, tzinfo=timezone.utc), kind))
+        return pc.less(pc.utf8_slice_codeunits(table[column].cast(pa.string()), 0, 10), cut.isoformat())
+
+    if symbol:
+        keep = before(cuts[symbol])
+    else:
+        keep = pa.chunked_array([pa.array([True] * table.num_rows)])
+        for n, cut in cuts.items():
+            keep = pc.and_(keep, pc.or_(pc.not_equal(table["symbol"], n), before(cut)))
+    out = table.filter(pc.fill_null(keep, False))
+    return out, (min(cuts.values()) if out.num_rows < table.num_rows else None)
 
 
 def _summary(df: pd.DataFrame, name: str) -> str:
@@ -181,6 +239,10 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
     except LakeError as e:
         ws.step("load_bars", args, False, error=str(e))
         return f"Could not load: {e}"
+    t, cut = _open_rows(ws, t, market, symbol)
+    if t.num_rows == 0 and cut:
+        ws.step("load_bars", args, False, error="held back")
+        return f"Every {symbol} bar asked for is held back. {_left_out(cut)}"
     if t.num_rows == 0:
         ws.step("load_bars", args, False, error="no bars")
         return f"No {market} {symbol} {timeframe} bars between {start or 'the first'} and {end or 'the last'} stored date. Call list_data to see what is stored."
@@ -191,8 +253,8 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
     if daily:
         df = daily_bars(df, market)
     _save(ws, name, df)
-    ws.step("load_bars", args, True, {"rows": len(df)})
-    out = _summary(df, name)
+    ws.step("load_bars", args, True, {"rows": len(df), **({"held_back_from": cut.isoformat()} if cut else {})})
+    out = _summary(df, name) + (f"\n{_left_out(cut)}" if cut else "")
     ws.printed.append(out)
     return out
 
@@ -242,6 +304,14 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
     idx = idx[idx["min"].isin(mins)]
     spot = {(r.day, r.min): float(r.open) for r in idx.itertuples()}
     days = sorted({d for d, _ in spot})
+    cut = held_from(ws, market, underlying)
+    if cut and any(d >= cut for d in days):
+        days = [d for d in days if d < cut]
+        if not days:
+            ws.step("load_option_prices", args, False, error="held back")
+            return f"Every {underlying} day asked for is held back. {_left_out(cut)}"
+    else:
+        cut = None
     import bisect as _b
     by_exp: dict[date, list[date]] = {}
     for d in days:
@@ -295,8 +365,10 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
         return "No option bars at those times in that range."
     df = pd.DataFrame(rows).sort_values(["day", "time_ist", "strike", "right"]).reset_index(drop=True)
     _save(ws, name, df)
-    ws.step("load_option_prices", args, True, {"rows": len(df), "days": int(df["day"].nunique()), "expiries": len(by_exp)})
+    ws.step("load_option_prices", args, True, {"rows": len(df), "days": int(df["day"].nunique()), "expiries": len(by_exp),
+                                               **({"held_back_from": cut.isoformat()} if cut else {})})
     out = _summary(df, name) + f"\n{df['day'].nunique()} days with option bars out of {len(days)} index days; {len(by_exp)} expiries read."
+    out += f"\n{_left_out(cut)}" if cut else ""
     ws.printed.append(out)
     return out
 
@@ -306,13 +378,23 @@ def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | 
     args = {"name": name, "key": key, "filters": filters, "columns": columns}
     if not NAME.match(name):
         return "name must be lower case letters, digits and _ , starting with a letter"
-    if not key.startswith(FILE_PREFIXES) or ".." in key:
+    if not key.startswith(FILE_PREFIXES) or ".." in key or "//" in key or "/./" in key:
         return f"key must start with one of {', '.join(FILE_PREFIXES)}"
     data = ws.get_lake().store.get(key)
     if data is None:
         ws.step("load_file", args, False, error="not stored")
         return f"{key} is not stored. Call list_files with its folder to see what is."
     table = pq.read_table(io.BytesIO(data))
+    option = re.match(r"options/market=(\w+)/underlying=([\w-]+)/", key)
+    if option:
+        table, cut = _open_rows(ws, table, option[1], option[2])
+    elif key == "nse/participant/data.parquet":         # market wide F&O positions: held back with Nifty
+        table, cut = _open_rows(ws, table, "nse", "NIFTY")
+    else:
+        table, cut = _open_rows(ws, table, "nse")
+    if cut and not table.num_rows:
+        ws.step("load_file", args, False, error="held back")
+        return f"Every row of {key} is held back. {_left_out(cut)}"
     missing = [c for c in (columns or []) if c not in table.column_names]
     if missing:
         return f"No column {', '.join(missing)} in {key}. Columns: {', '.join(table.column_names)}"
@@ -325,8 +407,8 @@ def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | 
     if len(df) > MAX_ROWS:
         return f"That is {len(df):,} rows, more than {MAX_ROWS:,}. Add filters."
     _save(ws, name, df.reset_index(drop=True))
-    ws.step("load_file", args, True, {"rows": len(df)})
-    out = _summary(df, name)
+    ws.step("load_file", args, True, {"rows": len(df), **({"held_back_from": cut.isoformat()} if cut else {})})
+    out = _summary(df, name) + (f"\n{_left_out(cut)}" if cut else "")
     ws.printed.append(out)
     return out
 
@@ -665,7 +747,8 @@ def make_agent(model, rules: list[str] | None = None):
     return agent
 
 
-def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = None, model=None) -> dict:
+def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = None, model=None,
+        held: list[dict] | None = None) -> dict:
     """Answer the last user message. Returns {"ok", "text" or "error", "steps", "model"}."""
     if not messages or messages[-1]["role"] != "user":
         return {"ok": False, "error": "Type a question first.", "steps": []}
@@ -674,7 +757,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         if model is None:
             return {"ok": False, "error": "No model key reached the engine. Set GEMINI_API_KEY or GROQ_API_KEY on the web project.", "steps": []}
     folder = Path(tempfile.mkdtemp(prefix="agent-"))
-    ws = Workspace(folder, asked=messages[-1]["content"])
+    ws = Workspace(folder, asked=messages[-1]["content"], held=held or [])
     t0 = time.monotonic()
     try:
         from pydantic_ai.usage import UsageLimits

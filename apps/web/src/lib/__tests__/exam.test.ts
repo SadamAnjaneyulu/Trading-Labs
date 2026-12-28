@@ -11,6 +11,12 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 vi.mock("@/lib/codeRunner", () => ({ runPythonJobs: (...a: unknown[]) => h.jobs(...a) }));
 vi.mock("@/lib/bulk", () => ({}));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
+// The chat agent's read left Nifty no unseen days (tested below on the real list). The exam itself is tested on the
+// list without it, so that it has days to open.
+vi.mock("../research/studies", async (original) => {
+  const real = await original<typeof import("../research/studies")>();
+  return { STUDIES: real.STUDIES.filter((s) => !s.what.startsWith("Read by the site's chat agent")) };
+});
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -74,13 +80,20 @@ beforeEach(() => {
   h.engine.exam = vi.fn(async (b) => ({ first: b.first, last: b.last, sessions: weekdays(b.first, b.last).length, status: verdict, checks: [], note: null, metrics, market: null, trades: [TRADE] }));
 });
 
-const FRESH = { first: "2024-11-18", last: "2025-07-09" };
-const TRADE = { session: "2024-11-19", entry: "2024-11-19T04:00:00+00:00", exit: "2024-11-19T05:00:00+00:00", pnl: 300, mae: -90, mfe: 330, carried: false };
+const FRESH = { first: "2025-01-01", last: "2025-07-09" };   // the put selling study showed 18 Nov to 31 Dec 2024
+const TRADE = { session: "2025-01-02", entry: "2025-01-02T04:00:00+00:00", exit: "2025-01-02T05:00:00+00:00", pnl: 300, mae: -90, mfe: 330, carried: false };
 
 describe("the days nobody has seen", () => {
-  it("leaves Nifty one stretch, 18 Nov 2024 to 9 Jul 2025, and the few days after the last run", async () => {
+  it("leaves Nifty 15 Nov 2024, then 1 Jan to 9 Jul 2025, and the few days after the last run", async () => {
     const left = daysLeft(await allSeen("u"), { market: "nse", symbol: "NIFTY", rule: "gap" }, "2024-11-15", "2026-12-23", false).left;
-    expect(left).toEqual([{ first: "2024-11-15", last: "2025-07-09" }, { first: "2026-12-23", last: "2026-12-23" }]);
+    expect(left).toEqual([{ first: "2024-11-15", last: "2024-11-17" }, FRESH, { first: "2026-12-23", last: "2026-12-23" }]);
+  });
+
+  it("has no Nifty day left once the chat agent's read is counted: none until days after 24 Dec 2026", async () => {
+    const real = await vi.importActual<typeof import("../research/studies")>("../research/studies");
+    const seen = seenList([], [], real.STUDIES);
+    const left = daysLeft(seen, { market: "nse", symbol: "NIFTY", rule: "gap" }, "2024-11-18", "2027-01-08", false).left;
+    expect(left).toEqual([{ first: "2026-12-25", last: "2027-01-08" }]);
   });
 
   it("leaves a band fade none there, because the wrong-rule runs on Bank Nifty and Sensex showed those days", async () => {
@@ -127,11 +140,11 @@ describe("the days nobody has seen", () => {
 });
 
 describe("the final exam", () => {
-  const sit = (o: object = {}) => sitExam("u", { runId: "ready", first: "2024-11-15", last: "2025-07-09", different: false, ...o });
+  const sit = (o: object = {}) => sitExam("u", { runId: "ready", first: "2025-01-01", last: "2025-07-09", different: false, ...o });
 
   it("shows what fits before any result, and reads no price for it", async () => {
     const c = await examChoices("u", "ready", false);
-    expect(c.unseen).toMatchObject([{ first: "2024-11-15", last: "2025-07-09" }]);
+    expect(c.unseen).toMatchObject([FRESH]);
     expect(c.looks).toEqual([]);
     expect(c.waits.map((w) => w.days)).toEqual([63, 126, 252, 378]);
     expect(h.engine.exam).not.toHaveBeenCalled();
@@ -147,11 +160,11 @@ describe("the final exam", () => {
   it("keeps the result, marks the days as seen and fills the out of sample gate", async () => {
     const id = await sit();
     const r = runs.find((x) => x.id === id);
-    expect(r).toMatchObject({ combinations: 0, dataset: { of: "ready", exam_of: "ready" }, summary: { exam: { source: "unseen", first: "2024-11-15", last: "2025-07-09" }, opened_held_back: true, seen_before: 0 } });
+    expect(r).toMatchObject({ combinations: 0, dataset: { of: "ready", exam_of: "ready" }, summary: { exam: { source: "unseen", ...FRESH }, opened_held_back: true, seen_before: 0 } });
     expect(r.summary.is_idea).toBeUndefined();
     expect(r.summary.steps[5].status).toBe("pass");
     expect(exams).toMatchObject([{ source: "unseen", status: "pass", resultId: id }]);
-    expect(looks).toMatchObject([{ series: "nse/NIFTY/1m", oosFirst: at("2024-11-15"), oosLast: at("2025-07-09"), rule: "gap" }]);
+    expect(looks).toMatchObject([{ series: "nse/NIFTY/1m", oosFirst: at("2025-01-01"), oosLast: at("2025-07-09"), rule: "gap" }]);
     expect(evidenceFromRun(r)).toMatchObject({ validation: { oos: "untouched" } });
     // The next idea finds those days gone.
     runs.push(run("later", "ma_cross", "NIFTY", { passed: 5 }));
@@ -198,7 +211,7 @@ describe("the final exam", () => {
     runs.push(run("bf", "band_fade", "NIFTY", { passed: 5, params: { mult: 2 } }));
     const c = await examChoices("u", "bf", false);
     expect(c.unseen).toEqual([]);
-    expect(c.looks).toMatchObject([{ first: "2025-07-10", last: "2026-12-22" }]);
+    expect(c.looks).toMatchObject([{ first: "2024-11-18", last: "2024-12-31" }, { first: "2025-07-10", last: "2026-12-22" }]);
     const id = await sitExam("u", { runId: "bf", first: "2025-07-10", last: "2026-12-22", different: false });
     const r = runs.find((x) => x.id === id);
     expect(r.summary.steps[5]).toMatchObject({ status: "contaminated" });
@@ -261,8 +274,8 @@ it("keeps deleted runs and their labels on the list", () => {
 describe("the trades of an exam", () => {
   it("are kept with the exam, at one contract, for Prop sim", async () => {
     (runs.at(-1)!.summary as any).execution.contracts = 3;
-    await sitExam("u", { runId: "ready", first: "2024-11-15", last: "2025-07-09", different: false });
-    expect(exams[0].trades).toEqual({ bar: 5, rows: [{ session: "2024-11-19", entry: TRADE.entry, exit: TRADE.exit, pnl: 100, mae: -30, mfe: 110 }] });
+    await sitExam("u", { runId: "ready", first: "2025-01-01", last: "2025-07-09", different: false });
+    expect(exams[0].trades).toEqual({ bar: 5, rows: [{ session: "2025-01-02", entry: TRADE.entry, exit: TRADE.exit, pnl: 100, mae: -30, mfe: 110 }] });
     expect(JSON.stringify(runs.at(-1)!.summary)).not.toContain(TRADE.entry);
   });
 });

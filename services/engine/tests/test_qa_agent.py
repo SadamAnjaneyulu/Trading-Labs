@@ -1,6 +1,7 @@
 """The research chat agent: its code check, its child process and its tools, with a scripted model (no network)."""
 import time
 import json
+from datetime import date, datetime, timezone
 
 import numpy as np
 import pandas as pd
@@ -294,3 +295,45 @@ def test_a_short_rest_is_waited_out(monkeypatch):
     m = qa_agent._pooled(FunctionModel(lambda msgs, info: ModelResponse(parts=[TextPart("ok")])), "a")
     r = aio.run(m.request([ModelRequest(parts=[UserPromptPart("q")])], None, ModelRequestParameters()))
     assert r.parts[0].content == "ok" and slept and 0 < slept[0] <= 5
+
+
+HELD = [{"market": "nse", "symbol": "NIFTY", "start": "2025-01-03"},
+        {"market": "nse", "symbol": "*", "start": "2025-01-02", "but_not": ["NIFTY"]},
+        {"market": "nse", "symbol": "NIFTY_FUT_", "start": "2025-01-03", "dated": True}]
+
+
+def test_held_back_bars_are_never_loaded(ws):
+    ws.held = HELD
+    out = qa_agent.tool_load_bars(ws, "n", "nse", "NIFTY")
+    assert "held back" in out and "2025-01-03" in out
+    df = pd.read_parquet(ws.folder / "n.parquet")
+    assert len(df) == 4 and str(df.session_date.max()) == "2025-01-02"
+    assert ws.steps[-1]["result"]["held_back_from"] == "2025-01-03"
+    assert "Every NIFTY bar asked for is held back" in qa_agent.tool_load_bars(ws, "m", "nse", "NIFTY", start="2025-01-03")
+
+
+def test_held_from_matches_shares_and_every_expiry(tmp_path):
+    w = qa_agent.Workspace(tmp_path, held=HELD)
+    assert qa_agent.held_from(w, "nse", "RELIANCE").isoformat() == "2025-01-02"
+    assert qa_agent.held_from(w, "nse", "NIFTY").isoformat() == "2025-01-03"
+    assert qa_agent.held_from(w, "nse", "NIFTY_FUT_2026-12-31").isoformat() == "2025-01-03"
+    assert qa_agent.held_from(w, "cme", "NQ") is None
+
+
+def test_held_back_rows_of_stored_files_are_left_out(tmp_path):
+    import pyarrow as pa
+    days = [date(2025, 1, 2), date(2025, 1, 3)]
+    w = qa_agent.Workspace(tmp_path, held=HELD)
+    many = pa.table({"session_date": pa.array(days * 2), "symbol": ["NIFTY", "NIFTY", "RELIANCE", "RELIANCE"]})
+    out, cut = qa_agent._open_rows(w, many, "nse")
+    assert out.to_pylist() == [{"session_date": days[0], "symbol": "NIFTY"}] and cut.isoformat() == "2025-01-02"
+    stamps = pa.array([datetime(2025, 1, 2, 4, tzinfo=timezone.utc), datetime(2025, 1, 3, 4, tzinfo=timezone.utc)],
+                      pa.timestamp("us", tz="UTC"))
+    out, cut = qa_agent._open_rows(w, pa.table({"ts": stamps}), "nse", "NIFTY")
+    assert out.num_rows == 1 and cut.isoformat() == "2025-01-03"
+    assert qa_agent._open_rows(w, pa.table({"x": [1]}), "nse", "NIFTY")[0].num_rows == 0
+
+
+def test_a_file_key_cannot_be_respelled_to_skip_the_held_days(ws):
+    ws.held = HELD
+    assert "key must start with" in qa_agent.tool_load_file(ws, "o", "options//market=nse/underlying=NIFTY/expiry=2025-01-09/data.parquet")
