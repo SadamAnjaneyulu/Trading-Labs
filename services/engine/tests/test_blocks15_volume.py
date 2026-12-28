@@ -86,6 +86,12 @@ def test_days_from_the_held_back_date_are_never_fitted():
     np.testing.assert_allclose(a[~after], b[~after])
 
 
+def test_one_column_is_compared_on_its_days_only():
+    loss = np.array([[1.0], [np.nan], [3.0]])
+    out = study.compare(loss, loss / 2)
+    assert out["days"] == 2 and out["gain"] == 1.0
+
+
 def write(lake, market, symbol, dates, close, volume):
     """5 minute bars stored as the minute series: the study buckets by the clock."""
     n, S = close.shape
@@ -115,6 +121,8 @@ def test_the_whole_run_reads_the_lake_and_answers(tmp_path, monkeypatch):
             write(lake, market, f"{symbol}_FUT_{expiry}", dates, g.c, volume / 2)
     vix = 15 * np.exp(np.random.default_rng(1).normal(0, 0.01, (len(dates), 75)))
     write(lake, "nse", "INDIAVIX", dates, vix, np.zeros_like(vix))
+    closes, bars = study.vix_data(lake, "2025-09-01")
+    assert max(closes) == bars.dates[-1] == date(2025, 8, 29)          # later days get their own VIX, not the last old one
     out = study.run(lake, True)
     assert set(out["verdict"]) == {"volume", "live_vix"}
     assert out["NIFTY"]["left_out_days"] <= 25 and out["NIFTY"]["days"] > 100

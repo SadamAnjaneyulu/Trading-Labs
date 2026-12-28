@@ -13,13 +13,14 @@ from dataclasses import replace
 from datetime import date
 
 import numpy as np
+import pyarrow as pa
 
 from . import blocks15 as bk
 from . import day_study as ds
 from . import next15_markets as m
 from .lake import Lake
 from .nextday import qlike
-from .vol_study import _clean
+from .vol_study import HOURS, _clean
 
 BELL = {0.70: 1.036, 0.80: 1.282, 0.90: 1.645}          # what a random walk with a known size would use
 MODELS = ("usual", "line", "sv")
@@ -60,6 +61,15 @@ def measure(spec: m.Spec, g: m.Grid, vix_by_day: dict | None, known: np.ndarray,
     return out
 
 
+def vix_data(lake: Lake, end: str) -> tuple[dict[date, float], ds.Days]:
+    """India VIX at each close, and its 5 minute bars, for sessions before `end`. ds.vix_closes stops at the held
+    back date, so days after it need this: without it every later day is given the last VIX before that date."""
+    t = lake.read_bars("nse", "INDIAVIX", "1m", m.MARKETS["NIFTY"].first, end, hours=HOURS)
+    t = t.filter(pa.array([d < date.fromisoformat(end) for d in t["session_date"].to_pylist()], pa.bool_()))
+    closes = {d: float(v) for d, v in zip(t["session_date"].to_pylist(), t["close"].to_pylist())}   # last bar wins
+    return closes, ds.to_days(t)
+
+
 def run(lake: Lake) -> dict:
     vix = ds.vix_closes(lake)[0]
     out = {}
@@ -75,7 +85,7 @@ def run(lake: Lake) -> dict:
     g = m.load(lake, spec)
     known = np.array([d < date.fromisoformat(m.MARKETS["NIFTY"].end) for d in g.dates])
     later = np.array([d >= date(2025, 7, 10) for d in g.dates])
-    out["nifty_later"] = measure(spec, g, vix, known, {"days": later})
+    out["nifty_later"] = measure(spec, g, vix_data(lake, spec.end)[0], known, {"days": later})
     print(f"BLOCKS nifty_later: {json.dumps(_clean(out['nifty_later']))}", flush=True)
     return out
 

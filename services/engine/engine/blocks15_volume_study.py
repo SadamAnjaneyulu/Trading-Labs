@@ -18,6 +18,7 @@ import pyarrow as pa
 from . import blocks15 as bk
 from . import day_study as ds
 from . import next15_markets as m
+from .blocks15_study import vix_data
 from .desk15_study import closes_on
 from .lake import Lake
 from .nextday import qlike
@@ -64,14 +65,6 @@ def futures_volume(lake: Lake, spec: m.Spec, dates: list) -> np.ndarray:
     return traded_days(out)
 
 
-def vix_data(lake: Lake, end: str) -> tuple[dict[date, float], ds.Days]:
-    """India VIX at each close, and its 5 minute bars, for sessions before `end`."""
-    t = lake.read_bars("nse", "INDIAVIX", "1m", m.MARKETS["NIFTY"].first, end, hours=HOURS)
-    t = t.filter(pa.array([d < date.fromisoformat(end) for d in t["session_date"].to_pylist()], pa.bool_()))
-    closes = {d: float(v) for d, v in zip(t["session_date"].to_pylist(), t["close"].to_pylist())}
-    return closes, ds.to_days(t)
-
-
 # ------------------------------------------------------------------ inputs
 def volume_inputs(spec: m.Spec, volume: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """(days x times x 2, days x 1): the last 15 minutes and the day so far against usual, and, for the first block,
@@ -116,7 +109,7 @@ def models(x: dict, V: np.ndarray, Y: np.ndarray, vix: np.ndarray | None) -> tup
 def compare(reference: np.ndarray, mine: np.ndarray) -> dict:
     """reference and mine are losses, days x blocks, NaN where either has none."""
     at = np.isfinite(reference) & np.isfinite(mine)
-    days = at.sum(axis=1) >= reference.shape[1] // 2
+    days = at.sum(axis=1) >= max(1, reference.shape[1] // 2)
     if not days.any():
         return {"days": 0}
     at = at & days[:, None]
