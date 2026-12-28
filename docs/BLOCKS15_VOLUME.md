@@ -36,6 +36,9 @@ Only volume: no open interest, basis or signed flow. "Usual" is the mean of the 
   studies, so a pass here is not clean proof.
 - Second check: Nifty, 10 July 2025 to 22 December 2026, fitted only on days before 18 November 2024. Already read by
   other studies, never with futures volume.
+  [BLOCKS15.md](BLOCKS15.md)'s figures for these days were counted with India VIX stopped at 14 November 2024
+  (`blocks15_study.py` read VIX only up to the held back date; the live panel reads each day's VIX). This run uses
+  each day's VIX, as live, and prints the old way beside it.
 - **Not read:** Nifty 18 November 2024 to 9 July 2025, Bank Nifty and Sensex from 18 November 2024. Their futures
   volume and prices are never fitted or counted.
 
