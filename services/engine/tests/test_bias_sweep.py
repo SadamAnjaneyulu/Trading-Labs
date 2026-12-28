@@ -107,3 +107,6 @@ def test_report_lists_the_rows_above_the_bar():
     text = bias.report(table, {"X": found})
     assert "ROWS ABOVE SHARPE 1 AFTER COSTS: 6 of 6" in text
     assert "X|s|5|09:15-09:20|All|10|100.0|nan|" in text and "|15.00|0.00|1.00" in text
+    wide = bias.week(table)
+    assert len(wide) == 1 and list(wide.columns[4:]) == list(bias.VIEWS)
+    assert bias.week_text(wide).splitlines()[2].startswith("w|X|s|5|09:15-09:20|")

@@ -336,6 +336,22 @@ def report(table: pd.DataFrame, found: dict) -> str:
     return "\n".join(lines)
 
 
+def week(table: pd.DataFrame) -> pd.DataFrame:
+    """Sharpe on all days and on each weekday, one row for every setup that passes on any of them."""
+    setup = ["symbol", "strategy", "minutes", "window"]
+    wide = table.pivot(index=setup, columns="day", values="sharpe")[list(VIEWS)]
+    return wide[(wide > BAR).any(axis=1)].sort_values(["symbol", "All days"], ascending=[True, False]).reset_index()
+
+
+def week_text(wide: pd.DataFrame) -> str:
+    lines = [f"WEEK SHARPE: {len(wide)} setups", "w|symbol|strategy|min|window|" + "|".join(v[:3] for v in VIEWS)]
+    for r in wide.itertuples(index=False):
+        symbol, strategy, minutes, window, *sharpes = r
+        lines.append(f"w|{symbol}|{strategy}|{minutes}|{window}|"
+                     + "|".join("" if pd.isna(v) else f"{v:.2f}" for v in sharpes))
+    return "\n".join(lines)
+
+
 def main(out_dir: str) -> None:
     lake = Lake.from_env()
     os.makedirs(out_dir, exist_ok=True)
@@ -352,7 +368,10 @@ def main(out_dir: str) -> None:
         os.path.join(out_dir, "bias_above_1.csv"), index=False, float_format="%.4f")
     with open(os.path.join(out_dir, "bias_summary.json"), "w") as f:
         json.dump(found, f, indent=1)
+    wide = week(table)
+    wide.to_csv(os.path.join(out_dir, "bias_week_sharpe.csv"), index=False, float_format="%.4f")
     print(report(table, found))
+    print(week_text(wide))
 
 
 if __name__ == "__main__":
