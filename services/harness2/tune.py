@@ -56,15 +56,17 @@ def split(n: int) -> tuple[list[int], list[int]]:
     return [i for i in range(n) if i % 3 != 2], [i for i in range(n) if i % 3 == 2]
 
 
-def check_prompt(base: str, new: str) -> None:
+def check_prompt(base: str, new: str, protected: tuple = PROTECTED, keep: str = "") -> None:
     """Raise if a proposed prompt may not be used: too long, a safety rule gone, or results written into it."""
     if not new.strip():
         raise ValueError("the system prompt is empty")
     if len(new) > len(base):
         raise ValueError(f"the system prompt grew from {len(base)} to {len(new)} characters; keep it no longer")
-    lost = [line for line in base.splitlines() if any(k in line for k in PROTECTED) and line not in new.splitlines()]
+    lost = [line for line in base.splitlines() if any(k in line for k in protected) and line not in new.splitlines()]
     if lost:
         raise ValueError(f"keep these lines word for word: {lost}")
+    if keep and keep not in new:
+        raise ValueError("keep the list of stored data word for word")
     told = [line for line in new.splitlines() if line not in base.splitlines() and RESULTS.search(line)]
     if told:
         raise ValueError(f"the prompt may not speak of results: {told}")
@@ -79,7 +81,8 @@ class AgentAdapter:
         channel = ChannelSpec("opencode", "api/direct")
         self.spec = BenchSpec(
             name="agent", runs_root=root / "runs", install_mode="workspace_config",
-            prompts=BenchPrompts(work="turn a trader's request into the right tool call, asking only when a needed part is missing"),
+            prompts=BenchPrompts(work=info.get("work") or
+                                 "turn a trader's request into the right tool call, asking only when a needed part is missing"),
             channels={"proposer": channel, "selector": channel},
         )
         self.base = {PROMPT: info["system"]}
@@ -97,7 +100,8 @@ class AgentAdapter:
         extra = [k for k, v in harness.items() if k != PROMPT and v.strip()]
         if extra:
             raise ValueError(f"only {PROMPT} is used by this agent; remove {extra}")
-        check_prompt(self.info["system"], harness.get(PROMPT, ""))
+        check_prompt(self.info["system"], harness.get(PROMPT, ""), self.info.get("protected", PROTECTED),
+                     self.info.get("keep", ""))
 
     def execute(self, task_id: str, harness_dir: Path | None, run_id: str, *, timeout: int | None = None) -> Path:
         system = (harness_dir / PROMPT).read_text(encoding="utf-8") if harness_dir else self.info["system"]
@@ -246,18 +250,59 @@ def tune(info: dict, run_cases, ask, provider: str, root: Path, case: int | None
     return {**report, "why": why, "errors": result.errors}
 
 
+# The chat agent (services/engine/engine/qa_agent.py), judged by the fixed test in eval/agent_eval.py.
+CHAT_PROTECTED = ("Every number comes from code", "If two readings", "held back", "cost", "never write that code",
+                  "Never drop")
+
+
+def chat_agent(provider: str, pause: float = 15) -> tuple[dict, object]:
+    """info and run_cases for the chat agent. The editor sees which tools ran and the reply with its numbers
+    hidden, so no result reaches the model that rewrites the prompt."""
+    sys.path.insert(0, str(HERE.parent.parent / "eval"))
+    import agent_eval
+
+    qa_agent, questions, keys = agent_eval.prepare(str(HERE.parent / "engine"), provider)
+    info = {
+        "system": qa_agent.INSTRUCTIONS, "keep": qa_agent.CATALOG, "protected": CHAT_PROTECTED,
+        "work": "answer a trader's market data question from code that ran, using the tested tools where they fit",
+        "cases": [{"name": q["name"], "chat": "\n".join(f'{m["role"]}: {m["content"]}' for m in q["chat"])}
+                  for q in questions],
+        "geminiModel": "gemini-3.8-flash",
+    }
+
+    def run_cases(indices, system, _provider):
+        qa_agent.INSTRUCTIONS = system
+        out = []
+        for i in indices:
+            r = agent_eval.run_one(qa_agent, questions[i], keys)
+            if "error" in r:
+                out.append({"index": i, "error": r["error"]})
+            else:
+                out.append({"index": i, "passed": r["passed"], "content": re.sub(r"\d+(?:[.,]\d+)*%?", "#", r["text"]),
+                            "calls": agent_eval.chosen(r["steps"])})
+            time.sleep(pause)
+        return out
+
+    return info, run_cases
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--agent", choices=("chat", "desk"), default="chat",
+                    help="chat: the research chat agent; desk: the older test card agent")
     ap.add_argument("--provider", default="gemini_lite", help="agent model to tune for")
     ap.add_argument("--editor-model", help="Gemini model that rewrites the prompt")
     ap.add_argument("--case", type=int, help="question number; default: the first failing one")
     ap.add_argument("--out", default="harness2-report.json")
     args = ap.parse_args()
 
-    info = node_job({})
+    if args.agent == "chat":
+        info, run_cases = chat_agent(args.provider)
+    else:
+        info = node_job({})
 
-    def run_cases(indices, system, provider):
-        return node_job({"cases": indices, "system": system, "provider": provider})["results"]
+        def run_cases(indices, system, provider):
+            return node_job({"cases": indices, "system": system, "provider": provider})["results"]
 
     model = args.editor_model or info["geminiModel"]
     with tempfile.TemporaryDirectory() as tmp:

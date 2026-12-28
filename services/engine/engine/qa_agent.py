@@ -23,7 +23,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import io
@@ -35,6 +35,8 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from . import pysandbox
 from .lake import Lake, LakeError, TIMEFRAMES
 
+# Rule 11 of the instructions is cut down from ponytail (github.com/DietrichGebert/ponytail), MIT licence,
+# Copyright (c) 2026 DietrichGebert.
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 FILE_PREFIXES = ("nse/participant/", "nse/fo_index/", "nse/equity/", "options/")
 MAX_ROWS = 2_500_000
@@ -82,7 +84,9 @@ How to answer:
    Any test that opens at one time of day and closes at another, for the index or an option, uses
    backtest_intraday, and a test of many time windows uses backtest_windows: they hold the tested trade and metric
    code, so never write that code yourself. As soon as one of them answers the question, reply with its table as
-   it is, every row, and its header in the Data line; do not check it with more code or run it again. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
+   it is, every row; do not check it with more code or run it again. The desk adds the table and its "What I
+   ran" line to your answer itself, so never retype them. Option trades carry the desk's costs unless the user
+   asks for none (cost_points 0) or names their own. Option code you write yourself has no costs: say so. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
    metrics(trades, sessions), the same tested function, as the tool's output shows. Ask the user before you give a return on capital when they
    name no capital: the tools give % of the index value of one unit.
    Other option work over many days uses load_option_prices. Work every metric from the profit or loss in index
@@ -103,6 +107,9 @@ How to answer:
    collections and similar. It reads loaded data with data("name"); print what you need.
 
 10. Days held back for the final exam are never loaded. When a tool says so, say which days were left out.
+11. Write the least code that answers: first a tested tool or metrics(); else a pandas or numpy built-in; else the
+    shortest plain code. No classes and no options nobody asked for; print only what the answer needs. Never drop
+    a check on the data.
 
 {CATALOG}
 """
@@ -382,7 +389,7 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
 
 
 def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: str, rights: list[str], side: str,
-            wins, start: str, end: str, weekdays, strike_offset: int, cost_points: float, by: list[str],
+            wins, start: str, end: str, weekdays, strike_offset: int, cost_points: float | None, by: list[str],
             capital: float | None, lot_size: float | None, args: dict) -> str:
     from . import agent_backtest as bt
     if not NAME.match(name):
@@ -396,12 +403,24 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
         return "by may hold window, right, year and weekday"
     market = "bse" if underlying.upper() in ("SENSEX", "BANKEX") else "nse"
     try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        return "start and end must be dates like 2024-01-31"
+    cut = held_from(ws, market, underlying)
+    if cut and last >= cut:
+        if first >= cut:
+            ws.step(tool, args, False, error="held back")
+            return f"Every {underlying.upper()} day asked for is held back. {_left_out(cut)}"
+        end = (cut - timedelta(days=1)).isoformat()
+    else:
+        cut = None
+    try:
         if instrument == "index":
             trades, sessions, missing = bt.index_trades(ws.get_lake(), market, underlying.upper(), start, end, wins, side,
                                                         weekdays, cost_points)
         else:
             trades, sessions, missing = bt.option_trades(ws.get_lake(), market, underlying.upper(), start, end, wins,
-                                                         rights, side, weekdays, strike_offset, cost_points)
+                                                         rights, side, weekdays, strike_offset, cost_points, lot_size)
     except (bt.BacktestError, LakeError) as e:
         ws.step(tool, args, False, error=str(e))
         return f"Could not run: {e}"
@@ -413,13 +432,30 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
     _save(ws, f"{name}_sessions", pd.DataFrame({"day": sessions}))
     base = (f"a capital of {capital:,.0f} for {lot_size:g} units" if capital and lot_size
             else "the index value at entry, one unit")
-    head = (f"{side.capitalize()} {', '.join('call' if r == 'C' else 'put' for r in rights) if instrument == 'option' else 'the index'}"
-            f" {underlying.upper()}, {start} to {end}, {len(sessions)} trading sessions"
-            + (f", weekdays {', '.join(weekdays)}" if weekdays else "")
-            + (f", strike {strike_offset:+d} from at the money" if instrument == "option" and strike_offset else "")
-            + f". Costs {cost_points:g} points a trade. Return and drawdown are % of {base}, no compounding; "
-            f"Sharpe uses every session (0 without a trade). {missing} wanted trades had no bar and were left out.")
-    out = head + "\n\n" + bt.markdown(tab, by) + f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
+    # Written from the settings the tool actually ran, so a misread question shows.
+    if instrument == "option":
+        strike = f"the strike {strike_offset:+d} from at the money" if strike_offset else "at the money"
+        legs = " and ".join("call" if r == "C" else "put" for r in rights)
+        what = f"{side} {underlying.upper()} {strike} {legs} (nearest expiry)"
+    else:
+        what = f"{side} the {underlying.upper()} index"
+    step = wins[0][1] - wins[0][0]
+    when = (f"every {step} minute window from {bt.label(wins[0][0])} to {bt.label(wins[-1][1])}, each on its own"
+            if len(wins) > 1 else f"in at {bt.label(wins[0][0])}, out at {bt.label(wins[0][1])} India time")
+    if instrument == "option" and cost_points is None:
+        lot = lot_size or bt.LOT[underlying.upper()]
+        costs = (f"Costs: {bt.SLIPPAGE_POINTS:g} point slippage on each order and published charges (today's rates, "
+                 f"brokerage on a lot of {lot:g}).")
+    elif cost_points:
+        costs = f"Costs: {cost_points:g} points a trade."
+    else:
+        costs = "No costs."
+    charged = bool(cost_points) or (instrument == "option" and cost_points is None)
+    head = (f"What I ran: {what}, {when}. {start} to {end}, {len(sessions)} trading sessions"
+            + (f", only {', '.join(weekdays)}" if weekdays else "") + f". {costs} "
+            f"Return and drawdown are % of {base}, no compounding; Sharpe uses every session (0 without a trade). "
+            f"{missing} wanted trades had no bar and were left out." + (f" Days from {cut.isoformat()} are held back for the final exam and were left out." if cut else ""))
+    out = head + "\n\n" + bt.markdown(tab, by, charged) + f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
     ws.step(tool, args, True, {"trades": int(len(trades)), "rows": int(len(tab)), "missing": int(missing), "output": out})
     ws.printed.append(out)
     return out
@@ -427,7 +463,7 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
 
 def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument: str, side: str, entry: str,
                            exit: str, start: str, end: str, rights: list[str] | None = None,
-                           weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                           weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float | None = None,
                            by: list[str] | None = None, capital: float | None = None,
                            lot_size: float | None = None) -> str:
     args = {k: v for k, v in locals().items() if k != "ws"}
@@ -445,7 +481,7 @@ def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument
 
 def tool_backtest_windows(ws: Workspace, name: str, underlying: str, instrument: str, side: str, first: str,
                           last: str, step_minutes: int, start: str, end: str, rights: list[str] | None = None,
-                          weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                          weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float | None = None,
                           capital: float | None = None, lot_size: float | None = None) -> str:
     args = {k: v for k, v in locals().items() if k != "ws"}
     from . import agent_backtest as bt
@@ -828,7 +864,8 @@ def make_agent(model, rules: list[str] | None = None):
     @agent.tool
     def backtest_intraday(ctx: RunContext[Workspace], name: str, underlying: str, instrument: str, side: str,
                           entry: str, exit: str, start: str, end: str, rights: list[str] | None = None,
-                          weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
+                          weekdays: list[str] | None = None, strike_offset: int = 0,
+                          cost_points: float | None = None,
                           by: list[str] | None = None, capital: float | None = None,
                           lot_size: float | None = None) -> str:
         """Backtest one intraday trade a day, with fixed tested code, and return the metrics table: trades, win
@@ -847,7 +884,8 @@ def make_agent(model, rules: list[str] | None = None):
             rights: for options, ["P"] for puts, ["C"] for calls, both for both shown apart
             weekdays: only these days, such as ["Tuesday", "Thursday"]; none for every day
             strike_offset: listed strikes away from at the money, + up, - down; 0 is at the money
-            cost_points: costs per trade in points, 0 unless the user gives them
+            cost_points: leave empty: options then carry the desk's costs. A number is a flat cost a trade in
+                points; 0 only when the user asks for no costs
             by: split the table by year and or weekday
             capital: rupees behind each trade, only when the user gives it, with lot_size
             lot_size: units per lot, only when the user gives it
@@ -859,7 +897,7 @@ def make_agent(model, rules: list[str] | None = None):
     def backtest_windows(ctx: RunContext[Workspace], name: str, underlying: str, instrument: str, side: str,
                          first: str, last: str, step_minutes: int, start: str, end: str,
                          rights: list[str] | None = None, weekdays: list[str] | None = None,
-                         strike_offset: int = 0, cost_points: float = 0.0, capital: float | None = None,
+                         strike_offset: int = 0, cost_points: float | None = None, capital: float | None = None,
                          lot_size: float | None = None) -> str:
         """Backtest every time window of a day separately, such as 09:15 to 09:30, 09:30 to 09:45 ... up to 15:30:
         open at the start of each window and close at its end, a new at the money strike each time. Returns the
@@ -878,7 +916,8 @@ def make_agent(model, rules: list[str] | None = None):
             rights: for options, ["P"], ["C"] or both, each shown apart
             weekdays: only these days; none for every day
             strike_offset: listed strikes away from at the money; 0 is at the money
-            cost_points: costs per trade in points, 0 unless the user gives them
+            cost_points: leave empty: options then carry the desk's costs. A number is a flat cost a trade in
+                points; 0 only when the user asks for no costs
             capital: rupees behind each trade, only when the user gives it, with lot_size
             lot_size: units per lot, only when the user gives it
         """
@@ -894,11 +933,23 @@ def make_agent(model, rules: list[str] | None = None):
     return agent
 
 
-def _last_backtest(ws: Workspace) -> str | None:
-    for st in reversed(ws.steps):
-        if st["tool"] in ("backtest_windows", "backtest_intraday") and st["ok"]:
-            return (st.get("result") or {}).get("output")
-    return None
+_BACKTESTS = ("backtest_windows", "backtest_intraday")
+
+
+def with_tested_tables(text: str, steps: list[dict]) -> str:
+    """The answer with every tested table and its "What I ran" line exactly as the tool printed them. A model can
+    drop, retype or swap rows of a table and still pass the number check, so its own tables are taken out. When it
+    ran more code after the last backtest (to filter or sort the trades) its answer stands, with the lines added."""
+    ran = [i for i, st in enumerate(steps) if st["tool"] in _BACKTESTS and st["ok"]]
+    if not ran:
+        return text
+    outs = list(dict.fromkeys(steps[i]["result"]["output"].rsplit("\n\nTrades saved", 1)[0] for i in ran))
+    if any(st["tool"] == "run_python" and st["ok"] for st in steps[ran[-1]:]):
+        extra = [o.split("\n\n")[0] for o in outs]
+    else:
+        text = re.sub(r"\n{3,}", "\n\n", "\n".join(x for x in text.splitlines() if not x.lstrip().startswith("|")))
+        extra = outs
+    return "\n\n".join([text.strip()] + [x for x in extra if x not in text]).strip()
 
 
 def _last_result(ws: Workspace) -> str | None:
@@ -956,11 +1007,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
             p = "gemini" if p and p.startswith("gemini_3") else p
             if p and p not in used_all:
                 used_all.append(p)
-        text = str(res.output).strip()
-        table = _last_backtest(ws)
-        if table and table.split("\n\n")[1].split("\n")[0] not in text:
-            # A weak model can drop or retype the tested table: give it exactly as the tool printed it.
-            text = (text + "\n\n" if text else "") + table.rsplit("\n\nTrades saved", 1)[0]
+        text = with_tested_tables(str(res.output).strip(), ws.steps)
         return {"ok": True, "text": text, "steps": ws.steps, "model": used, "provider": provider,
                 "providers": used_all or ([provider] if provider else []),
                 "seconds": round(time.monotonic() - t0, 1)}
