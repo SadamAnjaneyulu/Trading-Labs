@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import re
 import shutil
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -251,10 +252,18 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
         raw = lake.store.get(f"{prefix}{e.isoformat()}/data.parquet")
         if raw is None:
             return []
-        t = pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "close", "volume"]).to_pandas()
+        import pyarrow as pa
+        import pyarrow.compute as pc
+        tab = pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "close", "volume"])
+        del raw
+        # Keep only the wanted minutes before anything is turned into pandas: a file holds over a million bars.
+        secs = pc.cast(pc.cast(tab["ts"], pa.timestamp("s", tz="UTC")), pa.int64())
+        want = pa.array([int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp()) + m * 60
+                         for d in by_exp[e] for m in mins], pa.int64())
+        t = tab.filter(pc.is_in(secs, value_set=want)).to_pandas()
+        del tab
         t["day"] = t["ts"].dt.date
         t["min"] = t["ts"].dt.hour * 60 + t["ts"].dt.minute
-        t = t[t["day"].isin(by_exp[e]) & t["min"].isin(mins)]
         out = []
         for d, g in t.groupby("day"):
             at = g[g["min"] == mins[0]]
@@ -275,7 +284,7 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
 
     from concurrent.futures import ThreadPoolExecutor
     rows: list[dict] = []
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(6) as pool:
         for part in pool.map(one, sorted(by_exp)):
             rows.extend(part)
     if not rows:
@@ -453,12 +462,17 @@ def _pooled(model, name: str):
                 await asyncio.sleep(left)        # a per minute limit: worth the wait for a stronger model
             elif left > 0 and any(RESTING.get(o, 0) <= time.time() for o in POOL_ORDER):
                 raise ModelAPIError(model_name=name, message=f"resting for {left:.0f}s after its limit")
+            t = time.monotonic()
             try:
-                return await super().request(prepare(messages, self.wrapped.model_name), model_settings, params)
+                r = await super().request(prepare(messages, self.wrapped.model_name), model_settings, params)
+                print(f"[agent] {name} answered in {time.monotonic() - t:.1f}s", file=sys.stderr)
+                return r
             except Exception as e:
                 wait = rest_for(e)
                 if wait:
                     RESTING[name] = time.time() + wait
+                print(f"[agent] {name} failed after {time.monotonic() - t:.1f}s: {type(e).__name__} "
+                      f"{getattr(e, 'status_code', '')} rests {wait:.0f}s", file=sys.stderr)
                 raise
     return Pooled(model)
 

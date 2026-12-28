@@ -1,21 +1,19 @@
-"""Temporary: time the option prices tool on the real lake, and look at the file layout. Prints no keys."""
-import io, os, sys, time, tempfile, pathlib
+"""Temporary: Anji's ATM put test through the agent with the repo's keys. Prints no keys."""
+import os, sys, time
 sys.path.insert(0, "services/engine")
-import pyarrow.parquet as pq
 from engine import qa_agent
-from engine.lake import Lake
-lake = Lake.from_env()
-under = "options/market=nse/underlying=NIFTY/"
-lst = [(k, n) for k, n in lake.store.list(under) if k.endswith("data.parquet")]
-sel = [x for x in lst if "expiry=2020" <= x[0].split("/")[-2] <= "expiry=2024-12-31"]
-print("FILES", len(lst), "in range", len(sel), "MB", round(sum(n for _, n in sel) / 1e6))
-k = sel[len(sel) // 2][0]
-t = time.time(); raw = lake.store.get(k); print("ONE GET s", round(time.time() - t, 2), len(raw))
-md = pq.ParquetFile(io.BytesIO(raw)).metadata
-print("ROWGROUPS", md.num_row_groups, "rows", md.num_rows, "cols", [md.schema.column(i).name for i in range(md.num_columns)])
-for col in range(md.num_columns):
-    print(" col", md.schema.column(col).name, sum(md.row_group(r).column(col).total_compressed_size for r in range(md.num_row_groups)))
-ws = qa_agent.Workspace(pathlib.Path(tempfile.mkdtemp()), lake=lake)
-t = time.time()
-out = qa_agent.tool_load_option_prices(ws, "p", "NIFTY", "2020-01-01", "2024-12-31", ["12:30", "13:30"])
-print("TOOL s", round(time.time() - t, 1)); print(out[:1500])
+keys = {k: os.environ[k] for k in ("GEMINI_API_KEY", "GROQ_API_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID") if os.environ.get(k)}
+print("KEYS", sorted(keys))
+chat = [
+    {"role": "user", "content": "Now, we do one thing that sell an nifty50 put option at the strike at 12:30 PM and buy back it at 1:30 PM. So it was a Put at the money Put test it on the 2020 Jan, first to 2024, December."},
+    {"role": "assistant", "content": "Do you want to use the nearest (front-month) expiry each day for the ATM put, or a specific expiry date for the whole period?"},
+    {"role": "user", "content": "Yes it should be the nearest expiry"},
+]
+t = time.time(); r = qa_agent.ask(chat, keys)  # run 2
+print(f"\n===== ok={r['ok']} providers={r.get('providers')} {time.time()-t:.0f}s")
+print(r.get("text") or r.get("error"))
+for s in r["steps"]:
+    print("--", s["tool"], s["ok"], (s.get("error") or "")[:300], {k: v for k, v in (s.get("args") or {}).items() if k != "code"})
+    if s["tool"] == "run_python": print(s["result"]["code"][:4000]); print(">>", s["result"]["output"][:3000])
+    elif s["ok"]: print(">>", str(s.get("result"))[:300])
+print("RESTING", {k: round(v - time.time()) for k, v in qa_agent.RESTING.items()})
