@@ -1,0 +1,76 @@
+name: Agent answer test
+
+# Asks the research chat agent the fixed questions in eval/agent_eval.py and marks the answers against separately
+# computed ones. It uses the free model allowance the site uses (about 100 calls a run, an estimate).
+# Logs and files are public: question names, pass marks, call counts and the tool settings the model chose.
+# Never keys, answers or prices.
+on:
+  workflow_dispatch:
+    inputs:
+      providers:
+        description: Models to ask, comma separated
+        default: gemini_lite
+      compare:
+        description: Also test this branch or commit, for a before and after (empty = none)
+        required: false
+  push:
+    branches: [claude/project-thread-ke6imd]
+    paths: [.github/workflows/agent-answers.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-answers
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      PYDANTIC_AI_NO_BANNER: "1"
+      PROVIDERS: ${{ inputs.providers || 'gemini_lite' }}
+      COMPARE: ${{ github.event_name == 'push' && 'origin/main' || inputs.compare }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r services/engine/requirements.txt
+      - name: Before
+        if: env.COMPARE != ''
+        continue-on-error: true
+        run: |
+          git worktree add ../before "$COMPARE"
+          python eval/agent_eval.py --engine ../before/services/engine --providers "$PROVIDERS" --out before.json
+      - name: Now
+        if: always()
+        run: python eval/agent_eval.py --engine services/engine --providers "$PROVIDERS" --out now.json
+      - name: Summary
+        if: always()
+        run: |
+          for f in before.json now.json; do
+            [ -f "$f" ] || continue
+            { echo "### $f"; echo '```'; jq -c 'del(.results)' "$f"; jq -r '.results[] | "\(.n) \(.name): \(if .passed == true then "PASS" elif .passed == false then "FAIL " + ([.checks | to_entries[] | select(.value | not) | .key] | join(", ")) else "NOT RUN" end)"' "$f"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-answers
+          path: |
+            before.json
+            now.json
+          if-no-files-found: ignore

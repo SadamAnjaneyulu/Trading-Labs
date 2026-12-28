@@ -1,3 +1,19 @@
+# The chat agent
+
+The site's research chat runs on the engine (`services/engine/engine/qa_agent.py`). `AGENT_MODE=desk` brings back
+the older desk agent described further down.
+
+* A buy or sell at one time and close at another uses a tested tool (`backtest_intraday`, `backtest_windows`),
+  never code the model writes. Option trades carry 1 point of slippage an order and the published charges unless
+  the user asks otherwise.
+* The desk adds the tool's table and a "What I ran" line to the answer itself, so a table cannot be retyped and a
+  misread rule shows.
+* Held back days are left out of every loader and tool.
+* A number in an answer must have been printed by code that ran for that message.
+* `eval/agent_eval.py` is its fixed test: 21 questions marked against separately computed answers (GitHub,
+  "Agent answer test"). Run it before and after any change to the agent. No model is right every time; the test
+  says how often this one is.
+
 # The desk agent
 
 The research chat's agent lives in `apps/web/src/lib/agent/`. Every question goes through the same five stages.

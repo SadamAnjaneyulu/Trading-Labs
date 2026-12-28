@@ -69,3 +69,12 @@ def test_an_unreachable_editor_is_said_plainly(tmp_path):
         raise tune.ProposerError("503")
     report = tune.tune(INFO, agent(), down, "x", tmp_path)
     assert not report["adopted"] and report["why"] == "the model that rewrites the prompt could not be reached"
+
+
+def test_the_chat_agents_rules_and_data_list_stay_word_for_word():
+    base = "Every number comes from code you ran.\nStored data:\n- nse\nBe brief."
+    keep = "Stored data:\n- nse"
+    tune.check_prompt(base, "Every number comes from code you ran.\nStored data:\n- nse\nShort.", tune.CHAT_PROTECTED, keep)
+    for bad in ("Stored data:\n- nse\nBe brief.", "Every number comes from code you ran.\nStored data: nse"):
+        with pytest.raises(ValueError):
+            tune.check_prompt(base, bad, tune.CHAT_PROTECTED, keep)

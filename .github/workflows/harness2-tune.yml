@@ -1,10 +1,17 @@
 name: Tune the agent (harness2)
 
 # Rewrites the agent's system prompt with harness2 and reports the proposal. It changes nothing.
-# Logs and files are public: they hold only the prompt and the Test questions, never keys or data.
+# chat: the research chat agent, judged by eval/agent_eval.py on the stored data. desk: the older test card agent.
+# A chat run takes about 300 calls of the free daily allowance the site uses (an estimate).
+# Logs and files are public: they hold only the prompt, the questions and what the agent did, never keys or prices.
 on:
   workflow_dispatch:
     inputs:
+      agent:
+        description: Which agent to tune
+        type: choice
+        options: [chat, desk]
+        default: chat
       provider:
         description: Agent model to tune for
         type: choice
@@ -26,7 +33,7 @@ concurrency:
 jobs:
   tune:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,16 +45,26 @@ jobs:
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
+        if: inputs.agent == 'desk'
         working-directory: apps/web
+      - run: pip install -q -r services/engine/requirements.txt
+        if: inputs.agent == 'chat'
       - name: Run harness2
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PROVIDER: ${{ inputs.provider }}
           EDITOR_MODEL: ${{ inputs.editor_model }}
           CASE: ${{ inputs.case }}
+          AGENT: ${{ inputs.agent }}
+          LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+          S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+          S3_REGION: us-east-1
+          S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+          PYDANTIC_AI_NO_BANNER: "1"
         run: |
           [ -n "$GEMINI_API_KEY" ] || { echo "Add the GEMINI_API_KEY repository secret first."; exit 1; }
-          python services/harness2/tune.py --provider "$PROVIDER" ${EDITOR_MODEL:+--editor-model "$EDITOR_MODEL"} ${CASE:+--case "$CASE"} --out report.json
+          python services/harness2/tune.py --agent "$AGENT" --provider "$PROVIDER" ${EDITOR_MODEL:+--editor-model "$EDITOR_MODEL"} ${CASE:+--case "$CASE"} --out report.json
           { echo '```json'; jq 'del(.system, .diff)' report.json; echo '```'; echo '```diff'; jq -r '.diff // ""' report.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: success()
