@@ -24,6 +24,7 @@ export const SECTIONS: Section[] = [
     tabs: [
       { href: "/app/assistant", label: "Agent", find: "chat ask ai" },
       { href: "/app/strategies/new", label: "New test", find: "idea backtest form" },
+      { href: "/app/studies", label: "Time windows", find: "study every 5 minutes weekday monday open close intraday window without ai" },
       { href: "/app/runs", label: "Runs", find: "backtests results history" },
       { href: "/app/seen", label: "Seen days", find: "final exam held back out of sample unseen lock split" },
       { href: "/app/validate", label: "Robustness", find: "overfitting pbo walk forward deflated sharpe reality check" },

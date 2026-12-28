@@ -508,7 +508,7 @@ type NiftyRecent = { nifty: Minute[]; vix: Minute[] };
 export const engine = {
   /** The research chat agent (engine/qa_agent.py). The keys are the free model keys of this app. */
   agentAsk: (b: { messages: { role: "user" | "assistant"; content: string }[]; keys: Record<string, string>; rules: string[]; held: import("./research/held").Held[] }) =>
-    post<{ ok: boolean; text?: string; error?: string; steps?: import("./agent/types").AgentStep[]; provider?: string | null }>("/agent/ask", b),
+    post<{ ok: boolean; text?: string; error?: string; steps?: import("./agent/types").AgentStep[]; provider?: string | null; read?: import("./research/chatSeen").ChatRead[] }>("/agent/ask", b),
   sessionProfile: (b: { market: string; symbol: string; before: string; recent?: Minute[] }) => post<import("./live/session").Profile>("/options/session-profile", b),
   factors: (b: { csv: string; cost: number }) => post<Factors>("/charts/factors", b),
   optionsAnalyze: (b: { now: string; rate: number; slices: Slice[]; heston: boolean; start?: HestonParams; fit?: string[]; prev_at?: string }) =>
@@ -537,6 +537,7 @@ export const engine = {
   storeStockExam: (id: string, b: unknown) => post<{ stored: true }>(`/research/stock-exam/${encodeURIComponent(id)}`, b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
+  windowStudy: (b: import("./research/windowStudy").StudyRequest & { held: import("./research/held").Held[] }) => post<import("./research/windowStudy").StudyResult>("/study/windows", b),
   events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),

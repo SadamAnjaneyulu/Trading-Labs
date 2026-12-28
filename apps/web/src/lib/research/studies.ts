@@ -19,4 +19,6 @@ export const STUDIES: Study[] = [
   { series: "cme/ES", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
   { series: "cme/NQ", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
   { series: "binance-perp/BTCUSDT", first: "2022-01-01", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
+  { series: "cme/ES", first: "2021-12-28", last: "2024-12-27", what: "Every 5 minute window bought and sold", source: "docs/US_5M_WINDOWS.md" },
+  { series: "cme/NQ", first: "2021-12-28", last: "2024-12-27", what: "Every 5 minute window bought and sold", source: "docs/US_5M_WINDOWS.md" },
 ];

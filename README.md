@@ -15,6 +15,7 @@ Markets covered by the registry: Indian options, Indian equity, US futures for p
 | Research | [Data charts](docs/PAPER_RESEARCH.md) | Strategy diagnostics, factor tests, market regimes, IV surfaces, visible depth and prop rule comparisons |
 | Research | Pipeline, Strategies | Idea to Live board; registry with the seven desk metrics and gate verdicts; research ledger per strategy |
 | Research | Agent | Plain word ideas turned into tests: backtest grids, in and out of sample validation, time of day studies, sandboxed Python. Docked beside every page |
+| Research | [Time windows](docs/TIME_WINDOWS.md) | Buy or sell every time window of the day, by weekday, after costs; fixed code, no AI model |
 | API | REST and MCP | The same research tools for Claude Code, Codex, Gemini or any program: [docs/API.md](docs/API.md) |
 | Backtest | Import trades | Seven desk metrics, PSR, deflated Sharpe from the real number of combinations, concentration and streaks |
 | Backtest | Validation tools | PBO by CSCV, White's Reality Check with a stationary bootstrap, walk forward efficiency, cost stress |

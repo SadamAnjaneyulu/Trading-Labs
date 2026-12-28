@@ -167,7 +167,10 @@ def run(code: str, folder: str | Path, names: list[str], timeout: float = TIMEOU
     try:
         p = subprocess.run([sys.executable, "-I", "harness.py"], cwd=folder, capture_output=True, text=True,
                            timeout=timeout + 5, env={"PATH": "/usr/bin:/bin", "HOME": str(folder), "LANG": "C.UTF-8", "OPENBLAS_NUM_THREADS": "1",
-                                "OMP_NUM_THREADS": "1"},
+                                "OMP_NUM_THREADS": "1",
+                                # Keep reserved memory small: it counts against the limit, and a few years of
+                                # minute bars then failed on an 8 MB step.
+                                "MALLOC_ARENA_MAX": "2", "ARROW_DEFAULT_MEMORY_POOL": "system"},
                            preexec_fn=_limits if os.name == "posix" else None)
     except subprocess.TimeoutExpired:
         return {"ok": False, "output": f"Stopped: the code ran longer than {timeout:.0f} seconds. Load less data or simplify."}
