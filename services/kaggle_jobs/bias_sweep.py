@@ -28,5 +28,10 @@ env = dict(os.environ, PYTHONPATH=engine, PYTHONUNBUFFERED="1",
            S3_REGION="us-east-1", S3_ACCESS_KEY_ID=s["HF_S3_ACCESS_KEY_ID"],
            S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"])
 
-r = subprocess.run([sys.executable, "-m", "engine.bias_sweep", "/kaggle/working"], cwd=engine, env=env)
-r.check_returncode()
+# Line by line, so progress shows in the cell and in the saved log while the run goes.
+p = subprocess.Popen([sys.executable, "-m", "engine.bias_sweep", "/kaggle/working"], cwd=engine, env=env,
+                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+for line in p.stdout:
+    print(line, end="", flush=True)
+if p.wait():
+    raise SystemExit(f"The run failed with code {p.returncode}.")
