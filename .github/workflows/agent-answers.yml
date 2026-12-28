@@ -16,9 +16,6 @@ on:
       compare:
         description: Also test this branch or commit, for a before and after (empty = none)
         required: false
-  push:
-    branches: [claude/project-thread-ke6imd]
-    paths: [.github/workflows/agent-answers.yml]
 
 permissions:
   contents: read
@@ -45,7 +42,7 @@ jobs:
       PYDANTIC_AI_NO_BANNER: "1"
       PROVIDERS: ${{ inputs.providers || 'gemini_lite' }}
       COMPARE: ${{ inputs.compare }}
-      ONLY: ${{ github.event_name == 'push' && '11' || inputs.only }}
+      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v4
         with:
