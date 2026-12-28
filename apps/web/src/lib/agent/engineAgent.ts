@@ -6,6 +6,7 @@ import "server-only";
  */
 import { engine, EngineError } from "../engine";
 import type { Provider } from "../agentProviders";
+import type { Held } from "../research/held";
 import type { AgentLive, AgentReply, AgentStep, ChatMessage } from "./types";
 
 type EngineReply = { ok: boolean; text?: string; error?: string; steps?: AgentStep[]; provider?: string | null; providers?: string[] };
@@ -30,13 +31,13 @@ export function forEngine(history: ChatMessage[]) {
   return history.filter((m) => m.content.trim()).slice(-40).map((m) => ({ role: m.role, content: m.content.slice(0, 60_000) }));
 }
 
-export async function askEngineAgent(history: ChatMessage[], env: Record<string, string | undefined>, rules: string[] = [], live?: AgentLive): Promise<AgentReply> {
+export async function askEngineAgent(history: ChatMessage[], env: Record<string, string | undefined>, rules: string[] = [], live?: AgentLive, held: Held[] = []): Promise<AgentReply> {
   const keys = modelKeys(env);
   if (!keys.GEMINI_API_KEY && !keys.GROQ_API_KEY && !keys.CLOUDFLARE_API_TOKEN)
     return { ok: false, error: "No free model key is set. Add GEMINI_API_KEY or GROQ_API_KEY to the web project and redeploy.", steps: [] };
   let r: EngineReply;
   try {
-    r = await engine.agentAsk({ messages: forEngine(history), keys, rules: rules.slice(0, 30) });
+    r = await engine.agentAsk({ messages: forEngine(history), keys, rules: rules.slice(0, 30), held });
   } catch (e) {
     return { ok: false, error: e instanceof EngineError ? e.message : "The quant engine did not answer.", steps: [] };
   }

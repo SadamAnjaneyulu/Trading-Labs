@@ -33,7 +33,7 @@ describe("engine agent", () => {
     const r = await askEngineAgent([{ role: "user", content: "vol?" }], { GEMINI_API_KEY: "g" }, ["no filler"], { text: () => {}, reset: () => {}, step: (s) => seen.push(s) });
     expect(r).toEqual({ ok: true, text: "12.53%", providers: ["gemini"], steps: [{ tool: "run_python", args: {}, ok: true }] });
     expect(seen).toHaveLength(1);
-    expect(agentAsk).toHaveBeenCalledWith({ messages: [{ role: "user", content: "vol?" }], keys: { GEMINI_API_KEY: "g" }, rules: ["no filler"] });
+    expect(agentAsk).toHaveBeenCalledWith({ messages: [{ role: "user", content: "vol?" }], keys: { GEMINI_API_KEY: "g" }, rules: ["no filler"], held: [] });
   });
 
   it("says plainly when no key is set or the engine fails", async () => {
