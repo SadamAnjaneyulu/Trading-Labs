@@ -49,6 +49,9 @@ _SAFE_BUILTINS = sorted({
     "True", "False", "None",
 })
 
+# The tested metrics function, run in the child as metrics(trades, sessions): the same code the backtest tools use.
+METRICS_SRC = (Path(__file__).parent / "trade_metrics.py").read_text()
+
 HARNESS = r'''
 import builtins, contextlib, io, json, sys, traceback
 cfg = json.load(open("run.json"))
@@ -90,7 +93,10 @@ def _import(name, globals=None, locals=None, fromlist=(), level=0):
 safe = {k: getattr(builtins, k) for k in cfg["builtins"] if hasattr(builtins, k)}
 safe["__import__"] = _import
 code = open("code.py").read()
-ns = {"__builtins__": safe, "__name__": "agent", "data": data, "names": names, "pd": pd, "np": np}
+import math, datetime, statistics
+ns = {"__builtins__": safe, "__name__": "agent", "data": data, "names": names, "pd": pd, "np": np,
+      "math": math, "datetime": datetime, "statistics": statistics}
+exec(compile(cfg["metrics_src"], "trade_metrics.py", "exec"), ns)
 out = io.StringIO()
 try:
     with contextlib.redirect_stdout(out):
@@ -156,7 +162,8 @@ def run(code: str, folder: str | Path, names: list[str], timeout: float = TIMEOU
     (folder / "harness.py").write_text(HARNESS)
     (folder / "run.json").write_text(json.dumps({
         "paths": [p for p in sys.path if p and Path(p).is_dir()], "names": names,
-        "allowed": sorted(ALLOWED_IMPORTS), "builtins": [b for b in _SAFE_BUILTINS if b not in BLOCKED_NAMES]}))
+        "allowed": sorted(ALLOWED_IMPORTS), "builtins": [b for b in _SAFE_BUILTINS if b not in BLOCKED_NAMES],
+        "metrics_src": METRICS_SRC}))
     try:
         p = subprocess.run([sys.executable, "-I", "harness.py"], cwd=folder, capture_output=True, text=True,
                            timeout=timeout + 5, env={"PATH": "/usr/bin:/bin", "HOME": str(folder), "LANG": "C.UTF-8", "OPENBLAS_NUM_THREADS": "1",

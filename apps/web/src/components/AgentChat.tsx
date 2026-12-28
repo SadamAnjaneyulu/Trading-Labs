@@ -384,6 +384,8 @@ const STEP_NAMES: Record<string, string> = {
   load_bars: "Loaded bars",
   load_file: "Loaded a stored table",
   run_python: "Ran Python on the loaded data",
+  backtest_intraday: "Ran the tested intraday backtest",
+  backtest_windows: "Ran the tested backtest for each time window",
   load_option_prices: "Loaded option prices",
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
