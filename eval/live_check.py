@@ -17,3 +17,4 @@ for s in r["steps"]:
     print("--", s["tool"], s["ok"], (s.get("error") or "")[:300], {k: v for k, v in (s.get("args") or {}).items() if k != "code"})
 
 
+# run 2
