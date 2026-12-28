@@ -1,5 +1,5 @@
 name: agent live check (temporary)
-# run 2
+# run 3
 
 # Asks the chat agent the user's own ES and NQ question on the stored data. The log is public: tool settings and
 # metrics only, never keys or price rows.
