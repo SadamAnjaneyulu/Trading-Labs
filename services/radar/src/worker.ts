@@ -39,9 +39,9 @@ const SITES: Feed[] = [
 const NSE: Feed = { source: "NSE", url: "https://nsearchives.nseindia.com/content/RSS/Financial_Results.xml", nodes: [], zone: " +0530", private: true };
 const SEBI: Feed = { source: "SEBI", url: "https://www.sebi.gov.in/sebirss.xml", nodes: ["nifty"],
   keep: /derivative|futures|options|margin|lot size|expiry|short sell|settlement|circuit/i };
-/** Three of these are read on each odd minute, so each comes round about every 12 minutes. */
+/** Two of these are read on each minute that the article list has nothing new, so each comes round about every 8 minutes. */
 export const ALL: Feed[] = [...FEEDS, PIB, SEC, SEBI, NSE, ...SITES];
-const PER_RUN = 3;
+const PER_RUN = 2;
 
 export const MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 /** The most of Cloudflare's free 10,000 neurons a day the radar may use. */
@@ -106,19 +106,21 @@ async function ask(url: string, get: typeof fetch, more?: Record<string, string>
   return res;
 }
 
-async function readLatest(env: Env, state: Map<string, string>, now: number, get: typeof fetch) {
+/** True when it had a new list to read. */
+async function readLatest(env: Env, state: Map<string, string>, now: number, get: typeof fetch): Promise<boolean> {
   const seen = Number(state.get("cursor") ?? 0);
   const before = state.get("modified");
   const res = await ask(LATEST, get, before ? { "If-Modified-Since": before } : undefined);
   const modified = res.headers.get("last-modified");
   // The file changes about every quarter hour, and reading it again costs far more computing than asking whether it did.
-  if (res.status === 304 || (before && modified === before)) return;
+  if (res.status === 304 || (before && modified === before)) return false;
   // A minute of overlap, for items that arrive late. Storing one twice changes nothing.
   const items = parseLatest(await res.text(), seen ? seen - 60_000 : now - 15 * 60_000);
   await store(env.DB, items, now);
   const newest = items.reduce((max, i) => Math.max(max, Math.min(i.at, now)), seen);
   if (newest > seen) await setState(env.DB, "cursor", String(newest));
   if (modified) await setState(env.DB, "modified", modified);
+  return true;
 }
 
 async function readFeed(env: Env, feed: Feed, now: number, get: typeof fetch) {
@@ -170,10 +172,11 @@ export async function readDirections(env: Env, state: Map<string, string>, now: 
 
 export async function run(env: Env, now: number, get: typeof fetch = fetch) {
   const minute = Math.floor(now / 60_000), state = await getState(env.DB);
-  // The big file on even minutes and the feeds on odd ones, to stay inside the free plan's computing limit.
-  if (minute % 2 === 0) await attempt(env.DB, state, "GDELT", () => readLatest(env, state, now, get));
-  else for (let n = 0; n < PER_RUN; n++) {
-    const feed = ALL[(Math.floor(minute / 2) * PER_RUN + n) % ALL.length];
+  // To stay inside the free plan's computing limit, a minute reads either a new article list or two feeds, not both.
+  let listed = false;
+  if (minute % 2 === 0) await attempt(env.DB, state, "GDELT", async () => { listed = await readLatest(env, state, now, get); });
+  if (!listed) for (let n = 0; n < PER_RUN; n++) {
+    const feed = ALL[(minute * PER_RUN + n) % ALL.length];
     await attempt(env.DB, state, feed.source, () => readFeed(env, feed, now, get));
   }
   if (minute % 5 === 0) await attempt(env.DB, state, "AI", () => readDirections(env, state, now));
