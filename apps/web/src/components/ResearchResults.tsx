@@ -664,6 +664,13 @@ export function ToolResultView({ tool, result, runId }: { tool: string; result: 
   if (tool === "get_bulk_backtest") return <StoredRows rows={(result as Partial<BulkResult>).rows?.map(({ i, idea, ...x }) => ({ version: i + 1, idea: idea + 1, ...x }))} />;
   if (tool === "score_trades") return <div className="mt-3"><ScoreTable r={result as ScoreResult} /></div>;
   if (tool === "run_python") return <CodeOutput r={result as { code?: string; output?: string }} />;
+  if ((tool === "backtest_intraday" || tool === "backtest_windows") && (result as { output?: string }).output)
+    return (
+      <details className="mt-2 min-w-0">
+        <summary className="hint cursor-pointer">Backtest output</summary>
+        <pre className="num mt-2 max-h-80 overflow-auto whitespace-pre text-label text-mute">{(result as { output: string }).output}</pre>
+      </details>
+    );
   return null;
 }
 
