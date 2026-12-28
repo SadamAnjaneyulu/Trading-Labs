@@ -97,3 +97,13 @@ def test_luck_finds_some_winners_in_pure_noise():
     x = np.random.default_rng(2).normal(0, 1, (250, 200))
     out = bias.luck(x, draws=50)
     assert out["passed_typical"] > 5 and out["best_95"] > out["best_typical"] > 1
+
+
+def test_report_lists_the_rows_above_the_bar():
+    sessions = [date(2024, 1, d) for d in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12)]
+    pnl = np.tile(np.array([[2.0], [1.0]]), (5, 1))
+    table, found = bias.summarise({"sessions": sessions, "cells": [("X", "s", 5, "09:15-09:20")],
+                                   "net": pnl, "gross": pnl, "base": np.full_like(pnl, 100.0)})
+    text = bias.report(table, {"X": found})
+    assert "ROWS ABOVE SHARPE 1 AFTER COSTS: 6 of 6" in text
+    assert "X|s|5|09:15-09:20|All|10|100.0|nan|" in text and "|15.00|0.00|1.00" in text

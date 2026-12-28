@@ -327,8 +327,7 @@ def report(table: pd.DataFrame, found: dict) -> str:
     top = table[table["sharpe"] > BAR].sort_values(["symbol", "sharpe"], ascending=[True, False])
     lines.append(f"ROWS ABOVE SHARPE {BAR:g} AFTER COSTS: {len(top)} of {len(table)}")
     lines.append("symbol|strategy|min|window|day|trades|win|pf|sharpe|return|max_dd|per_day")
-    for r in top.head(600).itertuples(index=False):
-        d = r._asdict()
+    for d in top.head(600).to_dict("records"):      # itertuples would rename the "return" column
         lines.append(f"{d['symbol']}|{d['strategy']}|{d['minutes']}|{d['window']}|{d['day'][:3]}|{d['trades']}|"
                      f"{d['win']:.1f}|{d['pf']:.2f}|{d['sharpe']:.2f}|{d['return']:.2f}|{d['max_dd']:.2f}|"
                      f"{d['trades_per_day']:.2f}")
