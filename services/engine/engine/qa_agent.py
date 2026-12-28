@@ -81,8 +81,8 @@ How to answer:
 6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
    Any test that opens at one time of day and closes at another, for the index or an option, uses
    backtest_intraday, and a test of many time windows uses backtest_windows: they hold the tested trade and metric
-   code, so never write that code yourself. Answer with their table as it is, with every row, and their header in
-   the Data line. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
+   code, so never write that code yourself. As soon as one of them answers the question, reply with its table as
+   it is, every row, and its header in the Data line; do not check it with more code or run it again. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
    metrics(trades, sessions), the same tested function, as the tool's output shows. Ask the user before you give a return on capital when they
    name no capital: the tools give % of the index value of one unit.
    Other option work over many days uses load_option_prices. Work every metric from the profit or loss in index
@@ -348,7 +348,7 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
             + f". Costs {cost_points:g} points a trade. Return and drawdown are % of {base}, no compounding; "
             f"Sharpe uses every session (0 without a trade). {missing} wanted trades had no bar and were left out.")
     out = head + "\n\n" + bt.markdown(tab, by) + f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
-    ws.step(tool, args, True, {"trades": int(len(trades)), "rows": int(len(tab)), "missing": int(missing)})
+    ws.step(tool, args, True, {"trades": int(len(trades)), "rows": int(len(tab)), "missing": int(missing), "output": out})
     ws.printed.append(out)
     return out
 
@@ -358,8 +358,8 @@ def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument
                            weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
                            by: list[str] | None = None, capital: float | None = None,
                            lot_size: float | None = None) -> str:
-    from . import agent_backtest as bt
     args = {k: v for k, v in locals().items() if k != "ws"}
+    from . import agent_backtest as bt
     try:
         wins = [(bt.ist_minute(entry), bt.ist_minute(exit))]
     except bt.BacktestError as e:
@@ -375,8 +375,8 @@ def tool_backtest_windows(ws: Workspace, name: str, underlying: str, instrument:
                           last: str, step_minutes: int, start: str, end: str, rights: list[str] | None = None,
                           weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float = 0.0,
                           capital: float | None = None, lot_size: float | None = None) -> str:
-    from . import agent_backtest as bt
     args = {k: v for k, v in locals().items() if k != "ws"}
+    from . import agent_backtest as bt
     try:
         wins = bt.windows(first, last, step_minutes)
     except bt.BacktestError as e:
@@ -812,6 +812,15 @@ def make_agent(model, rules: list[str] | None = None):
     return agent
 
 
+def _last_result(ws: Workspace) -> str | None:
+    """What to hand over when no answer was written: the last backtest table, else the last code output."""
+    for tools in (("backtest_windows", "backtest_intraday"), ("run_python",)):
+        for st in reversed(ws.steps):
+            if st["tool"] in tools and st["ok"] and (st.get("result") or {}).get("output"):
+                return st["result"]["output"]
+    return None
+
+
 def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = None, model=None) -> dict:
     """Answer the last user message. Returns {"ok", "text" or "error", "steps", "model"}."""
     if not messages or messages[-1]["role"] != "user":
@@ -861,7 +870,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
                 "providers": used_all or ([provider] if provider else []),
                 "seconds": round(time.monotonic() - t0, 1)}
     except asyncio.TimeoutError:
-        last = next((st["result"]["output"] for st in reversed(ws.steps) if st["tool"] == "run_python" and st["ok"]), None)
+        last = _last_result(ws)
         if last:  # the work was done: hand over exactly what the code printed rather than nothing
             return {"ok": True, "text": "I ran out of time before writing the answer up. This is exactly what the last "
                     "code that ran printed:\n\n```\n" + last.strip()[:4000] + "\n```", "steps": ws.steps,
@@ -876,7 +885,7 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
         if isinstance(e, UsageLimitExceeded):
             return {"ok": False, "error": "The agent used all its steps without an answer. Ask a narrower question.", "steps": ws.steps}
         parts = getattr(e, "exceptions", None) or [e]
-        last = next((st["result"]["output"] for st in reversed(ws.steps) if st["tool"] == "run_python" and st["ok"]), None)
+        last = _last_result(ws)
         if last:  # the code ran before the models gave out: hand over exactly what it printed
             return {"ok": True, "text": "The free models stopped before I could write the answer up. This is exactly "
                     "what the last code that ran printed:\n\n```\n" + last.strip()[:4000] + "\n```", "steps": ws.steps,

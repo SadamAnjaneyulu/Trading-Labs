@@ -23,7 +23,7 @@ export function evidence(steps: AgentStep[] = []): Evidence {
   if (ran.length) return { kind: "tested", runIds: [...new Set(ran.flatMap((s) => (s.runId ? [s.runId] : [])))] };
   if (ok.some((s) => QUEUED.has(s.tool))) return { kind: "queued" };
   // The engine agent's code ran on stored data: a computation to check, not a tested strategy.
-  return ok.some((s) => s.tool === "run_python") ? { kind: "computed" } : { kind: "untested" };
+  return ok.some((s) => ["run_python", "backtest_intraday", "backtest_windows"].includes(s.tool)) ? { kind: "computed" } : { kind: "untested" };
 }
 
 /** What a result has not been checked for, so a single run is not read as proof of an edge. */
