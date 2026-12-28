@@ -1,4 +1,5 @@
 name: agent live check (temporary)
+# run 2
 
 # Asks the chat agent the user's own ES and NQ question on the stored data. The log is public: tool settings and
 # metrics only, never keys or price rows.
@@ -47,7 +48,7 @@ jobs:
               print(f"ASK{n},ok={r['ok']},providers={r.get('providers')},seconds={r.get('seconds')},error={r.get('error')}")
               for s in r.get("steps", []):
                   args = {k: v for k, v in (s.get("args") or {}).items() if k != "code"}
-                  print(f"STEP{n},{s['tool']},ok={s['ok']},{args},error={str(s.get('error'))[:200]}")
+                  print(f"STEP{n},{s['tool']},ok={s['ok']},{args},error={str(s.get('error'))[-300:]!r}")
               print(f"READ{n},{r.get('read')}")
               for line in (r.get("text") or "").splitlines():
                   print(f"TEXT{n},{line}")
