@@ -128,6 +128,23 @@ def us_check(bars: pd.DataFrame, rows: list[dict], symbol: str, side: str, step:
     return bad + len(cells)
 
 
+def before_held(held: list[dict] | None, market: str, symbol: str, start: date, end: date):
+    """(last day that may be read, first held back day when that cuts the range). Raises when all of it is held."""
+    names = [symbol, f"{symbol}_RAW"] if market in US else [symbol]
+    cuts = [c for c in (first_held(held or [], market, n) for n in names) if c]
+    if cuts and end >= (cut := min(cuts)):
+        if start >= cut:
+            raise StudyError(f"Every day asked for is held back for the final exam (from {cut}).")
+        return cut - timedelta(days=1), cut
+    return end, None
+
+
+def us_bars(lake, symbol: str, start: date, end: date) -> pd.DataFrame:
+    """The regular hours 1 minute bars of the front contract as traded."""
+    return lake.read_bars("cme", f"{symbol}_RAW", "1m", start.isoformat(), (end + timedelta(days=1)).isoformat(),
+                          hours="09:30-16:00 America/New_York").select(["ts", "open", "close"]).to_pandas()
+
+
 def table(sessions: list, trades: pd.DataFrame) -> list[dict]:
     """One row for every window on all days, and one for every window on each weekday."""
     weekday = pd.Series([d.weekday() for d in trades["day"]], index=trades.index)
@@ -180,18 +197,11 @@ def run(lake, symbol: str, instrument: str, side: str, step: int, first: str, la
         raise StudyError("The first day is after the last day.")
     if us and end > US_CALENDAR_END:
         raise StudyError(f"The holiday calendar ends on {US_CALENDAR_END}. Pick an earlier last day.")
-    notes = []
-    names = [symbol, f"{symbol}_RAW"] if us else [symbol]
-    cuts = [c for c in (first_held(held or [], market, n) for n in names) if c]
-    if cuts and end >= (cut := min(cuts)):
-        if start >= cut:
-            raise StudyError(f"Every day asked for is held back for the final exam (from {cut}).")
-        end = cut - timedelta(days=1)
-        notes.append(f"Days from {cut} are held back for the final exam and were not read.")
+    end, cut = before_held(held, market, symbol, start, end)
+    notes = [f"Days from {cut} are held back for the final exam and were not read."] if cut else []
 
     if us:
-        bars = lake.read_bars(market, f"{symbol}_RAW", "1m", start.isoformat(), (end + timedelta(days=1)).isoformat(),
-                              hours="09:30-16:00 America/New_York").select(["ts", "open", "close"]).to_pandas()
+        bars = us_bars(lake, symbol, start, end)
         sessions, trades = us_trades(bars, symbol, side, step, a, b, start, end)
         costs = "Costs: $5.14 a round trip and 2 ticks slippage on each fill."
     else:

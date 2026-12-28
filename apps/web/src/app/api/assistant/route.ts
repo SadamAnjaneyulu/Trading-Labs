@@ -10,6 +10,7 @@ import { cardReviewer, readImage, readPaper, runAgent, type AgentLive, type Agen
 import { makeToolRunner } from "@/lib/agentTools";
 import { askEngineAgent, engineAgentOn } from "@/lib/agent/engineAgent";
 import { heldSeries } from "@/lib/research/held";
+import { recordChatRead } from "@/lib/research/chatSeen";
 import { db } from "@/lib/db";
 import { isAdminEmail } from "@/lib/admin";
 import { saveAnswer, startAnswer, wasStopped } from "@/lib/chats";
@@ -61,7 +62,8 @@ export async function POST(req: Request) {
       ? readPaper(paper, paper.note, agentEnv(), fetch, undefined, dbMeter()).then((r) => { r.steps.forEach((s) => live?.step(s)); return r; })
       : (saysRun(parsed.data.question, true) ? runOpenCards(userId, chatId, live?.step, () => wasStopped(chatId, turn)) : Promise.resolve(null)).then((ran) => ran ?? (engineAgentOn()
         ? db.oosLock.findMany({ where: { userId }, select: { series: true, oosStart: true } })
-          .then((locks) => askEngineAgent(started.history, process.env, lessons, live, heldSeries(locks)))
+          .then((locks) => askEngineAgent(started.history, process.env, lessons, live, heldSeries(locks),
+            (read) => recordChatRead(userId, chatId, parsed.data.question, read)))
         : runAgent(started.history, agentEnv(), makeToolRunner(userId, started.access, chatId, cardReviewer(agentEnv(), fetch, dbMeter())), fetch, page, undefined, () => wasStopped(chatId, turn), live, dbMeter(), lessons)));
     const done = await work.catch((e): AgentReply => {
       console.error("agent failed", e);

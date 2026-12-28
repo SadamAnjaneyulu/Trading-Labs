@@ -10,7 +10,7 @@ const day = (x: unknown) => (typeof x === "string" && x ? x.slice(0, 10) : null)
 const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Runs that show returns up to their last day, statistics and order book studies included: a rule can be built from them. */
-const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book", "relationship", "window_study"]);
+const SHOWS_RETURNS = new Set(["backtest", "code", "code_grid", "time_profile", "series_stats", "order_book", "relationship", "window_study", "chat_read"]);
 
 export type StoredRun = { dataset: unknown; summary: unknown; grid?: unknown };
 /** `rule` is the template, "code" for a rule in code, or null for a study with no rule. `cut` marks days up to a split. */

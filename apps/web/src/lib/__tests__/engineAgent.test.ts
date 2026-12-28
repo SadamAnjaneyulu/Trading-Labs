@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ db: {} }));
 const agentAsk = vi.fn();
 vi.mock("../engine", () => ({ engine: { agentAsk: (b: unknown) => agentAsk(b) }, EngineError: class extends Error {} }));
 
 import { askEngineAgent, engineAgentOn, forEngine, modelKeys } from "../agent/engineAgent";
+import { chatReadRuns } from "../research/chatSeen";
+import { shownBy } from "../research/seenDays";
 
 describe("engine agent", () => {
   it("sends only the free model keys it knows", () => {
@@ -40,5 +43,27 @@ describe("engine agent", () => {
     expect(await askEngineAgent([{ role: "user", content: "x" }], {})).toMatchObject({ ok: false, error: expect.stringContaining("No free model key") });
     agentAsk.mockResolvedValueOnce({ ok: false, error: "Every free model failed", steps: [] });
     expect(await askEngineAgent([{ role: "user", content: "x" }], { GROQ_API_KEY: "k" })).toMatchObject({ ok: false, error: "Every free model failed" });
+  });
+});
+
+describe("what the chat read", () => {
+  const read = [{ market: "cme", symbol: "ES", from: "2021-12-28", to: "2024-12-27", tries: 468 }];
+  const reply = () => agentAsk.mockResolvedValueOnce({ ok: true, text: "done", steps: [], read });
+
+  it("is recorded before the answer is shown, and no answer is shown when it cannot be", async () => {
+    reply();
+    const record = vi.fn(async () => {});
+    const ask = (r: typeof record) => askEngineAgent([{ role: "user", content: "es?" }], { GEMINI_API_KEY: "g" }, [], undefined, [], r);
+    expect(await ask(record)).toMatchObject({ ok: true, text: "done" });
+    expect(record).toHaveBeenCalledWith(read);
+    reply();
+    expect(await ask(vi.fn(async () => { throw new Error("db down"); }))).toMatchObject({ ok: false, error: expect.stringContaining("recorded as seen") });
+  });
+
+  it("becomes runs that count as tries and mark the days seen", () => {
+    const [run] = chatReadRuns("u", "c", "  every 5\n minutes on ES  ", read);
+    expect(run).toMatchObject({ userId: "u", label: "Agent chat: every 5 minutes on ES", combinations: 468, dataset: { market: "cme", symbol: "ES", from: "2021-12-28", to: "2024-12-27" } });
+    expect(shownBy(run)).toEqual([expect.objectContaining({ rule: null, first: "2021-12-28", last: "2024-12-27" })]);
+    expect(shownBy(chatReadRuns("u", "c", "q", [{ ...read[0], market: "nse", symbol: "*" }])[0])[0].instrument).toBe("nse/*");
   });
 });

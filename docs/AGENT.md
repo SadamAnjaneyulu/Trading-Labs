@@ -4,8 +4,14 @@ The site's research chat runs on the engine (`services/engine/engine/qa_agent.py
 the older desk agent described further down.
 
 * A buy or sell at one time and close at another uses a tested tool (`backtest_intraday`, `backtest_windows`),
-  never code the model writes. Option trades carry 1 point of slippage an order and the published charges unless
-  the user asks otherwise.
+  not code the model writes. Option trades carry 1 point of slippage an order and the published charges unless
+  the user asks otherwise. ES and NQ run on the Time windows code (`docs/TIME_WINDOWS.md`), 09:30 to 16:00 New
+  York time, with its costs; `by_weekday` adds each weekday's rows.
+* For anything the tools do not cover it writes its own code, and may add its own view. Such code is not tested
+  code and the answer says so.
+* What it reads is recorded under Runs ("Agent chat"), so those days count as seen. Each row of a tested table
+  counts as a try; variants tried inside its own code are not counted one by one. If the record cannot be written,
+  no answer is shown.
 * The desk adds the tool's table and a "What I ran" line to the answer itself, so a table cannot be retyped and a
   misread rule shows.
 * Held back days are left out of every loader and tool.

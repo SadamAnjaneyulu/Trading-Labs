@@ -7,9 +7,10 @@ import "server-only";
 import { engine, EngineError } from "../engine";
 import type { Provider } from "../agentProviders";
 import type { Held } from "../research/held";
+import type { ChatRead } from "../research/chatSeen";
 import type { AgentLive, AgentReply, AgentStep, ChatMessage } from "./types";
 
-type EngineReply = { ok: boolean; text?: string; error?: string; steps?: AgentStep[]; provider?: string | null; providers?: string[] };
+type EngineReply = { ok: boolean; text?: string; error?: string; steps?: AgentStep[]; provider?: string | null; providers?: string[]; read?: ChatRead[] };
 
 const PROVIDERS = new Set<Provider>(["gemini", "gemini_lite", "groq", "sambanova", "openrouter", "cloudflare"]);
 
@@ -31,7 +32,7 @@ export function forEngine(history: ChatMessage[]) {
   return history.filter((m) => m.content.trim()).slice(-40).map((m) => ({ role: m.role, content: m.content.slice(0, 60_000) }));
 }
 
-export async function askEngineAgent(history: ChatMessage[], env: Record<string, string | undefined>, rules: string[] = [], live?: AgentLive, held: Held[] = []): Promise<AgentReply> {
+export async function askEngineAgent(history: ChatMessage[], env: Record<string, string | undefined>, rules: string[] = [], live?: AgentLive, held: Held[] = [], record?: (read: ChatRead[]) => Promise<void>): Promise<AgentReply> {
   const keys = modelKeys(env);
   if (!keys.GEMINI_API_KEY && !keys.GROQ_API_KEY && !keys.CLOUDFLARE_API_TOKEN)
     return { ok: false, error: "No free model key is set. Add GEMINI_API_KEY or GROQ_API_KEY to the web project and redeploy.", steps: [] };
@@ -40,6 +41,15 @@ export async function askEngineAgent(history: ChatMessage[], env: Record<string,
     r = await engine.agentAsk({ messages: forEngine(history), keys, rules: rules.slice(0, 30), held });
   } catch (e) {
     return { ok: false, error: e instanceof EngineError ? e.message : "The quant engine did not answer.", steps: [] };
+  }
+  // Before anything is shown: days the agent read must be on record as seen, as for every other run.
+  if (record && r.read?.length) {
+    try {
+      await record(r.read);
+    } catch (err) {
+      console.error("chat read could not be recorded", err);
+      return { ok: false, error: "The days this answer read could not be recorded as seen, so it is not shown. Ask again.", steps: [] };
+    }
   }
   const steps = r.steps ?? [];
   steps.forEach((s) => live?.step(s));

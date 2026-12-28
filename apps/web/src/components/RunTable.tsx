@@ -61,7 +61,7 @@ export function RunTable({ rows, deleted = false, full = false }: { rows: Row[];
                       <span>Trades <b>{g.total_trades.toLocaleString("en-US")}</b></span>
                       {g.steps ? <Tests g={g} /> : null}
                     </p> : <p className={r.outcome?.bad ? "text-loss" : "text-dim"}>{r.outcome?.text ?? "Open the run to read its result."}</p>}
-                    <RowActions kind="run" id={r.id} name={r.title} deleted={deleted} editable={!/^(All stocks|Time windows|Final exam on \d+ stocks):/.test(r.title)} />
+                    <RowActions kind="run" id={r.id} name={r.title} deleted={deleted} editable={!/^(All stocks|Time windows|Agent chat|Final exam on \d+ stocks):/.test(r.title)} />
                   </div>
                 </td>
                 {g ? <>
@@ -76,7 +76,7 @@ export function RunTable({ rows, deleted = false, full = false }: { rows: Row[];
                   <td className="num max-md:hidden">{r.combinations.toLocaleString("en-US")}</td>
                   <td className="max-md:hidden">{r.strategy ? <Link href={`/app/strategies/${r.strategy.id}`} className="underline">{r.strategy.name}</Link> : <span className="text-mute">None</span>}</td>
                 </>}
-                <td className="text-right max-md:hidden"><RowActions kind="run" id={r.id} name={r.title} deleted={deleted} editable={!/^(All stocks|Time windows|Final exam on \d+ stocks):/.test(r.title)} /></td>
+                <td className="text-right max-md:hidden"><RowActions kind="run" id={r.id} name={r.title} deleted={deleted} editable={!/^(All stocks|Time windows|Agent chat|Final exam on \d+ stocks):/.test(r.title)} /></td>
               </tr>
             );
           })}

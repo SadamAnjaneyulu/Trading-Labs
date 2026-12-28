@@ -58,6 +58,7 @@ export function stockVerdict(r: { status: "pass" | "fail"; rows?: unknown[]; met
 /** One factual line. It counts losing versions and never ranks them or calls one good. */
 export function verdict(summary: unknown): { bad: boolean; text: string } | null {
   const s = (summary ?? {}) as Summary;
+  if (s.kind === "chat_read") return { bad: false, text: "The agent read these days in a chat." };
   if (s.kind === "checks") return checksVerdict(summary as ChecksResult);
   if (s.kind === "stock_exam") return stockVerdict(summary as Parameters<typeof stockVerdict>[0]);
   if (s.kind === "events") return conditionVerdict(summary as unknown as ConditionSummary);

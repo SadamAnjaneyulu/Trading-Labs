@@ -35,6 +35,7 @@ export default async function Run({ params }: { params: Promise<{ id: string }> 
   if (!run) notFound();
   if ((run.summary as { kind?: string } | null)?.kind === "window_study") redirect(`/app/studies?run=${run.id}`);
   if ((run.summary as { kind?: string } | null)?.kind === "universe") return <AllStocks run={run} />;
+  if ((run.summary as { kind?: string } | null)?.kind === "chat_read") return <ChatRead run={run} />;
   if ((run.summary as { kind?: string } | null)?.kind === "stock_exam") return <StockExam run={run} />;
   const card = storedResult(run);
   const summary = (run.summary ?? {}) as { via?: string; kind?: string; status?: string; is_idea?: boolean; idea?: unknown; rows?: { params?: Record<string, unknown> }[]; score?: unknown };
@@ -177,6 +178,19 @@ async function AllStocks({ run }: { run: { id: string; label: string; summary: u
       </PageHeader>
       {running && <AutoRefresh seconds={30} />}
       <UniverseCard r={view} canOpen />
+    </>
+  );
+}
+
+/** Days the chat agent read for one question. Nothing to rerun: the answer stays in the chat. */
+function ChatRead({ run }: { run: { label: string; combinations: number; dataset: unknown } }) {
+  const d = run.dataset as { market: string; symbol: string; from: string; to: string };
+  return (
+    <>
+      <PageHeader title={runTitle(run.label)} actions={<Link href="/app/runs" className="btn-ghost btn-sm">All runs</Link>}>
+        The agent read these days for this question, so they count as seen. The answer is in the <Link href="/app/assistant" className="underline">agent chat</Link>.
+      </PageHeader>
+      <p className="num">{d.symbol === "*" ? "Every share" : d.symbol} ({d.market}), {d.from} to {d.to}. Counted as {run.combinations.toLocaleString("en-US")} {run.combinations === 1 ? "try" : "tries"}.</p>
     </>
   );
 }

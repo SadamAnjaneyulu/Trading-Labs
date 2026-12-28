@@ -32,7 +32,7 @@ import pandas as pd
 import pyarrow.parquet as pq
 from pydantic_ai import Agent, ModelRetry, RunContext
 
-from . import pysandbox
+from . import pysandbox, window_study
 from .held import first_held
 from .lake import Lake, LakeError, TIMEFRAMES
 
@@ -41,6 +41,7 @@ from .lake import Lake, LakeError, TIMEFRAMES
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 FILE_PREFIXES = ("nse/participant/", "nse/fo_index/", "nse/equity/", "options/")
 MAX_ROWS = 2_500_000
+MAX_ROWS_SHOWN = 80          # a longer backtest table is shortened for the model, not for the answer
 QUESTION_BUDGET_S = 230
 MAX_HISTORY_CHARS = 12_000
 
@@ -52,6 +53,7 @@ CATALOG = """Stored data (read it with the tools; times are UTC):
   SENSEX_FUT_2026-12-31.
 - cme: ES and NQ continuous front month, 1m and 1s, from Dec 2021. New York regular hours are 09:30 to 16:00
   America/New_York: the 09:30 open is the open of the 09:30 bar and the 16:00 close is the close of the 15:59 bar.
+  The backtest tools read the contract as traded (ES_RAW, NQ_RAW); use those names for price tests of your own.
 - No gold, no crypto, no US stocks in this store.
 - Files (load_file): nse/participant/data.parquet (FII, DII, CLIENT, PRO and TOTAL F&O positions by day, report
   'oi' or 'volume'; columns future_index_long/short, option_index_call_long/short, ...);
@@ -64,7 +66,8 @@ CATALOG = """Stored data (read it with the tools; times are UTC):
 INSTRUCTIONS = f"""You answer a trader's questions about market data in Trading Labs.
 
 How to answer:
-1. Answer exactly what was asked, and nothing extra: no unasked tables, studies, advice or summaries.
+1. Answer what was asked, in full. You may load any stored data, run any analysis you judge useful and add your
+   own view or idea when it helps, saying that it is yours.
 2. Every number comes from code you ran with run_python on data you loaded. Never state a number you did not print.
 3. If two readings of the question give different numbers, ask one short question and stop, without loading data.
    Examples: "logarithms month by month" can mean monthly log returns, ln(close / previous close), or the log of
@@ -81,10 +84,13 @@ How to answer:
    exchange hours only. In nse and bse 1m bars the 03:30 UTC bar is the pre open and repeats the previous close, and
    bars after 10:00 UTC are flat, so never take a daily open or close from raw 1m bars. Official daily stock closes
    are in the equity bhavcopy, not in the 1m bars. Give returns, volatility and drawdowns in percent.
-6. Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
+6. When a number comes from code you wrote yourself, say so: only the backtest tools are tested code.
+   Work out percentages in code (times 100) and print them with a % sign, then copy them as printed.
    Any test that opens at one time of day and closes at another, for the index or an option, uses
    backtest_intraday, and a test of many time windows uses backtest_windows: they hold the tested trade and metric
-   code, so never write that code yourself. As soon as one of them answers the question, reply with its table as
+   code, so use them instead of writing that code yourself. Both work for ES and NQ too (instrument future, New York
+   times), with the desk's costs. For metrics on each day of the week use by_weekday. For anything they do not
+   cover, write your own code. As soon as one of them answers the question, reply with its table as
    it is, every row; do not check it with more code or run it again. The desk adds the table and its "What I
    ran" line to your answer itself, so never retype them. Option trades carry the desk's costs unless the user
    asks for none (cost_points 0) or names their own. Option code you write yourself has no costs: say so. To filter or sort their rows (such as Sharpe above 1), run_python on the saved trades with
@@ -127,6 +133,13 @@ class Workspace:
     asked: str = ""
     # Days kept for the final exam, as the web app sends them: {market, symbol, start, dated, but_not}.
     held: list[dict] = field(default_factory=list)
+    # Price days this message showed, for the web app to record as seen: (market, symbol) -> [first, last, tries].
+    read: dict[tuple[str, str], list] = field(default_factory=dict)
+
+    def saw(self, market: str, symbol: str, first, last, tries: int = 1) -> None:
+        a, b = str(first)[:10], str(last)[:10]
+        had = self.read.get((market, symbol))
+        self.read[(market, symbol)] = [min(a, had[0]), max(b, had[1]), had[2] + tries] if had else [a, b, tries]
 
     def get_lake(self) -> Lake:
         if self.lake is None:
@@ -254,6 +267,8 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
         ws.step("load_bars", args, False, error="too many rows")
         return f"That is {t.num_rows:,} bars, more than {MAX_ROWS:,}. Use a shorter range, a larger timeframe or daily=true."
     df = t.to_pandas()
+    day = df["session_date"] if "session_date" in df else df["ts"].dt.date
+    ws.saw(market, symbol, day.min(), day.max())
     if daily:
         df = daily_bars(df, market)
     _save(ws, name, df)
@@ -368,6 +383,7 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
         ws.step("load_option_prices", args, False, error="no option bars at those times")
         return "No option bars at those times in that range."
     df = pd.DataFrame(rows).sort_values(["day", "time_ist", "strike", "right"]).reset_index(drop=True)
+    ws.saw(market, underlying, df["day"].min(), df["day"].max())
     _save(ws, name, df)
     ws.step("load_option_prices", args, True, {"rows": len(df), "days": int(df["day"].nunique()), "expiries": len(by_exp),
                                                **({"held_back_from": cut.isoformat()} if cut else {})})
@@ -377,61 +393,99 @@ def tool_load_option_prices(ws: Workspace, name: str, underlying: str, start: st
     return out
 
 
+def _us_trades(lake, symbol: str, side: str, wins, first: date, last: date, weekdays, cost_points):
+    """ES or NQ trades from the Time windows code (engine.window_study), with minutes on the New York clock."""
+    from . import agent_backtest as bt
+    a, b, step = wins[0][0], wins[-1][1], wins[0][1] - wins[0][0]
+    if not window_study.US_OPEN <= a < b <= window_study.US_CLOSE:
+        raise bt.BacktestError("These tools cover 09:30 to 16:00 New York time. For other hours load the bars and write code.")
+    if last > window_study.US_CALENDAR_END:
+        raise bt.BacktestError(f"The holiday calendar ends on {window_study.US_CALENDAR_END}.")
+    sessions, trades = window_study.us_trades(window_study.us_bars(lake, symbol, first, last), symbol, side, step, a, b,
+                                              first, last)
+    keep = bt._weekday_filter(weekdays)
+    if keep is not None:
+        trades = trades[[d.weekday() in keep for d in trades["day"]]]
+    if cost_points is not None:
+        trades = trades.assign(pnl_points=trades["gross_points"] - cost_points)
+    wanted = sum(1 for d in sessions if keep is None or d.weekday() in keep for en, ex in wins
+                 if not (d in window_study.HALF_DAYS and ex - 1 >= window_study.HALF_DAY_CLOSE))
+    return trades, sessions, wanted - len(trades)
+
+
 def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: str, rights: list[str], side: str,
             wins, start: str, end: str, weekdays, strike_offset: int, cost_points: float | None, by: list[str],
-            capital: float | None, lot_size: float | None, args: dict) -> str:
+            capital: float | None, lot_size: float | None, args: dict, by_weekday: bool = False) -> str:
     from . import agent_backtest as bt
     if not NAME.match(name):
         return "name must be lower case letters, digits and _ , starting with a letter"
-    if side not in ("sell", "buy") or instrument not in ("option", "index"):
+    us = underlying.upper() in window_study.US_COSTS
+    if side not in ("sell", "buy") or (not us and instrument not in ("option", "index")):
         return "side must be sell or buy, and instrument option or index"
+    if us and instrument == "option":
+        return "No ES or NQ options are stored: use instrument future."
+    if us and (capital or lot_size):
+        return "capital and lot_size do not apply to ES and NQ here: returns are % of the price at entry."
     rights = [r.upper()[:1] for r in (rights or ["P"])]
     if instrument == "option" and not set(rights) <= {"C", "P"}:
         return "rights must be C (call) and or P (put)"
     if not set(by) <= {"window", "right", "year", "weekday"}:
         return "by may hold window, right, year and weekday"
-    market = "bse" if underlying.upper() in ("SENSEX", "BANKEX") else "nse"
+    market = "cme" if us else "bse" if underlying.upper() in ("SENSEX", "BANKEX") else "nse"
     try:
         first, last = date.fromisoformat(start), date.fromisoformat(end)
     except ValueError:
         return "start and end must be dates like 2024-01-31"
-    cut = held_from(ws, market, underlying)
-    if cut and last >= cut:
-        if first >= cut:
-            ws.step(tool, args, False, error="held back")
-            return f"Every {underlying.upper()} day asked for is held back. {_left_out(cut)}"
-        end = (cut - timedelta(days=1)).isoformat()
-    else:
-        cut = None
     try:
-        if instrument == "index":
+        until, cut = window_study.before_held(ws.held, market, underlying.upper(), first, last)
+    except window_study.StudyError:
+        ws.step(tool, args, False, error="held back")
+        return f"Every {underlying.upper()} day asked for is held back. {_left_out(held_from(ws, market, underlying))}"
+    end = until.isoformat() if cut else end
+    try:
+        if us:
+            trades, sessions, missing = _us_trades(ws.get_lake(), underlying.upper(), side, wins, first, until,
+                                                   weekdays, cost_points)
+        elif instrument == "index":
             trades, sessions, missing = bt.index_trades(ws.get_lake(), market, underlying.upper(), start, end, wins, side,
                                                         weekdays, cost_points)
         else:
             trades, sessions, missing = bt.option_trades(ws.get_lake(), market, underlying.upper(), start, end, wins,
                                                          rights, side, weekdays, strike_offset, cost_points, lot_size)
-    except (bt.BacktestError, LakeError) as e:
+    except (bt.BacktestError, window_study.StudyError, LakeError) as e:
         ws.step(tool, args, False, error=str(e))
         return f"Could not run: {e}"
     if trades.empty:
         ws.step(tool, args, False, error="no trades")
         return "No trades: no bars at those times in that range."
+    if us:
+        by = [b for b in by if b != "right"]
     tab = bt.table(trades, sessions, by, capital, lot_size)
+    if by_weekday:                                   # every weekday, after all days together
+        whole = bt.table(trades, sessions, [b for b in by if b != "weekday"], capital, lot_size)
+        whole.insert(0, "weekday", "All days")
+        tab = pd.concat([whole, tab[whole.columns]], ignore_index=True)
+    ws.saw(market, underlying.upper(), sessions[0], sessions[-1], len(tab))
     _save(ws, name, trades)
     _save(ws, f"{name}_sessions", pd.DataFrame({"day": sessions}))
     base = (f"a capital of {capital:,.0f} for {lot_size:g} units" if capital and lot_size
-            else "the index value at entry, one unit")
+            else "the price at entry, one contract" if us else "the index value at entry, one unit")
     # Written from the settings the tool actually ran, so a misread question shows.
-    if instrument == "option":
+    if us:
+        what = f"{side} {underlying.upper()} futures"
+    elif instrument == "option":
         strike = f"the strike {strike_offset:+d} from at the money" if strike_offset else "at the money"
         legs = " and ".join("call" if r == "C" else "put" for r in rights)
         what = f"{side} {underlying.upper()} {strike} {legs} (nearest expiry)"
     else:
         what = f"{side} the {underlying.upper()} index"
     step = wins[0][1] - wins[0][0]
-    when = (f"every {step} minute window from {bt.label(wins[0][0])} to {bt.label(wins[-1][1])}, each on its own"
-            if len(wins) > 1 else f"in at {bt.label(wins[0][0])}, out at {bt.label(wins[0][1])} India time")
-    if instrument == "option" and cost_points is None:
+    at, zone = (window_study.clock, "New York") if us else (bt.label, "India")
+    when = (f"every {step} minute window from {at(wins[0][0])} to {at(wins[-1][1])} {zone} time, each on its own"
+            if len(wins) > 1 else f"in at {at(wins[0][0])}, out at {at(wins[0][1])} {zone} time")
+    if us and cost_points is None:
+        costs = "Costs: $5.14 a round trip and 2 ticks slippage on each fill."
+    elif instrument == "option" and cost_points is None:
         lot = lot_size or bt.LOT[underlying.upper()]
         costs = (f"Costs: {bt.SLIPPAGE_POINTS:g} point slippage on each order and published charges (today's rates, "
                  f"brokerage on a lot of {lot:g}).")
@@ -439,15 +493,24 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
         costs = f"Costs: {cost_points:g} points a trade."
     else:
         costs = "No costs."
-    charged = bool(cost_points) or (instrument == "option" and cost_points is None)
+    charged = bool(cost_points) or ((us or instrument == "option") and cost_points is None)
     head = (f"What I ran: {what}, {when}. {start} to {end}, {len(sessions)} trading sessions"
             + (f", only {', '.join(weekdays)}" if weekdays else "") + f". {costs} "
             f"Return and drawdown are % of {base}, no compounding; Sharpe uses every session (0 without a trade). "
             f"{missing} wanted trades had no bar and were left out." + (f" Days from {cut.isoformat()} are held back for the final exam and were left out." if cut else ""))
-    out = head + "\n\n" + bt.markdown(tab, by, charged) + f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
+    saved = f"\n\nTrades saved as '{name}' and the sessions as '{name}_sessions' for run_python: metrics(data('{name}'), data('{name}_sessions').day)."
+    out = head + "\n\n" + bt.markdown(tab, by, charged) + saved
     ws.step(tool, args, True, {"trades": int(len(trades)), "rows": int(len(tab)), "missing": int(missing), "output": out})
     ws.printed.append(out)
-    return out
+    if len(tab) <= MAX_ROWS_SHOWN:
+        return out
+    # A long table would use up a free model's allowance. The answer still gets all of it (with_tested_tables).
+    best = tab.sort_values("sharpe", ascending=False, na_position="last").head(10)
+    short = (f"{head}\n\nThe table has {len(tab)} rows and the desk adds all of them to your answer, so do not retype "
+             f"it. {int((tab['return_pct'] > 0).sum())} of {len(tab)} rows made money after costs. The 10 rows with the "
+             f"highest Sharpe, the best of many and so partly luck:\n\n" + bt.markdown(best, by, charged) + saved)
+    ws.printed.append(short)
+    return short
 
 
 def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument: str, side: str, entry: str,
@@ -457,9 +520,10 @@ def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument
                            lot_size: float | None = None) -> str:
     args = {k: v for k, v in locals().items() if k != "ws"}
     from . import agent_backtest as bt
+    minute = window_study.minute_of if underlying.upper() in window_study.US_COSTS else bt.ist_minute
     try:
-        wins = [(bt.ist_minute(entry), bt.ist_minute(exit))]
-    except bt.BacktestError as e:
+        wins = [(minute(entry), minute(exit))]
+    except (bt.BacktestError, window_study.StudyError) as e:
         return str(e)
     if wins[0][1] <= wins[0][0]:
         return "exit must be after entry"
@@ -471,18 +535,43 @@ def tool_backtest_intraday(ws: Workspace, name: str, underlying: str, instrument
 def tool_backtest_windows(ws: Workspace, name: str, underlying: str, instrument: str, side: str, first: str,
                           last: str, step_minutes: int, start: str, end: str, rights: list[str] | None = None,
                           weekdays: list[str] | None = None, strike_offset: int = 0, cost_points: float | None = None,
-                          capital: float | None = None, lot_size: float | None = None) -> str:
+                          capital: float | None = None, lot_size: float | None = None, by_weekday: bool = False) -> str:
     args = {k: v for k, v in locals().items() if k != "ws"}
     from . import agent_backtest as bt
     try:
-        wins = bt.windows(first, last, step_minutes)
-    except bt.BacktestError as e:
+        if underlying.upper() in window_study.US_COSTS:
+            a, b = window_study.minute_of(first), window_study.minute_of(last)
+            if step_minutes <= 0 or b - a < step_minutes:
+                return "last must be at least one step after first"
+            wins = [(t, t + step_minutes) for t in range(a, b - step_minutes + 1, step_minutes)]
+        else:
+            wins = bt.windows(first, last, step_minutes)
+    except (bt.BacktestError, window_study.StudyError) as e:
         return str(e)
     if len(wins) > 80:
         return "That is more than 80 windows; use a larger step."
-    by = ["right", "window"] if instrument == "option" else ["window"]
+    by = (["weekday"] if by_weekday else []) + (["right", "window"] if instrument == "option" else ["window"])
     return _bt_run(ws, "backtest_windows", name, underlying, instrument, rights or ["P"], side, wins, start, end,
-                   weekdays, strike_offset, cost_points, by, capital, lot_size, args)
+                   weekdays, strike_offset, cost_points, by, capital, lot_size, args, by_weekday)
+
+
+def _saw_file(ws: Workspace, key: str, df: pd.DataFrame) -> None:
+    """Record the days and instruments a stored file showed. More than 20 symbols counts as every share."""
+    if df.empty:
+        return
+    column = next((c for c in ("session_date", "date", "trade_date", "ts") if c in df.columns), None)
+    year = re.search(r"year=(\d{4})", key)
+    first, last = ((df[column].min(), df[column].max()) if column else
+                   (f"{year[1]}-01-01", f"{year[1]}-12-31") if year else ("1990-01-01", date.today()))
+    option = re.match(r"options/market=(\w+)/underlying=([\w-]+)/", key)
+    if option:
+        ws.saw(option[1], option[2], first, last)
+    elif key == "nse/participant/data.parquet":
+        ws.saw("nse", "NIFTY", first, last)
+    else:
+        symbols = list(df["symbol"].unique()) if "symbol" in df.columns else []
+        for s in symbols if 0 < len(symbols) <= 20 else ["*"]:
+            ws.saw("nse", str(s), first, last)
 
 
 def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | list[str]] | None = None,
@@ -518,6 +607,7 @@ def tool_load_file(ws: Workspace, name: str, key: str, filters: dict[str, str | 
         df = df[df[col].astype(str).isin([str(v) for v in vals])]
     if len(df) > MAX_ROWS:
         return f"That is {len(df):,} rows, more than {MAX_ROWS:,}. Add filters."
+    _saw_file(ws, key, df)
     _save(ws, name, df.reset_index(drop=True))
     ws.step("load_file", args, True, {"rows": len(df), **({"held_back_from": cut.isoformat()} if cut else {})})
     out = _summary(df, name) + (f"\n{_left_out(cut)}" if cut else "")
@@ -863,11 +953,11 @@ def make_agent(model, rules: list[str] | None = None):
 
         Args:
             name: name to save the trades under, for run_python
-            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX or BANKEX
-            instrument: option or index
+            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX, BANKEX, ES or NQ
+            instrument: option or index; future for ES and NQ
             side: sell or buy
-            entry: India time to open, such as 12:30 (the price at that minute)
-            exit: India time to close, such as 13:30; 15:30 is the session close
+            entry: time to open, such as 12:30 (the price at that minute): India time, New York time for ES and NQ
+            exit: time to close, such as 13:30; 15:30 is the India close, 16:00 the New York one
             start: first day, YYYY-MM-DD
             end: last day, YYYY-MM-DD
             rights: for options, ["P"] for puts, ["C"] for calls, both for both shown apart
@@ -887,18 +977,18 @@ def make_agent(model, rules: list[str] | None = None):
                          first: str, last: str, step_minutes: int, start: str, end: str,
                          rights: list[str] | None = None, weekdays: list[str] | None = None,
                          strike_offset: int = 0, cost_points: float | None = None, capital: float | None = None,
-                         lot_size: float | None = None) -> str:
+                         lot_size: float | None = None, by_weekday: bool = False) -> str:
         """Backtest every time window of a day separately, such as 09:15 to 09:30, 09:30 to 09:45 ... up to 15:30:
         open at the start of each window and close at its end, a new at the money strike each time. Returns the
         metrics table per window (and per call or put), with fixed tested code. Copy its numbers as given.
 
         Args:
             name: name to save the trades under, for run_python
-            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX or BANKEX
-            instrument: option or index
+            underlying: NIFTY, BANKNIFTY, FINNIFTY, SENSEX, BANKEX, ES or NQ
+            instrument: option or index; future for ES and NQ
             side: sell or buy
-            first: India time of the first window's start, such as 09:15
-            last: India time of the last window's end, such as 15:30
+            first: time of the first window's start: India time (09:15), New York time for ES and NQ (09:30)
+            last: time of the last window's end: 15:30 India, 16:00 New York for ES and NQ
             step_minutes: length of each window, such as 15
             start: first day, YYYY-MM-DD
             end: last day, YYYY-MM-DD
@@ -909,9 +999,11 @@ def make_agent(model, rules: list[str] | None = None):
                 points; 0 only when the user asks for no costs
             capital: rupees behind each trade, only when the user gives it, with lot_size
             lot_size: units per lot, only when the user gives it
+            by_weekday: also give every weekday its own rows, after all days together
         """
         return _safe("backtest_windows", tool_backtest_windows, ctx.deps, name, underlying, instrument, side, first,
-                     last, step_minutes, start, end, rights, weekdays, strike_offset, cost_points, capital, lot_size)
+                     last, step_minutes, start, end, rights, weekdays, strike_offset, cost_points, capital, lot_size,
+                     by_weekday)
 
     @agent.tool
     def run_python(ctx: RunContext[Workspace], code: str) -> str:
@@ -961,6 +1053,13 @@ def ask(messages: list[dict], keys: dict[str, str], rules: list[str] | None = No
             return {"ok": False, "error": "No model key reached the engine. Set GEMINI_API_KEY or GROQ_API_KEY on the web project.", "steps": []}
     folder = Path(tempfile.mkdtemp(prefix="agent-"))
     ws = Workspace(folder, asked=messages[-1]["content"], held=held or [])
+    out = _answer(ws, messages, keys, rules, model, folder)
+    out["read"] = [{"market": m, "symbol": s, "from": a, "to": b, "tries": n} for (m, s), (a, b, n) in ws.read.items()]
+    return out
+
+
+def _answer(ws: Workspace, messages: list[dict], keys: dict[str, str], rules: list[str] | None, model,
+            folder: Path) -> dict:
     t0 = time.monotonic()
     try:
         from pydantic_ai.usage import UsageLimits
