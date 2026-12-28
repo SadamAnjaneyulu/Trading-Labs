@@ -6,9 +6,10 @@ import { MOST_ALERTS, type Alert } from "@/lib/live/alerts";
 import { summarize } from "@/lib/live/chainSummary";
 import { pct01 } from "@/lib/format";
 import { useSharedFeed } from "./feeds";
+import { NewsPanel } from "./NewsPanel";
 import { price, type Level } from "./PriceChart";
 
-export const SIDE_TABS = ["Today", "Levels", "Depth", "Options", "Alerts"] as const;
+export const SIDE_TABS = ["Today", "Levels", "Depth", "Options", "Alerts", "News"] as const;
 export type SideTab = (typeof SIDE_TABS)[number];
 export type Optionable = { venue: "india" | "crypto"; symbol: string };
 
@@ -67,7 +68,7 @@ function Alerts({ alerts, newest, add, remove, live }: { alerts: Alert[]; newest
   );
 }
 
-/** What sits beside the chart: today in figures, the levels drawn and what they rest on, the book, options and alerts. */
+/** What sits beside the chart: today in figures, the levels drawn and what they rest on, the book, options, alerts and news. */
 export function SidePanel({ tab, pick, close, rows, levels, basis, newest, depth, options, alerts, add, remove, live, paused, replaying }: {
   tab: SideTab; pick: (tab: SideTab) => void; close: () => void; rows: [string, string][]; levels: Level[]; basis: string[]; newest: number;
   depth: React.ReactNode; options: Optionable | null; alerts: Alert[]; add: (price: number) => void; remove: (id: string) => void; live: boolean; paused: boolean;
@@ -91,7 +92,8 @@ export function SidePanel({ tab, pick, close, rows, levels, basis, newest, depth
           {basis.map((line) => <p key={line} className="hint">{line}</p>)}
         </div>}
         {tab === "Depth" && depth}
-        {replaying && (tab === "Options" || tab === "Alerts") ? <p className="hint px-3.5 py-3">Hidden while replaying.</p>
+        {tab === "News" && !replaying && <NewsPanel paused={paused} />}
+        {replaying && (tab === "Options" || tab === "Alerts" || tab === "News") ? <p className="hint px-3.5 py-3">Hidden while replaying.</p>
           : tab === "Options" ? (options ? <OptionsGlance {...options} newest={newest} paused={paused} />
             : <p className="hint px-3.5 py-3">Options are read for the Indian indices and for BTC, ETH, SOL and XRP.</p>)
           : tab === "Alerts" && <Alerts alerts={alerts} newest={newest} add={add} remove={remove} live={live} />}

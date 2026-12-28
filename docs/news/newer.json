@@ -1,0 +1,494 @@
+{
+ "period": "newer",
+ "run at": "2026-12-27T17:34:49+00:00",
+ "tries": [
+  {
+   "release": "cpi",
+   "market": "NQ",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 4.03,
+   "ordinary days": 0.96,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "cpi",
+   "market": "NQ",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.26,
+   "ordinary days": 0.96,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "cpi",
+   "market": "ES",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.94,
+   "ordinary days": 0.93,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "cpi",
+   "market": "ES",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.7,
+   "ordinary days": 0.95,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "cpi",
+   "market": "BTC",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.64,
+   "ordinary days": 1.04,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "cpi",
+   "market": "BTC",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 9.99950002499875e-05,
+   "money": true,
+   "times usual": 2.22,
+   "ordinary days": 1.08,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "NQ",
+   "what": "size15",
+   "cases": 15,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.64,
+   "ordinary days": 1.06,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "NQ",
+   "what": "size60",
+   "cases": 14,
+   "skipped": {
+    "no bars or no move": 1,
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 1.94,
+   "ordinary days": 1.0,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "ES",
+   "what": "size15",
+   "cases": 15,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.76,
+   "ordinary days": 1.06,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "ES",
+   "what": "size60",
+   "cases": 14,
+   "skipped": {
+    "no bars or no move": 1,
+    "no 20 days before": 1
+   },
+   "p": 0.000199990000499975,
+   "money": true,
+   "times usual": 1.78,
+   "ordinary days": 1.0,
+   "p corrected": 0.001799910004499775,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "BTC",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {},
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.16,
+   "ordinary days": 1.04,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "jobs",
+   "market": "BTC",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {},
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.28,
+   "ordinary days": 1.08,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "ppi",
+   "market": "NQ",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.53,
+   "ordinary days": 1.0,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "ppi",
+   "market": "NQ",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.000199990000499975,
+   "money": true,
+   "times usual": 1.55,
+   "ordinary days": 0.97,
+   "p corrected": 0.001799910004499775,
+   "passed": true
+  },
+  {
+   "release": "ppi",
+   "market": "ES",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.54,
+   "ordinary days": 0.96,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "ppi",
+   "market": "ES",
+   "what": "size60",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.0006999650017499125,
+   "money": true,
+   "times usual": 1.55,
+   "ordinary days": 0.96,
+   "p corrected": 0.004199790010499475,
+   "passed": true
+  },
+  {
+   "release": "gdp",
+   "market": "NQ",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 9.99950002499875e-05,
+   "money": true,
+   "times usual": 1.88,
+   "ordinary days": 1.03,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "gdp",
+   "market": "ES",
+   "what": "size15",
+   "cases": 16,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.0009499525023748813,
+   "money": true,
+   "times usual": 1.62,
+   "ordinary days": 1.0,
+   "p corrected": 0.004749762511874407,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "NQ",
+   "what": "size15",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.79,
+   "ordinary days": 1.16,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "NQ",
+   "what": "size60",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.8,
+   "ordinary days": 1.02,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "ES",
+   "what": "size15",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.49,
+   "ordinary days": 1.11,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "ES",
+   "what": "size60",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.93,
+   "ordinary days": 0.98,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "BTC",
+   "what": "size15",
+   "cases": 12,
+   "skipped": {},
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.86,
+   "ordinary days": 1.23,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "BTC",
+   "what": "size60",
+   "cases": 12,
+   "skipped": {},
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 3.56,
+   "ordinary days": 1.13,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "NQ",
+   "what": "follow_60",
+   "cases": 12,
+   "skipped": {},
+   "p": 0.8816559172041398,
+   "money": false,
+   "side": -1,
+   "trade": "fade",
+   "before costs %": -0.0602,
+   "ordinary days %": -0.0811,
+   "Total Trades": 12,
+   "Win Rate %": 66.7,
+   "Profit Factor": 1.29,
+   "Sharpe Ratio": 0.3,
+   "Return %": 0.67,
+   "Max Drawdown %": 0.92,
+   "Trades per Day": 0.033,
+   "p corrected": 1.0,
+   "passed": false
+  },
+  {
+   "release": "fed",
+   "market": "NQ",
+   "what": "follow_close",
+   "cases": 12,
+   "skipped": {},
+   "p": 0.003399830008499575,
+   "money": true,
+   "side": -1,
+   "trade": "fade",
+   "before costs %": -0.3427,
+   "ordinary days %": -0.0427,
+   "Total Trades": 12,
+   "Win Rate %": 66.7,
+   "Profit Factor": 3.91,
+   "Sharpe Ratio": 1.36,
+   "Return %": 4.06,
+   "Max Drawdown %": 0.6,
+   "Trades per Day": 0.033,
+   "p corrected": 0.0135993200339983,
+   "passed": true
+  },
+  {
+   "release": "fed",
+   "market": "NIFTY",
+   "what": "gap",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.9641017949102545,
+   "money": true,
+   "times usual": 0.48,
+   "ordinary days": 0.93,
+   "p corrected": 1.0,
+   "passed": false
+  },
+  {
+   "release": "fed",
+   "market": "BANKNIFTY",
+   "what": "gap",
+   "cases": 11,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.1792410379481026,
+   "money": true,
+   "times usual": 1.25,
+   "ordinary days": 0.88,
+   "p corrected": 0.5377231138443077,
+   "passed": false
+  },
+  {
+   "release": "rbi",
+   "market": "NIFTY",
+   "what": "size15",
+   "cases": 8,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.00024998750062496874,
+   "money": true,
+   "times usual": 1.93,
+   "ordinary days": 1.07,
+   "p corrected": 0.001799910004499775,
+   "passed": true
+  },
+  {
+   "release": "rbi",
+   "market": "NIFTY",
+   "what": "size60",
+   "cases": 8,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 0.00014999250037498125,
+   "money": true,
+   "times usual": 1.87,
+   "ordinary days": 1.02,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "rbi",
+   "market": "BANKNIFTY",
+   "what": "size15",
+   "cases": 8,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 2.13,
+   "ordinary days": 1.03,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  },
+  {
+   "release": "rbi",
+   "market": "BANKNIFTY",
+   "what": "size60",
+   "cases": 8,
+   "skipped": {
+    "no 20 days before": 1
+   },
+   "p": 4.999750012499375e-05,
+   "money": true,
+   "times usual": 1.89,
+   "ordinary days": 1.03,
+   "p corrected": 0.0015999200039998,
+   "passed": true
+  }
+ ]
+}
