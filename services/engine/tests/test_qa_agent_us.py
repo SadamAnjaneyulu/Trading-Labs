@@ -58,3 +58,30 @@ def test_one_es_trade_a_day_and_loading_bars_are_recorded(ws):
     qa.tool_load_bars(ws, "b", "cme", "ES_RAW", "1m", "2022-01-04", "2022-01-06")
     assert ws.read[("cme", "ES")] == ["2022-01-03", "2022-01-07", 1]
     assert ws.read[("cme", "ES_RAW")][:2] == ["2022-01-04", "2022-01-05"]
+
+
+def test_daily_es_bars_keep_the_new_york_regular_hours(ws):
+    night = "datetime,open,high,low,close,volume\n" + "".join(
+        f"2022-01-04 {t},9000,9000,9000,9000,0\n" for t in ("00:00", "09:29", "16:00", "23:59"))
+    ws.lake.write_bars(read_bars_csv(night.encode(), "America/New_York"), "cme", "ES_RAW", "1m")
+    qa.tool_load_bars(ws, "d", "cme", "ES_RAW", daily=True)
+    day = pd.read_parquet(ws.folder / "d.parquet").set_index("date").loc["2022-01-04"]
+    assert day.open == 4000 + 570 % 7 and day.close == 4000 + 959 % 7 + 2
+
+
+def test_oldest_years_start_at_the_first_stored_day(ws):
+    ws.lake.write_bars(read_bars_csv(b"datetime,open,high,low,close,volume\n2021-10-01 09:30,1,1,1,1,0\n",
+                                     "America/New_York"), "cme", "ES_RAW", "1m")
+    ws.asked = "Backtest from the oldest 3 year data"
+    assert "stored from 2021-10-01" in windows(ws, start="2022-01-03") and not ws.ran and not ws.read
+    assert "What I ran" in windows(ws, start="2021-10-01")
+    ws.asked, ws.ran = "the oldest 3 years against the latest year", {}
+    assert "What I ran" in windows(ws, start="2022-01-03")
+
+
+def test_the_same_backtest_is_run_and_counted_once(ws):
+    windows(ws, by_weekday=True)
+    again = windows(ws, name="other", weekdays=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"])
+    assert "already ran this as 't'" in again
+    assert len(ws.steps) == 1 and ws.read == {("cme", "ES"): ["2022-01-03", "2022-01-07", 468]}
+    assert "What I ran" in windows(ws, side="sell")

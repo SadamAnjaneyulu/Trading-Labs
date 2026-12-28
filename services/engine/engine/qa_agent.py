@@ -43,6 +43,9 @@ FILE_PREFIXES = ("nse/participant/", "nse/fo_index/", "nse/equity/", "options/")
 MAX_ROWS = 2_500_000
 MAX_ROWS_SHOWN = 80          # a longer backtest table is shortened for the model, not for the answer
 QUESTION_BUDGET_S = 230
+# "The oldest 3 years" counts from the first stored day. A small model tends to count back from today instead.
+OLDEST = re.compile(r"\b(oldest|earliest|first)\s+(\d+|one|two|three|four|five)[\s-]*(years?|yrs?|months?)\b", re.I)
+NEWEST = re.compile(r"\b(latest|last|recent|newest)\b", re.I)
 MAX_HISTORY_CHARS = 12_000
 
 CATALOG = """Stored data (read it with the tools; times are UTC):
@@ -53,6 +56,7 @@ CATALOG = """Stored data (read it with the tools; times are UTC):
   SENSEX_FUT_2026-12-31.
 - cme: ES and NQ continuous front month, 1m and 1s, from Dec 2021. New York regular hours are 09:30 to 16:00
   America/New_York: the 09:30 open is the open of the 09:30 bar and the 16:00 close is the close of the 15:59 bar.
+  load_bars with daily=true keeps these regular hours.
   The backtest tools read the contract as traded (ES_RAW, NQ_RAW); use those names for price tests of your own.
 - No gold, no crypto, no US stocks in this store.
 - Files (load_file): nse/participant/data.parquet (FII, DII, CLIENT, PRO and TOTAL F&O positions by day, report
@@ -75,6 +79,7 @@ How to answer:
    "volatility" with no window needs one. Do not pick for the user. If only the period is missing, use all stored
    data and name the range: a question about a time of day ("from 12:30 to 1:30") is about every stored day,
    never only today. Times the user gives are India time for nse and bse and New York time for cme.
+   "Oldest" or "first" 3 years means counted from the first stored day, "latest" or "last" back from the newest.
    "How does X behave" over a window needs no question: answer with the average change and its standard
    deviation in percent, the share of up days, and buying at the start and selling at the end (total trades,
    win rate, profit factor, Sharpe, return, max drawdown, trades per day, no costs unless given, and say so). A follow up such as "after that, day by day in a week" keeps the meaning the user chose
@@ -131,6 +136,8 @@ class Workspace:
     # What successful tool calls printed in this message: the only place an answer's numbers may come from.
     printed: list[str] = field(default_factory=list)
     asked: str = ""
+    # Backtests already run for this message, so the same one is never run (or counted) twice.
+    ran: dict = field(default_factory=dict)
     # Days kept for the final exam, as the web app sends them: {market, symbol, start, dated, but_not}.
     held: list[dict] = field(default_factory=list)
     # Price days this message showed, for the web app to record as seen: (market, symbol) -> [first, last, tries].
@@ -252,7 +259,8 @@ def tool_load_bars(ws: Workspace, name: str, market: str, symbol: str, timeframe
     if timeframe not in TIMEFRAMES:
         return f"timeframe must be one of {', '.join(TIMEFRAMES)}"
     try:
-        t = ws.get_lake().read_bars(market, symbol, "1m" if daily else timeframe, start, end)
+        regular = {"hours": "09:30-16:00 America/New_York"} if daily and market == "cme" else {}
+        t = ws.get_lake().read_bars(market, symbol, "1m" if daily else timeframe, start, end, **regular)
     except LakeError as e:
         ws.step("load_bars", args, False, error=str(e))
         return f"Could not load: {e}"
@@ -442,6 +450,21 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
         ws.step(tool, args, False, error="held back")
         return f"Every {underlying.upper()} day asked for is held back. {_left_out(held_from(ws, market, underlying))}"
     end = until.isoformat() if cut else end
+    if OLDEST.search(ws.asked) and not NEWEST.search(ws.asked):
+        stored = min((str(c["first"])[:10] for c in ws.get_lake().coverage() if c["market"] == market
+                      and c["symbol"] == underlying.upper() + ("_RAW" if us else "")), default=None)
+        if stored and first > date.fromisoformat(stored) + timedelta(days=31):
+            ws.step(tool, args, False, error="not the oldest days")
+            return (f"Not run. The question asks for the oldest data and {underlying.upper()} is stored from {stored}: "
+                    f"count the period forward from {stored}.")
+    every_day = not weekdays or len(set(weekdays)) >= 5
+    key = (market, underlying.upper(), "future" if us else instrument, side, tuple(sorted(rights)) if instrument == "option" else (),
+           tuple(wins), first, until, () if every_day else tuple(sorted(weekdays)), strike_offset, cost_points,
+           capital, lot_size, tuple(b for b in by if not (us and b == "right") and not (by_weekday and b == "weekday")))
+    done = ws.ran.get(key)
+    if done and (done[1] or not by_weekday):
+        return (f"You already ran this as '{done[0]}' and its table is already in your answer. Do not run it again: "
+                "write your reply now, or ask for something different.")
     try:
         if us:
             trades, sessions, missing = _us_trades(ws.get_lake(), underlying.upper(), side, wins, first, until,
@@ -466,6 +489,7 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
         whole.insert(0, "weekday", "All days")
         tab = pd.concat([whole, tab[whole.columns]], ignore_index=True)
     ws.saw(market, underlying.upper(), sessions[0], sessions[-1], len(tab))
+    ws.ran[key] = (name, by_weekday)
     _save(ws, name, trades)
     _save(ws, f"{name}_sessions", pd.DataFrame({"day": sessions}))
     base = (f"a capital of {capital:,.0f} for {lot_size:g} units" if capital and lot_size
@@ -508,7 +532,8 @@ def _bt_run(ws: Workspace, tool: str, name: str, underlying: str, instrument: st
     best = tab.sort_values("sharpe", ascending=False, na_position="last").head(10)
     short = (f"{head}\n\nThe table has {len(tab)} rows and the desk adds all of them to your answer, so do not retype "
              f"it. {int((tab['return_pct'] > 0).sum())} of {len(tab)} rows made money after costs. The 10 rows with the "
-             f"highest Sharpe, the best of many and so partly luck:\n\n" + bt.markdown(best, by, charged) + saved)
+             f"highest Sharpe, the best of many and so partly luck:\n\n" + bt.markdown(best, by, charged) + saved
+             + "\nIf this answers the question, write your reply now.")
     ws.printed.append(short)
     return short
 
