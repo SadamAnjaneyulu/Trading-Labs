@@ -361,6 +361,8 @@ function Basis({ steps, text }: { steps?: AgentStep[]; text: string }) {
     return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">Waiting for you. Nothing has run.</p>;
   if (text.includes(FROM_RUNS))
     return <p className="mb-2 rounded-[var(--r-ctl)] border border-gain px-3 py-2 text-label text-gain">Tested on your data. These numbers were written by the desk from the test itself.</p>;
+  if (e.kind === "computed")
+    return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">Worked out by code on your stored data. Open Code and output below to check it.</p>;
   if (e.kind === "tested")
     return <p className="mb-2 rounded-[var(--r-ctl)] border border-line px-3 py-2 text-label text-mute">A test ran, but the text was written by the model and is not fully checked. Trust the tables and charts below over it.</p>;
   return (
@@ -382,6 +384,7 @@ const STEP_NAMES: Record<string, string> = {
   load_bars: "Loaded bars",
   load_file: "Loaded a stored table",
   run_python: "Ran Python on the loaded data",
+  load_option_prices: "Loaded option prices",
   list_market_data: "Read the market data list",
   list_instruments: "Read your instruments",
   test_idea: "Tested your idea",
