@@ -2,7 +2,8 @@
 
 Paste this whole file into one cell of a PRIVATE Kaggle notebook with Internet on, attach the secrets named in
 SECRETS (the same four the daily search uses) and run it once. It reads the stored bars only, prints the skipped
-days and the results, and saves them with every trade in the notebook's output.
+days and the results, and saves them with every trade in the notebook's output. It reads to 31 December 2024,
+including the held back days from 18 November 2024, as chosen on 28 December 2026.
 """
 import os
 import shutil
@@ -29,4 +30,4 @@ env = dict(os.environ, PYTHONPATH=engine, PYTHONUNBUFFERED="1",
            S3_REGION="us-east-1", S3_ACCESS_KEY_ID=s["HF_S3_ACCESS_KEY_ID"],
            S3_SECRET_ACCESS_KEY=s["HF_S3_SECRET_ACCESS_KEY"])
 
-subprocess.run([sys.executable, "-m", "engine.put_window_study", "/kaggle/working"], cwd=engine, env=env, check=True)
+subprocess.run([sys.executable, "-m", "engine.put_window_study", "/kaggle/working", "--held-back"], cwd=engine, env=env, check=True)

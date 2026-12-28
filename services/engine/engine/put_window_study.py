@@ -15,7 +15,7 @@ Costs     Zerodha's published option charges read 23 December 2026, as option_or
 Money     `units` of Nifty a trade on a fixed `capital`, no compounding.
 
 Days from `held_back_from` are not read unless read_held_back is true.
-Run: python -m engine.put_window_study OUTPUT_DIR
+Run: python -m engine.put_window_study OUTPUT_DIR [--held-back]
 """
 from __future__ import annotations
 
@@ -228,4 +228,4 @@ def main(out_dir: str, rule: Rule | None = None) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], Rule(read_held_back="--held-back" in sys.argv[2:]))

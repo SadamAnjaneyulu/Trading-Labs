@@ -14,6 +14,7 @@ export const STUDIES: Study[] = [
   { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Overnight gap test", source: "docs/GAP_STUDY.md" },
   { series: "nse/NIFTY", first: "2025-07-10", last: "2026-12-22", what: "Fixed 15 minute ranges", source: "docs/BLOCKS15.md" },
   { series: "nse/INDIAVIX", first: "2025-07-10", last: "2026-12-22", what: "Fixed 15 minute ranges", source: "docs/BLOCKS15.md" },
+  { series: "nse/NIFTY", first: "2024-11-18", last: "2024-12-31", what: "Put selling, 12:30 to 13:30", source: "docs/PUT_WINDOW.md" },
   { series: "cme/ES", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
   { series: "cme/NQ", first: "2021-12-28", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
   { series: "binance-perp/BTCUSDT", first: "2022-01-01", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
