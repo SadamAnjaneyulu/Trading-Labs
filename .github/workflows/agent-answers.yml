@@ -10,6 +10,9 @@ on:
       providers:
         description: Models to ask, comma separated
         default: gemini_lite
+      only:
+        description: Question numbers, comma separated (empty = all)
+        required: false
       compare:
         description: Also test this branch or commit, for a before and after (empty = none)
         required: false
@@ -41,7 +44,8 @@ jobs:
       S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
       PYDANTIC_AI_NO_BANNER: "1"
       PROVIDERS: ${{ inputs.providers || 'gemini_lite' }}
-      COMPARE: ${{ github.event_name == 'push' && 'origin/main' || inputs.compare }}
+      COMPARE: ${{ inputs.compare }}
+      ONLY: ${{ github.event_name == 'push' && '11' || inputs.only }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,10 +59,10 @@ jobs:
         continue-on-error: true
         run: |
           git worktree add ../before "$COMPARE"
-          python eval/agent_eval.py --engine ../before/services/engine --providers "$PROVIDERS" --out before.json
+          python eval/agent_eval.py --engine ../before/services/engine --providers "$PROVIDERS" --only "$ONLY" --out before.json
       - name: Now
         if: always()
-        run: python eval/agent_eval.py --engine services/engine --providers "$PROVIDERS" --out now.json
+        run: python eval/agent_eval.py --engine services/engine --providers "$PROVIDERS" --only "$ONLY" --out now.json
       - name: Summary
         if: always()
         run: |

@@ -399,6 +399,12 @@ def main() -> None:
         missed = ", ".join(k for k, v in r.get("checks", {}).items() if not v)
         print(f"{i:2d} {state:7s} {row['name']} | calls {r['calls']} | {r.get('seconds')} s"
               + (f" | missed: {missed}" if missed else "") + (f" | {r['error']}" if "error" in r else ""), flush=True)
+        if "error" not in r and not r["passed"]:
+            # Why it failed, without any answer or result: the settings each tool was run with, and whether the
+            # tools' own output would have passed (then the model lost the number on the way to the answer).
+            seen = "\n".join((s.get("result") or {}).get("output") or "" for s in r["steps"])
+            had = [k for k, v in questions[i]["mark"](seen, r["steps"]).items() if v and not r["checks"].get(k)]
+            print(f"   tools: {json.dumps(row['tools'], default=str)}\n   the tools had: {had}", flush=True)
         time.sleep(args.pause)
     done = [r for r in rows if "passed" in r]
     total = {"providers": args.providers, "asked": len(rows), "run": len(done), "passed": sum(r["passed"] for r in done),
