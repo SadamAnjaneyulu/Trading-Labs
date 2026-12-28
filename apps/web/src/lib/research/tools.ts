@@ -274,7 +274,7 @@ const takeTurn = <T,>(ctx: ToolContext, a: { market: string; symbol: string }, f
   inTurn(ctx.userId, underlying(a).toUpperCase(), (ctx.t0 ?? 0) + WAIT_MS, fn, () => new ToolInputError(`Another test on ${instrument(a)} is still running, and tests on one instrument go one after the other so each try is counted. Nothing ran for this one. Ask again when that test is done.`));
 const TURN_TOOLS = new Set(["run_backtest", "validate_strategy", "time_of_day_profile", "run_python_strategy", "train_ml_model"]);
 
-const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile", "events"];
+const TRIAL_KINDS = ["backtest", "validation", "code", "code_grid", "time_profile", "events", "window_study"];
 
 /**
  * Everything already tried on this instrument, on any bar size: strategies, ideas, ML and bulk runs, and each time slot

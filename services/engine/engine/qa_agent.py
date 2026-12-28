@@ -33,6 +33,7 @@ import pyarrow.parquet as pq
 from pydantic_ai import Agent, ModelRetry, RunContext
 
 from . import pysandbox
+from .held import first_held
 from .lake import Lake, LakeError, TIMEFRAMES
 
 # Rule 11 of the instructions is cut down from ponytail (github.com/DietrichGebert/ponytail), MIT licence,
@@ -138,20 +139,8 @@ class Workspace:
 
 
 def held_from(ws: Workspace, market: str, symbol: str) -> date | None:
-    """The first held back day of a series, or None. "*" stands for every share of the market; `dated` for every
-    expiry of a future."""
-    market, symbol = market.lower(), symbol.upper()
-    found = []
-    for h in ws.held:
-        if h["market"] != market:
-            continue
-        if h["symbol"] == "*":
-            hit = symbol not in h.get("but_not", []) and "_FUT_" not in symbol
-        else:
-            hit = symbol.startswith(h["symbol"]) if h.get("dated") else symbol == h["symbol"]
-        if hit:
-            found.append(date.fromisoformat(h["start"]))
-    return min(found) if found else None
+    """The first held back day of a series, or None."""
+    return first_held(ws.held, market, symbol)
 
 
 def _left_out(cut: date) -> str:

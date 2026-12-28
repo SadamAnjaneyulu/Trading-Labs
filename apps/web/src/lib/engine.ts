@@ -537,6 +537,7 @@ export const engine = {
   storeStockExam: (id: string, b: unknown) => post<{ stored: true }>(`/research/stock-exam/${encodeURIComponent(id)}`, b),
   ml: (b: unknown) => post<MlResult>("/research/ml", b),
   timeProfile: (b: unknown) => post<TimeProfileResult>("/research/time-profile", b),
+  windowStudy: (b: import("./research/windowStudy").StudyRequest & { held: import("./research/held").Held[] }) => post<import("./research/windowStudy").StudyResult>("/study/windows", b),
   events: (b: unknown) => post<EventStudy>("/research/events", b),
   score: (b: unknown) => post<ScoreResult>("/research/score", b),
   backtest: (b: BacktestRequest) => post<BacktestResult>("/backtest/run", b),

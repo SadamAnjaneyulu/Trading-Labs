@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { readUniverse } from "@/lib/research/universe";
 import { UniverseCard } from "@/components/UniverseCard";
 import { StockExamCard } from "@/components/StockExamCard";
@@ -33,6 +33,7 @@ export const metadata = { title: "Stored run" };
 export default async function Run({ params }: { params: Promise<{ id: string }> }) {
   const run = await getSearchRun((await params).id);
   if (!run) notFound();
+  if ((run.summary as { kind?: string } | null)?.kind === "window_study") redirect(`/app/studies?run=${run.id}`);
   if ((run.summary as { kind?: string } | null)?.kind === "universe") return <AllStocks run={run} />;
   if ((run.summary as { kind?: string } | null)?.kind === "stock_exam") return <StockExam run={run} />;
   const card = storedResult(run);
