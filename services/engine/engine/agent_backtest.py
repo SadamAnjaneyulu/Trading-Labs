@@ -6,6 +6,10 @@ stamped one minute before T. Both are the price at T, and a 15:30 exit uses the 
 bar of the session. Options use the nearest expiry on or after the day (an expiry day uses its own). The strike is
 picked at entry: the listed strike closest to the index open of that minute, then `strike_offset` listed strikes
 up (+) or down (-). Each trade is one unit, metrics come from engine.trade_metrics.
+
+Option trades carry the desk's costs unless a flat cost_points is given (0 for none): 1 point of slippage on each
+of the two orders and the published charges (engine.option_orb.charges), today's rates on every year, with the
+flat brokerage spread over today's lot (apps/web/src/lib/baseCosts.ts). Index trades carry only cost_points.
 """
 from __future__ import annotations
 
@@ -19,9 +23,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from .option_orb import charges
 from .trade_metrics import metrics
 
 MAX_EXPIRIES = 400
+SLIPPAGE_POINTS = 1.0
+LOT = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 20}
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -79,7 +86,7 @@ def _index(lake, market, underlying, start, end):
     return df
 
 
-def index_trades(lake, market, underlying, start, end, wins, side, weekdays=None, cost_points=0.0):
+def index_trades(lake, market, underlying, start, end, wins, side, weekdays=None, cost_points=None):
     df = _index(lake, market, underlying, start, end)
     sessions = sorted(df["day"].unique())
     keep = _weekday_filter(weekdays)
@@ -94,14 +101,18 @@ def index_trades(lake, market, underlying, start, end, wins, side, weekdays=None
             if a is None or b is None:
                 missing += 1
                 continue
-            pnl = (b - a if side == "buy" else a - b) - cost_points
+            gross = b - a if side == "buy" else a - b
             rows.append({"day": d, "window": f"{label(en)}-{label(ex)}", "right": "index", "entry": a, "exit": b,
-                         "pnl_points": pnl, "base": a})
+                         "gross_points": gross, "pnl_points": gross - (cost_points or 0.0), "base": a})
     return pd.DataFrame(rows), sessions, missing
 
 
 def option_trades(lake, market, underlying, start, end, wins, rights, side, weekdays=None, strike_offset=0,
-                  cost_points=0.0):
+                  cost_points=None, lot=None):
+    lot = lot or LOT.get(underlying)
+    if cost_points is None and not lot:
+        raise BacktestError(f"No lot size is stored for {underlying}, so its brokerage cannot be worked out. "
+                            "Ask the user for the lot size (lot_size) or a flat cost a trade (cost_points).")
     df = _index(lake, market, underlying, start, end)
     sessions = sorted(df["day"].unique())
     keep = _weekday_filter(weekdays)
@@ -157,10 +168,16 @@ def option_trades(lake, market, underlying, start, end, wins, rights, side, week
                     if a is None or b is None:
                         miss += 1
                         continue
-                    pnl = (b[1] - a[0] if side == "buy" else a[0] - b[1]) - cost_points
+                    gross = b[1] - a[0] if side == "buy" else a[0] - b[1]
+                    if cost_points is None:
+                        bought, sold = (a[0], b[1]) if side == "buy" else (b[1], a[0])
+                        bought, sold = bought + SLIPPAGE_POINTS, max(sold - SLIPPAGE_POINTS, 0.0)
+                        pnl = sold - bought - charges(bought, sold, lot)
+                    else:
+                        pnl = gross - cost_points
                     out.append({"day": d, "window": f"{label(en)}-{label(ex)}", "right": rt, "expiry": e,
                                 "days_to_expiry": (e - d).days, "strike": k, "index_at_entry": s, "entry": a[0],
-                                "exit": b[1], "pnl_points": pnl, "base": s})
+                                "exit": b[1], "gross_points": gross, "pnl_points": pnl, "base": s})
         return out, miss
 
     rows, missing = [], 0
@@ -204,16 +221,17 @@ def table(trades: pd.DataFrame, sessions: list, by: list[str], capital: float | 
 COLUMNS = [("total_trades", "Trades", "{:,.0f}"), ("win_rate", "Win rate", "{:.2f}%"),
            ("profit_factor", "Profit factor", "{:.2f}"), ("sharpe", "Sharpe", "{:.2f}"),
            ("return_pct", "Return", "{:.2f}%"), ("max_drawdown_pct", "Max drawdown", "{:.2f}%"),
-           ("trades_per_day", "Trades per day", "{:.3f}"), ("total_points", "Total points", "{:,.2f}"),
-           ("max_drawdown_points", "Max drawdown points", "{:,.2f}")]
+           ("trades_per_day", "Trades per day", "{:.3f}")]
+GROSS = ("return_before_costs_pct", "Return before costs", "{:.2f}%")
 
 
-def markdown(tab: pd.DataFrame, by: list[str]) -> str:
-    head = [b.capitalize() for b in by] + [c[1] for c in COLUMNS]
+def markdown(tab: pd.DataFrame, by: list[str], costs: bool = False) -> str:
+    cols = COLUMNS + ([GROSS] if costs else [])
+    head = [b.capitalize() for b in by] + [c[1] for c in cols]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in tab.to_dict("records"):
         cells = [str(r[b]) for b in by]
-        for k, _, f in COLUMNS:
+        for k, _, f in cols:
             v = r.get(k)
             cells.append("none" if v is None or (isinstance(v, float) and v != v) else f.format(v))
         lines.append("| " + " | ".join(cells) + " |")

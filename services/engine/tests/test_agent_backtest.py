@@ -78,7 +78,8 @@ def test_option_trades_pick_the_strike_at_entry_and_the_nearest_expiry(lake):
     lake.store.put("options/market=nse/underlying=NIFTY/expiry=2025-01-14/data.parquet", _expiry([
         ("2025-01-06", "12:30", 100.0, "P", 99.0, 99.0)]))
     w = [(bt.ist_minute("12:30"), bt.ist_minute("13:30"))]
-    tr, sessions, missing = bt.option_trades(lake, "nse", "NIFTY", "2025-01-01", "2025-01-10", w, ["P", "C"], "sell")
+    tr, sessions, missing = bt.option_trades(lake, "nse", "NIFTY", "2025-01-01", "2025-01-10", w, ["P", "C"], "sell",
+                                             cost_points=0.0)
     p = tr[tr["right"] == "P"]
     assert list(p["strike"]) == [100.0, 200.0] and list(p["pnl_points"]) == [4.0, -5.0]   # 10-6, 20-25
     assert list(tr[tr["right"] == "C"]["pnl_points"]) == [2.0] and missing == 1            # no call on Jan 6
@@ -116,3 +117,66 @@ def test_an_answer_that_drops_the_tested_table_gets_it_back(lake, tmp_path, monk
     monkeypatch.setattr(qa_agent.Workspace, "get_lake", lambda self: lake)
     r = qa_agent.ask([{"role": "user", "content": "buy 12:30 sell 13:30"}], {}, model=FunctionModel(script))
     assert r["ok"] and "| Trades | Win rate |" in r["text"] and "| 2 | 50.00% |" in r["text"]
+
+
+def _two_days(lake):
+    lake.store.put("options/market=nse/underlying=NIFTY/expiry=2025-01-07/data.parquet", _expiry([
+        ("2025-01-06", "12:30", 100.0, "P", 10.0, 11.0), ("2025-01-06", "13:29", 100.0, "P", 7.0, 6.0),
+        ("2025-01-07", "12:30", 200.0, "P", 20.0, 21.0), ("2025-01-07", "13:29", 200.0, "P", 24.0, 25.0)]))
+
+
+def _ws(lake, tmp_path, held=None):
+    folder = tmp_path / "ws"
+    folder.mkdir(exist_ok=True)
+    return qa_agent.Workspace(folder, lake=lake, held=held or [])
+
+
+def _sell_put(ws, **kw):
+    return qa_agent.tool_backtest_intraday(ws, "t", "NIFTY", "option", "sell", "12:30", "13:30", "2025-01-01",
+                                           "2025-01-10", **kw)
+
+
+def test_option_trades_carry_the_desks_costs_unless_told_otherwise(lake, tmp_path):
+    _two_days(lake)
+    tr, _, _ = bt.option_trades(lake, "nse", "NIFTY", "2025-01-01", "2025-01-10",
+                                [(bt.ist_minute("12:30"), bt.ist_minute("13:30"))], ["P"], "sell")
+    # Sold 10 less 1 point of slippage, bought back 6 plus 1; then brokerage, fees, GST, STT and stamp.
+    fee = (2 * 20 / 65 + 0.0003553 * 16 + 0.000001 * 16) * 1.18 + 0.0015 * 9 + 0.00003 * 7
+    assert tr["pnl_points"].iloc[0] == pytest.approx(9 - 7 - fee) and tr["gross_points"].iloc[0] == 4.0
+    out = _sell_put(_ws(lake, tmp_path))
+    assert "1 point slippage on each order and published charges" in out and "lot of 65" in out
+    assert "Return before costs" in out and "in at 12:30, out at 13:30 India time" in out
+    # +4 on 100 and -5 on 200 before costs: 4% - 2.5%.
+    assert "| 1.50% |" in out
+    free = _sell_put(_ws(lake, tmp_path), cost_points=0)
+    assert "No costs." in free and "Return before costs" not in free
+
+
+def test_a_lot_size_that_is_not_stored_is_asked_for(lake, tmp_path):
+    out = qa_agent.tool_backtest_intraday(_ws(lake, tmp_path), "t", "FINNIFTY", "option", "sell", "12:30", "13:30",
+                                          "2025-01-01", "2025-01-10")
+    assert "No lot size is stored for FINNIFTY" in out
+
+
+def test_backtests_never_read_held_back_days(lake, tmp_path):
+    _two_days(lake)
+    held = [{"market": "nse", "symbol": "NIFTY", "start": "2025-01-07", "dated": False, "but_not": []}]
+    ws = _ws(lake, tmp_path, held)
+    out = _sell_put(ws)
+    assert "| 1 | " in out and "Days from 2025-01-07 are held back" in out and "1 trading sessions" in out
+    assert len(pd.read_parquet(ws.folder / "t.parquet")) == 1
+    all_held = _ws(lake, tmp_path, [dict(held[0], start="2025-01-01")])
+    assert "Every NIFTY day asked for is held back" in _sell_put(all_held)
+
+
+def test_the_models_own_table_is_replaced_by_the_tested_one():
+    out = "What I ran: x.\n\n| Trades | Win rate |\n|---|---|\n| 2 | 50.00% |\n\nTrades saved as 't'"
+    steps = [{"tool": "backtest_intraday", "ok": True, "result": {"output": out}}]
+    got = qa_agent.with_tested_tables("Here it is.\n\n| Trades | Win rate |\n|---|---|\n| 50 | 2.00% |\n\nData: t", steps)
+    assert "| 50 | 2.00% |" not in got and got.count("| 2 | 50.00% |") == 1 and "What I ran: x." in got
+    assert got.startswith("Here it is.") and "Trades saved" not in got
+    # After more code, such as a filter, the model's table stands and only the line is added.
+    steps.append({"tool": "run_python", "ok": True})
+    got = qa_agent.with_tested_tables("| Window |\n|---|\n| 09:15-09:30 |", steps)
+    assert "| 09:15-09:30 |" in got and "What I ran: x." in got and "| 2 | 50.00% |" not in got
+    assert qa_agent.with_tested_tables("No test ran.", []) == "No test ran."
