@@ -107,3 +107,23 @@ All-day survivors, all on Sensex (about 15 months of weekly options):
 | NQ | 41% | 35% |
 
 In India the past picks did carry over, but they are mostly the same 09:15 rows with the same doubt about the fill. In ES and NQ they did not.
+
+## Weekday combinations against a luck bar
+
+`engine/bias_days.py`, run on Kaggle by `services/kaggle_jobs/bias_days.py`. Every setup traded on each of the 31 sets of weekdays: 146,940 rows. A weekend special session counts only in "All days".
+
+The luck bar is White's Reality Check: every row's average taken out, the days resampled 1,000 times, and the 95th percentile of the best Sharpe across a market's rows. Checks are the filter's, on the same day set.
+
+| Market | Tried | Sharpe above 1 | Pass checks | Best Sharpe that passes | Bar | Beat it |
+|---|---|---|---|---|---|---|
+| Nifty | 43,896 | 418 | 2 | 1.18 | 4.46 | 0 |
+| Bank Nifty | 43,896 | 939 | 46 | 2.37 | 3.88 | 0 |
+| Sensex | 43,896 | 1,636 | 257 | 4.35 | 9.31 | 0 |
+| ES | 7,626 | 1 | 1 | 1.15 | 2.53 | 0 |
+| NQ | 7,626 | 41 | 11 | 1.43 | 2.35 | 0 |
+
+Nothing beats luck. The bar is strict, so this says the search cannot separate an edge from chance, not that there is none.
+
+**Cutting losing days.** Days chosen on earlier years only (every weekday that made money), tested on the next year, for 948 setup-years where a day was cut: 45% made money against 36% trading all five days, 26% against 23% stayed above Sharpe 1, and the cut version did better 65% of the time. Most still lost money, and trading fewer days of a losing setup loses less by itself.
+
+**The calendar has changed since these days.** Bank Nifty weekly options ended in November 2024 ([Zerodha notice](https://zerodha.com/marketintel/bulletin/392870/discontinuation-of-weekly-derivatives-contracts-from-november-2024)), so its rows here cannot be traded as tested. Nifty's weekly expiry moved to Tuesday and Sensex's to Thursday in September 2025 ([summary](https://upsides.in/blog/option-expiry-dates-2026-nifty-sensex/)). Weekday patterns from 2020 to 2024 are likely tied to the old expiry days (not tested).
