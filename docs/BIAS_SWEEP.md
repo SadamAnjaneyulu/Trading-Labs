@@ -170,3 +170,32 @@ The four that beat luck are one trade: SENSEX, sell the call and put one strike 
 So no edge is proven. To settle the open print, record the live bid at 09:15 for some weeks and compare it with the bar's open.
 
 These days are now listed in `apps/web/src/lib/research/studies.ts`.
+
+## What all the rows say (29 December 2026)
+
+`engine/bias_describe.py`, Kaggle versions 12 and 13. Every row of the first sweep (28,440), on the choosing days only (India to 17 November 2024, ES and NQ to 25 June 2025). Groups are by side, strike, window length, start hour and weekday. Windows overlap and weekday rows reuse the same days, so rows are not independent: this is a map for forming hypotheses, not a set of tests. Means are basis points (0.01%) of the index level or futures price per trade, averaged over rows.
+
+| Market | Gross edge a trade (bp) | Cost a trade (bp) | Net a trade (bp) |
+|---|---|---|---|
+| NIFTY sell one leg | 0.13 to 0.17 | about 1.8 | about -1.6 |
+| NIFTY sell call and put | 0.27 to 0.34 | about 3.5 | about -3.2 |
+| BANKNIFTY one leg / both | 0.13 to 0.26 / 0.42 to 0.48 | about 1.1 / 2.3 | -0.9 / -1.9 |
+| SENSEX one leg / both | 0.17 to 0.21 / 0.34 to 0.40 | about 0.7 / 1.4 | -0.5 / -1.0 |
+| ES buy or sell | about 0 | about 2.3 | about -2.3 |
+| NQ buy or sell | about 0 | about 0.7 | about -0.8 |
+
+Observations:
+1. **Costs are 5 to 10 times the gross edge** on average, so most rows lose. Strike distance changes almost nothing.
+2. **No direction.** Selling only calls and selling only puts earn the same gross, and ES and NQ buying and selling mirror each other near zero. What is earned in options is the premium for selling volatility, not a call on direction.
+3. **Gross edge grows about in step with the hold time** (NIFTY call and put: 0.13, 0.38, 0.71, 1.33 bp for 5, 15, 30 and 60 minutes) while cost per trade stays fixed. A rough break-even hold is about 2.4 hours for NIFTY and under an hour for SENSEX. SENSEX 60 minute rows are the only group with a positive mean net (+0.3 to +0.5 bp). The sweep stopped at 60 minutes, so anything longer is not tested.
+4. **Gross edge sits in the first and last hours.** Start hour 09:00: NIFTY call and put 1.35 bp, BANKNIFTY 1.92, SENSEX 1.86. 14:00 to 15:30: 0.3 to 0.8. 10:00 to 13:00: about 0.05 to 0.2. The 09:00 hour is mostly the 09:15 print, which a stress run showed cannot be relied on (see above).
+5. **Expiry days earn more.** Gross edge of call and put by weekday is highest on Thursday for NIFTY (0.45) and BANKNIFTY (0.77), and on Friday for SENSEX (0.47), which were their weekly expiry days in these years. Monday is lowest everywhere.
+6. **US clock time:** gross a trade stays within +/-0.4 bp for every start hour and side, with signs that flip from hour to hour.
+
+Caveats: short options are paid for crash risk, so a positive average is not free (a stop was not tested); the first-hour numbers rely on the unreliable first print; and reading about 25 tables to choose hypotheses is itself a selection step.
+
+Hypotheses to test next, frozen before running, on days that no one has read (forward paper trading now):
+- **H1 Hold longer.** Selling a call and put for 90 to 240 minutes covers its fixed cost. Fails if net stays below 0 after a 1 minute later entry or if the gain comes from a few days.
+- **H2 Expiry day only.** The premium is earned on expiry day because time value decays fastest. Fails if the edge does not move with the exchange's expiry days (Nifty moved from Thursday to Tuesday in September 2025).
+- **H3 Last hour.** Time decay late on expiry day pays for the cost. Fails if net is below 0 with 3 points slippage.
+- **H4 US clock only has nothing.** An edge in ES or NQ needs a condition (gap, volatility, event) giving an expected move of at least 3 times cost. Fails if conditioned rows show no better gross than unconditioned.
