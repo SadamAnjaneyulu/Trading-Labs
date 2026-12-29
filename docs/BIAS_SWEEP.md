@@ -1,0 +1,172 @@
+# Intraday bias: Nifty, Bank Nifty, Sensex options and ES, NQ futures
+
+Run on 28 December 2026 with the stored data, on Kaggle (`services/kaggle_jobs/bias_sweep.py`). The rules are at the top of `services/engine/engine/bias_sweep.py`.
+
+## What was tried
+
+28,440 rows: every setup on all days and on each weekday.
+
+- Nifty, Bank Nifty, Sensex: sell the call, put or both, at the money and 1, 2 or 3 strikes out, in every 5, 15, 30 and 60 minute window from 09:15 to 15:30.
+- ES, NQ: buy, and sell, in every window from 09:30 to 16:00 New York time.
+- Days held back for the final exam were not read. No minimum number of trades.
+
+## Data used
+
+| Market | Days | Sessions | Trades that had prices |
+|---|---|---|---|
+| Nifty | 1 Jan 2020 to 14 Nov 2024 | 1,208 | 99.7% |
+| Bank Nifty | 1 Jan 2020 to 14 Nov 2024 | 1,208 | 99.4% |
+| Sensex | 2 Jan 2023 to 14 Nov 2024 | 454 (137 with no weekly expiry) | 68.9% |
+| ES | 28 Dec 2021 to 25 Jun 2025 | 876 | 99.7% |
+| NQ | 28 Dec 2021 to 25 Jun 2025 | 876 | 99.7% |
+
+A second way of pricing one expiry file in ten gave no differences (389,400 values). The desk's own metric function agreed on all 1,552 rows rechecked.
+
+## Result against luck
+
+| Market | Rows | Sharpe above 1 after costs | Luck alone: typical | Best row | Luck's best: typical, 95th |
+|---|---|---|---|---|---|
+| Nifty | 8,496 | 71 | 188 | 2.15 | 2.33, 4.46 |
+| Bank Nifty | 8,496 | 142 | 211 | 3.24 | 2.44, 3.88 |
+| Sensex | 8,496 | 339 | 970 | 5.40 | 5.95, 9.28 |
+| ES | 1,476 | 1 | 52 | 1.15 | 1.88, 2.44 |
+| NQ | 1,476 | 15 | 48 | 1.66 | 1.81, 2.22 |
+
+No market passes. Fewer rows clear Sharpe 1 than luck alone would typically give, and no best row is above luck's 95th percentile. The luck figure assumes no row has any edge after costs, and option selling's rare large losses raise it, so this says the search cannot tell the winners from luck, not that each one is luck.
+
+## The pattern
+
+426 of the 552 Indian rows that pass start at 09:15, including all 71 Nifty ones. It shows in all three indices, but they are the same mornings, so this is not three separate confirmations.
+
+The doubt is the fill: the sale is at the first recorded price of the day, with 1 point of slippage. Not yet tested: entering at 09:16, and larger slippage at the open.
+
+## Best passing row in each market
+
+| Market and setup | Trades | Win | PF | Sharpe | Return | Max DD | Trades/day |
+|---|---|---|---|---|---|---|---|
+| Sensex: sell call and put 3 strikes out, 09:15 to 09:20 | 308 | 74.4% | 4.22 | 5.40 | 15.38% | 0.81% | 0.68 |
+| Bank Nifty: sell call and put 3 strikes out, 09:15 to 10:15 | 1,183 | 67.4% | 1.99 | 3.24 | 64.28% | 3.76% | 0.98 |
+| Nifty: sell call and put 1 strike out, 09:15 to 10:15 | 1,186 | 57.7% | 1.49 | 1.90 | 29.58% | 2.56% | 0.98 |
+| NQ: sell, Wednesdays 10:50 to 10:55 New York | 180 | 56.7% | 1.91 | 1.66 | 6.10% | 0.78% | 0.21 |
+| ES: buy, Fridays 14:30 to 15:30 New York | 175 | 54.9% | 1.56 | 1.15 | 7.46% | 2.34% | 0.20 |
+
+No ES or NQ row passes on all days.
+
+## Weekdays
+
+Sharpe of the three Indian rows above, by day:
+
+| Setup | Mon | Tue | Wed | Thu | Fri |
+|---|---|---|---|---|---|
+| Sensex | 2.09 | 2.32 | 1.95 | 3.21 | 2.57 |
+| Bank Nifty | 0.21 | 1.53 | 2.15 | 2.72 | 1.39 |
+| Nifty | -0.26 | 0.78 | 1.15 | 1.77 | 0.94 |
+
+Picking a day after seeing this table is another round of fitting.
+
+## Limits
+
+- No bid or ask prices are stored.
+- Return is profit as a % of the index level or futures price, not of margin.
+- The same days were read by earlier studies, so tries add up beyond this run.
+
+## The filter: nearby settings and both halves
+
+`engine/bias_filter.py`, run on Kaggle by `services/kaggle_jobs/bias_filter.py`. The owner chose "every check makes money" (net return above 0 after costs, on the same days and weekday).
+
+A winner survives only if all of these make money: the strike one step nearer and one step farther (India), the next shorter and next longer window from the same start, the same window started 1 and 5 minutes earlier and later, and the winner itself on each half of the days. A step outside the grid or the session is not a check.
+
+| Market | Winners | Survive | On all days | Luck alone: typical | Luck: 95th |
+|---|---|---|---|---|---|
+| Nifty | 71 | 2 | 0 | 102 | 336 |
+| Bank Nifty | 142 | 14 | 0 | 102 | 226 |
+| Sensex | 339 | 74 | 3 | 310 | 519 |
+| ES | 1 | 1 | 0 | 23 | 37 |
+| NQ | 15 | 4 | 0 | 20 | 33 |
+
+Fewer rows survive than pure noise would typically leave, so the filter does not show the survivors to be more than luck.
+
+All-day survivors, all on Sensex (about 15 months of weekly options):
+
+| Setup | Window | Sharpe | First half | Second half |
+|---|---|---|---|---|
+| Sell ATM put | 09:15-10:15 | 2.06 | 0.54 | 2.95 |
+| Sell OTM2 put | 09:15-10:15 | 2.45 | 1.64 | 3.07 |
+| Sell OTM1 put | 13:15-14:15 | 1.09 | 0.40 | 1.49 |
+
+**The 09:15 fill.** Of 426 Indian winners starting at 09:15, 252 lose money when started at 09:16 and 352 when started at 09:20. 66 survive every check. One minute bars cannot say whether the first price was tradeable.
+
+**Picking on past years** (removes nothing). Rows with Sharpe above 1 on all earlier years, measured on the next year:
+
+| Market | Picked, made money | All rows, made money |
+|---|---|---|
+| Nifty | 64% | 4% |
+| Bank Nifty | 62% | 11% |
+| Sensex (2024 only) | 74% | 15% |
+| ES (22 picks) | 9% | 12% |
+| NQ | 41% | 35% |
+
+In India the past picks did carry over, but they are mostly the same 09:15 rows with the same doubt about the fill. In ES and NQ they did not.
+
+## Weekday combinations against a luck bar
+
+`engine/bias_days.py`, run on Kaggle by `services/kaggle_jobs/bias_days.py`. Every setup traded on each of the 31 sets of weekdays: 146,940 rows. A weekend special session counts only in "All days".
+
+The luck bar is White's Reality Check: every row's average taken out, the days resampled 1,000 times, and the 95th percentile of the best Sharpe across a market's rows. Checks are the filter's, on the same day set.
+
+| Market | Tried | Sharpe above 1 | Pass checks | Best Sharpe that passes | Bar | Beat it |
+|---|---|---|---|---|---|---|
+| Nifty | 43,896 | 418 | 2 | 1.18 | 4.46 | 0 |
+| Bank Nifty | 43,896 | 939 | 46 | 2.37 | 3.88 | 0 |
+| Sensex | 43,896 | 1,636 | 257 | 4.35 | 9.31 | 0 |
+| ES | 7,626 | 1 | 1 | 1.15 | 2.53 | 0 |
+| NQ | 7,626 | 41 | 11 | 1.43 | 2.35 | 0 |
+
+Nothing beats luck. The bar is strict, so this says the search cannot separate an edge from chance, not that there is none.
+
+**Cutting losing days.** Days chosen on earlier years only (every weekday that made money), tested on the next year, for 948 setup-years where a day was cut: 45% made money against 36% trading all five days, 26% against 23% stayed above Sharpe 1, and the cut version did better 65% of the time. Most still lost money, and trading fewer days of a losing setup loses less by itself.
+
+**The calendar has changed since these days.** Bank Nifty weekly options ended in November 2024 ([Zerodha notice](https://zerodha.com/marketintel/bulletin/392870/discontinuation-of-weekly-derivatives-contracts-from-november-2024)), so its rows here cannot be traded as tested. Nifty's weekly expiry moved to Tuesday and Sensex's to Thursday in September 2025 ([summary](https://upsides.in/blog/option-expiry-dates-2026-nifty-sensex/)). Weekday patterns from 2020 to 2024 are likely tied to the old expiry days (not tested).
+
+## Sessions to expiry, and the held-back days
+
+Rules written and committed before the run (`engine/bias_oos.py`, asked for on 29 December 2026).
+
+- **Choosing days only:** India to 17 November 2024, ES and NQ to 25 June 2025.
+- **Expiry sets:** the weekday search again, with a day's group being the sessions left to the expiry it trades: 0 (expiry day), 1, 2, 3, or 4 and more. All 31 sets, the same checks and luck bar. India only.
+- **Frozen:** every weekday or expiry row that passed all checks on the choosing days.
+- **New days:** everything after the choosing days, to 24 December 2026: from 18 November 2024 in India, from 26 June 2025 for ES and NQ. Costs, lot sizes and strikes are unchanged. An option is still traded only within 7 days of its expiry, so BANKNIFTY trades only the last week of each month once its weekly options end.
+- **Measured:** each frozen row's seven numbers; how many made money and had a Sharpe above 1, against the same for all rows and all winners; and White's Reality Check over each market's frozen rows.
+- **These days are not clean.** NIFTY was already marked seen to 24 December 2026, and ES and NQ were read by other studies. The rules were not chosen on them, but treat the result as `CONTAMINATED OOS`. This run also spends them for BANKNIFTY and SENSEX.
+
+### Result (29 December 2026, Kaggle versions 10 and 11)
+
+The choosing-day numbers matched the earlier weekday run exactly. Expiry sets on the choosing days: nothing beat luck in any index.
+
+| Market | Picks frozen | Made money on new days | Sharpe above 1 | Beat luck | Luck bar |
+|---|---|---|---|---|---|
+| NIFTY | 3 | 2 | 0 | 0 | 1.59 |
+| BANKNIFTY | 100 | 56 | 3 | 0 | 3.99 |
+| SENSEX | 486 | 350 | 128 | 4 | 2.73 |
+| ES | 1 | 0 | 0 | 0 | 1.55 |
+| NQ | 11 | 3 | 1 | 0 | 2.15 |
+
+The four that beat luck are one trade: SENSEX, sell the call and put one strike out, 09:15 to 10:15, on overlapping sets of days counted from expiry (new-day Sharpe 2.84 to 3.11).
+
+**Stress run (`engine/bias_stress.py`): it does not survive a later entry.** New days, Sharpe:
+
+| Days | As tested | 1 minute later | 5 minutes later | 3 points slippage | Without best 10 days |
+|---|---|---|---|---|---|
+| 0d+3d | 2.84 | 0.43 | 0.41 | 2.38 | 1.92 |
+| 0d+2d+3d | 3.07 | 0.25 | -0.19 | 2.47 | 2.21 |
+| 0d+3d+4d+ | 2.87 | 0.05 | 0.00 | 2.25 | 1.98 |
+| 0d+2d+3d+4d+ | 3.11 | -0.06 | -0.52 | 2.37 | 2.27 |
+| All days | 3.36 | -0.35 | -0.12 | 2.49 | 2.60 |
+
+- The profit is in the price of the first minute. Whether it can be sold at that price cannot be told from 1 minute bars, and no bid or ask is stored.
+- The days sets add nothing: the same trade on all days does as well.
+- SENSEX data has holes: on new days only 383 of 520 sessions had a price for this trade, and 34 sessions from July 2026.
+
+So no edge is proven. To settle the open print, record the live bid at 09:15 for some weeks and compare it with the bar's open.
+
+These days are now listed in `apps/web/src/lib/research/studies.ts`.

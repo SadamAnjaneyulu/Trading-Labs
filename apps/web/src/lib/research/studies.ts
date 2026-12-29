@@ -21,4 +21,9 @@ export const STUDIES: Study[] = [
   { series: "binance-perp/BTCUSDT", first: "2022-01-01", last: "2026-12-23", what: "Next 15 minutes on six markets", source: "docs/NEXT15_MARKETS.md" },
   { series: "cme/ES", first: "2021-12-28", last: "2024-12-27", what: "Every 5 minute window bought and sold", source: "docs/US_5M_WINDOWS.md" },
   { series: "cme/NQ", first: "2021-12-28", last: "2024-12-27", what: "Every 5 minute window bought and sold", source: "docs/US_5M_WINDOWS.md" },
+  { series: "nse/NIFTY", first: "2024-11-18", last: "2026-12-24", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
+  { series: "nse/BANKNIFTY", first: "2024-11-18", last: "2026-12-24", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
+  { series: "bse/SENSEX", first: "2024-11-18", last: "2026-12-24", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
+  { series: "cme/ES", first: "2025-06-26", last: "2026-12-23", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
+  { series: "cme/NQ", first: "2025-06-26", last: "2026-12-23", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
 ];
