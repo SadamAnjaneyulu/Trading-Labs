@@ -110,28 +110,43 @@ def past(x: np.ndarray, have: np.ndarray, weekday: np.ndarray, year: np.ndarray)
     return out
 
 
-def analyse(part: dict, minutes: int, opens: int, draws: int = DRAWS) -> tuple[pd.DataFrame, dict]:
-    sessions, cells = part["sessions"], part["cells"]
-    base, near = flt.neighbours(cells, minutes, opens)
+def weekdays(sessions: list) -> np.ndarray:
+    return np.array([min(d.weekday(), 5) for d in sessions])                          # 5: a weekend session
+
+
+def screen(part: dict, minutes: int, opens: int, group: np.ndarray) -> dict:
+    """Each setup on each day set, the winners, and the winners that pass every check. group[session]: the place in
+    SETS that session belongs to (its weekday), -1 for none."""
+    base, near = flt.neighbours(part["cells"], minutes, opens)
     with np.errstate(invalid="ignore"):
         ret = part["net"] / part["base"] * 100
     have = np.isfinite(ret)
     x = np.where(have, ret, 0.0).astype(float)
-    days = len(sessions)
-    weekday = np.array([min(d.weekday(), 5) for d in sessions])                       # 5: a weekend session
-    year = np.array([d.year for d in sessions])
+    days = len(part["sessions"])
     everything = np.ones(days, bool)
 
-    total = by_set(sums(x, weekday, everything))                                       # [set, cell]
-    sharpe = sharpe_of(total, by_set(sums(x * x, weekday, everything)), days)
-    trades = by_set(sums(have.astype(float), weekday, everything))
-    halves = [by_set(sums(x, weekday, m)) for m in (np.arange(days) < days // 2, np.arange(days) >= days // 2)]
+    total = by_set(sums(x, group, everything))                                         # [set, cell]
+    sharpe = sharpe_of(total, by_set(sums(x * x, group, everything)), days)
+    trades = by_set(sums(have.astype(float), group, everything))
+    halves = [by_set(sums(x, group, m)) for m in (np.arange(days) < days // 2, np.arange(days) >= days // 2)]
 
     with np.errstate(invalid="ignore"):
         winner = (sharpe[:, base] > bias.BAR) & (trades[:, base] > 0)                  # [set, setup]
     money = (total > 0) & (trades > 0)
     passed = np.where(near[None] >= 0, money[:, np.maximum(near, 0)], True).all(2)
     checked = winner & passed & (halves[0][:, base] > 0) & (halves[1][:, base] > 0)
+    return {"base": base, "ret": ret, "have": have, "x": x, "total": total, "sharpe": sharpe, "trades": trades,
+            "winner": winner, "checked": checked}
+
+
+def analyse(part: dict, minutes: int, opens: int, draws: int = DRAWS, group: np.ndarray | None = None,
+            names: list[str] = NAMES) -> tuple[pd.DataFrame, dict]:
+    sessions, cells = part["sessions"], part["cells"]
+    weekday = weekdays(sessions) if group is None else group
+    year = np.array([d.year for d in sessions])
+    s = screen(part, minutes, opens, weekday)
+    base, ret, have, x, sharpe, winner, checked = (s[k] for k in
+                                                   ("base", "ret", "have", "x", "sharpe", "winner", "checked"))
 
     bar = float(np.percentile(luck_best(x[:, base], weekday, draws), 95))
     beats = checked & (sharpe[:, base] > bar)
@@ -140,7 +155,7 @@ def analyse(part: dict, minutes: int, opens: int, draws: int = DRAWS) -> tuple[p
     k, j = np.nonzero(checked)
     table = pd.DataFrame({"symbol": [cells[base[b]][0] for b in j], "strategy": [cells[base[b]][1] for b in j],
                           "minutes": [cells[base[b]][2] for b in j], "window": [cells[base[b]][3] for b in j],
-                          "days": [NAMES[s] for s in k]})
+                          "days": [names[s] for s in k]})
     stats = {name: np.empty(len(k)) for name in bias.STATS}
     for i in range(0, len(k), 2000):
         kk, jj = k[i:i + 2000], base[j[i:i + 2000]]

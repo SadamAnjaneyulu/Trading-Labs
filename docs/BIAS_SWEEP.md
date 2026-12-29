@@ -127,3 +127,14 @@ Nothing beats luck. The bar is strict, so this says the search cannot separate a
 **Cutting losing days.** Days chosen on earlier years only (every weekday that made money), tested on the next year, for 948 setup-years where a day was cut: 45% made money against 36% trading all five days, 26% against 23% stayed above Sharpe 1, and the cut version did better 65% of the time. Most still lost money, and trading fewer days of a losing setup loses less by itself.
 
 **The calendar has changed since these days.** Bank Nifty weekly options ended in November 2024 ([Zerodha notice](https://zerodha.com/marketintel/bulletin/392870/discontinuation-of-weekly-derivatives-contracts-from-november-2024)), so its rows here cannot be traded as tested. Nifty's weekly expiry moved to Tuesday and Sensex's to Thursday in September 2025 ([summary](https://upsides.in/blog/option-expiry-dates-2026-nifty-sensex/)). Weekday patterns from 2020 to 2024 are likely tied to the old expiry days (not tested).
+
+## Sessions to expiry, and the held-back days
+
+Rules written and committed before the run (`engine/bias_oos.py`, asked for on 29 December 2026).
+
+- **Choosing days only:** India to 17 November 2024, ES and NQ to 25 June 2025.
+- **Expiry sets:** the weekday search again, with a day's group being the sessions left to the expiry it trades: 0 (expiry day), 1, 2, 3, or 4 and more. All 31 sets, the same checks and luck bar. India only.
+- **Frozen:** every weekday or expiry row that passed all checks on the choosing days.
+- **New days:** everything after the choosing days, to 24 December 2026: from 18 November 2024 in India, from 26 June 2025 for ES and NQ. Costs, lot sizes and strikes are unchanged. An option is still traded only within 7 days of its expiry, so BANKNIFTY trades only the last week of each month once its weekly options end.
+- **Measured:** each frozen row's seven numbers; how many made money and had a Sharpe above 1, against the same for all rows and all winners; and White's Reality Check over each market's frozen rows.
+- **These days are not clean.** NIFTY was already marked seen to 24 December 2026, and ES and NQ were read by other studies. The rules were not chosen on them, but treat the result as `CONTAMINATED OOS`. This run also spends them for BANKNIFTY and SENSEX.

@@ -22,6 +22,7 @@ import io
 import json
 import os
 import sys
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -192,6 +193,14 @@ def india(lake: Lake, symbol: str, start: date | None = None, end: date = INDIA_
                 checked += again.size
         return checked, differ, missing
 
+    # Sessions from each day to the expiry it trades: 0 on expiry day, -1 for a day with none within 7 days.
+    to_expiry = np.full(len(sessions), -1)
+    for e, days in by_expiry.items():
+        upto = bisect_right(sessions, e)
+        beyond = int(np.busday_count(sessions[-1] + timedelta(days=1), e + timedelta(days=1))) if e > sessions[-1] else 0
+        for i in days:
+            to_expiry[i] = upto - 1 - i + beyond
+
     with ThreadPoolExecutor(6) as pool:
         done = list(pool.map(one, enumerate(sorted(by_expiry.items()))))
     checked, differ, no_file = (sum(x[i] for x in done) for i in range(3))
@@ -200,7 +209,7 @@ def india(lake: Lake, symbol: str, start: date | None = None, end: date = INDIA_
              for length, a in wins]
     base = spot[:, entry].astype(np.float32)
     return {
-        "symbol": symbol, "sessions": sessions, "cells": cells,
+        "symbol": symbol, "sessions": sessions, "cells": cells, "to_expiry": to_expiry,
         "net": net.reshape(len(sessions), -1), "gross": gross.reshape(len(sessions), -1),
         "base": np.tile(base, (1, len(STRATEGIES))),
         "coverage": {"first_day": str(sessions[0]), "last_day": str(sessions[-1]), "sessions": len(sessions),
