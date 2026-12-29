@@ -69,3 +69,41 @@ Picking a day after seeing this table is another round of fitting.
 - No bid or ask prices are stored.
 - Return is profit as a % of the index level or futures price, not of margin.
 - The same days were read by earlier studies, so tries add up beyond this run.
+
+## The filter: nearby settings and both halves
+
+`engine/bias_filter.py`, run on Kaggle by `services/kaggle_jobs/bias_filter.py`. The owner chose "every check makes money" (net return above 0 after costs, on the same days and weekday).
+
+A winner survives only if all of these make money: the strike one step nearer and one step farther (India), the next shorter and next longer window from the same start, the same window started 1 and 5 minutes earlier and later, and the winner itself on each half of the days. A step outside the grid or the session is not a check.
+
+| Market | Winners | Survive | On all days | Luck alone: typical | Luck: 95th |
+|---|---|---|---|---|---|
+| Nifty | 71 | 2 | 0 | 102 | 336 |
+| Bank Nifty | 142 | 14 | 0 | 102 | 226 |
+| Sensex | 339 | 74 | 3 | 310 | 519 |
+| ES | 1 | 1 | 0 | 23 | 37 |
+| NQ | 15 | 4 | 0 | 20 | 33 |
+
+Fewer rows survive than pure noise would typically leave, so the filter does not show the survivors to be more than luck.
+
+All-day survivors, all on Sensex (about 15 months of weekly options):
+
+| Setup | Window | Sharpe | First half | Second half |
+|---|---|---|---|---|
+| Sell ATM put | 09:15-10:15 | 2.06 | 0.54 | 2.95 |
+| Sell OTM2 put | 09:15-10:15 | 2.45 | 1.64 | 3.07 |
+| Sell OTM1 put | 13:15-14:15 | 1.09 | 0.40 | 1.49 |
+
+**The 09:15 fill.** Of 426 Indian winners starting at 09:15, 252 lose money when started at 09:16 and 352 when started at 09:20. 66 survive every check. One minute bars cannot say whether the first price was tradeable.
+
+**Picking on past years** (removes nothing). Rows with Sharpe above 1 on all earlier years, measured on the next year:
+
+| Market | Picked, made money | All rows, made money |
+|---|---|---|
+| Nifty | 64% | 4% |
+| Bank Nifty | 62% | 11% |
+| Sensex (2024 only) | 74% | 15% |
+| ES (22 picks) | 9% | 12% |
+| NQ | 41% | 35% |
+
+In India the past picks did carry over, but they are mostly the same 09:15 rows with the same doubt about the fill. In ES and NQ they did not.
