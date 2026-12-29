@@ -100,6 +100,7 @@ describe("news radar", () => {
     const news = await fromRadar("https://radar.example/", answer({ items: [item, { ...item, url: "javascript:alert(1)" }, { ...item, nodes: ["nothing"] }], missing: ["SEC"], at: now }));
     expect(news).toEqual({ items: [{ ...item, nodes: ["crude"] }], missing: ["SEC"], at: now });
     await expect(fromRadar("https://radar.example", answer({ items: [] }))).rejects.toThrow("nothing to show");
+    await expect(fromRadar("https://radar.example", answer({ items: [{ ...item, at: now - 3 * 3_600_000 }], at: now }))).rejects.toThrow("stopped");
   });
   it("names an NSE results filing, in India time, and reports a page that is not a feed", async () => {
     const { db, DB } = database();
