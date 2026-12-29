@@ -8,10 +8,6 @@ permissions:
 
 on:
   workflow_dispatch:
-  # TEMPORARY, remove before merge: a new workflow cannot be dispatched until it is on main.
-  push:
-    branches: [claude/project-thread-tzwlcv]
-    paths: [.github/instrument-profile-run]
 
 jobs:
   profile:
