@@ -4,7 +4,7 @@ Days     the choosing days only (India to 17 November 2024, ES and NQ to 25 June
 Rows     every symbol x strategy x window x view (all days, each weekday), as the sweep has them.
 Groups   by market, then by side and legs, strike distance, window length, start time, weekday, and for the US
          the buy or sell side. Each group: rows, the median Sharpe after costs and before, the share of rows above 0
-         and above 1, and the mean result a trade, before and after costs (% of the index level or futures price).
+         and above 1, and the mean result a trade, before and after costs, in basis points (0.01%) of the index level or futures price.
 Caveat   windows of different lengths overlap in time and the weekday rows reuse the same days, so rows are not
          independent. Read the groups as a map, not as tests. Nothing here is a p-value.
 Run: python -m engine.bias_describe OUTPUT_DIR
@@ -61,7 +61,7 @@ def group(df: pd.DataFrame, by: list[str]) -> pd.DataFrame:
         "net_above_0": g["sharpe"].apply(lambda s: (s > 0).mean() * 100),
         "net_above_1": g["sharpe"].apply(lambda s: (s > bias.BAR).mean() * 100),
         "gross_above_0": g["gross_sharpe"].apply(lambda s: (s > 0).mean() * 100),
-        "mean_gross": g["mean_gross"].mean(), "mean_net": g["mean_net"].mean(),
+        "gross_bp": g["mean_gross"].mean() * 100, "net_bp": g["mean_net"].mean() * 100,
     }).reset_index()
 
 

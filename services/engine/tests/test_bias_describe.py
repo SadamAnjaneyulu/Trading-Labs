@@ -18,6 +18,6 @@ def test_groups_count_rows_and_costs():
     assert np.allclose(every["mean_gross"] - every["mean_net"], 1.0, atol=1e-4)           # 1 point on a base of 100
     t = desc.group(every.join(every["strategy"].apply(desc.kind)), ["what"])
     assert t["rows"].iloc[0] == 3 and t["what"].iloc[0] == "call"
-    assert (t["mean_gross"] > t["mean_net"]).all()
+    assert (t["gross_bp"] > t["net_bp"]).all()
     text = desc.lines(df)
     assert "g|SENSEX by weekday|" in text and "g|SENSEX by start hour|" in text
