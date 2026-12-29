@@ -127,7 +127,8 @@ def price_day_slowly(spot, rows: dict, step: float, lot: int, wins: list) -> np.
     return out
 
 
-def india(lake: Lake, symbol: str, start: date | None = None, end: date = INDIA_END) -> dict:
+def india(lake: Lake, symbol: str, start: date | None = None, end: date = INDIA_END,
+          wins: list[tuple[int, int]] | None = None) -> dict:
     market, step, first = INDIA[symbol]
     first = start or first
     bars = lake.read_bars(market, symbol, "1m", first.isoformat(), f"{end.isoformat()}T23:59:00+00:00", hours=HOURS)
@@ -145,7 +146,7 @@ def india(lake: Lake, symbol: str, start: date | None = None, end: date = INDIA_
     spot[np.searchsorted(ns, day), minute] = bars["open"].to_numpy()[inside]
     sessions = [EPOCH + timedelta(days=int(n)) for n in ns]
 
-    wins = windows(SESSION_MINUTES)
+    wins = windows(SESSION_MINUTES) if wins is None else wins
     entry = np.array([a for _, a in wins])
     leave = np.array([a + length - 1 for length, a in wins])
     by_expiry: dict[date, list[int]] = {}
@@ -214,17 +215,24 @@ def label(a: int, length: int, opens: int) -> str:
 
 
 # ------------------------------------------------------------------ US
-def us(lake: Lake, symbol: str, start: date = US_START, end: date = US_END) -> dict:
+def us(lake: Lake, symbol: str, start: date = US_START, end: date = US_END,
+       wins: list[tuple[int, int]] | None = None) -> dict:
     bars = ws.us_bars(lake, symbol, start, end)
+    wins = windows(ws.US_CLOSE - ws.US_OPEN) if wins is None else wins
+    asked = set(wins)
     parts, cells, sessions = [], [], None
     for side in ("buy", "sell"):
         for step in STEPS:
-            days, t = ws.us_trades(bars, symbol, side, step, ws.US_OPEN, ws.US_CLOSE, start, end)
-            sessions = sessions or days
-            for window, sub in t.groupby("window", sort=True):
-                sub = sub.set_index("day").reindex(days)
-                parts.append(sub[["pnl_points", "gross_points", "base"]].to_numpy(np.float32))
-                cells.append((symbol, f"{side.capitalize()} the future", step, window))
+            # One call prices every window of a length that starts the same number of minutes off the grid.
+            for off in sorted({a % step for length, a in asked if length == step}):
+                days, t = ws.us_trades(bars, symbol, side, step, ws.US_OPEN + off, ws.US_CLOSE, start, end)
+                sessions = sessions or days
+                for window, sub in t.groupby("window", sort=True):
+                    if (step, ws.minute_of(window[:5]) - ws.US_OPEN) not in asked:
+                        continue
+                    sub = sub.set_index("day").reindex(days)
+                    parts.append(sub[["pnl_points", "gross_points", "base"]].to_numpy(np.float32))
+                    cells.append((symbol, f"{side.capitalize()} the future", step, window))
     stack = np.stack(parts, axis=1)
     return {
         "symbol": symbol, "sessions": sessions, "cells": cells,
