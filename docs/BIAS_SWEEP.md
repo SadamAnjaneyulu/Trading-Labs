@@ -138,3 +138,35 @@ Rules written and committed before the run (`engine/bias_oos.py`, asked for on 2
 - **New days:** everything after the choosing days, to 24 December 2026: from 18 November 2024 in India, from 26 June 2025 for ES and NQ. Costs, lot sizes and strikes are unchanged. An option is still traded only within 7 days of its expiry, so BANKNIFTY trades only the last week of each month once its weekly options end.
 - **Measured:** each frozen row's seven numbers; how many made money and had a Sharpe above 1, against the same for all rows and all winners; and White's Reality Check over each market's frozen rows.
 - **These days are not clean.** NIFTY was already marked seen to 24 December 2026, and ES and NQ were read by other studies. The rules were not chosen on them, but treat the result as `CONTAMINATED OOS`. This run also spends them for BANKNIFTY and SENSEX.
+
+### Result (29 December 2026, Kaggle versions 10 and 11)
+
+The choosing-day numbers matched the earlier weekday run exactly. Expiry sets on the choosing days: nothing beat luck in any index.
+
+| Market | Picks frozen | Made money on new days | Sharpe above 1 | Beat luck | Luck bar |
+|---|---|---|---|---|---|
+| NIFTY | 3 | 2 | 0 | 0 | 1.59 |
+| BANKNIFTY | 100 | 56 | 3 | 0 | 3.99 |
+| SENSEX | 486 | 350 | 128 | 4 | 2.73 |
+| ES | 1 | 0 | 0 | 0 | 1.55 |
+| NQ | 11 | 3 | 1 | 0 | 2.15 |
+
+The four that beat luck are one trade: SENSEX, sell the call and put one strike out, 09:15 to 10:15, on overlapping sets of days counted from expiry (new-day Sharpe 2.84 to 3.11).
+
+**Stress run (`engine/bias_stress.py`): it does not survive a later entry.** New days, Sharpe:
+
+| Days | As tested | 1 minute later | 5 minutes later | 3 points slippage | Without best 10 days |
+|---|---|---|---|---|---|
+| 0d+3d | 2.84 | 0.43 | 0.41 | 2.38 | 1.92 |
+| 0d+2d+3d | 3.07 | 0.25 | -0.19 | 2.47 | 2.21 |
+| 0d+3d+4d+ | 2.87 | 0.05 | 0.00 | 2.25 | 1.98 |
+| 0d+2d+3d+4d+ | 3.11 | -0.06 | -0.52 | 2.37 | 2.27 |
+| All days | 3.36 | -0.35 | -0.12 | 2.49 | 2.60 |
+
+- The profit is in the price of the first minute. Whether it can be sold at that price cannot be told from 1 minute bars, and no bid or ask is stored.
+- The days sets add nothing: the same trade on all days does as well.
+- SENSEX data has holes: on new days only 383 of 520 sessions had a price for this trade, and 34 sessions from July 2026.
+
+So no edge is proven. To settle the open print, record the live bid at 09:15 for some weeks and compare it with the bar's open.
+
+These days are now listed in `apps/web/src/lib/research/studies.ts`.
