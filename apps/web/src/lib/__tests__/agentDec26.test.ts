@@ -173,6 +173,12 @@ describe("an option card pasted back", () => {
 describe("a pasted card's rows", () => {
   const asCard = (s: OptionSettings) => optionRows(s, {}).map((r) => `${r.label} (${r.from})\n${r.value}\nChange`).join("\n");
   const base = optionSettings(OPTION).settings;
+  it("labels fixed trade and stop as fixed by the test", () => {
+    const rows = optionRows(base, {});
+    expect(rows.find((r) => r.label === "Trade")?.from).toBe("fixed by this test");
+    expect(rows.find((r) => r.label === "Stop")?.from).toBe("fixed by this test");
+  });
+  
   it("come back as the same settings, whatever the labels and other values say", () => {
     const s = { ...base, underlying: "BANKNIFTY", direction: "short", slippage_points: 0 } as OptionSettings;
     expect(optionSettings(asCard(s)).settings).toMatchObject({ underlying: "BANKNIFTY", direction: "short", slippage_points: 0, range_minutes: 5, target_r: 1.5 });

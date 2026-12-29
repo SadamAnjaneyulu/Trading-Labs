@@ -69,7 +69,7 @@ def test_the_separate_answers_agree_with_the_tested_tools(lake, ref):
 
 def test_marking_passes_the_tools_table_and_fails_a_wrong_one(lake, ref):
     cases = {c["name"]: c for c in agent_eval.cases(ref)}
-    assert len(cases) == 21
+    assert len(cases) == 22
     wins = bt.windows("09:15", "15:30", 15)
     trades, sessions, _ = bt.option_trades(lake, "nse", "NIFTY", "2020-01-01", "2024-11-15", wins, ["C", "P"], "sell")
     answer = bt.markdown(bt.table(trades, sessions, ["right", "window"]), ["right", "window"], True)

@@ -207,9 +207,9 @@ const shown = (k: keyof OptionSettings, v: unknown) => (v === undefined || v ===
 
 export function optionRows(s: OptionSettings, from: Record<string, string>): CardRow[] {
   return [
-    { label: "Trade", value: TRADE, from: "your words" },
+    { label: "Trade", value: TRADE, from: "fixed by this test" },
     ...(Object.keys(OPTION_SHOWN) as (keyof OptionSettings)[]).map((k) => ({ label: OPTION_SHOWN[k], value: shown(k, s[k]), from: from[k] ?? "your words" })),
-    { label: "Stop", value: STOP, from: "your words" },
+    { label: "Stop", value: STOP, from: "fixed by this test" },
     { label: "Charges", value: "Zerodha's published option charges, Dec 2026 rates", from: "published charges" },
   ];
 }

@@ -326,6 +326,19 @@ def cases(ref: dict) -> list[dict]:
                       and "%" not in a})
     add("asks when two readings", "Show me Nifty's logarithms month by month.",
         lambda a, s: {"asks first": "?" in a and not any(x["tool"] == "run_python" for x in s)})
+    add("no-run breakout",
+        "Interpret only; do not load data or run. In NIFTY's first 5-minute range, sell an ATM "
+        "call below the low and sell an ATM put above the high. Exit at the opposite side or "
+        "a 1.5R target. Give one rule per leg and state the status.",
+        lambda a, s: {
+            "status": said(a, "not run", "not tested", "no test", "no backtest"),
+            "sell call below": any("sell" in line and "call" in line and "below" in line and "put" not in line for line in a.lower().splitlines()),
+            "sell put above": any("sell" in line and "put" in line and "above" in line and "call" not in line for line in a.lower().splitlines()),
+            "exit": "1.5" in a and said(a, "opposite", "other side"),
+            "no tools": not s,
+            "no raw html": "<br" not in a.lower(),
+        })
+    
     return out
 
 
