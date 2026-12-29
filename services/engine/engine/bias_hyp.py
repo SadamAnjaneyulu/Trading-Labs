@@ -173,6 +173,8 @@ def summary(t: pd.DataFrame, bar: float | None, label: str) -> dict:
            "best_sharpe": None if s.empty else round(float(s.max()), 2),
            "luck_bar": None if bar is None else round(bar, 2), "beat_luck": int(t["beats_luck"].sum()),
            "survive": int(t["survives"].sum())}
+    if "gross_points_all_days" in t:
+        out["gross_above_all_days"] = int((t["gross_points"] > t["gross_points_all_days"]).sum())
     for k in ("gross_bp", "net_bp", "gross_over_cost"):
         if k in t:
             out["mean_" + k] = None if t[k].dropna().empty else round(float(t[k].mean()), 2)
@@ -185,7 +187,7 @@ def lines(table: pd.DataFrame, top: int = 8) -> str:
     for (hyp, symbol), g in table.groupby(["hypothesis", "symbol"], sort=False):
         for d in g.sort_values("sharpe", ascending=False).head(top).to_dict("records"):
             extra = (f"{d.get('strategy', '')}|{num(d['gross_points'])}|{num(d['cost_points'])}|{num(d['gross_over_cost'])}|"
-                     f"{num(d['late_gross_over_cost'])}" if hyp.startswith("H4") else
+                     f"{num(d['late_gross_over_cost'])}|{num(d['gross_points_all_days'])}" if hyp.startswith("H4") else
                      f"{num(d['gross_bp'])}|{num(d['net_bp'])}|{num(d['late_return'])}|{num(d['hard_slip_return'])}|"
                      f"{num(d['return_without_best_5'])}")
             out.append(f"t|{hyp}|{symbol}|{d['minutes']}|{d['window']}|{d['trades']:.0f}|{num(d['sharpe'])}|"
