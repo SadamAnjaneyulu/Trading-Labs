@@ -199,3 +199,25 @@ Hypotheses to test next, frozen before running, on days that no one has read (fo
 - **H2 Expiry day only.** The premium is earned on expiry day because time value decays fastest. Fails if the edge does not move with the exchange's expiry days (Nifty moved from Thursday to Tuesday in September 2025).
 - **H3 Last hour.** Time decay late on expiry day pays for the cost. Fails if net is below 0 with 3 points slippage.
 - **H4 US clock only has nothing.** An edge in ES or NQ needs a condition (gap, volatility, event) giving an expected move of at least 3 times cost. Fails if conditioned rows show no better gross than unconditioned.
+
+## The four hypotheses, tested (29 December 2026)
+
+`engine/bias_hyp.py`, Kaggle versions 14 and 15, **choosing days only** (India to 17 November 2024, ES and NQ to 25 June 2025). Rules as in the list above, with details set when the plan was approved: the ES and NQ gap and range limits use only the days before each day (60 days needed first, so the first 60 days are not traded); "biggest third" is of the absolute gap; India's 09:30 start is 15 minutes after the open. A row survives only if its Sharpe beats the luck bar of its hypothesis and market (95th percentile of the best of its rows after resampling days), and it still makes money entering and leaving 1 minute later, at 3 points slippage an order, and without its 5 best days. A row that ends at 15:30 cannot be tested 1 minute later, so it cannot survive.
+
+| Hypothesis | Market | Rows | Best Sharpe | Luck bar | Beat luck | Survive | Mean net a trade (bp) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| H1 all days | NIFTY / BANKNIFTY / SENSEX | 56 each | -0.10 / 0.88 / 1.59 | 1.49 / 1.40 / 2.59 | 0 / 0 / 0 | 0 / 0 / 0 | -2.67 / -0.71 / +0.31 |
+| H2 expiry days | NIFTY | 56 | 0.79 | 1.60 | 0 | 0 | -0.51 |
+| H2 expiry days | BANKNIFTY | 56 | 1.89 | 1.48 | 3 | 3 | +2.25 |
+| H2 expiry days | SENSEX (67 days) | 56 | 3.80 | 2.66 | 6 | 5 | +1.31 |
+| H2 other days | NIFTY / BANKNIFTY / SENSEX | 56 each | -0.94 / 0.71 / 2.28 | 1.53 / 1.49 / 2.84 | 0 | 0 | -3.25 / -1.50 / +0.04 |
+| H3 expiry, last hour, 3 pt | NIFTY / BANKNIFTY / SENSEX | 6 each | -1.09 / 0.43 / 1.09 | 1.07 / 1.05 / 1.87 | 0 | 0 | -5.75 / +0.04 / -0.60 |
+| H4 flagged days | ES / NQ | 36 each | 0.05 / 0.80 | 1.56 / 1.59 | 0 | 0 / 4 (gross 3x cost only) | n/a |
+
+What this says:
+- **H1 fails.** No hold of 90 to 240 minutes beats luck, and Nifty and Bank Nifty lose on average after costs.
+- **H2 is the only live idea.** The same trade is worse on every other day, and on expiry days the average gross is 3.0, 4.4 and 2.6 bp against 0.5 to 1.0 bp on other days. Bank Nifty (254 expiry days) and Sensex (67) pass, Nifty does not (its costs are higher, and it flips to a loss at 3 points slippage). Best Bank Nifty row: 11:45 to 13:45, Sharpe 1.89, 15.0% return, 5.9 bp net a trade, still positive late, at 3 points and without its best 5 days. Best Sensex row: 12:45 to 14:45, Sharpe 3.80, 67 trades.
+- **Why it still is not an edge.** (1) The 3 passing Bank Nifty rows and 5 Sensex rows are overlapping versions of one trade. (2) Three markets were tested, so one of them passing a 95% bar happens about 1 time in 7 with no edge anywhere. (3) The expiry-day idea came from reading the weekday tables first. (4) Bank Nifty weekly options ended in November 2024, and the exchanges moved other expiry days in 2025, so these exact days do not exist now. (5) Sensex has 67 trading days.
+- **H2's own test is not run.** Whether the edge follows the exchange's new expiry days needs 2025 data, which is already seen. It can only be answered by paper trading.
+- **H3 fails.** Last hour of expiry day, 3 points slippage: nothing beats luck; Nifty loses 5.8 bp a trade.
+- **H4 fails.** No ES or NQ row beats luck (best Sharpe 0.05 and 0.80). Four NQ rows clear 3 times cost in gross points and hold entering 1 minute late, on 308 flagged days (NQ gross 5 to 8 points against 0.7 on all days), but with Sharpe 0.4 to 0.8 they are inside what luck gives. The count "gross above all-days gross: 18 of 36" is half by construction, because buy and sell mirror each other. The first-minute rows still depend on the 09:30 print. Contract rolls in the raw front contract may add a few false gap days.
