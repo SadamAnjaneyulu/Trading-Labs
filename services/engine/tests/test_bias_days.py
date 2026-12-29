@@ -39,6 +39,19 @@ def test_set_numbers_match_the_column_by_column_ones():
     assert picked and all(r["with_a_day_cut"] <= r["picked"] for r in picked)
 
 
+def test_weekend_sessions_count_only_in_all_days():
+    p = part(days=200)
+    p["sessions"][7] = p["sessions"][7] - timedelta(days=p["sessions"][7].weekday() + 2)      # a Saturday
+    assert p["sessions"][7].weekday() == 5
+    good = np.tile([3.0, 1.0], 100).astype(np.float32)
+    p["net"] = np.repeat(good[:, None], p["net"].shape[1], axis=1)
+    table, found = days_.analyse(p, 60, 570, draws=20)
+    assert found["metric_differences"] == 0
+    one = table[(table["window"] == "09:30-09:35") & (table["minutes"] == 5)].set_index("days")
+    assert one.at["All days", "trades"] == 200
+    assert sum(one.at[n, "trades"] for n in ("Mon", "Tue", "Wed", "Thu", "Fri")) == 199
+
+
 def test_noise_rarely_beats_the_luck_bar():
     table, found = days_.analyse(part(seed=9), 60, 570, draws=200)
     assert found["winners"] > 0 and found["beat_luck"] <= 2

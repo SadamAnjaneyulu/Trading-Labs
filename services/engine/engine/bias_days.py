@@ -2,6 +2,7 @@
 
 Day sets  all 31 sets of the five weekdays. A row is one setup traded only on the days of one set. Sharpe is over
           every session, a day not traded as 0, so sets are compared as the yearly result of trading only them.
+          A special Saturday or Sunday session belongs only to the set of all five days, "All days".
 Winner    Sharpe above 1 after costs.
 Checks    engine.bias_filter's "every check makes money", on the same day set: the neighbouring strikes, window
           lengths and start times, and the winner on each half of the sessions.
@@ -30,15 +31,16 @@ from .option_orb import SESSION_MINUTES
 from .trade_metrics import metrics
 
 SHORT = ("Mon", "Tue", "Wed", "Thu", "Fri")
-SETS = np.array([[bool(k >> d & 1) for d in range(5)] for k in range(1, 32)])     # SETS[k - 1] has day d if bit d
-NAMES = ["All days" if s.all() else "+".join(n for n, on in zip(SHORT, s) if on) for s in SETS]
+# SETS[k - 1] has weekday d if bit d of k. The sixth place is a weekend session, only in the set of all five.
+SETS = np.array([[bool(k >> d & 1) for d in range(5)] + [k == 31] for k in range(1, 32)])
+NAMES = ["All days" if s.all() else "+".join(n for n, on in zip(SHORT, s[:5]) if on) for s in SETS]
 DRAWS, SEED, CHUNK = 1000, 7, 500
 TOP = 8                       # rows printed for a market when none beats luck
 
 
 def sums(x: np.ndarray, weekday: np.ndarray, keep: np.ndarray) -> np.ndarray:
-    """Totals of x[day, column] over the kept days, one line a weekday."""
-    return np.stack([x[keep & (weekday == d)].sum(0) for d in range(5)])
+    """Totals of x[day, column] over the kept days: one line a weekday, and a sixth for weekends."""
+    return np.stack([x[keep & (weekday == d)].sum(0) for d in range(6)])
 
 
 def sharpe_of(total: np.ndarray, squares: np.ndarray, days) -> np.ndarray:
@@ -59,7 +61,7 @@ def luck_best(x: np.ndarray, weekday: np.ndarray, draws: int = DRAWS, seed: int 
     days = len(x)
     rng = np.random.default_rng(seed)
     w = np.stack([np.bincount(rng.integers(0, days, days), minlength=days) for _ in range(draws)]).astype(float)
-    on = [weekday == d for d in range(5)]
+    on = [weekday == d for d in range(6)]
     best = np.full(draws, -np.inf)
     for i in range(0, x.shape[1], chunk):
         c = x[:, i:i + chunk]
@@ -89,7 +91,7 @@ def past(x: np.ndarray, have: np.ndarray, weekday: np.ndarray, year: np.ndarray)
         before = np.where(ntr > 0, sharpe_of(by_set(tr), by_set(trq), train.sum()), np.nan)    # [set, column]
         after_total = by_set(te)
         after = sharpe_of(after_total, by_set(teq), test.sum())
-        positive = ((tr > 0) * (1 << np.arange(5))[:, None]).sum(0) - 1                 # -1: no day made money
+        positive = ((tr[:5] > 0) * (1 << np.arange(5))[:, None]).sum(0) - 1             # -1: no day made money
         for rule, chosen in (("positive days", positive),
                              ("best set", np.where(np.isfinite(before).any(0),
                                                    np.nanargmax(np.where(np.isfinite(before), before, -1e9), 0), -1))):
@@ -116,7 +118,7 @@ def analyse(part: dict, minutes: int, opens: int, draws: int = DRAWS) -> tuple[p
     have = np.isfinite(ret)
     x = np.where(have, ret, 0.0).astype(float)
     days = len(sessions)
-    weekday = np.array([d.weekday() for d in sessions])
+    weekday = np.array([min(d.weekday(), 5) for d in sessions])                       # 5: a weekend session
     year = np.array([d.year for d in sessions])
     everything = np.ones(days, bool)
 
