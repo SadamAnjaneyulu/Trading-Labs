@@ -114,3 +114,12 @@ unrelated to ML data science". A market data download for your own research is a
    the TOTP pair also needs this (the Python SDK page says "No Expiry", the curl page says daily approval).
 
 The ledger has one writer: do not run the download on GitHub and Kaggle at the same time.
+
+`check` also reports `near_future`: the same count for only the contract expiring soonest each day, since far months
+do not trade every minute.
+
+`fill` asks for each month's future by name, from 95 days before its expiry, when it is not stored or starts late.
+
+`bse` (`engine/bse_sensex.py`) downloads BSE's end of day derivatives file for each day, keeps it in `raw/bse-fo/`, and
+sorts every Sensex futures contract-day by whether Groww's candles add up to BSE's traded volume. Where they do, a
+missing minute had no trade. It stops if BSE refuses a request.
