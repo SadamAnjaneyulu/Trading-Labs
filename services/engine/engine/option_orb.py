@@ -102,7 +102,8 @@ def charges(bought: float, sold: float, lot: float) -> float:
     """Points a unit for one bought and sold option: two orders, STT on the sale, fees, GST and stamp."""
     turnover = bought + sold
     fees = 2 * 20 / lot + 0.0003553 * turnover + 0.000001 * turnover
-    return float(fees * 1.18 + 0.0015 * sold + 0.00003 * bought)
+    total = fees * 1.18 + 0.0015 * sold + 0.00003 * bought
+    return total if isinstance(total, np.ndarray) else float(total)      # arrays of fills for time grids
 
 
 # ------------------------------------------------------------------ data
