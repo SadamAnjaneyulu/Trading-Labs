@@ -27,4 +27,9 @@ export const STUDIES: Study[] = [
   { series: "cme/ES", first: "2025-06-26", last: "2026-12-23", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
   { series: "cme/NQ", first: "2025-06-26", last: "2026-12-23", what: "Intraday bias picks tested on the held back days", source: "docs/BIAS_SWEEP.md" },
   { series: "nse/NIFTY", first: "2020-01-01", last: "2026-12-24", what: "Buying overnight with options and with futures", source: "docs/OVERNIGHT.md" },
+  { series: "nse/NIFTY", first: "2020-01-01", last: "2026-12-24", what: "Triple EMA crossover on five index markets", source: "docs/TRIPLE_EMA.md" },
+  { series: "nse/BANKNIFTY", first: "2020-01-01", last: "2026-12-24", what: "Triple EMA crossover on five index markets", source: "docs/TRIPLE_EMA.md" },
+  { series: "bse/SENSEX", first: "2020-01-01", last: "2026-12-24", what: "Triple EMA crossover on five index markets", source: "docs/TRIPLE_EMA.md" },
+  { series: "cme/ES", first: "2021-12-28", last: "2026-12-23", what: "Triple EMA crossover on five index markets", source: "docs/TRIPLE_EMA.md" },
+  { series: "cme/NQ", first: "2021-12-28", last: "2026-12-23", what: "Triple EMA crossover on five index markets", source: "docs/TRIPLE_EMA.md" },
 ];

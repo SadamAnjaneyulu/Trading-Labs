@@ -11,8 +11,9 @@ Orders    filled at the open of the first 1 minute bar after the signal bar clos
 India     09:15 to 15:30. "index": the paper's way, on the index, before costs. "futures": the same entry and exit
           times filled on the near month future (a target is filled at the next minute's open), moved to the next
           month at 15:20 on expiry day, with today's charges and 1 point of slippage an order, then 2.
-ES, NQ    09:30 to 16:00 New York without exchange holidays, on the back-adjusted front contract. 5.14 dollars a
-          round trip and 0.5 point a fill, then 1. A roll while holding costs one more round trip.
+ES, NQ    the whole Globex day, 17:00 to 16:00 Chicago (nearly 24 hours), bars counted from 17:00, every stored
+          session, on the back-adjusted front contract. 5.14 dollars a round trip and 0.5 point a fill, then 1. A roll
+          while holding costs one more round trip.
 Money     position equal to the account, no leverage, no compounding: a trade's return is its points over its entry
           price. Return and drawdown are sums of those, on closed trades, counted on the day of the exit.
 
@@ -31,7 +32,7 @@ from .metrics import compute_metrics
 from .overnight_study import futures_charges
 from .put_window_study import SEVEN
 from .trades import Trade
-from .window_study import CLOSED, HALF_DAYS, US_COSTS
+from .window_study import US_COSTS
 
 START, END = date(2020, 1, 1), date(2026, 12, 24)        # later days are held back and never read
 PAPER_END = date(2026, 5, 15)
@@ -39,8 +40,9 @@ TIMEFRAMES = (60, 15)
 TARGET = 0.02
 INDIA = {"NIFTY": ("nse", 65), "BANKNIFTY": ("nse", 30), "SENSEX": ("bse", 20)}        # market, futures lot
 US = ("ES", "NQ")
-IN_HOURS, US_HOURS = "09:15-15:30 Asia/Kolkata", "09:30-16:00 America/New_York"
-IN_OPEN, US_OPEN = 9 * 60 + 15, 9 * 60 + 30
+IN_HOURS = "09:15-15:30 Asia/Kolkata"
+IN_OPEN = 9 * 60 + 15
+GLOBEX_OPEN = 17 * 60       # Chicago time; a session starts the evening before its date
 ROLL_AT = 15 * 60 + 20
 LATE_FILL = 2
 NSE_FUTURES_EXCHANGE = 0.0000183    # BSE charges none on futures (zerodha.com/charges, 30 December 2026)
@@ -48,7 +50,8 @@ NSE_FUTURES_EXCHANGE = 0.0000183    # BSE charges none on futures (zerodha.com/c
 
 @dataclass
 class Minutes:
-    """1 minute bars in time order. `day` is days since 1970 in exchange time, `minute` minutes after midnight."""
+    """1 minute bars in time order. `day` is the session's date as days since 1970. `minute` is minutes after
+    midnight in India, and minutes after the session's open for ES and NQ."""
     day: np.ndarray
     minute: np.ndarray
     o: np.ndarray
@@ -70,6 +73,15 @@ def minutes_of(frame: pd.DataFrame, zone: str) -> Minutes:
 
 def as_date(n: int) -> date:
     return date(1970, 1, 1) + timedelta(days=int(n))
+
+
+def globex_minutes(frame: pd.DataFrame) -> Minutes:
+    """CME bars by their stored session_date, minutes counted from the 17:00 Chicago open."""
+    local = pd.to_datetime(frame["ts"], utc=True).dt.tz_convert("America/Chicago")
+    day = (pd.to_datetime(frame["session_date"]) - pd.Timestamp("1970-01-01")).dt.days.to_numpy(np.int64)
+    minute = ((local.dt.hour * 60 + local.dt.minute - GLOBEX_OPEN) % 1440).to_numpy(np.int64)
+    order = np.lexsort((minute, day))
+    return Minutes(day[order], minute[order], *(frame[k].to_numpy(float)[order] for k in ("open", "high", "low", "close")))
 
 
 # ------------------------------------------------------------------ signals
@@ -278,7 +290,7 @@ def us(adjusted: Minutes, raw: Minutes, symbol: str) -> list[dict]:
     rolls = np.concatenate([[0], np.cumsum((np.abs(np.diff(offset)) > 0.01) & (np.diff(adjusted.day) != 0))])
     out = []
     for size in TIMEFRAMES:
-        found = positions(adjusted, signals(adjusted, size, US_OPEN), level=raw.o)
+        found = positions(adjusted, signals(adjusted, size, 0), level=raw.o)
         for times in (1, 2):
             trades = []
             for t in found:
@@ -292,18 +304,25 @@ def us(adjusted: Minutes, raw: Minutes, symbol: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ reading
-def _bars(lake: Lake, market: str, symbol: str, hours: str, zone: str) -> Minutes | None:
+def _upto_end(m: Minutes) -> Minutes:
+    keep = m.day <= (END - date(1970, 1, 1)).days
+    return Minutes(*(x[keep] for x in (m.day, m.minute, m.o, m.h, m.l, m.c)))
+
+
+def _read(lake: Lake, market: str, symbol: str, hours: str | None):
     cut = (END + timedelta(days=1)).isoformat()
     t = lake.read_bars(market, symbol, "1m", START.isoformat(), cut, hours=hours)
-    if not t.num_rows:
-        return None
-    m = minutes_of(t.select(["ts", "open", "high", "low", "close"]).to_pandas(), zone)
-    keep = m.day <= (END - date(1970, 1, 1)).days
-    if zone == "America/New_York":
-        closed = np.array([(d - date(1970, 1, 1)).days for d in CLOSED])
-        half = np.array([(d - date(1970, 1, 1)).days for d in HALF_DAYS])
-        keep &= ~np.isin(m.day, closed) & ~(np.isin(m.day, half) & (m.minute >= 13 * 60))
-    return Minutes(*(x[keep] for x in (m.day, m.minute, m.o, m.h, m.l, m.c)))
+    return t.select(["ts", "session_date", "open", "high", "low", "close"]).to_pandas() if t.num_rows else None
+
+
+def _bars(lake: Lake, market: str, symbol: str) -> Minutes | None:
+    frame = _read(lake, market, symbol, IN_HOURS)
+    return None if frame is None else _upto_end(minutes_of(frame, "Asia/Kolkata"))
+
+
+def _globex(lake: Lake, symbol: str) -> Minutes | None:
+    frame = _read(lake, "cme", symbol, None)
+    return None if frame is None else _upto_end(globex_minutes(frame))
 
 
 def _contracts(lake: Lake, market: str, symbol: str) -> dict[date, Minutes]:
@@ -314,7 +333,7 @@ def _contracts(lake: Lake, market: str, symbol: str) -> dict[date, Minutes]:
     for e in names:
         if e < START.isoformat():
             continue
-        m = _bars(lake, market, f"{symbol}_FUT_{e}", IN_HOURS, "Asia/Kolkata")
+        m = _bars(lake, market, f"{symbol}_FUT_{e}")
         if m is not None and len(m.o):
             out[date.fromisoformat(e)] = m
     return out
@@ -339,7 +358,7 @@ def main() -> None:
     lake = Lake.from_env()
     print(f"Run {datetime.now():%Y-%m-%d %H:%M}. Days after {END} are not read.", flush=True)
     for symbol, (market, lot) in INDIA.items():
-        index = _bars(lake, market, symbol, IN_HOURS, "Asia/Kolkata")
+        index = _bars(lake, market, symbol)
         if index is None:
             print(f"{symbol}: no index bars stored", flush=True)
             continue
@@ -347,8 +366,8 @@ def main() -> None:
         span = f"index {as_date(index.day[0])} to {as_date(index.day[-1])}, {len(contracts)} futures contracts"
         print(text(symbol, span, india(index, contracts, market, lot)), flush=True)
     for symbol in US:
-        adjusted = _bars(lake, "cme", symbol, US_HOURS, "America/New_York")
-        raw = _bars(lake, "cme", f"{symbol}_RAW", US_HOURS, "America/New_York")
+        adjusted = _globex(lake, symbol)
+        raw = _globex(lake, f"{symbol}_RAW")
         if adjusted is None or raw is None:
             print(f"{symbol}: no bars stored", flush=True)
             continue

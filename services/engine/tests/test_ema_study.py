@@ -2,9 +2,11 @@
 from datetime import date
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from engine.ema_study import (IN_OPEN, Minutes, futures_net, india, on_futures, positions, signals, us)
+from engine.ema_study import (IN_OPEN, Minutes, futures_net, globex_minutes, india, on_futures, positions, signals,
+                              us)
 from engine.overnight_study import futures_charges
 
 D = (date(2024, 1, 2) - date(1970, 1, 1)).days
@@ -88,3 +90,11 @@ def test_the_two_runs_print_numbers_for_both_markets():
     assert plain["total_trades"] > 0 and out[2]["rows"][0][1]["return_pct"] < out[1]["rows"][0][1]["return_pct"]
     cme = us(index, index, "ES")
     assert len(cme) == 4 and cme[1]["rows"][0][1]["return_pct"] < cme[0]["rows"][0][1]["return_pct"]
+
+
+def test_globex_sessions_start_the_evening_before():
+    ts = pd.to_datetime(["2024-01-02 22:59", "2024-01-02 23:00", "2024-01-03 15:30"], utc=True)    # 16:59, 17:00, 09:30 CT
+    frame = pd.DataFrame({"ts": ts, "session_date": [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 3)],
+                          "open": [1.0, 2, 3], "high": [1.0, 2, 3], "low": [1.0, 2, 3], "close": [1.0, 2, 3]})
+    m = globex_minutes(frame)
+    assert list(m.minute) == [1439, 0, 990] and list(m.day - m.day[0]) == [0, 1, 1]
