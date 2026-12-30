@@ -1,0 +1,17 @@
+{
+ "read": "2026-12-26, NSE Indices press releases (text as found by web search); the Actions run also parses the PDFs and prints them to check",
+ "releases": [
+  {"source": "https://www.niftyindices.com/Press_Release/ind_prs21022025.pdf", "announced": "2025-02-21", "effective": "2025-03-28", "close_of": "2025-03-27",
+   "N50": {"excluded": ["BPCL", "BRITANNIA"], "included": ["JIOFIN", "ZOMATO"]},
+   "NN50": {"excluded": ["ATGL", "BHEL", "IRCTC", "JIOFIN", "NHPC", "UNIONBANK", "ZOMATO"], "included": []}, "skip": []},
+  {"source": "https://niftyindices.com/Press_Release/ind_prs22082025.pdf", "announced": "2025-08-22", "effective": "2025-09-30", "close_of": "2025-09-29",
+   "N50": {"excluded": ["HEROMOTOCO", "INDUSINDBK"], "included": ["INDIGO", "MAXHEALTH"]},
+   "NN50": {"excluded": ["DABUR", "ICICIPRULI", "INDIGO", "SWIGGY"], "included": ["HINDZINC", "MAZDOCK", "ENRIN", "SOLARINDS"]}, "skip": []},
+  {"source": "https://www.niftyindices.com/Press_Release/ind_prs23022026.pdf", "announced": "2026-02-23", "effective": "2026-03-30", "close_of": "2026-03-27",
+   "N50": {"excluded": [], "included": []},
+   "NN50": {"excluded": ["BAJAJHFL", "HAVELLS", "ICICIGI", "NAUKRI", "JSWENERGY", "LICI"], "included": ["CUMMINSIND", "HDFCAMC", "MUTHOOTFIN", "TATACAP", "TMCV", "UNIONBANK"]}, "skip": []},
+  {"source": "https://www.niftyindices.com/Press_Release/ind_prs10082026.pdf", "announced": "2026-08-10", "effective": "2026-09-30", "close_of": "2026-09-29",
+   "N50": {"excluded": ["WIPRO"], "included": ["BSE"]},
+   "NN50": {"excluded": ["INDHOTEL", "LODHA", "RECLTD", "SHREECEM", "UNITDSPR"], "included": ["POWERINDIA", "POLYCAB", "VAML", "IDEA", "WIPRO"]}, "skip": []}
+ ]
+}
