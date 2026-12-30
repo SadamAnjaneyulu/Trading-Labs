@@ -109,3 +109,11 @@ def test_days_before_a_stored_future_begins_are_asked_for_too(lake, api, fake):
     report = gs.fill_bars(lake, api, 2026, log=lambda *_: None)
     assert report["minutes_added"] > 0 and FUT.format("29Jan26") in asked(fake)
     assert FUT.format("08Jan26") not in asked(fake)            # January already has its monthly contract
+
+
+def test_the_check_lists_each_future_with_how_full_its_days_are(lake):
+    setup(lake)
+    _bars(lake, "SENSEX_FUT_2026-01-29", DAY, 370)
+    got = gs.check(lake, date(2026, 1, 9), 2026)
+    assert got["future_series"] == {"2026-01-29": {"first": str(DAY), "last": str(DAY), "days": 1,
+                                                   "median_minutes": 370, "full_days": 0}}

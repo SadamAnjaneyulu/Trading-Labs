@@ -154,6 +154,11 @@ def check(lake: Lake, today: date, year: int) -> dict:
         out[f"{kind}_days_short"] += len(short)
         out[f"{kind}_minutes_missing"] += sum(short.values())
     out["near_future"] = _near_future(futures, market_days, today)
+    out["future_series"] = {
+        s.partition("_FUT_")[2]: {"first": str(min(d)), "last": str(max(d)), "days": len(d),
+                                  "median_minutes": sorted(v[0] for v in d.values())[len(d) // 2],
+                                  "full_days": sum(v[0] >= 375 for v in d.values())}
+        for s, d in sorted(futures.items()) if d}
     money = {}                                  # expiry day -> the strike nearest the index at each time
     key = series[SPOT]
     con = _duck()
