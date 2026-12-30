@@ -80,6 +80,13 @@ strikes that NSE shows as traded, so their names are built from NSE's strikes an
 the audit found no bars for. `probe` asks for 20 and writes nothing; `fill` merges the answers into the stored files
 and keeps them under `raw/groww-fill/`. Nifty and Bank Nifty options only: BSE's traded contracts are not stored.
 
+## Sensex holes
+
+Actions, **Groww Sensex gaps** (`python -m engine.groww_sensex`). No BSE end of day file is stored, so every strike
+from 3% below to 3% above where the index traded in an expiry's last 30 days is asked for by name, and index and
+futures days with minutes missing are asked for again. `check` only counts; `fill` counts, fetches and counts again.
+Run the clean copy afterwards.
+
 ## Clean copy for backtests
 
 Actions, **Groww clean copy** (`python -m engine.clean`), writes `clean/`. Run it again after new downloads.

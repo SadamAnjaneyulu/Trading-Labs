@@ -1,0 +1,50 @@
+name: Groww Sensex gaps
+run-name: "Groww Sensex gaps: ${{ inputs.action || 'fill' }} ${{ inputs.year || '2026' }}"
+
+# Counts the holes in one year of Sensex data and fills them (docs/GROWW_HISTORY.md). check writes nothing.
+# Needs the same repository secrets as "Groww history", and the Groww key approved that day.
+# This repository is public: the run's log holds counts, names and dates, never a price.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [check, fill]
+        default: fill
+      year:
+        default: "2026"
+
+# fill writes the same files as the download, so it waits for it.
+concurrency:
+  group: groww-history
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      GROWW_API_KEY: ${{ secrets.GROWW_API_KEY }}
+      GROWW_API_SECRET: ${{ secrets.GROWW_API_SECRET }}
+      GROWW_TOTP_TOKEN: ${{ secrets.GROWW_TOTP_TOKEN }}
+      GROWW_TOTP_SECRET: ${{ secrets.GROWW_TOTP_SECRET }}
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+      ACTION: ${{ inputs.action || 'fill' }}
+      YEAR: ${{ inputs.year || '2026' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - name: Run
+        run: python -m engine.groww_sensex "$ACTION" --year "$YEAR" --max-minutes 330
