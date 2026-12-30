@@ -119,3 +119,7 @@ The ledger has one writer: do not run the download on GitHub and Kaggle at the s
 do not trade every minute.
 
 `fill` asks for each month's future by name, from 95 days before its expiry, when it is not stored or starts late.
+
+`bse` (`engine/bse_sensex.py`) downloads BSE's end of day derivatives file for each day, keeps it in `raw/bse-fo/`, and
+sorts every Sensex futures contract-day by whether Groww's candles add up to BSE's traded volume. Where they do, a
+missing minute had no trade. It stops if BSE refuses a request.
