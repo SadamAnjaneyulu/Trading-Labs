@@ -17,9 +17,6 @@ on:
         default: fill
       year:
         default: "2026"
-  push:                                   # temporary: runs from the branch before the merge
-    branches: [claude/project-thread-09kxus]
-    paths: [.github/sensex-run]
 
 # fill writes the same files as the download, so it waits for it.
 concurrency:
