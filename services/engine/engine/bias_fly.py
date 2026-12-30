@@ -249,6 +249,12 @@ def main(out_dir: str) -> None:
         json.dump(found, f, indent=1)
     print("SUMMARY " + json.dumps(found))
     print(lines(table))
+    # One line a expiry day of the as specified run, to see which days had prices (a blank is no trade).
+    r = runs["as specified"]
+    cell = lambda v: "" if np.isnan(v) else f"{v:.1f}"
+    print("b|date|butterfly_with_stop|butterfly_no_stop|straddle_no_stop|straddle_with_stop")
+    for i in np.flatnonzero(expiry_day):
+        print(f"b|{sessions[i]}|" + "|".join(cell(r[v][i]) for v in (VARIANTS[0], VARIANTS[1], VARIANTS[2], VARIANTS[3])))
 
 
 def lines(table: pd.DataFrame) -> str:
