@@ -286,3 +286,21 @@ Butterfly on the seen days, now: as specified (stop 1.5% above entry) 109 trades
 Per year, ATM average points per expiry: 2023 +28.7, 2024 +62.0, 2025 +22.2, 2026 -0.6 (52 priced days, win 56%).
 
 Reading: the filled data does not rescue the seen days. With full coverage the no-stop butterfly is no better than zero, and the straddle's seen-day edge shrinks and does not survive 3 points of slippage (Sharpe 0.07). The expiry day idea still rests on 67 choosing days.
+
+## Selling at the 1 SD levels from 12:30 (2026-12-30)
+
+Asked by the owner. Code `engine/bias_sd.py` (commit 4f83348, committed before the run), Kaggle version 20, run once. Rules, all option A on the owner's card: the 1 SD level is the walk-forward forecast of the variance still to come at 12:30 (`update_study`), centred on the 12:30 index open; sell the call at the first strike at or above the upper level and the put at the first strike at or below the lower level; in at the 12:30 open, out at the 15:00 close (14:59 bar); no stop; 1 point slippage an order plus charges. Days are all sessions from the first priced day (NIFTY and BANKNIFTY 18 Feb 2021, SENSEX 7 Nov 2023), expiry days shown apart. Choosing days end 17 Nov 2024; later days are seen (CONTAMINATED OOS). Tries: 3 markets x 2 views, no luck test.
+
+How often the index stayed inside the levels (all days, choosing / seen):
+
+| Market | Close inside | Never touched until 15:00 | Never touched until the close |
+|---|---|---|---|
+| NIFTY | 70.8 / 70.8% | 60.0 / 55.5% | 48.1 / 45.8% |
+| BANKNIFTY | 71.1 / 74.1% | 58.5 / 56.5% | 49.0 / 48.9% |
+| SENSEX | 72.2 / 70.5% | 58.7 / 57.2% | 51.2 / 48.4% |
+
+Result after costs, all days: NIFTY Sharpe -3.09 (921 days, return -21%) choosing and -1.76 seen; BANKNIFTY -0.13 choosing and +0.98 seen (only 113 seen trades, monthly expiries after weeklies ended Nov 2024); SENSEX -0.31 choosing and -1.26 seen. 3 points of slippage makes every all-days row worse. Win rates are 52 to 67% but the losses are large: worst trades -835 (SENSEX), -721 (BANKNIFTY), -239 (NIFTY) points.
+
+Expiry days only: SENSEX choosing 54 days Sharpe 2.37 (win 93%, worst -835); seen 109 days Sharpe 0.62, -0.33 at 3 points slippage. BANKNIFTY choosing 196 days Sharpe 1.82; seen only 24 days. NIFTY choosing 196 days -1.01; seen 109 days 0.82, -3.36 at 3 points.
+
+Reading: the close lands inside 1 SD about 71% of the time, as the 09:15 study found for the close, and the index touches a line before 15:30 about half of the days, so a sold strangle at the lines is hit often. Premium collected is small against those moves. Nothing here supports selling the lines on all days. The only positive rows are expiry days, which is the earlier straddle finding again on fewer days.
