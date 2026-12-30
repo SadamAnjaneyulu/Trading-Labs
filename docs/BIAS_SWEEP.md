@@ -261,3 +261,28 @@ What this says:
 | OTM 3, seen | 113 | 83 | 77.1 | +17.1 | 96 | -399 |
 
 By year (ATM, average points per expiry): 2023 (from August) +28.7, 2024 +62.0, 2025 +22.2, 2026 -5.9 (win 52%, only 29 of 52 expiry days priced). The fall is mostly 2026, plus single days such as 11 February 2025 (-569 points). Option prices are missing on many 2026 expiry days, so the seen-day averages rest on a thinning sample and could be biased either way.
+
+## Rerun on the filled Sensex option data (2026-12-30)
+
+The missing Sensex option prices were filled and the same code and rules were run again (Kaggle versions 18 and 19, once each). Nothing about the rules changed.
+
+Reproduction: every price that existed in the earlier run came out the same (largest difference 0 points), so the choosing-day results are unchanged. What changed is coverage on the seen days: the ATM straddle is now priced on 110 of 113 seen expiry days (was 87), the butterfly on 109 (was 77). Three expiry days stay unpriced (10 Jan, 17 Jan and 7 Feb 2025).
+
+All seen days remain CONTAMINATED OOS. The newly priced days are fresher, not clean.
+
+| Straddle, no stop, seen days | Priced | Win % | Avg points per expiry | Sharpe |
+|---|---|---|---|---|
+| ATM, now | 110 | 66.4 | +10.1 | 0.53 |
+| ATM, priced in the earlier run | 87 | 67.8 | +11.1 | n/a |
+| ATM, newly priced | 23 | 60.9 | +6.2 | n/a |
+| OTM 1, now | 109 | 68.8 | +13.2 | 0.74 |
+| OTM 2, now | 110 | 71.8 | +14.2 | 0.93 |
+| OTM 3, now | 110 | 75.5 | +15.1 | 1.21 |
+
+The OTM 1 strike straddle on newly priced days lost on average (-9.2 points over 23 days).
+
+Butterfly on the seen days, now: as specified (stop 1.5% above entry) 109 trades, Sharpe -3.84; without the stop Sharpe -0.09 (mean -0.2 bp, 95% range -3.2 to +2.8), against +0.23 before the fill. One minute later: no-stop Sharpe -0.29. At 3 points of slippage: -0.78.
+
+Per year, ATM average points per expiry: 2023 +28.7, 2024 +62.0, 2025 +22.2, 2026 -0.6 (52 priced days, win 56%).
+
+Reading: the filled data does not rescue the seen days. With full coverage the no-stop butterfly is no better than zero, and the straddle's seen-day edge shrinks and does not survive 3 points of slippage (Sharpe 0.07). The expiry day idea still rests on 67 choosing days.
