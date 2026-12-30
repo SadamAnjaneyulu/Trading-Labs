@@ -304,3 +304,19 @@ Result after costs, all days: NIFTY Sharpe -3.09 (921 days, return -21%) choosin
 Expiry days only: SENSEX choosing 54 days Sharpe 2.37 (win 93%, worst -835); seen 109 days Sharpe 0.62, -0.33 at 3 points slippage. BANKNIFTY choosing 196 days Sharpe 1.82; seen only 24 days. NIFTY choosing 196 days -1.01; seen 109 days 0.82, -3.36 at 3 points.
 
 Reading: the close lands inside 1 SD about 71% of the time, as the 09:15 study found for the close, and the index touches a line before 15:30 about half of the days, so a sold strangle at the lines is hit often. Premium collected is small against those moves. Nothing here supports selling the lines on all days. The only positive rows are expiry days, which is the earlier straddle finding again on fewer days.
+
+## The 1 SD strangle with a stop on the broken side (2026-12-30)
+
+Asked by the owner. Code `engine/bias_sd_stop.py` (commit fb09491, committed before the run), Kaggle version 21, run once. Same trade as the section above, plus: when a 1 minute close of the index is beyond a line, that side's sold option is bought back at the open of the next minute (also shown: at the close of the trigger minute); the other side stays until 15:00. The owner's split: NIFTY and BANKNIFTY in sample 2022 to 2024, out of sample 2025 to 24 Dec 2026; SENSEX in sample to 31 Dec 2025, out of sample 2026. All of those days were already seen, so the out of sample rows are CONTAMINATED OOS. One rule, 3 markets, all days and expiry days.
+
+All days, after costs (Sharpe, no stop -> with stop; trades; worst trade in points):
+
+| Market | In sample | Out of sample (CONTAMINATED OOS) |
+|---|---|---|
+| NIFTY | -3.30 -> -3.88 (738; worst -212 -> -130) | -1.91 -> -3.65 (487; -239 -> -154) |
+| BANKNIFTY | -0.51 -> -0.03 (715; -721 -> -277) | +1.36 -> -0.43 (102; -183 -> -153) |
+| SENSEX | -0.15 -> +0.44 (516; -835 -> -351) | -2.36 -> -3.45 (239; -828 -> -509) |
+
+A side is stopped on about a third of days (NIFTY in sample: call side 17% of days, put side 21%). The stop cuts the worst trade by 30 to 60%, but the win rate falls 6 to 10 points and the average trade is not positive in sample and out of sample together on any market. Expiry days: the stop does not help (SENSEX out of sample -0.58 -> -0.82, NIFTY +0.36 -> -2.36). The fill choice changes little (trigger close fill within 0.1 Sharpe), one minute later is no better, and 3 points of slippage makes every row worse. BANKNIFTY out of sample has only 102 trades (monthly expiries after the weeklies ended Nov 2024).
+
+Reading: the stop removes the tail, as the owner expected, but breaks are often reversed, so selling both sides at the lines and cutting the broken side earns about the cost of the trade. No edge.
