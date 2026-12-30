@@ -56,15 +56,15 @@ def futures_charges(bought: float, sold: float, lot: float) -> float:
     """NSE index futures, in points a unit, for one buy and one sell: brokerage the lower of Rs 20 and 0.03% an
     order, STT 0.05% of the sale, NSE 0.00183% and SEBI Rs 10 a crore of both, GST 18% on those three, stamp 0.002%
     of the buy."""
-    brokerage = sum(min(20.0, 0.0003 * price * lot) for price in (bought, sold)) / lot
+    brokerage = sum(np.minimum(20.0, 0.0003 * price * lot) for price in (bought, sold)) / lot
     turnover = bought + sold
     return (brokerage + (0.0000183 + 0.000001) * turnover) * 1.18 + 0.0005 * sold + 0.00002 * bought
 
 
 def options_night(call: tuple[float, float], put: tuple[float, float], slip: float, lot: float) -> dict:
     """Long call and short put. `call` and `put` are (price at entry, price at exit)."""
-    call_buy, call_sell = call[0] + slip, max(call[1] - slip, 0.0)
-    put_sell, put_buy = max(put[0] - slip, 0.0), put[1] + slip
+    call_buy, call_sell = call[0] + slip, np.maximum(call[1] - slip, 0.0)
+    put_sell, put_buy = np.maximum(put[0] - slip, 0.0), put[1] + slip
     gross = (call[1] - call[0]) + (put[0] - put[1])
     fees = charges(call_buy, call_sell, lot) + charges(put_buy, put_sell, lot)
     filled = (call_sell - call_buy) + (put_sell - put_buy)
@@ -205,6 +205,11 @@ def _agreement(options: list[dict], futures: list[dict]) -> dict | None:
 
 
 def from_lake(lake: Lake, rule: Rule) -> dict:
+    return run(rule, *load_data(lake, rule))
+
+
+def load_data(lake: Lake, rule: Rule) -> tuple:
+    """(index sessions, {futures expiry: {day: Day}}, option expiries, load_expiry), nothing after `rule.end`."""
     cut = f"{(date.fromisoformat(rule.end) + timedelta(days=1)).isoformat()}T00:00:00+00:00"
     index = index_days(lake.read_bars("nse", "NIFTY", "1m", rule.start, cut, hours=HOURS))
     folder = "bars/market=nse/"
@@ -231,7 +236,7 @@ def from_lake(lake: Lake, rule: Rule) -> dict:
         t = pq.read_table(io.BytesIO(raw), columns=["ts", "strike", "right", "open", "high", "close"])
         return option_chain(t.filter(pc.less(t["ts"], limit)))         # an expiry file can reach held back days
 
-    return run(rule, index, futures, expiries, load)
+    return index, futures, expiries, load
 
 
 def _cell(value) -> str:
