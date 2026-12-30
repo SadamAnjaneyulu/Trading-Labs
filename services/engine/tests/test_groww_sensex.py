@@ -62,3 +62,27 @@ def test_the_check_says_how_many_expiry_days_have_the_money_strike_priced(lake, 
     got = gs.check(lake, date(2026, 1, 9), 2026)
     # only the 80000 call is stored, from 9:15, so the straddle cannot be priced
     assert got["expiries"] == 1 and got["expiry_days_straddle_priced"] == 0
+
+
+def _bars(lake, symbol, day, minutes):
+    rows = [{"ts": _ts(day, m), "session_date": day, "open": 80000.0, "high": 80100.0, "low": 79900.0,
+             "close": 80000.0, "volume": 1.0, "open_interest": None} for m in range(minutes)]
+    lake.store.put(f"bars/market=bse/symbol={symbol}/timeframe=1m/year={day.year}/data.parquet",
+                   _parquet_bytes(pa.Table.from_pylist(rows, schema=BARS_SCHEMA)))
+
+
+def test_the_nearest_future_of_each_day_is_counted_apart_from_the_far_ones(lake):
+    setup(lake)
+    _bars(lake, "SENSEX_FUT_2026-01-29", DAY, 370)
+    _bars(lake, "SENSEX_FUT_2026-02-26", DAY, 275)
+    got = gs.check(lake, date(2026, 1, 9), 2026)
+    assert got["futures_minutes_missing"] == 105
+    assert got["near_future"] == {"days": 1, "days_short": 1, "minutes_missing": 5, "days_without": 0,
+                                  "worst": {str(DAY): 5}}
+
+
+def test_a_day_with_no_future_expiring_within_five_weeks_is_counted_as_without_one(lake):
+    setup(lake)
+    _bars(lake, "SENSEX_FUT_2026-02-26", DAY, 375)
+    got = gs.check(lake, date(2026, 1, 9), 2026)
+    assert got["near_future"] == {"days": 1, "days_short": 0, "minutes_missing": 0, "days_without": 1, "worst": {}}

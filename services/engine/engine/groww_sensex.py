@@ -67,6 +67,27 @@ def _short_days(symbol: str, days: dict, market_days: set[date], today: date) ->
     return out
 
 
+def _near_future(series: dict[str, dict], market_days: set[date], today: date) -> dict:
+    """The contract a trader would use each day: the stored one expiring soonest, within five weeks. Far months
+    do not trade every minute, so their gaps say little about this one."""
+    out = {"days": 0, "days_short": 0, "minutes_missing": 0, "days_without": 0, "worst": {}}
+    by_expiry = sorted((date.fromisoformat(s.partition("_FUT_")[2]), days) for s, days in series.items())
+    short = {}
+    for day in sorted(d for d in market_days if d < today):
+        out["days"] += 1
+        near = next(((e, days) for e, days in by_expiry if e >= day), None)
+        if near is None or (near[0] - day).days > 35:
+            out["days_without"] += 1
+            continue
+        job = Job("futures", "bse", SPOT, SPOT, "FNO")
+        missing = _close_minute(job, day) - 555 - near[1].get(day, (0,))[0]
+        if missing > 0:
+            short[str(day)] = missing
+    out["days_short"], out["minutes_missing"] = len(short), sum(short.values())
+    out["worst"] = dict(sorted(short.items(), key=lambda kv: -kv[1])[:10])
+    return out
+
+
 def _expiries(lake: Lake, year: int, today: date) -> list[str]:
     found = set()
     for key, _ in lake.store.list("options/market=bse/underlying=SENSEX/"):
@@ -121,11 +142,16 @@ def check(lake: Lake, today: date, year: int) -> dict:
     spot = _spot(lake, year)
     market_days |= set(spot)
     out = {"spot_days_short": 0, "spot_minutes_missing": 0, "futures_days_short": 0, "futures_minutes_missing": 0}
+    futures = {}
     for symbol, key in series.items():
-        short = _short_days(symbol, _minutes(lake, key), market_days, today)
+        days = _minutes(lake, key)
+        if symbol != SPOT:
+            futures[symbol] = days
+        short = _short_days(symbol, days, market_days, today)
         kind = "spot" if symbol == SPOT else "futures"
         out[f"{kind}_days_short"] += len(short)
         out[f"{kind}_minutes_missing"] += sum(short.values())
+    out["near_future"] = _near_future(futures, market_days, today)
     money = {}                                  # expiry day -> the strike nearest the index at each time
     key = series[SPOT]
     con = _duck()

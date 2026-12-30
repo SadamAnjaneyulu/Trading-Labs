@@ -114,3 +114,6 @@ unrelated to ML data science". A market data download for your own research is a
    the TOTP pair also needs this (the Python SDK page says "No Expiry", the curl page says daily approval).
 
 The ledger has one writer: do not run the download on GitHub and Kaggle at the same time.
+
+`check` also reports `near_future`: the same count for only the contract expiring soonest each day, since far months
+do not trade every minute.
