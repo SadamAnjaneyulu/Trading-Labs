@@ -225,3 +225,23 @@ Data check, options against futures before costs, same nights:
   exit 09:16: 1644 nights, correlation 0.9982, median gap 2.80 points, 99th percentile 20.73
   exit 09:30: 1645 nights, correlation 0.9988, median gap 2.85 points, 99th percentile 18.93
 ```
+
+## Every buy minute against every sell minute
+
+Asked on 30 December 2026, after the result above was known. `engine/overnight_grid.py`, workflow "Overnight time
+grid" (GitHub Actions run 52797379367). Buy every minute from 15:00 to 15:29, sell every minute from 09:15 to 10:15:
+30 x 61 = 1,830 pairs, each with options and futures, each at two slippage levels. Everything else is as above.
+
+**No time pair is worth trading.**
+
+- Futures: 0 of 1,830 pairs make money. The best is buy 15:04, sell 10:10, Sharpe -1.02.
+- Options, 0.5 point slippage: 139 of 1,830 are above zero. The best is buy 15:07, sell 09:15: 1,713 trades, win rate
+  55.93%, profit factor 1.09, Sharpe 0.39, return 137.61%, max drawdown 62.82%, 0.94 trades a day.
+- That edge sits in the first print. Selling at 09:15, 24 of the 30 buy times are above zero; selling at 09:16, none.
+- At 1 point of slippage the best pair's Sharpe is 0.08.
+- Picked on 2020 to 2023 (buy 15:04, sell 09:53, Sharpe 0.74), it made -0.48 in 2024 to 2026.
+- Luck check: giving each night a random direction and keeping the costs, the best of the 1,830 pairs reaches 0.33 or
+  more in one run in twenty. The real best, 0.39, was matched in 3.6% of runs. That hints at a small move before costs,
+  and does not make it tradable.
+
+These days were already seen, and this is a search over them, so none of it is out of sample evidence.
