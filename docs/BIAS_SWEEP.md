@@ -244,3 +244,20 @@ What this says:
 - **The edge does not hold on the seen days.** Without the stop, the same butterfly shows Sharpe 0.23 and an average of 0.6 bp (range -3.4 to 4.3) on 77 days, against 7.4 bp on the choosing days. The straddle shows 1.3 bp (range -2.4 to 4.9). Seen days are not independent of earlier reads, so this is not a clean test, but it is the first look at these days for this trade and it shows no edge.
 - **Coverage:** 56 of 67 choosing expiry days and 77 of 113 seen expiry days had every butterfly leg priced at both times; the straddle was priced on 67 and 87. Far-out wings often have no print at the exact minute.
 - A stop at 150% of the entry price (50% above) was offered as option A and not chosen. It is not run.
+
+## SENSEX expiry day straddle, expiry by expiry (30 December 2026)
+
+`engine/bias_straddle.py`, Kaggle version 17. The same 12:45 to 14:45 trade without stop or wings, ATM and 1, 2 and 3 strikes out, on all 180 expiry days (67 choosing, 113 seen = CONTAMINATED OOS). The ATM straddle matches the sweep on every day. Per expiry, month and year tables are in `sensex_expiry_straddle.xlsx` (points; rupees a lot at today's lot of 20, overstated before late 2024).
+
+| Strike | Days | Priced | Win % | Avg points per expiry | Avg premium collected | Worst expiry |
+|---|---|---:|---:|---:|---:|---:|
+| ATM, choosing | 67 | 67 | 80.6 | +57.3 | 220 | -160 |
+| OTM 1, choosing | 67 | 67 | 85.1 | +52.2 | 142 | -137 |
+| OTM 2, choosing | 67 | 67 | 89.6 | +44.9 | 96 | -82 |
+| OTM 3, choosing | 67 | 67 | 89.6 | +35.8 | 67 | -21 |
+| ATM, seen | 113 | 87 | 67.8 | +11.1 | 269 | -569 |
+| OTM 1, seen | 113 | 86 | 72.1 | +19.2 | 182 | -537 |
+| OTM 2, seen | 113 | 86 | 74.4 | +15.2 | 130 | -478 |
+| OTM 3, seen | 113 | 83 | 77.1 | +17.1 | 96 | -399 |
+
+By year (ATM, average points per expiry): 2023 (from August) +28.7, 2024 +62.0, 2025 +22.2, 2026 -5.9 (win 52%, only 29 of 52 expiry days priced). The fall is mostly 2026, plus single days such as 11 February 2025 (-569 points). Option prices are missing on many 2026 expiry days, so the seen-day averages rest on a thinning sample and could be biased either way.
