@@ -11,11 +11,11 @@ vi.mock("@/lib/turns", () => ({ inTurn: (_u: string, _k: string, _t: number, fn:
 vi.mock("@/lib/codeRunner", () => ({ runPythonJobs: (...a: unknown[]) => h.jobs(...a) }));
 vi.mock("@/lib/bulk", () => ({}));
 vi.mock("../research/jobs", () => ({ scheduleDrain: vi.fn() }));
-// The chat agent's read, and the later bias study, left Nifty no unseen days (tested below on the real list). The exam
-// itself is tested on the list without them, so that it has days to open.
+// The chat agent's read, and the later bias and overnight studies, left Nifty no unseen days (tested below on the real
+// list). The exam itself is tested on the list without them, so that it has days to open.
 vi.mock("../research/studies", async (original) => {
   const real = await original<typeof import("../research/studies")>();
-  return { STUDIES: real.STUDIES.filter((s) => !s.what.startsWith("Read by the site's chat agent") && s.source !== "docs/BIAS_SWEEP.md") };
+  return { STUDIES: real.STUDIES.filter((s) => !s.what.startsWith("Read by the site's chat agent") && !["docs/BIAS_SWEEP.md", "docs/OVERNIGHT.md"].includes(s.source)) };
 });
 
 import { readdirSync, readFileSync } from "node:fs";
