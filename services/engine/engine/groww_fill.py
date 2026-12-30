@@ -133,7 +133,12 @@ def _clean_rows(clean: Clean, keys: list[str]) -> pa.Table | None:
 
 def fill_options(lake: Lake, api: GrowwApi, log=print, workers: int = 6) -> dict:
     empty = _empty(lake)
-    wanted = wanted_options(lake, empty, api.today)
+    return fetch_strikes(lake, api, "nse", wanted_options(lake, empty, api.today), empty, log, workers)
+
+
+def fetch_strikes(lake: Lake, api: GrowwApi, market: str, wanted: dict, empty: set[str], log=print,
+                  workers: int = 6) -> dict:
+    """Ask for {(underlying, expiry): {name: (days, _)}} and merge the answers into the stored files."""
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     report = {"expiries": len(wanted), "contracts_asked": 0, "contracts_with_rows": 0, "refused": 0, "rows": 0,
               "unfinished": 0}
@@ -143,7 +148,7 @@ def fill_options(lake: Lake, api: GrowwApi, log=print, workers: int = 6) -> dict
         if stopped:
             report["unfinished"] += len(contracts)
             continue
-        job = Job("options", "nse", underlying, underlying, "FNO", expiry)
+        job = Job("options", market, underlying, underlying, "FNO", expiry)
         raw, clean = _raw_copy(job, stamp, api.today), Clean(job)
 
         def one(item):
