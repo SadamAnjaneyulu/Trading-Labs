@@ -7,10 +7,6 @@ permissions:
   contents: read
 
 on:
-  # TEMPORARY: runs it from the branch before the workflow is on main. Removed after the run.
-  push:
-    branches: [claude/project-thread-jddhpj]
-    paths: [.github/overnight-hedge-run]
   workflow_dispatch:
 
 jobs:

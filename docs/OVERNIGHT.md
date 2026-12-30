@@ -245,3 +245,31 @@ grid" (GitHub Actions run 52797379367). Buy every minute from 15:00 to 15:29, se
   and does not make it tradable.
 
 These days were already seen, and this is a search over them, so none of it is out of sample evidence.
+
+## With a put bought 200 points lower
+
+Asked on 30 December 2026: a stop order cannot act while the market is closed, so would a put cap the loss? Rules
+fixed before the run. `engine/overnight_hedge.py`, workflow "Overnight trade with a put" (GitHub Actions run
+52801322918). The base trade plus a long put 200 points below its strike, same expiry, with its own charges and
+slippage. A night needs all three options, so both versions are compared on the same nights. Money is one lot.
+
+**The put makes it worse.** It caps the bad nights and costs more than the trade earns. 0.5 point slippage an order:
+
+| | 15:07 to 09:15, no put | with put | 15:20 to 09:20, no put | with put |
+|---|---|---|---|---|
+| Total trades | 1,711 | 1,711 | 1,713 | 1,713 |
+| Win rate | 55.99% | 50.15% | 53.77% | 49.21% |
+| Profit factor | 1.09 | 0.97 | 0.95 | 0.84 |
+| Sharpe | 0.39 | -0.13 | -0.25 | -0.94 |
+| Return | 135.40% | -32.50% | -107.36% | -263.35% |
+| Max drawdown | 68.16% | 58.39% | 112.62% | 235.88% |
+| Trades a day | 0.94 | 0.94 | 0.94 | 0.94 |
+| Average winning night | Rs 3,599 | Rs 2,762 | Rs 4,663 | Rs 3,365 |
+| Average losing night | Rs 4,219 | Rs 2,855 | Rs 5,693 | Rs 3,866 |
+| Worst night | Rs 58,733 | Rs 31,768 | Rs 63,813 | Rs 22,194 |
+
+- At 1 point slippage, with the put: Sharpe -0.81 (15:07) and -1.54 (15:20).
+- The put alone lost about 1 point a night before costs (bought at about 64 points).
+- Data check: with the put a night cannot lose more than 200 points plus what the position cost. No night broke this
+  from 15:20 to 09:20. Three did from 15:07 to 09:15, so some first-minute prices do not line up with each other.
+- Same days as above, already seen. Not out of sample evidence.
