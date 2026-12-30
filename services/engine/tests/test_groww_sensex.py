@@ -86,3 +86,26 @@ def test_a_day_with_no_future_expiring_within_five_weeks_is_counted_as_without_o
     _bars(lake, "SENSEX_FUT_2026-02-26", DAY, 375)
     got = gs.check(lake, date(2026, 1, 9), 2026)
     assert got["near_future"] == {"days": 1, "days_short": 0, "minutes_missing": 0, "days_without": 1, "worst": {}}
+
+
+FUT = "BSE-SENSEX-{}-FUT"
+
+
+def test_a_month_with_no_stored_future_is_asked_for_by_name(lake, api, fake):
+    setup(lake)
+    api.today = date(2026, 1, 9)
+    gs.fill_bars(lake, api, 2026, log=lambda *_: None)
+    assert FUT.format("08Jan26") in asked(fake)
+    assert gs.check(lake, api.today, 2026)["near_future"]["days_without"] == 0
+
+
+def test_days_before_a_stored_future_begins_are_asked_for_too(lake, api, fake):
+    setup(lake)
+    api.today, earlier = date(2026, 1, 9), date(2026, 1, 7)
+    spot = pq.read_table(pa.BufferReader(lake.store.get(SPOT))).to_pylist()
+    spot += [{**r, "ts": r["ts"] - timedelta(days=1), "session_date": earlier} for r in spot]
+    lake.store.put(SPOT, _parquet_bytes(pa.Table.from_pylist(spot, schema=BARS_SCHEMA)))
+    _bars(lake, "SENSEX_FUT_2026-01-29", DAY, 375)
+    report = gs.fill_bars(lake, api, 2026, log=lambda *_: None)
+    assert report["minutes_added"] > 0 and FUT.format("29Jan26") in asked(fake)
+    assert FUT.format("08Jan26") not in asked(fake)            # January already has its monthly contract

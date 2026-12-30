@@ -117,3 +117,5 @@ The ledger has one writer: do not run the download on GitHub and Kaggle at the s
 
 `check` also reports `near_future`: the same count for only the contract expiring soonest each day, since far months
 do not trade every minute.
+
+`fill` asks for each month's future by name, from 95 days before its expiry, when it is not stored or starts late.
