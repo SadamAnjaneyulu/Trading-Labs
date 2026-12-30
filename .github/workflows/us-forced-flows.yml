@@ -1,0 +1,33 @@
+name: US forced flow study
+
+# Who has to trade, and when: close hedging, month end rebalancing, turn of month cash, trend rules, option expiry.
+# Rules fixed in services/engine/engine/us_forced_flows.py before the first run. Reads ES and NQ built on days from
+# the lake and daily ETF closes from Yahoo. Held back days are never read. Writes nothing to the lake.
+# Runs on a push to its study branch.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [study/us-forced-flows]
+  workflow_dispatch:
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
+      S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: ${{ secrets.HF_S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.HF_S3_SECRET_ACCESS_KEY }}
+      PYTHONPATH: services/engine
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/engine/requirements.txt }
+      - run: pip install -r services/engine/requirements.txt
+      - run: python -m engine.us_forced_flows us_forced_flows.json
