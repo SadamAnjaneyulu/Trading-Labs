@@ -221,3 +221,26 @@ What this says:
 - **H2's own test is not run.** Whether the edge follows the exchange's new expiry days needs 2025 data, which is already seen. It can only be answered by paper trading.
 - **H3 fails.** Last hour of expiry day, 3 points slippage: nothing beats luck; Nifty loses 5.8 bp a trade.
 - **H4 fails.** No ES or NQ row beats luck (best Sharpe 0.05 and 0.80). Four NQ rows clear 3 times cost in gross points and hold entering 1 minute late, on 308 flagged days (NQ gross 5 to 8 points against 0.7 on all days), but with Sharpe 0.4 to 0.8 they are inside what luck gives. The count "gross above all-days gross: 18 of 36" is half by construction, because buy and sell mirror each other. The first-minute rows still depend on the 09:30 print. Contract rolls in the raw front contract may add a few false gap days.
+
+## SENSEX expiry day iron butterfly (30 December 2026)
+
+`engine/bias_fly.py`, Kaggle version 16. The owner's spec: expiry days only; in at the 12:45 open, out at 14:45 (close of the 14:44 bar); sell the ATM call and put; buy a call and a put 2.5% of the index away (rounded to the 100 step); each sold leg is bought back when a 1 minute high reaches 1.5% above its entry price; the other legs stay until 14:45. Costs: 1 point slippage an order plus charges. A day with any leg unpriced at the 12:45 open or the 14:44 close is left out, nothing is filled from nearby minutes. Seen days are CONTAMINATED OOS. The straddle without a stop reproduces the sweep's own trade on all 67 choosing days (0 differences, Sharpe 3.80, return 5.13%).
+
+| Variant | Days | Trades | Win % | PF | Sharpe | Return % | Max DD % | Mean net (bp), 95% range |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| **Butterfly with the stop (the spec)** | choosing | 56 | 0.0 | 0.00 | -5.87 | -1.68 | 1.68 | -3.0 (-3.1 to -2.9) |
+| Butterfly, no stop | choosing | 56 | 78.6 | 8.89 | 3.49 | 4.16 | 0.10 | 7.4 (5.0 to 10.1) |
+| Straddle, no stop | choosing | 67 | 80.6 | 8.11 | 3.80 | 5.13 | 0.24 | 7.7 (5.3 to 10.1) |
+| Straddle with the stop | choosing | 67 | 1.5 | 0.15 | -3.32 | -0.96 | 1.07 | -1.4 (-1.8 to -0.8) |
+| **Butterfly with the stop (the spec)** | seen | 77 | 2.6 | 0.07 | -5.29 | -2.17 | 2.17 | -2.8 (-3.2 to -2.3) |
+| Butterfly, no stop | seen | 77 | 66.2 | 1.12 | 0.23 | 0.49 | 0.92 | 0.6 (-3.4 to 4.3) |
+| Straddle, no stop | seen | 87 | 67.8 | 1.24 | 0.49 | 1.13 | 1.06 | 1.3 (-2.4 to 4.9) |
+
+Stresses on the spec: entering 1 minute later, Sharpe -4.90 (choosing) and -2.53 (seen); 3 points slippage, -5.90 and -5.94. Without the stop, the butterfly on the choosing days keeps Sharpe 3.37 entering 1 minute later and 2.93 at 3 points slippage, and 2.81 return without its best 5 days.
+
+What this says:
+- **The stop as specified is not a stop, it is a loss.** A rise of 1.5% above the entry price is a point or two, and a 1 minute high passes it in the entry minute: the call leg stopped on 132 of 133 days and the put leg on 132, the median stop minute was the entry minute, and 131 days had both stopped. Every trade then pays the slippage and charges of a round trip for nothing: win rate 0 to 3%, about -3 bp a trade.
+- **Without the stop the trade is the straddle with cheap insurance.** On the choosing days wings cost about 1.3 bp a trade (7.4 against 8.7 on the same 56 days) and bought no visible reduction in drawdown, because a loss of the size the wings insure never occurred in 56 days.
+- **The edge does not hold on the seen days.** Without the stop, the same butterfly shows Sharpe 0.23 and an average of 0.6 bp (range -3.4 to 4.3) on 77 days, against 7.4 bp on the choosing days. The straddle shows 1.3 bp (range -2.4 to 4.9). Seen days are not independent of earlier reads, so this is not a clean test, but it is the first look at these days for this trade and it shows no edge.
+- **Coverage:** 56 of 67 choosing expiry days and 77 of 113 seen expiry days had every butterfly leg priced at both times; the straddle was priced on 67 and 87. Far-out wings often have no print at the exact minute.
+- A stop at 150% of the entry price (50% above) was offered as option A and not chosen. It is not run.
