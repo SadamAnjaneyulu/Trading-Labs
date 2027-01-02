@@ -8,6 +8,9 @@ permissions:
 
 on:
   workflow_dispatch:
+  push:                                         # temporary: remove with .github/heston-run
+    branches: [claude/project-thread-vb4oid]
+    paths: [.github/heston-run]
 
 jobs:
   check:
