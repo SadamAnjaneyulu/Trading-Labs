@@ -9,7 +9,12 @@ Expiries   The two nearest that have not expired. Expiry day sessions are report
 Forward    From put call parity (options.implied_forward). Rate 6.5%.
 Quotes     Out of the money, at least 0.5 points (10 ticks), within 3 at the money standard deviations, and at
            least 6 in each expiry.
-Fit        Every other strike of each expiry, both expiries together.
+Fit        Every other strike of each expiry: both expiries together, or each expiry on its own with kappa and
+           theta held (3 and the at the money variance, as the live page does).
+Package    A calibrator supplied at run time in HESTON_PKG (base64 of a tar.gz of heston_from_scratch.py and
+           heston_numpy.py) is run on the same quotes, two expiries and one, with spread and with vega weights.
+           The history has no bid or ask, so bid = ask = price and its 0.25 point floor sets the scale. It is
+           not in the repository: nothing of it, and no traceback from it, is printed.
 Score      The strikes left out: price miss in points, implied volatility miss in volatility points, and the share
            beyond 10 points and beyond 2 volatility points.
 
@@ -18,11 +23,16 @@ Run: python -m engine.heston_check OUTPUT.json [FROM TO]
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import math
 import multiprocessing
+import os
 import sys
+import tarfile
+import tempfile
+import warnings
 from collections import Counter
 from datetime import date, datetime, time, timedelta
 
@@ -83,27 +93,102 @@ def halves(s: dict) -> tuple[dict, dict]:
     return take(0), take(1)
 
 
-def score(fit: dict, test: list[dict]) -> list[tuple]:
-    """Per scored quote: (expiry rank, sd from the forward, price miss, volatility miss in points or nan)."""
+def score(params: list[dict], test: list[dict]) -> list[tuple]:
+    """`params` holds one set for each expiry. Per scored quote: (expiry rank, sd from the forward, price miss,
+    volatility miss in points or nan)."""
     rows = []
-    for rank, s in enumerate(test):
-        price = heston_price(s["F"], s["K"], s["T"], RATE, fit, s["call"])
+    for rank, (p, s) in enumerate(zip(params, test)):
+        if p is None:
+            continue
+        price = heston_price(s["F"], s["K"], s["T"], RATE, p, s["call"])
         finite = np.isfinite(price)
         iv = np.full(price.shape, np.nan)
         if finite.any():
             iv[finite] = implied_vol(price[finite], s["F"], s["K"][finite], s["T"], RATE, s["call"][finite])
         away = np.abs(np.log(s["K"] / s["F"])) / (s["atm"] * math.sqrt(s["T"]))
-        for a, p, m, v, w in zip(away, price, s["mid"], iv, s["iv"]):
-            rows.append((rank, float(a), float(abs(p - m)), float(abs(v - w) * 100)))
+        for a, x, m, v, w in zip(away, price, s["mid"], iv, s["iv"]):
+            rows.append((rank, float(a), float(abs(x - m)), float(abs(v - w) * 100)))
     return rows
 
 
-def site_fit(slices: list[dict]) -> dict:
+def site_both(slices: list[dict]) -> dict:
     out = calibrate_heston(slices, RATE)
-    return {"params": out["params"], "accepted": None, "reasons": [f"{k} at limit" for k in out["at_bound"]]}
+    return {"params": [out["params"]] * len(slices), "accepted": [], "failed": [],
+            "reasons": [f"{k} at limit" for k in out["at_bound"]]}
 
 
-FITTERS = {"site": site_fit}
+def site_one(slices: list[dict]) -> dict:
+    fits = [calibrate_heston([s], RATE) for s in slices]
+    return {"params": [f["params"] for f in fits], "accepted": [], "failed": [],
+            "reasons": [f"{k} at limit" for f in fits for k in f["at_bound"] if k not in ("kappa", "theta")]}
+
+
+FITTERS = {"site, two expiries": site_both, "site, one expiry": site_one}
+
+
+# ------------------------------------------------------------------ the package given at run time
+LOWER, UPPER = (1e-5, 0.05, 1e-5, 1e-4, -0.98), (2.0, 30.0, 2.0, 5.0, 0.98)     # its default limits
+NAMES = ("v0", "kappa", "theta", "xi", "rho")
+
+
+def start_values(atm: float) -> list[float]:
+    """The site's cold start, kept inside the package's limits."""
+    v = [atm * atm, 3.0, atm * atm, max(3 * atm, 0.3), -0.4]
+    return [min(hi, max(lo, x)) for x, lo, hi in zip(v, LOWER, UPPER)]
+
+
+def package_fit(H, fast, single: bool, weighting: str):
+    def quotes(s):
+        market = H.Market(float(s["F"]), RATE, RATE)
+        return [H.CalibrationQuote(H.Option(float(k), s["T"], "call" if c else "put"), market, float(m), float(m))
+                for k, m, c in zip(s["K"], s["mid"], s["call"])]
+
+    def run(groups: list[list[dict]]) -> dict:
+        params, accepted, reasons, failed = [], [], [], []
+        for group in groups:
+            start = start_values(group[0]["atm"])
+            extra = {}
+            if single:      # kappa and theta held at their starting values
+                lower, upper = list(LOWER), list(UPPER)
+                for i in (1, 2):
+                    lower[i] = upper[i] = start[i]
+                extra = {"single_expiry": True, "lower": tuple(lower), "upper": tuple(upper)}
+            try:
+                with fast():
+                    fit = H.calibrate([q for s in group for q in quotes(s)], H.Parameters(*start),
+                                      weighting=weighting, **extra)
+            except Exception as e:                  # the type only: a traceback would print the file's source
+                failed.append(type(e).__name__)
+                params += [None] * len(group)
+                continue
+            values = fit.parameters.values()
+            params += [dict(zip(NAMES, values))] * len(group)
+            accepted.append(bool(fit.acceptable_fit))
+            reasons += [x for x in fit.rejected_because.split(",") if x]
+            reasons += [f"{n} at limit" for n, x, lo, hi in zip(NAMES, values, LOWER, UPPER)
+                        if not (single and n in ("kappa", "theta")) and min(x - lo, hi - x) <= 1e-9 * max(1.0, hi)]
+        return {"params": params, "accepted": accepted, "reasons": reasons, "failed": failed}
+
+    return (lambda slices: run([[s] for s in slices])) if single else (lambda slices: run([slices]))
+
+
+def load_package(blob: str) -> None:
+    """Unpack outside the repository and add the package's calibrator to the fitters."""
+    folder = tempfile.mkdtemp()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(base64.b64decode(blob)), mode="r:gz") as tar:
+            for name in ("heston_from_scratch.py", "heston_numpy.py"):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(tar.extractfile(name).read())
+        sys.path.insert(0, folder)
+        import heston_from_scratch as H
+        import heston_numpy as HN
+    except Exception as e:
+        raise SystemExit(f"The package in HESTON_PKG could not be loaded: {type(e).__name__}") from None
+    for single in (False, True):
+        for weighting in ("spread", "vega"):
+            name = f"package, {'one expiry' if single else 'two expiries'}, {weighting} weights"
+            FITTERS[name] = package_fit(H, HN.fast_pricer, single, weighting)
 
 
 def one(task: tuple) -> dict:
@@ -115,8 +200,8 @@ def one(task: tuple) -> dict:
         try:
             f = fitter(list(fit))
             out["fits"][name] = {**f, "rows": score(f["params"], list(test))}
-        except (OptionsError, ValueError, ArithmeticError) as e:
-            out["fits"][name] = {"failed": type(e).__name__}
+        except Exception as e:                                  # the type only, see package_fit
+            out["fits"][name] = {"rows": [], "accepted": [], "reasons": [], "failed": [type(e).__name__]}
     return out
 
 
@@ -188,20 +273,20 @@ def summarise(results: list[dict], coverage: Counter) -> dict:
     out = {"coverage": dict(coverage), "fitters": {}}
     for name in FITTERS:
         fits = [(r, r["fits"][name]) for r in results]
-        good = [(r, f) for r, f in fits if "rows" in f]
         groups: dict[str, list] = {}
-        for r, f in good:
+        for r, f in fits:
             kind = "expiry day" if r["expiry_day"] else "other days"
             for row in f["rows"]:
                 rank, away = ("nearest", "next")[row[0]], "within 1 sd" if row[1] <= 1 else "1 to 3 sd"
                 for key in ("all", f"{kind}, {rank} expiry", f"{kind}, {rank} expiry, {r['time']}",
                             f"{kind}, {rank} expiry, {away}"):
                     groups.setdefault(key, []).append(row)
-        judged = [f for _, f in good if f["accepted"] is not None]
+        judged = [x for _, f in fits for x in f["accepted"]]
         out["fitters"][name] = {
-            "fits": len(good), "failed": dict(Counter(f["failed"] for _, f in fits if "failed" in f)),
-            "accepted": sum(f["accepted"] for f in judged) if judged else None,
-            "reasons": dict(Counter(x for _, f in good for x in f["reasons"])),
+            "readings": sum(bool(f["rows"]) for _, f in fits),
+            "failed": dict(Counter(x for _, f in fits for x in f["failed"])),
+            "judged": len(judged), "accepted": sum(judged),
+            "reasons": dict(Counter(x for _, f in fits for x in f["reasons"])),
             "groups": {k: numbers(v) for k, v in sorted(groups.items())}}
     return out
 
@@ -209,8 +294,8 @@ def summarise(results: list[dict], coverage: Counter) -> dict:
 def table(result: dict) -> str:
     lines = [f"Coverage: {json.dumps(result['coverage'])}"]
     for name, f in result["fitters"].items():
-        accepted = "" if f["accepted"] is None else f", accepted {f['accepted']}"
-        lines += ["", f"== {name}: fits {f['fits']}{accepted}, failed {json.dumps(f['failed'])}",
+        accepted = f", accepted {f['accepted']} of {f['judged']} fits" if f["judged"] else ""
+        lines += ["", f"== {name}: readings {f['readings']}{accepted}, failed {json.dumps(f['failed'])}",
                   f"   reasons {json.dumps(f['reasons'])}",
                   f"{'':44}{'quotes':>8}{'pts med':>9}{'pts p95':>9}{'vol med':>9}{'vol p95':>9}{'>10 pts':>9}{'>2 vol':>8}{'none':>6}"]
         for key, g in f["groups"].items():
@@ -223,6 +308,11 @@ def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     first, last = (date.fromisoformat(a) for a in args[1:3]) if len(args) > 2 else (FIRST, LAST)
     first, last = max(first, FIRST), min(last, LAST)        # never past the days already seen
+    warnings.filterwarnings("ignore")                       # a warning prints the line of source it came from
+    blob = os.environ.pop("HESTON_PKG", "").strip()
+    if blob:
+        load_package(blob)
+    print("Fitting with: " + "; ".join(FITTERS), flush=True)
     coverage: Counter = Counter()
     results = []
     with multiprocessing.get_context("fork").Pool() as pool:

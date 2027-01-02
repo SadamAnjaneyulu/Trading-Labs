@@ -29,5 +29,5 @@ def test_prices_from_heston_are_priced_back_on_the_strikes_left_out():
     assert why == "" and abs(slices[0]["F"] - 23000.0) < 1e-6
     fit, test = halves(slices[0])
     assert not set(fit["K"]) & set(test["K"]) and len(fit["K"]) + len(test["K"]) == len(slices[0]["K"])
-    rows = one(("2024-06-03", "09:30", False, slices))["fits"]["site"]["rows"]
+    rows = one(("2024-06-03", "09:30", False, slices))["fits"]["site, two expiries"]["rows"]
     assert np.median([r[2] for r in rows]) < 0.05

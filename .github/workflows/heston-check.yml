@@ -12,7 +12,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     env:
       LAKE_ROOT: s3://${{ secrets.HF_BUCKET }}/lake
       S3_ENDPOINT: https://${{ secrets.HF_NAMESPACE }}.s3.hf.co
@@ -23,6 +23,7 @@ jobs:
       PYTHONUNBUFFERED: "1"
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
+      HESTON_PKG: ${{ secrets.HESTON_PKG }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
